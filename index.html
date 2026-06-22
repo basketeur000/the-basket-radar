@@ -3221,7 +3221,9 @@ function renderChartHeatmap(el) {
   
   const textColor = (tipo, val) => {
     if (!val) return 'var(--text-sub)';
-    return Math.min(3, Math.floor((val / maxVal) * 4)) >= 2 ? '#fff' : 'var(--text-main)';
+    // Forzamos un color oscuro (#0f172a) para los fondos pastel (índices 0 y 1),
+    // y texto blanco (#fff) para los fondos oscuros (índices 2 y 3).
+    return Math.min(3, Math.floor((val / maxVal) * 4)) >= 2 ? '#ffffff' : '#0f172a';
   };
 
   const thead = `<tr><th class="hm-team">Equipo</th>${tipos.map(t => `<th>${t}</th>`).join('')}<th>Total</th></tr>`;

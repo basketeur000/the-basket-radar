@@ -1477,7 +1477,8 @@ function addNewTeams(inputStr) {
 // "Alta de Besiktas → Trabzonspor". Son el mismo hecho; se fusionan en una
 // sola baja enriquecida con el destino real, y el Alta queda cancelada.
 function reconcileMovements() {
-  movements.forEach(m => { m.cancelado = false; m.compensada = false; delete m.destinoReal; });
+  // Añadimos m.emparejada = false de base
+  movements.forEach(m => { m.cancelado = false; m.compensada = false; m.emparejada = false; delete m.destinoReal; });
 
   const byPlayer = {};
   movements.forEach(m => {
@@ -1495,26 +1496,22 @@ function reconcileMovements() {
         if (alta.tipo !== 'Alta') return;
         if (alta.cancelado || baja.cancelado) return;
 
-        // El Alta es par de la Baja cuando ambos tienen el mismo equipo de origen
-        // (Alta: "jugador viene DE ese equipo" = mismo equipoBaja)
         const equipoAltaOrigen = (alta.origen || '').trim().toLowerCase();
         if (equipoAltaOrigen !== equipoBaja) return;
 
-        // Par confirmado: NO cancelamos el Alta para que siga visible en Movimientos.
-        // Solo enriquecemos la Baja con el destino real si no lo tenía.
+        // ¡MAGIA!: Es un par. Marcamos el alta para saber que ya tiene una baja asociada
+        alta.emparejada = true;
+
         const bajaDestino = (baja.destino || '').trim();
         const bajaTieneDestino = bajaDestino && bajaDestino !== '—';
 
         if (!bajaTieneDestino) {
-          // Baja sin destino: enriquecer con el destino real del Alta
           const destinoReal = (alta.destino || '').trim();
           if (destinoReal && destinoReal !== '—') {
             baja.destinoReal = destinoReal;
           }
-          // compensada = se muestra en plantillas con el destinoReal enriquecido
           baja.compensada = true;
         }
-        // Si la Baja ya tenía destino propio, ambos movimientos son independientes y se muestran los dos.
       });
     });
   });
@@ -1744,6 +1741,8 @@ function renderPlantillas(){
       if (!m.origen.includes(t) || m.origen === '—') return false;
       if (m.tipo !== 'Baja' && m.tipo !== 'Traspaso' && m.tipo !== 'Alta') return false;
       if (m.compensada && !m.destinoReal) return false;
+      // NUEVA REGLA: Si es un Alta pero ya registraste una Baja para este jugador, la ocultamos para no duplicar
+      if (m.tipo === 'Alta' && m.emparejada) return false;
       return true;
     });
 
@@ -3157,9 +3156,19 @@ function renderChartHeatmap(el) {
   const teamCounts = {};
   activeMovements().forEach(m => {
     const slots = [];
-    if (m.tipo === 'Baja')       slots.push({ team: m.origen, tipo: m.tipo });
-    else if (m.tipo === 'Alta')  slots.push({ team: m.destino, tipo: m.tipo });
-    else { [m.origen, m.destino].forEach(t => { if (t && t !== '—') slots.push({ team: t, tipo: m.tipo }); }); }
+    if (m.tipo === 'Baja') {
+        slots.push({ team: m.origen, tipo: m.tipo });
+    } else if (m.tipo === 'Alta') {
+        slots.push({ team: m.destino, tipo: m.tipo });
+        // NUEVA REGLA: Si el Alta tiene un origen, y NO registraste una Baja manual, sumamos una Baja extra al equipo origen para el Heatmap
+        if (m.origen && m.origen !== '—' && !m.emparejada) {
+            slots.push({ team: m.origen, tipo: 'Baja' });
+        }
+    } else { 
+        [m.origen, m.destino].forEach(t => { if (t && t !== '—') slots.push({ team: t, tipo: m.tipo }); }); 
+    }
+
+    slots.forEach(({ team, tipo }) => {
 
     slots.forEach(({ team, tipo }) => {
       if (!team || team === '—') return;

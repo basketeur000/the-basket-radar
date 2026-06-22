@@ -698,19 +698,26 @@ th.sortable:not(.asc):not(.desc) .sort-icon::after { content: '⇅'; }
     </div>
 
     <!-- Widget C: Comparador rápido (ocupa 2 columnas en pantalla grande) -->
+    <!-- Widget C: Comparador rápido (ocupa 2 columnas en pantalla grande) -->
     <div class="dash-widget" style="grid-column: 1 / -1;">
-      <div class="dash-widget-title">
-        <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M8 6H5a2 2 0 00-2 2v8a2 2 0 002 2h3M16 6h3a2 2 0 012 2v8a2 2 0 01-2 2h-3M12 3v18"/></svg>
-        Comparador rápido de equipos
+      <div class="dash-widget-title" style="justify-content: space-between; cursor: pointer; user-select: none; margin-bottom: 0;" onclick="toggleQuickComp()">
+        <div style="display:flex; align-items:center; gap:8px; font-size:14px;">
+          <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M8 6H5a2 2 0 00-2 2v8a2 2 0 002 2h3M16 6h3a2 2 0 012 2v8a2 2 0 01-2 2h-3M12 3v18"/></svg>
+          Comparador de Equipos
+        </div>
+        <svg id="qc-chevron" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" style="transition: transform 0.3s;"><path d="M19 9l-7 7-7-7"></path></svg>
       </div>
-      <div class="quick-comp-selects">
-        <select id="qc-team-a" onchange="renderQuickComp()" style=""><option value="">— Equipo A —</option></select>
-        <span class="quick-comp-vs">VS</span>
-        <select id="qc-team-b" onchange="renderQuickComp()" style=""><option value="">— Equipo B —</option></select>
+      
+      <!-- Contenido desplegable -->
+      <div id="qc-content" style="display:none; margin-top: 1.5rem; padding-top: 1.5rem; border-top: 1px dashed var(--border);">
+        <div class="quick-comp-selects" style="margin-bottom: 1.5rem;">
+          <select id="qc-team-a" onchange="renderQuickComp()" style="height:42px; font-size:14px;"><option value="">— Equipo A —</option></select>
+          <span class="quick-comp-vs" style="font-size:14px;">VS</span>
+          <select id="qc-team-b" onchange="renderQuickComp()" style="height:42px; font-size:14px;"><option value="">— Equipo B —</option></select>
+        </div>
+        <div id="widget-quick-comp"></div>
       </div>
-      <div id="widget-quick-comp"></div>
     </div>
-  </div>
 
   <!-- ══ CAPA 2: Pestañas detalladas ══ -->
   <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:1rem; flex-wrap:wrap;">
@@ -2976,7 +2983,8 @@ function renderWidgetDonut() {
   }
 
   const total = counts.reduce((s, t) => s + t.val, 0);
-  const R = 38, CX = 44, CY = 44, STROKE = 14;
+  // Variables aumentadas para mayor tamaño
+  const R = 48, CX = 56, CY = 56, STROKE = 16;
   const circumference = 2 * Math.PI * R;
   let offset = 0;
   const segments = counts.map(t => {
@@ -2996,22 +3004,21 @@ function renderWidgetDonut() {
       opacity="0.9"/>
   `).join('');
 
-  el.innerHTML = `<div class="donut-wrap">
-    <svg class="donut-svg" width="88" height="88" viewBox="0 0 88 88">
+  el.innerHTML = `<div class="donut-wrap" style="gap:24px;">
+    <svg class="donut-svg" width="112" height="112" viewBox="0 0 112 112">
       <circle cx="${CX}" cy="${CY}" r="${R}" fill="none" stroke="var(--border)" stroke-width="${STROKE}"/>
       ${svgSegments}
-      <text x="${CX}" y="${CY+4}" text-anchor="middle" font-size="13" font-weight="700" fill="var(--text-main)">${total}</text>
+      <text x="${CX}" y="${CY+6}" text-anchor="middle" font-size="18" font-weight="800" fill="var(--text-main)">${total}</text>
     </svg>
-    <div class="donut-legend">
+    <div class="donut-legend" style="gap:8px;">
       ${counts.map(t => `
-        <div class="donut-item">
-          <div class="donut-dot" style="background:${t.color}"></div>
+        <div class="donut-item" style="font-size:14px;">
+          <div class="donut-dot" style="background:${t.color}; width:12px; height:12px; border-radius:4px;"></div>
           <span class="donut-label">${t.label}</span>
-          <span class="donut-val">${t.val}</span>
+          <span class="donut-val" style="font-size:15px;">${t.val}</span>
         </div>`).join('')}
     </div>
   </div>`;
-}
 
 // ── WIDGET: Podio Top 3 ──
 let currentPodio = 'gasto';
@@ -3073,16 +3080,15 @@ function renderWidgetPodio() {
   }
 
   el.innerHTML = data.map((d, i) => `
-    <div class="podio-row">
-      <span class="podio-medal">${medals[i]}</span>
-      <div style="display:flex; align-items:center; gap:7px; flex:1; min-width:0;">
+    <div class="podio-row" style="padding: 12px 16px; margin-bottom: 8px;">
+      <span class="podio-medal" style="font-size: 20px;">${medals[i]}</span>
+      <div style="display:flex; align-items:center; gap:10px; flex:1; min-width:0;">
         ${teamLogoHtml(d.name, 'sm')}
-        <span class="podio-name">${d.name}</span>
+        <span class="podio-name" style="font-size: 15px;">${d.name}</span>
       </div>
-      <span class="podio-val" style="background:${d.color}; color:${d.textColor};">${d.display}</span>
+      <span class="podio-val" style="font-size: 14px; padding: 4px 10px; background:${d.color}; color:${d.textColor};">${d.display}</span>
     </div>
   `).join('');
-}
 
 // ── WIDGET: Comparador rápido ──
 function renderQuickCompSelects() {
@@ -3127,12 +3133,23 @@ function renderQuickComp() {
     { label: 'Inversión', va: a.gasto, vb: b.gasto, fmt: v => v > 0 ? _formatSalary(v) + '€' : '—' },
   ];
 
-  el.innerHTML = `<div class="quick-comp-stats">
-    <div class="qcs-row" style="margin-bottom:4px;">
-      <div style="text-align:right; font-size:11px; font-weight:700; display:flex; align-items:center; justify-content:flex-end; gap:6px;">${teamLogoHtml(ta,'sm')} <span style="color:var(--text-main)">${ta}</span></div>
+  el.innerHTML = `<div class="quick-comp-stats" style="gap:10px;">
+    <div class="qcs-row" style="margin-bottom:8px;">
+      <div style="text-align:right; font-size:14px; font-weight:800; display:flex; align-items:center; justify-content:flex-end; gap:8px;">${teamLogoHtml(ta,'sm')} <span style="color:var(--text-main)">${ta}</span></div>
       <div></div>
-      <div style="font-size:11px; font-weight:700; display:flex; align-items:center; gap:6px;">${teamLogoHtml(tb,'sm')} <span style="color:var(--text-main)">${tb}</span></div>
+      <div style="font-size:14px; font-weight:800; display:flex; align-items:center; gap:8px;">${teamLogoHtml(tb,'sm')} <span style="color:var(--text-main)">${tb}</span></div>
     </div>
+    ${rows.map(r => {
+      const aWins = r.invertWin ? r.va < r.vb : r.va > r.vb;
+      const bWins = r.invertWin ? r.vb < r.va : r.vb > r.va;
+      const tie = r.va === r.vb;
+      return `<div class="qcs-row" style="font-size: 15px; background: var(--bg-app); padding: 8px 12px; border-radius: 8px;">
+        <div class="qcs-val-a ${tie?'':aWins?'win':'lose'}">${r.fmt(r.va)}</div>
+        <div class="qcs-label" style="font-size: 12px; font-weight: 700;">${r.label}</div>
+        <div class="qcs-val-b ${tie?'':bWins?'win':'lose'}">${r.fmt(r.vb)}</div>
+      </div>`;
+    }).join('')}
+  </div>`;
     ${rows.map(r => {
       const aWins = r.invertWin ? r.va < r.vb : r.va > r.vb;
       const bWins = r.invertWin ? r.vb < r.va : r.vb > r.va;
@@ -4330,6 +4347,18 @@ function importData(event) {
   // Si la liga que tenías seleccionada sigue existiendo, la mantiene marcada
   if (Array.from(sel.options).some(o => o.value === cur)) {
     sel.value = cur;
+  }
+}
+
+  function toggleQuickComp() {
+  const content = document.getElementById('qc-content');
+  const chevron = document.getElementById('qc-chevron');
+  if (content.style.display === 'none') {
+    content.style.display = 'block';
+    chevron.style.transform = 'rotate(180deg)'; // Gira la flecha
+  } else {
+    content.style.display = 'none';
+    chevron.style.transform = 'rotate(0deg)';
   }
 }
 init();

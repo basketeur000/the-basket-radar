@@ -697,8 +697,7 @@ th.sortable:not(.asc):not(.desc) .sort-icon::after { content: '⇅'; }
       <div id="widget-podio" class="podio-wrap"></div>
     </div>
 
-    <!-- Widget C: Comparador rápido (ocupa 2 columnas en pantalla grande) -->
-    <!-- Widget C: Comparador rápido (ocupa 2 columnas en pantalla grande) -->
+    <!-- Widget C: Comparador rápido -->
     <div class="dash-widget" style="grid-column: 1 / -1;">
       <div class="dash-widget-title" style="justify-content: space-between; cursor: pointer; user-select: none; margin-bottom: 0;" onclick="toggleQuickComp()">
         <div style="display:flex; align-items:center; gap:8px; font-size:14px;">
@@ -718,6 +717,7 @@ th.sortable:not(.asc):not(.desc) .sort-icon::after { content: '⇅'; }
         <div id="widget-quick-comp"></div>
       </div>
     </div>
+  </div>
 
   <!-- ══ CAPA 2: Pestañas detalladas ══ -->
   <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:1rem; flex-wrap:wrap;">
@@ -2983,7 +2983,6 @@ function renderWidgetDonut() {
   }
 
   const total = counts.reduce((s, t) => s + t.val, 0);
-  // Variables aumentadas para mayor tamaño
   const R = 48, CX = 56, CY = 56, STROKE = 16;
   const circumference = 2 * Math.PI * R;
   let offset = 0;
@@ -3019,6 +3018,7 @@ function renderWidgetDonut() {
         </div>`).join('')}
     </div>
   </div>`;
+}
 
 // ── WIDGET: Podio Top 3 ──
 let currentPodio = 'gasto';
@@ -3089,6 +3089,7 @@ function renderWidgetPodio() {
       <span class="podio-val" style="font-size: 14px; padding: 4px 10px; background:${d.color}; color:${d.textColor};">${d.display}</span>
     </div>
   `).join('');
+}
 
 // ── WIDGET: Comparador rápido ──
 function renderQuickCompSelects() {
@@ -3150,17 +3151,18 @@ function renderQuickComp() {
       </div>`;
     }).join('')}
   </div>`;
-    ${rows.map(r => {
-      const aWins = r.invertWin ? r.va < r.vb : r.va > r.vb;
-      const bWins = r.invertWin ? r.vb < r.va : r.vb > r.va;
-      const tie = r.va === r.vb;
-      return `<div class="qcs-row">
-        <div class="qcs-val-a ${tie?'':aWins?'win':'lose'}">${r.fmt(r.va)}</div>
-        <div class="qcs-label">${r.label}</div>
-        <div class="qcs-val-b ${tie?'':bWins?'win':'lose'}">${r.fmt(r.vb)}</div>
-      </div>`;
-    }).join('')}
-  </div>`;
+}
+
+function toggleQuickComp() {
+  const content = document.getElementById('qc-content');
+  const chevron = document.getElementById('qc-chevron');
+  if (content.style.display === 'none') {
+    content.style.display = 'block';
+    chevron.style.transform = 'rotate(180deg)';
+  } else {
+    content.style.display = 'none';
+    chevron.style.transform = 'rotate(0deg)';
+  }
 }
 
 // ── GRÁFICO: Mapa de calor equipo × tipo ──

@@ -3173,6 +3173,7 @@ function renderChartHeatmap(el) {
   // Construir índice equipo × tipo → jugadores (con lógica de sentido por tipo)
   const teamPlayers = {};
   const teamCounts = {};
+  
   activeMovements().forEach(m => {
     const slots = [];
     if (m.tipo === 'Baja') {
@@ -3186,8 +3187,6 @@ function renderChartHeatmap(el) {
     } else { 
         [m.origen, m.destino].forEach(t => { if (t && t !== '—') slots.push({ team: t, tipo: m.tipo }); }); 
     }
-
-    slots.forEach(({ team, tipo }) => {
 
     slots.forEach(({ team, tipo }) => {
       if (!team || team === '—') return;
@@ -3213,11 +3212,13 @@ function renderChartHeatmap(el) {
     Traspaso:   ['#ede9fe','#c4b5fd','#a78bfa','#7c3aed'],
     Cesión:     ['#fef3c7','#fcd34d','#fbbf24','#d97706'],
   };
+  
   const getColor = (tipo, val) => {
     const cols = TIPO_COLS[tipo] || ['#f1f5f9','#94a3b8','#64748b','#1e293b'];
     if (!val) return 'var(--bg-app)';
     return cols[Math.min(3, Math.floor((val / maxVal) * 4))];
   };
+  
   const textColor = (tipo, val) => {
     if (!val) return 'var(--text-sub)';
     return Math.min(3, Math.floor((val / maxVal) * 4)) >= 2 ? '#fff' : 'var(--text-main)';
@@ -4352,17 +4353,6 @@ function importData(event) {
   }
 }
 
-  function toggleQuickComp() {
-  const content = document.getElementById('qc-content');
-  const chevron = document.getElementById('qc-chevron');
-  if (content.style.display === 'none') {
-    content.style.display = 'block';
-    chevron.style.transform = 'rotate(180deg)'; // Gira la flecha
-  } else {
-    content.style.display = 'none';
-    chevron.style.transform = 'rotate(0deg)';
-  }
-}
 init();
 </script>
 </body>

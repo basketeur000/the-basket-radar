@@ -1250,6 +1250,100 @@ function cleanOldBugs() {
   CUSTOM_TEAMS = CUSTOM_TEAMS.filter(t => t !== 'NBA)' && t !== '—(Otro' && t !== '—(Otro/NBA)');
 }
 
+
+// Recorre todos los movimientos de tipo "Cesión" y garantiza que el jugador
+// siga existiendo en el roster del equipo de ORIGEN (atenuado + etiqueta
+// "CEDIDO A ..." en el render). Esto repara datos antiguos/importados donde
+// el jugador ya no estaba en el roster de origen al registrar la cesión.
+function reconcileLoanRosters() {
+  if (!Array.isArray(movements) || !ROSTERS) return;
+  movements.forEach(m => {
+    if (m.tipo !== 'Cesión' || !m.origen || m.origen === '—') return;
+    const origens = m.origen.split(',').map(x => x.trim()).filter(Boolean);
+    origens.forEach(o => {
+      if (!ROSTERS[o]) ROSTERS[o] = [];
+      const exists = ROSTERS[o].find(p => p.n.toLowerCase() === m.jugador.toLowerCase());
+      if (!exists) {
+        ROSTERS[o].push({ n: m.jugador, c: m.contrato && m.contrato !== '—' ? m.contrato : '—' });
+      }
+    });
+  });
+}
+
+
+
+function initTheme() {
+  const savedTheme = localStorage.getItem('theme');
+  const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+  if (savedTheme === 'dark' || (!savedTheme && prefersDark)) {
+    document.body.classList.add('dark-theme');
+  }
+}
+
+function toggleTheme() {
+  const body = document.body;
+  body.classList.toggle('dark-theme');
+  const isDark = body.classList.contains('dark-theme');
+  localStorage.setItem('theme', isDark ? 'dark' : 'light');
+}
+
+// === 1. NUEVAS VARIABLES DE FIREBASE ===
+let db;
+let isFirebaseInitialized = false;
+
+// === 2. INICIALIZAR FIREBASE Y ESCUCHAR CAMBIOS ===
+async function initFirebase() {
+  // Importación dinámica para no romper tus funciones actuales
+  const { initializeApp } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js");
+  const { getFirestore, doc, setDoc, onSnapshot } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+
+  // ⚠️ PEGA AQUÍ EL FIREBASECONFIG QUE TE DA FIREBASE AL REGISTRAR LA APP ⚠️
+  // For Firebase JS SDK v7.20.0 and later, measurementId is optional
+const firebaseConfig = {
+  apiKey: "AIzaSyDjox28BBwj96-9C8ibzdiGdFBYXvnKIx0",
+  authDomain: "mercado-euroliga.firebaseapp.com",
+  projectId: "mercado-euroliga",
+  storageBucket: "mercado-euroliga.firebasestorage.app",
+  messagingSenderId: "60852144640",
+  appId: "1:60852144640:web:d19b91098ad672db1066e5",
+  measurementId: "G-8KF3K6B6PQ"
+};
+
+  const app = initializeApp(firebaseConfig);
+  db = getFirestore(app);
+  isFirebaseInitialized = true;
+
+  // Escuchar la base de datos en tiempo real
+  onSnapshot(doc(db, "mercado", "datos_globales"), (snapshot) => {
+    if (snapshot.exists()) {
+      const data = snapshot.data();
+      if(data.rumors) rumors = data.rumors;
+      if(data.movements) movements = data.movements;
+      if(data.ROSTERS) ROSTERS = data.ROSTERS;
+      if(data.CUSTOM_TEAMS) CUSTOM_TEAMS = data.CUSTOM_TEAMS;
+      if(data.TEAM_COMPETITIONS) Object.assign(TEAM_COMPETITIONS, data.TEAM_COMPETITIONS);
+      if(data.CUSTOM_COMPETITIONS) CUSTOM_COMPETITIONS = data.CUSTOM_COMPETITIONS;
+      if(data.TEAM_LOGOS) TEAM_LOGOS = data.TEAM_LOGOS;
+
+      // Sincronizar también notas y carrera
+      if(data.PLAYER_NOTES) localStorage.setItem('em_player_notes', JSON.stringify(data.PLAYER_NOTES));
+      if(data.PLAYER_CAREER) localStorage.setItem('em_player_career', JSON.stringify(data.PLAYER_CAREER));
+
+      // Actualizar la interfaz automáticamente al recibir datos
+      reconcileLoanRosters();
+      reconcileMovements();
+      updateTeamLists();
+      updateStats();
+      renderRumores();
+      renderMov();
+      renderPlantillas();
+      if (currentTab === 'agentes') renderAgentes();
+      if (currentTab === 'stats') renderStatsDashboard();
+    }
+  });
+}
+
+// === 3. REESCRIBIR loadData (Carga inicial offline rápida) ===
 function loadData() {
   const storedRumors = localStorage.getItem('em_rumors');
   const storedMovements = localStorage.getItem('em_movements');
@@ -1289,26 +1383,9 @@ function loadData() {
   reconcileLoanRosters();
 }
 
-// Recorre todos los movimientos de tipo "Cesión" y garantiza que el jugador
-// siga existiendo en el roster del equipo de ORIGEN (atenuado + etiqueta
-// "CEDIDO A ..." en el render). Esto repara datos antiguos/importados donde
-// el jugador ya no estaba en el roster de origen al registrar la cesión.
-function reconcileLoanRosters() {
-  if (!Array.isArray(movements) || !ROSTERS) return;
-  movements.forEach(m => {
-    if (m.tipo !== 'Cesión' || !m.origen || m.origen === '—') return;
-    const origens = m.origen.split(',').map(x => x.trim()).filter(Boolean);
-    origens.forEach(o => {
-      if (!ROSTERS[o]) ROSTERS[o] = [];
-      const exists = ROSTERS[o].find(p => p.n.toLowerCase() === m.jugador.toLowerCase());
-      if (!exists) {
-        ROSTERS[o].push({ n: m.jugador, c: m.contrato && m.contrato !== '—' ? m.contrato : '—' });
-      }
-    });
-  });
-}
-
-function saveData() {
+// === 4. REESCRIBIR saveData (Sube los datos a la nube) ===
+async function saveData() {
+  // 1. Guardar en local como respaldo
   localStorage.setItem('em_rumors', JSON.stringify(rumors));
   localStorage.setItem('em_movements', JSON.stringify(movements));
   localStorage.setItem('em_rosters', JSON.stringify(ROSTERS));
@@ -1316,25 +1393,27 @@ function saveData() {
   localStorage.setItem('em_team_comps', JSON.stringify(TEAM_COMPETITIONS));
   localStorage.setItem('em_custom_comps', JSON.stringify(CUSTOM_COMPETITIONS));
   localStorage.setItem('em_team_logos', JSON.stringify(TEAM_LOGOS));
-}
 
-function initTheme() {
-  const savedTheme = localStorage.getItem('theme');
-  const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-  if (savedTheme === 'dark' || (!savedTheme && prefersDark)) {
-    document.body.classList.add('dark-theme');
+  // 2. Subir a Firebase si está inicializado
+  if (isFirebaseInitialized && db) {
+    const { doc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+    await setDoc(doc(db, "mercado", "datos_globales"), {
+      rumors: rumors,
+      movements: movements,
+      ROSTERS: ROSTERS,
+      CUSTOM_TEAMS: CUSTOM_TEAMS,
+      TEAM_COMPETITIONS: TEAM_COMPETITIONS,
+      CUSTOM_COMPETITIONS: CUSTOM_COMPETITIONS,
+      TEAM_LOGOS: TEAM_LOGOS,
+      PLAYER_NOTES: JSON.parse(localStorage.getItem('em_player_notes') || '{}'),
+      PLAYER_CAREER: JSON.parse(localStorage.getItem('em_player_career') || '{}')
+    });
   }
 }
 
-function toggleTheme() {
-  const body = document.body;
-  body.classList.toggle('dark-theme');
-  const isDark = body.classList.contains('dark-theme');
-  localStorage.setItem('theme', isDark ? 'dark' : 'light');
-}
-
-function init(){
-  loadData();
+// === 5. ACTUALIZAR init ===
+async function init(){
+  loadData(); // Carga rápida local primero
   reconcileMovements();
   initTheme();
   updateTeamLists();
@@ -1342,6 +1421,9 @@ function init(){
   renderRumores();
   renderMov();
   renderPlantillas();
+  
+  // Conectar a la base de datos (y refrescar cuando lleguen datos)
+  await initFirebase();
 }
 
 function updateTeamLists() {
@@ -3578,6 +3660,7 @@ function saveCareerStint() {
   document.getElementById('pp-career-form-wrap').style.display = 'none';
   document.getElementById('pp-career-form-wrap').innerHTML = '';
   renderCareer();
+  saveData();
 }
 
 function deleteCareerStint(idx) {
@@ -3594,6 +3677,7 @@ function deleteCareerStint(idx) {
     d2[key].splice(idx, 0, removed);
     saveCareerData(d2);
     renderCareer();
+    saveData();
   });
 }
 
@@ -3612,6 +3696,7 @@ function savePlayerNote() {
   savedEl.classList.add('show');
   clearTimeout(notesSaveTimer);
   notesSaveTimer = setTimeout(() => savedEl.classList.remove('show'), 1500);
+  saveData();
 }
 
 // ── EDITAR / ELIMINAR / AÑADIR MOVIMIENTO DESDE EL PANEL ──────

@@ -1742,7 +1742,7 @@ function renderPlantillas(){
     let teamBajas = movements.filter(m => {
       if (m.cancelado) return false;
       if (!m.origen.includes(t) || m.origen === '—') return false;
-      if (m.tipo !== 'Baja' && m.tipo !== 'Traspaso') return false;
+      if (m.tipo !== 'Baja' && m.tipo !== 'Traspaso' && m.tipo !== 'Alta') return false;
       if (m.compensada && !m.destinoReal) return false;
       return true;
     });

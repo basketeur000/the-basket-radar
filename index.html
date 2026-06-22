@@ -477,6 +477,28 @@ th.sortable:not(.asc):not(.desc) .sort-icon::after { content: '⇅'; }
   .comp-grid { grid-template-columns: 1fr; } /* Comparador apilado en móvil */
   .comp-vs { display: none; }
 }
+  /* ── MODO LECTURA (Ocultar edición a visitantes por defecto) ── */
+body:not(.admin-mode) .add-btn,
+body:not(.admin-mode) .card-action-btn,
+body:not(.admin-mode) .action-btn,
+body:not(.admin-mode) .pc-edit-btn,
+body:not(.admin-mode) .eq-action-btn,
+body:not(.admin-mode) .del-player-btn,
+body:not(.admin-mode) .del-comp-btn,
+body:not(.admin-mode) .pp-tl-action-btn,
+body:not(.admin-mode) .pp-add-mov-btn,
+body:not(.admin-mode) .btn-secondary,
+body:not(.admin-mode) .add-comp-row,
+body:not(.admin-mode) .pp-notes-textarea,
+body:not(.admin-mode) .pp-notes-saved,
+body:not(.admin-mode) button[onclick="deleteCurrentPlayer()"] {
+    display: none !important;
+}
+
+/* Ajuste visual para que las tarjetas de jugador se vean bien sin el botón */
+body:not(.admin-mode) .player-card.has-edit { 
+    padding-right: 14px; 
+}
 </style>
 </head>
 <body>
@@ -1422,6 +1444,11 @@ async function saveData() {
 
 // === 5. ACTUALIZAR init ===
 async function init(){
+  // Tu llave secreta: Si la URL tiene "?admin=jefazo", activamos la edición
+  const params = new URLSearchParams(window.location.search);
+  if(params.get('admin') === 'admin1') {
+      document.body.classList.add('admin-mode');
+  }
   loadData(); // Carga rápida local primero
   reconcileMovements();
   initTheme();

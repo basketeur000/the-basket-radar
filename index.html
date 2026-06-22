@@ -1334,6 +1334,7 @@ const firebaseConfig = {
       reconcileLoanRosters();
       reconcileMovements();
       updateTeamLists();
+      updatePlantillasCompSelect();
       updateStats();
       renderRumores();
       renderMov();
@@ -2273,6 +2274,7 @@ function addCustomCompetition(prefix) {
   buildCompCheckboxes(containerId, selected);
   // Si estamos en estadísticas, refrescar el selector de ligas también
   if (typeof populateStatsLigaSelect === 'function') populateStatsLigaSelect();
+  updatePlantillasCompSelect();
 }
 
 function removeCustomCompetition(key, containerId) {
@@ -2287,6 +2289,7 @@ function removeCustomCompetition(key, containerId) {
   buildCompCheckboxes(containerId, selected);
   if (typeof populateStatsLigaSelect === 'function') populateStatsLigaSelect();
   renderPlantillas();
+  updatePlantillasCompSelect();
 }
 
 function toggleCompLabel(cb) {
@@ -4306,6 +4309,20 @@ function importData(event) {
   event.target.value = ''; // reset para poder volver a importar el mismo archivo
 }
 
+  function updatePlantillasCompSelect() {
+  const sel = document.getElementById('fp-comp');
+  if (!sel) return;
+  const cur = sel.value; // Guardar la selección actual
+  const allComps = getAllCompetitions(); // Coge las de defecto + las tuyas personalizadas
+  
+  sel.innerHTML = '<option value="">Todas las competiciones</option>' + 
+                  allComps.map(c => `<option value="${c.key}">${c.label}</option>`).join('');
+                  
+  // Si la liga que tenías seleccionada sigue existiendo, la mantiene marcada
+  if (Array.from(sel.options).some(o => o.value === cur)) {
+    sel.value = cur;
+  }
+}
 init();
 </script>
 </body>

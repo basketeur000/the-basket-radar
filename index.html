@@ -477,7 +477,8 @@ th.sortable:not(.asc):not(.desc) .sort-icon::after { content: '⇅'; }
   .comp-vs { display: none; }
 
   /* Bottom Navigation (Barra de app inferior) */
-  .app { padding-bottom: 90px; }
+  /* Bottom Navigation (Barra de app inferior) */
+  .app { padding-bottom: 100px; }
   .nav { margin-bottom: 1rem; }
   .tabs { 
     position: fixed; 
@@ -485,24 +486,46 @@ th.sortable:not(.asc):not(.desc) .sort-icon::after { content: '⇅'; }
     left: 0; 
     right: 0; 
     z-index: 999; 
-    border-radius: 16px 16px 0 0; 
+    border-radius: 20px 20px 0 0; 
     border: none;
-    border-top: 1px solid var(--border);
-    padding: 8px 8px 24px 8px; 
-    background: var(--bg-card); 
-    box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.08); 
+    border-top: 1px solid rgba(255, 255, 255, 0.3);
+    /* El truco 'env(safe-area-inset-bottom)' evita que la barra de iOS pise tus botones */
+    padding: 10px 10px calc(10px + env(safe-area-inset-bottom)) 10px; 
+    
+    /* EFECTO LIQUID GLASS LIGERO (Bajo consumo de RAM) */
+    background: rgba(255, 255, 255, 0.82); 
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.05); 
     gap: 2px;
   }
-  body.dark-theme .tabs { box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.6); }
+  
+  body.dark-theme .tabs { 
+    background: rgba(13, 17, 23, 0.82);
+    border-top: 1px solid rgba(255, 255, 255, 0.05);
+    box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.5); 
+  }
+
   .tab { 
     flex-direction: column; 
     gap: 4px; 
     font-size: 10px; 
-    padding: 6px 0;
+    padding: 8px 0;
     border-radius: 12px;
+    /* Quitamos el fondo al botón para que el cristal respire */
+    background: transparent !important;
+    color: var(--text-sub);
   }
+  
+  /* Botón activo estilo app nativa (solo se ilumina) */
+  .tab.on { color: var(--c-blue) !important; }
+  .tab.on svg { filter: drop-shadow(0 2px 4px rgba(29, 78, 216, 0.4)); }
+  
+  body.dark-theme .tab.on { color: #60a5fa !important; }
+  body.dark-theme .tab.on svg { filter: drop-shadow(0 2px 4px rgba(96, 165, 250, 0.4)); }
+
   .tab svg { width: 22px; height: 22px; margin-bottom: 2px; }
-  .tab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+  .tab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; font-weight: 600; }
 
   /* ── OPTIMIZACIONES NATIVAS MÓVIL ── */
   

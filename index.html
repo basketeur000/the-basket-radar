@@ -507,25 +507,40 @@ th.sortable:not(.asc):not(.desc) .sort-icon::after { content: '⇅'; }
   }
 
   .tab { 
+    flex: 1; /* Obliga a todos los botones a tener el mismo ancho exacto */
+    display: flex;
     flex-direction: column; 
+    align-items: center; /* Centra horizontalmente */
+    justify-content: center; /* Centra verticalmente */
     gap: 4px; 
-    font-size: 10px; 
-    padding: 8px 0;
+    font-size: 12px; /* Restauramos un tamaño de fuente perfectamente legible */
+    font-weight: 600;
+    padding: 8px 2px;
     border-radius: 12px;
-    /* Quitamos el fondo al botón para que el cristal respire */
     background: transparent !important;
     color: var(--text-sub);
   }
   
-  /* Botón activo estilo app nativa (solo se ilumina) */
+  /* Botón activo estilo app nativa */
   .tab.on { color: var(--c-blue) !important; }
   .tab.on svg { filter: drop-shadow(0 2px 4px rgba(29, 78, 216, 0.4)); }
   
   body.dark-theme .tab.on { color: #60a5fa !important; }
   body.dark-theme .tab.on svg { filter: drop-shadow(0 2px 4px rgba(96, 165, 250, 0.4)); }
 
-  .tab svg { width: 22px; height: 22px; margin-bottom: 2px; }
-  .tab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; font-weight: 600; }
+  .tab svg { 
+    width: 24px; /* Iconos un pelín más grandes */
+    height: 24px; 
+    margin-bottom: 0; 
+  }
+  
+  .tab span { 
+    overflow: hidden; 
+    text-overflow: ellipsis; 
+    white-space: nowrap; 
+    max-width: 100%; 
+    line-height: 1.1; 
+  }
 
   /* ── OPTIMIZACIONES NATIVAS MÓVIL ── */
   

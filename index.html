@@ -460,7 +460,6 @@ th.sortable:not(.asc):not(.desc) .sort-icon::after { content: '⇅'; }
 /* ── 3. ADAPTACIÓN A MÓVILES (TABLAS A TARJETAS) ── */
 @media (max-width: 768px) {
   .nav { flex-direction: column; align-items: flex-start; }
-  .tabs { width: 100%; overflow-x: auto; white-space: nowrap; border-radius: 8px; }
   
   /* Conversión de Tablas a Tarjetas */
   .tbl-wrap { border: none; background: transparent; box-shadow: none; overflow: visible; }
@@ -476,6 +475,63 @@ th.sortable:not(.asc):not(.desc) .sort-icon::after { content: '⇅'; }
   .td-actions { width: 100%; justify-content: flex-end; }
   .comp-grid { grid-template-columns: 1fr; } /* Comparador apilado en móvil */
   .comp-vs { display: none; }
+
+  /* Bottom Navigation (Barra de app inferior) */
+  .app { padding-bottom: 90px; }
+  .nav { margin-bottom: 1rem; }
+  .tabs { 
+    position: fixed; 
+    bottom: 0; 
+    left: 0; 
+    right: 0; 
+    z-index: 999; 
+    border-radius: 16px 16px 0 0; 
+    border: none;
+    border-top: 1px solid var(--border);
+    padding: 8px 8px 24px 8px; 
+    background: var(--bg-card); 
+    box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.08); 
+    gap: 2px;
+  }
+  body.dark-theme .tabs { box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.6); }
+  .tab { 
+    flex-direction: column; 
+    gap: 4px; 
+    font-size: 10px; 
+    padding: 6px 0;
+    border-radius: 12px;
+  }
+  .tab svg { width: 22px; height: 22px; margin-bottom: 2px; }
+  .tab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+
+  /* ── OPTIMIZACIONES NATIVAS MÓVIL ── */
+  
+  /* KPIs horizontales deslizables */
+  .stats-row { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 8px; flex-wrap: nowrap; margin-bottom: 1.25rem; }
+  .stats-row::-webkit-scrollbar { display: none; }
+  .sc { min-width: 140px; scroll-snap-align: start; flex-shrink: 0; padding: 1rem; }
+
+  /* Filtros horizontales deslizables */
+  .filters { flex-wrap: nowrap; overflow-x: auto; padding: 8px 4px; gap: 8px; }
+  .filters::-webkit-scrollbar { display: none; }
+  .filters input, .filters select { flex-shrink: 0; min-width: 140px; width: auto; }
+  .filters input { flex: 1; min-width: 180px; }
+
+  /* Modales 100% optimizados al dedo */
+  .modal { padding: 1.25rem; margin: 10px; max-height: 85vh; width: calc(100% - 20px); }
+  .form-row { grid-template-columns: 1fr; gap: 12px; margin-bottom: 0.75rem; }
+  .modal-actions { flex-direction: column-reverse; gap: 8px; margin-top: 1.5rem; }
+  .btn-cancel, .btn-save { width: 100%; height: 44px; }
+
+  /* Ajustes en Rumores para no depender del hover */
+  .rumor-card { padding: 1rem; }
+  .rh { flex-direction: column; gap: 6px; padding-right: 0; }
+  .card-actions { position: relative; top: 0; right: 0; opacity: 1; justify-content: flex-end; margin-bottom: 8px; }
+  
+  /* Panel lateral de jugador a pantalla completa */
+  .player-panel { width: 100%; border-left: none; }
+  .pp-header { padding: 1rem; }
+  .pp-body { padding: 1rem; }
 }
   /* ── MODO LECTURA (Ocultar edición a visitantes por defecto) ── */
 body:not(.admin-mode) .add-btn,

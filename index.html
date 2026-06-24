@@ -64,10 +64,15 @@ body { font-family: 'Inter', system-ui, sans-serif; background: var(--bg-app); c
 body.dark-theme .icon-moon { display: none; }
 body.dark-theme .icon-sun { display: block !important; }
 
-.tabs { display: flex; background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px; padding: 4px; box-shadow: var(--shadow-sm); }
-.tab { padding: 8px 16px; border-radius: 6px; font-size: 14px; cursor: pointer; border: none; background: transparent; color: var(--text-sub); font-weight: 500; transition: all 0.2s ease; }
+.tabs { display: flex; background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px; padding: 4px; box-shadow: var(--shadow-sm); gap: 4px; }
+.tab { flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 12px; border-radius: 6px; font-size: 14px; cursor: pointer; border: none; background: transparent; color: var(--text-sub); font-weight: 600; transition: all 0.2s ease; }
+.tab svg { width: 18px; height: 18px; flex-shrink: 0; margin-bottom: 0; }
+.tab span { display: inline; width: auto; overflow: visible; white-space: normal; }
 .tab:hover { color: var(--text-main); }
 .tab.on { background: var(--c-blue-bg); color: var(--c-blue); }
+.tab.on svg { filter: drop-shadow(0 2px 4px rgba(29, 78, 216, 0.4)); }
+body.dark-theme .tab.on { color: #60a5fa; }
+body.dark-theme .tab.on svg { filter: drop-shadow(0 2px 4px rgba(96, 165, 250, 0.4)); }
 
 /* Estadísticas */
 .stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1rem; margin-bottom: 2rem; }
@@ -477,8 +482,8 @@ th.sortable:not(.asc):not(.desc) .sort-icon::after { content: '⇅'; }
   .comp-vs { display: none; }
 
   /* Bottom Navigation (Barra de app inferior) */
-  /* Bottom Navigation (Barra de app inferior) */
-  .app { padding-bottom: 100px; }
+  /* ── Barra Inferior Estilo App (SÓLO MÓVIL) ── */
+  .app { padding-bottom: 90px; }
   .nav { margin-bottom: 1rem; }
   .tabs { 
     position: fixed; 
@@ -486,14 +491,14 @@ th.sortable:not(.asc):not(.desc) .sort-icon::after { content: '⇅'; }
     left: 0; 
     right: 0; 
     z-index: 999; 
+    display: flex;
+    flex-direction: row;
+    justify-content: space-around;
     border-radius: 20px 20px 0 0; 
     border: none;
     border-top: 1px solid rgba(255, 255, 255, 0.3);
-    /* El truco 'env(safe-area-inset-bottom)' evita que la barra de iOS pise tus botones */
-    padding: 10px 10px calc(10px + env(safe-area-inset-bottom)) 10px; 
-    
-    /* EFECTO LIQUID GLASS LIGERO (Bajo consumo de RAM) */
-    background: rgba(255, 255, 255, 0.82); 
+    padding: 10px 5px calc(10px + env(safe-area-inset-bottom)) 5px; 
+    background: rgba(255, 255, 255, 0.85); 
     -webkit-backdrop-filter: blur(10px);
     backdrop-filter: blur(10px);
     box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.05); 
@@ -501,45 +506,42 @@ th.sortable:not(.asc):not(.desc) .sort-icon::after { content: '⇅'; }
   }
   
   body.dark-theme .tabs { 
-    background: rgba(13, 17, 23, 0.82);
+    background: rgba(13, 17, 23, 0.85);
     border-top: 1px solid rgba(255, 255, 255, 0.05);
     box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.5); 
   }
 
   .tab { 
-    flex: 1; /* Obliga a todos los botones a tener el mismo ancho exacto */
+    flex: 1;
+    min-width: 0; /* ESTA ES LA CLAVE: Evita que el contenedor explote */
     display: flex;
     flex-direction: column; 
-    align-items: center; /* Centra horizontalmente */
-    justify-content: center; /* Centra verticalmente */
-    gap: 4px; 
-    font-size: 12px; /* Restauramos un tamaño de fuente perfectamente legible */
+    align-items: center; 
+    justify-content: center; 
+    gap: 3px; 
+    font-size: 10px; /* Tamaño app nativa */
     font-weight: 600;
-    padding: 8px 2px;
+    padding: 6px 2px;
     border-radius: 12px;
     background: transparent !important;
     color: var(--text-sub);
   }
-  
-  /* Botón activo estilo app nativa */
-  .tab.on { color: var(--c-blue) !important; }
-  .tab.on svg { filter: drop-shadow(0 2px 4px rgba(29, 78, 216, 0.4)); }
-  
-  body.dark-theme .tab.on { color: #60a5fa !important; }
-  body.dark-theme .tab.on svg { filter: drop-shadow(0 2px 4px rgba(96, 165, 250, 0.4)); }
 
   .tab svg { 
-    width: 24px; /* Iconos un pelín más grandes */
-    height: 24px; 
-    margin-bottom: 0; 
+    width: 22px; 
+    height: 22px; 
+    margin-bottom: 2px;
+    flex-shrink: 0;
   }
   
   .tab span { 
+    display: block;
+    width: 100%;
+    text-align: center;
     overflow: hidden; 
     text-overflow: ellipsis; 
     white-space: nowrap; 
-    max-width: 100%; 
-    line-height: 1.1; 
+    line-height: 1.2; 
   }
 
   /* ── OPTIMIZACIONES NATIVAS MÓVIL ── */

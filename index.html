@@ -64,10 +64,40 @@ body { font-family: 'Inter', system-ui, sans-serif; background: var(--bg-app); c
 body.dark-theme .icon-moon { display: none; }
 body.dark-theme .icon-sun { display: block !important; }
 
-.tabs { display: flex; background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px; padding: 4px; box-shadow: var(--shadow-sm); gap: 4px; }
-.tab { flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 12px; border-radius: 6px; font-size: 14px; cursor: pointer; border: none; background: transparent; color: var(--text-sub); font-weight: 600; transition: all 0.2s ease; }
-.tab svg { width: 18px; height: 18px; flex-shrink: 0; margin-bottom: 0; }
-.tab span { display: inline; width: auto; overflow: visible; white-space: normal; }
+/* Estilos para el Navegador de PC (Horizontal) */
+.tabs { 
+  display: flex; 
+  background: var(--bg-card); 
+  border: 1px solid var(--border); 
+  border-radius: 10px; 
+  padding: 4px; 
+  box-shadow: var(--shadow-sm); 
+  gap: 4px; 
+}
+.tab { 
+  display: flex; 
+  align-items: center; 
+  justify-content: center; 
+  gap: 8px; 
+  padding: 8px 16px; 
+  border-radius: 6px; 
+  font-size: 14px; 
+  cursor: pointer; 
+  border: none; 
+  background: transparent; 
+  color: var(--text-sub); 
+  font-weight: 600; 
+  transition: all 0.2s ease; 
+}
+.tab svg { 
+  width: 18px; 
+  height: 18px; 
+  flex-shrink: 0; 
+}
+.tab span { 
+  display: inline; 
+  white-space: nowrap; 
+}
 .tab:hover { color: var(--text-main); }
 .tab.on { background: var(--c-blue-bg); color: var(--c-blue); }
 .tab.on svg { filter: drop-shadow(0 2px 4px rgba(29, 78, 216, 0.4)); }

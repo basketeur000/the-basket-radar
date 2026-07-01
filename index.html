@@ -456,14 +456,14 @@ th.sortable:not(.asc):not(.desc) .sort-icon::after { content: '⇅'; }
 
 /* ── HEATMAP ── */
 .heatmap-wrap { overflow-x: auto; }
-.heatmap-table { border-collapse: separate; border-spacing: 3px; font-size: 11px; }
-.heatmap-table th { font-size: 10px; font-weight: 700; color: var(--text-sub); text-align: center; padding: 2px 4px; white-space: nowrap; }
-.heatmap-table td { width: 36px; height: 28px; border-radius: 6px; text-align: center; font-weight: 700; font-size: 11px; cursor: default; transition: transform 0.15s; }
-.heatmap-table td:hover { transform: scale(1.15); z-index: 2; position: relative; }
+.heatmap-table { border-collapse: separate; border-spacing: 3px; font-size: 11px; table-layout: fixed; }
+.heatmap-table th { font-size: 10px; font-weight: 700; color: var(--text-sub); text-align: center; padding: 2px 3px; white-space: normal; word-break: keep-all; line-height: 1.15; width: 62px; }
+.heatmap-table td { width: 62px; height: 40px; border-radius: 6px; text-align: center; font-weight: 700; font-size: 12px; cursor: default; transition: transform 0.15s; }
+.heatmap-table td:hover { transform: scale(1.1); z-index: 2; position: relative; }
 .hm-team { text-align: left !important; font-weight: 600; color: var(--text-main); padding-right: 8px; white-space: nowrap; width: 1%; }
 .hm-clickable { transition: transform 0.15s, box-shadow 0.15s !important; }
-.hm-clickable:hover { transform: scale(1.15) !important; box-shadow: 0 2px 8px rgba(0,0,0,0.2); }
-.hm-selected { outline: 2px solid var(--text-main) !important; outline-offset: -2px; transform: scale(1.1) !important; z-index: 3 !important; position: relative !important; }
+.hm-clickable:hover { transform: scale(1.1) !important; box-shadow: 0 2px 8px rgba(0,0,0,0.2); }
+.hm-selected { outline: 2px solid var(--text-main) !important; outline-offset: -2px; transform: scale(1.06) !important; z-index: 3 !important; position: relative !important; }
 
 @media (max-width: 768px) {
   .dash-widgets-grid { grid-template-columns: 1fr; }
@@ -1062,6 +1062,51 @@ body:not(.admin-mode) .player-card.has-edit {
 </div>
 </div>
 
+<div class="modal-bg" id="modal-team-movs-detail" onclick="if(event.target===this)closeModal('modal-team-movs-detail')">
+<div class="modal" style="max-width:520px;">
+  <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:1.25rem;">
+    <h3 id="tmd-team" style="margin:0; font-size:22px; display:flex; align-items:center; gap:8px;"></h3>
+    <span id="tmd-count" class="badge" style="background:var(--c-blue-bg); color:var(--c-blue);"></span>
+  </div>
+
+  <div id="tmd-rows" style="max-height:50vh; overflow-y:auto; border:1px solid var(--border); border-radius:8px;"></div>
+
+  <div class="modal-actions">
+    <button class="btn-cancel" onclick="closeModal('modal-team-movs-detail')">Cerrar</button>
+  </div>
+</div>
+</div>
+
+<div class="modal-bg" id="modal-team-rumors-detail" onclick="if(event.target===this)closeModal('modal-team-rumors-detail')">
+<div class="modal" style="max-width:520px;">
+  <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:1.25rem;">
+    <h3 id="trd-team" style="margin:0; font-size:22px; display:flex; align-items:center; gap:8px;"></h3>
+    <span id="trd-count" class="badge" style="background:var(--c-amber-bg); color:var(--c-amber);"></span>
+  </div>
+
+  <div id="trd-rows" style="max-height:50vh; overflow-y:auto; border:1px solid var(--border); border-radius:8px;"></div>
+
+  <div class="modal-actions">
+    <button class="btn-cancel" onclick="closeModal('modal-team-rumors-detail')">Cerrar</button>
+  </div>
+</div>
+</div>
+
+<div class="modal-bg" id="modal-team-expirantes-detail" onclick="if(event.target===this)closeModal('modal-team-expirantes-detail')">
+<div class="modal" style="max-width:520px;">
+  <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:1.25rem;">
+    <h3 id="ted-team" style="margin:0; font-size:22px; display:flex; align-items:center; gap:8px;"></h3>
+    <span id="ted-count" class="badge" style="background:var(--c-amber-bg); color:var(--c-amber);"></span>
+  </div>
+
+  <div id="ted-rows" style="max-height:50vh; overflow-y:auto; border:1px solid var(--border); border-radius:8px;"></div>
+
+  <div class="modal-actions">
+    <button class="btn-cancel" onclick="closeModal('modal-team-expirantes-detail')">Cerrar</button>
+  </div>
+</div>
+</div>
+
 <div class="modal-bg" id="modal-m" onclick="if(event.target===this)closeModal('modal-m')">
 <div class="modal">
   <h3 id="modal-m-title">Añadir Movimiento Oficial</h3>
@@ -1509,6 +1554,9 @@ function toggleTheme() {
   body.classList.toggle('dark-theme');
   const isDark = body.classList.contains('dark-theme');
   localStorage.setItem('theme', isDark ? 'dark' : 'light');
+  // Vuelve a pintar el gráfico activo (p.ej. el mapa de calor usa una paleta
+  // distinta en modo oscuro) para que el cambio se refleje al instante.
+  if (typeof renderChart === 'function') renderChart();
 }
 
 // === 1. NUEVAS VARIABLES DE FIREBASE ===
@@ -3445,25 +3493,41 @@ function renderChartHeatmap(el) {
   const allVals = teams.flatMap(t => tipos.map(tp => teamCounts[t][tp] || 0));
   const maxVal = Math.max(...allVals, 1);
 
-  const TIPO_COLS = {
+  const TIPO_COLS_LIGHT = {
     Alta:       ['#bbf7d0','#86efac','#4ade80','#16a34a'],
     Baja:       ['#fee2e2','#fca5a5','#f87171','#dc2626'],
     Renovación: ['#dbeafe','#93c5fd','#60a5fa','#2563eb'],
     Traspaso:   ['#ede9fe','#c4b5fd','#a78bfa','#7c3aed'],
     Cesión:     ['#fef3c7','#fcd34d','#fbbf24','#d97706'],
   };
-  
+  // Paleta específica para modo oscuro: en vez de pasteles casi blancos (que se ven
+  // "lavados"/transparentes sobre fondo oscuro), usamos el mismo color base con
+  // opacidad creciente, así hasta los valores bajos quedan visibles y con contraste.
+  const TIPO_COLS_DARK = {
+    Alta:       ['rgba(74,222,128,0.22)','rgba(74,222,128,0.40)','rgba(74,222,128,0.62)','#16a34a'],
+    Baja:       ['rgba(248,113,113,0.22)','rgba(248,113,113,0.40)','rgba(248,113,113,0.62)','#dc2626'],
+    Renovación: ['rgba(96,165,250,0.22)','rgba(96,165,250,0.40)','rgba(96,165,250,0.62)','#2563eb'],
+    Traspaso:   ['rgba(167,139,250,0.22)','rgba(167,139,250,0.40)','rgba(167,139,250,0.62)','#7c3aed'],
+    Cesión:     ['rgba(251,191,36,0.22)','rgba(251,191,36,0.40)','rgba(251,191,36,0.62)','#d97706'],
+  };
+  const isDark = document.body.classList.contains('dark-theme');
+  const TIPO_COLS = isDark ? TIPO_COLS_DARK : TIPO_COLS_LIGHT;
+
   const getColor = (tipo, val) => {
-    const cols = TIPO_COLS[tipo] || ['#f1f5f9','#94a3b8','#64748b','#1e293b'];
+    const cols = TIPO_COLS[tipo] || (isDark ? ['rgba(148,163,184,0.22)','rgba(148,163,184,0.40)','rgba(148,163,184,0.62)','#475569'] : ['#f1f5f9','#94a3b8','#64748b','#1e293b']);
     if (!val) return 'var(--bg-app)';
     return cols[Math.min(3, Math.floor((val / maxVal) * 4))];
   };
   
   const textColor = (tipo, val) => {
     if (!val) return 'var(--text-sub)';
+    const level = Math.min(3, Math.floor((val / maxVal) * 4));
+    // En modo oscuro los fondos son overlays translúcidos sobre --bg-card oscuro,
+    // así que el texto claro es el que mejor contrasta en todos los niveles.
+    if (isDark) return level >= 1 ? '#ffffff' : '#e2e8f0';
     // Forzamos un color oscuro (#0f172a) para los fondos pastel (índices 0 y 1),
     // y texto blanco (#fff) para los fondos oscuros (índices 2 y 3).
-    return Math.min(3, Math.floor((val / maxVal) * 4)) >= 2 ? '#ffffff' : '#0f172a';
+    return level >= 2 ? '#ffffff' : '#0f172a';
   };
 
   const thead = `<tr><th class="hm-team">Equipo</th>${tipos.map(t => `<th>${t}</th>`).join('')}<th>Total</th></tr>`;
@@ -3471,7 +3535,7 @@ function renderChartHeatmap(el) {
     const safeTeam = team.replace(/\\/g,'\\\\').replace(/'/g,"\\'");
     const total = tipos.reduce((s, tp) => s + (teamCounts[team][tp] || 0), 0);
     return `<tr>
-      <td class="hm-team" style="font-size:12px;">${teamLogoHtml(team,'sm')} ${team}</td>
+      <td class="hm-team" style="font-size:12px;">${teamLogoHtml(team)} ${team}</td>
       ${tipos.map(tp => {
         const v = teamCounts[team][tp] || 0;
         const safeTipo = tp.replace(/'/g,"\\'");
@@ -3630,20 +3694,26 @@ function buildVerticalBarChart(data, opts) {
 function renderChartActividad(el) {
   const filteredTeams = getChartFilteredTeams();
   const counts = {};
+  const details = {};
   activeMovements().forEach(m => {
     [m.origen, m.destino].forEach(t => {
       if (!t || t === '—') return;
       if (filteredTeams && !filteredTeams.has(t)) return;
       counts[t] = (counts[t] || 0) + 1;
+      if (!details[t]) details[t] = [];
+      details[t].push(m);
     });
   });
+  window._actividadTeamDetails = details;
   const data = Object.entries(counts).map(([label, val]) => ({ label, val }))
     .sort((a, b) => b.val - a.val).slice(0, 20);
   if (!data.length) { el.innerHTML = '<div class="empty">Sin datos de movimientos para esta liga</div>'; return; }
   const chartHtml = buildVerticalBarChart(data, {
     fillColor: () => `linear-gradient(0deg, hsl(220,80%,52%) 0%, hsl(210,90%,68%) 100%)`,
     valColor: 'var(--c-blue)',
-    valBg: 'var(--c-blue-bg)'
+    valBg: 'var(--c-blue-bg)',
+    onClick: d => `openTeamMovsDetail('${d.label.replace(/'/g,"\\'")}')`,
+    title: d => `Ver movimientos de ${d.label}`
   });
   el.innerHTML = `<div class="chart-card"><h4>Equipos con más actividad en el mercado${getChartLigaLabel()}</h4>${chartHtml}</div>`;
 }
@@ -3674,21 +3744,27 @@ function renderChartTipos(el) {
 function renderChartRumores(el) {
   const filteredTeams = getChartFilteredTeams();
   const counts = {};
+  const details = {};
   rumors.forEach(r => {
     [r.origen, r.destino].forEach(t => {
       t.split(',').map(x => x.trim()).forEach(team => {
         if (!team || team === '—') return;
         if (filteredTeams && !filteredTeams.has(team)) return;
         counts[team] = (counts[team] || 0) + 1;
+        if (!details[team]) details[team] = [];
+        details[team].push(r);
       });
     });
   });
+  window._rumoresTeamDetails = details;
   const data = Object.entries(counts).map(([label, val]) => ({ label, val })).sort((a, b) => b.val - a.val).slice(0, 20);
   if (!data.length) { el.innerHTML = '<div class="empty">Sin rumores para esta liga</div>'; return; }
   const chartHtml = buildVerticalBarChart(data, {
     fillColor: () => `linear-gradient(0deg, hsl(38,80%,48%) 0%, hsl(38,90%,62%) 100%)`,
     valColor: 'var(--c-amber)',
-    valBg: 'var(--c-amber-bg)'
+    valBg: 'var(--c-amber-bg)',
+    onClick: d => `openTeamRumorsDetail('${d.label.replace(/'/g,"\\'")}')`,
+    title: d => `Ver rumores de ${d.label}`
   });
   el.innerHTML = `<div class="chart-card"><h4>Equipos con más rumores vinculados${getChartLigaLabel()}</h4>${chartHtml}</div>`;
 }
@@ -3696,19 +3772,50 @@ function renderChartRumores(el) {
 function renderChartExpirantes(el) {
   const filteredTeams = getChartFilteredTeams();
   const counts = {};
+  const details = {};
   Object.entries(ROSTERS).forEach(([team, players]) => {
     if (filteredTeams && !filteredTeams.has(team)) return;
-    const exp = players.filter(p => p.c && p.c.includes('2026') && !p.c.startsWith('DT')).length;
-    if (exp > 0) counts[team] = exp;
+    const exp = players.filter(p => p.c && p.c.includes('2026') && !p.c.startsWith('DT'));
+    if (exp.length > 0) {
+      counts[team] = exp.length;
+      details[team] = exp;
+    }
   });
+  window._expirantesTeamDetails = details;
   const data = Object.entries(counts).map(([label, val]) => ({ label, val })).sort((a, b) => b.val - a.val);
   if (!data.length) { el.innerHTML = '<div class="empty">Sin datos para esta liga</div>'; return; }
   const chartHtml = buildVerticalBarChart(data, {
     fillColor: () => `linear-gradient(0deg, hsl(30,85%,45%) 0%, hsl(32,90%,60%) 100%)`,
     valColor: 'var(--c-amber)',
-    valBg: 'var(--c-amber-bg)'
+    valBg: 'var(--c-amber-bg)',
+    onClick: d => `openTeamExpirantesDetail('${d.label.replace(/'/g,"\\'")}')`,
+    title: d => `Ver jugadores con contrato expirante de ${d.label}`
   });
   el.innerHTML = `<div class="chart-card"><h4>Contratos que expiran en 2026${getChartLigaLabel()}</h4>${chartHtml}</div>`;
+}
+
+// ── DETALLE DE CONTRATOS EXPIRANTES POR EQUIPO (click en gráfico Contratos expirantes) ──
+function openTeamExpirantesDetail(team) {
+  const list = (window._expirantesTeamDetails && window._expirantesTeamDetails[team]) || [];
+
+  document.getElementById('ted-team').innerHTML = `${teamLogoHtml(team, 'sm')} ${team}`;
+  document.getElementById('ted-count').textContent = list.length + (list.length === 1 ? ' jugador' : ' jugadores');
+
+  if (!list.length) {
+    document.getElementById('ted-rows').innerHTML = `<div class="empty" style="padding:1.5rem;">Sin contratos expirantes registrados.</div>`;
+  } else {
+    document.getElementById('ted-rows').innerHTML = list.map((p, i) => `
+      <div style="display:flex; align-items:center; gap:10px; padding:10px 14px; ${i>0?'border-top:1px solid var(--border);':''}">
+        <div style="width:26px; height:26px; border-radius:7px; display:flex; align-items:center; justify-content:center; flex-shrink:0; background:var(--c-amber-bg); color:var(--c-amber);">⏳</div>
+        <div style="flex:1; cursor:pointer;" onclick="closeModal('modal-team-expirantes-detail'); openPlayerPanel('${p.n.replace(/'/g,"\\'")}')">
+          <div style="font-weight:700; font-size:15px; color:var(--text-main);">${p.n}</div>
+          <div style="font-size:11px; color:var(--text-sub);">${p.c || '—'}</div>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  openModal('modal-team-expirantes-detail');
 }
 
 // ── PANEL LATERAL JUGADOR ─────────────────────────────────────
@@ -4313,33 +4420,12 @@ function resolvePlayerDisplayName(lowerKey, stint) {
   return lowerKey.replace(/(^|\s|-)\S/g, c => c.toUpperCase());
 }
 
-function renderChartSalarios(el) {
-  if (!el) return;
-  const filteredTeams = getChartFilteredTeams();
-  // Parsear salario (acepta "1.5M", "800k", etc.)
-  const parseSalary = s => {
-    if (!s) return 0;
-    s = s.toString().replace(/,/g,'').replace(/\s/g,'').toUpperCase();
-    if (s.endsWith('M')) return parseFloat(s) * 1_000_000;
-    if (s.endsWith('K')) return parseFloat(s) * 1_000;
-    return parseFloat(s) || 0;
-  };
-  const formatSalary = n => {
-    if (n >= 1_000_000) return (n/1_000_000).toFixed(1) + 'M';
-    if (n >= 1_000) return Math.round(n/1_000) + 'K';
-    return n.toString();
-  };
-
-  const selectedYears = (window.currentSalaryYears && window.currentSalaryYears.length) ? window.currentSalaryYears : ['movimientos'];
+// Recopila entradas individuales de salario (jugador+equipo+valor) para uno o varios años,
+// combinando la Trayectoria de carrera y los Movimientos Oficiales. Reutilizada por el
+// gráfico de Inversión salarial (agregado por equipo) y por el de Top Jugadores (individual).
+function collectSalaryEntries(selectedYears, filteredTeams) {
   const isMovimientosMode = selectedYears.includes('movimientos');
-
-  const teamSalary = {};
-  // teamDetails[equipo] = [{ jugador, salario, val, temporada }]
-  const teamDetails = {};
-  const addDetail = (team, jugador, val, salDisplay, temporadaLabel) => {
-    if (!teamDetails[team]) teamDetails[team] = [];
-    teamDetails[team].push({ jugador, val, salDisplay, temporadaLabel });
-  };
+  const entries = []; // { team, jugador, val, display, temporadaLabel }
 
   if (!isMovimientosMode) {
     const targetYears = selectedYears.map(y => parseInt(y)).filter(y => !isNaN(y));
@@ -4376,9 +4462,9 @@ function renderChartSalarios(el) {
             }
 
             if (salToUse) {
-              const val = parseSalary(salToUse);
-              teamSalary[t] = (teamSalary[t] || 0) + val;
-              addDetail(t, resolvePlayerDisplayName(playerName, stint), val, formatSalary(val), `${targetYear-1}-${targetYear}`);
+              const val = _parseSalary(salToUse);
+              const jugador = resolvePlayerDisplayName(playerName, stint);
+              entries.push({ team: t, jugador, val, display: _formatSalary(val), temporadaLabel: `${targetYear-1}-${targetYear}` });
               processedPlayers.add(playerName.toLowerCase());
             }
           }
@@ -4408,9 +4494,8 @@ function renderChartSalarios(el) {
         if (targetYear >= startYear && targetYear <= endYear) {
           team.split(',').map(t=>t.trim()).forEach(t => {
             if (filteredTeams && !filteredTeams.has(t)) return;
-            const val = parseSalary(m.salario);
-            teamSalary[t] = (teamSalary[t] || 0) + val;
-            addDetail(t, m.jugador, val, formatSalary(val), `${targetYear-1}-${targetYear}`);
+            const val = _parseSalary(m.salario);
+            entries.push({ team: t, jugador: m.jugador, val, display: _formatSalary(val), temporadaLabel: `${targetYear-1}-${targetYear}` });
           });
           processedPlayers.add(m.jugador.toLowerCase());
         }
@@ -4418,19 +4503,51 @@ function renderChartSalarios(el) {
     });
 
   } else {
-    // "Últimos Movimientos": sumamos el total bruto (comportamiento por defecto)
+    // "Últimos Movimientos": comportamiento por defecto
     activeMovements().forEach(m => {
       if (!m.salario) return;
       const team = m.destino && m.destino !== '—' ? m.destino : m.origen;
       if (!team || team === '—') return;
       team.split(',').map(t=>t.trim()).forEach(t => {
         if (filteredTeams && !filteredTeams.has(t)) return;
-        const val = parseSalary(m.salario);
-        teamSalary[t] = (teamSalary[t] || 0) + val;
-        addDetail(t, m.jugador, val, formatSalary(val), 'Últ. mov.');
+        const val = _parseSalary(m.salario);
+        entries.push({ team: t, jugador: m.jugador, val, display: _formatSalary(val), temporadaLabel: 'Últ. mov.' });
       });
     });
   }
+
+  return entries;
+}
+
+function renderChartSalarios(el) {
+  if (!el) return;
+  const filteredTeams = getChartFilteredTeams();
+  // Parsear salario (acepta "1.5M", "800k", etc.)
+  const parseSalary = s => {
+    if (!s) return 0;
+    s = s.toString().replace(/,/g,'').replace(/\s/g,'').toUpperCase();
+    if (s.endsWith('M')) return parseFloat(s) * 1_000_000;
+    if (s.endsWith('K')) return parseFloat(s) * 1_000;
+    return parseFloat(s) || 0;
+  };
+  const formatSalary = n => {
+    if (n >= 1_000_000) return (n/1_000_000).toFixed(1) + 'M';
+    if (n >= 1_000) return Math.round(n/1_000) + 'K';
+    return n.toString();
+  };
+
+  const selectedYears = (window.currentSalaryYears && window.currentSalaryYears.length) ? window.currentSalaryYears : ['movimientos'];
+  const isMovimientosMode = selectedYears.includes('movimientos');
+
+  const entries = collectSalaryEntries(selectedYears, filteredTeams);
+  const teamSalary = {};
+  // teamDetails[equipo] = [{ jugador, salario, val, temporada }]
+  const teamDetails = {};
+  entries.forEach(e => {
+    teamSalary[e.team] = (teamSalary[e.team] || 0) + e.val;
+    if (!teamDetails[e.team]) teamDetails[e.team] = [];
+    teamDetails[e.team].push({ jugador: e.jugador, val: e.val, salDisplay: e.display, temporadaLabel: e.temporadaLabel });
+  });
 
   const data = Object.entries(teamSalary)
     .map(([label, val]) => ({ label, val, display: formatSalary(val) }))
@@ -4515,37 +4632,98 @@ function renderChartSalarios(el) {
   </div>`;
 }
 
-  function renderChartTopJugadores(el) {
-  const filteredTeams = getChartFilteredTeams();
-  const allSalaries = [];
+// ── SELECTOR DE TEMPORADAS PARA TOP JUGADORES (idéntico al de Inversión salarial) ──
+window.currentTopSalaryYears = window.currentTopSalaryYears || ['movimientos'];
 
-  // Recopilamos todos los salarios del mercado oficial
-  activeMovements().forEach(m => {
-    if (!m.salario) return;
-    const team = m.destino && m.destino !== '—' ? m.destino : m.origen;
-    if (!team || team === '—') return;
-    
-    // Si hay filtro de liga, comprobamos que el equipo pertenezca a esa liga
-    let valid = false;
-    team.split(',').map(t=>t.trim()).forEach(t => {
-      if (!filteredTeams || filteredTeams.has(t)) valid = true;
-    });
-    
-    if (valid) {
-      allSalaries.push({ 
-        jugador: m.jugador, 
-        equipo: team.split(',')[0], 
-        val: _parseSalary(m.salario), 
-        display: m.salario 
-      });
+function toggleTopSalaryYear(val, checked) {
+  let cur = window.currentTopSalaryYears.slice();
+  if (val === 'movimientos') {
+    cur = checked ? ['movimientos'] : [];
+  } else {
+    cur = cur.filter(v => v !== 'movimientos'); // "Últimos Movs." es exclusivo
+    if (checked) { if (!cur.includes(val)) cur.push(val); }
+    else { cur = cur.filter(v => v !== val); }
+  }
+  if (cur.length === 0) cur = ['movimientos'];
+  window.currentTopSalaryYears = cur;
+  renderChartTopJugadores(document.getElementById('chart-container'));
+}
+
+function toggleTopSalarySeasonDropdown(ev) {
+  ev.stopPropagation();
+  const dd = document.getElementById('top-salary-season-dropdown');
+  if (!dd) return;
+  const isOpen = dd.style.display === 'block';
+  dd.style.display = isOpen ? 'none' : 'block';
+  if (!isOpen) {
+    const closeOnce = (e) => {
+      if (!dd.contains(e.target) && e.target.id !== 'top-salary-season-btn') {
+        dd.style.display = 'none';
+        document.removeEventListener('click', closeOnce);
+      }
+    };
+    setTimeout(()=>document.addEventListener('click', closeOnce), 10);
+  }
+}
+
+function renderChartTopJugadores(el) {
+  const filteredTeams = getChartFilteredTeams();
+  const selectedYears = (window.currentTopSalaryYears && window.currentTopSalaryYears.length) ? window.currentTopSalaryYears : ['movimientos'];
+  const isMovimientosMode = selectedYears.includes('movimientos');
+
+  const entries = collectSalaryEntries(selectedYears, filteredTeams);
+
+  // Nos quedamos con el salario más alto registrado por jugador dentro de la selección
+  const byPlayer = {};
+  entries.forEach(e => {
+    const key = e.jugador.toLowerCase();
+    if (!byPlayer[key] || e.val > byPlayer[key].val) {
+      byPlayer[key] = { jugador: e.jugador, equipo: e.team, val: e.val, display: e.display, temporadaLabel: e.temporadaLabel };
     }
   });
 
-  // Ordenamos de mayor a menor y cogemos el Top 15
-  const data = allSalaries.sort((a,b) => b.val - a.val).slice(0, 15);
+  const data = Object.values(byPlayer).sort((a,b) => b.val - a.val).slice(0, 15);
+
+  // Dropdown multi-selección de temporadas (2000-01 a 2029-30) + Últimos Movs.
+  let seasonCheckboxes = '';
+  for (let y = 2030; y >= 2000; y--) {
+    const checked = selectedYears.includes(String(y)) || selectedYears.includes(y);
+    seasonCheckboxes += `
+      <label style="display:flex; align-items:center; gap:8px; padding:6px 10px; font-size:13px; cursor:pointer; border-radius:6px;" onmouseover="this.style.background='var(--bg-app)'" onmouseout="this.style.background='transparent'">
+        <input type="checkbox" value="${y}" ${checked?'checked':''} onchange="toggleTopSalaryYear('${y}', this.checked)" style="cursor:pointer;">
+        Temporada ${y-1}-${y}
+      </label>`;
+  }
+
+  const movChecked = isMovimientosMode;
+  const btnLabel = isMovimientosMode
+    ? 'General: Últimos Movs.'
+    : (selectedYears.length === 1 ? `Temporada ${selectedYears[0]-1}-${selectedYears[0]}` : `${selectedYears.length} temporadas seleccionadas`);
+
+  const selectHtml = `
+    <div style="position:relative; margin-left:auto;">
+      <button id="top-salary-season-btn" onclick="toggleTopSalarySeasonDropdown(event)" type="button" style="height:32px; font-size:12px; padding:0 10px; border-radius:6px; border:1px solid var(--border); background:var(--bg-card); color:var(--text-main); outline:none; cursor:pointer; display:flex; align-items:center; gap:6px;">
+        ${btnLabel}
+        <svg width="10" height="10" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"></path></svg>
+      </button>
+      <div id="top-salary-season-dropdown" style="display:none; position:absolute; right:0; top:38px; z-index:50; background:var(--bg-card); border:1px solid var(--border); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,0.15); width:230px; max-height:320px; overflow-y:auto; padding:6px;">
+        <label style="display:flex; align-items:center; gap:8px; padding:6px 10px; font-size:13px; cursor:pointer; border-radius:6px; font-weight:600; border-bottom:1px solid var(--border); margin-bottom:4px;" onmouseover="this.style.background='var(--bg-app)'" onmouseout="this.style.background='transparent'">
+          <input type="checkbox" value="movimientos" ${movChecked?'checked':''} onchange="toggleTopSalaryYear('movimientos', this.checked)" style="cursor:pointer;">
+          General: Últimos Movs.
+        </label>
+        ${seasonCheckboxes}
+      </div>
+    </div>
+  `;
 
   if (!data.length) {
-    el.innerHTML = `<div class="chart-card"><h4>Jugadores mejor pagados${getChartLigaLabel()}</h4><div class="empty">No hay salarios registrados en esta liga.</div></div>`;
+    el.innerHTML = `<div class="chart-card">
+      <div style="display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:1.25rem;">
+        <h4 style="margin:0;">Jugadores mejor pagados${getChartLigaLabel()}</h4>
+        ${selectHtml}
+      </div>
+      <div class="empty">No hay salarios registrados para esta selección.</div>
+    </div>`;
     return;
   }
 
@@ -4556,7 +4734,7 @@ function renderChartSalarios(el) {
     display: d => d.display,
     logo: d => teamLogoHtml(d.equipo, 'lg'),
     nameLabel: d => `<span class="v-bar-team-name" title="${d.jugador}">${d.jugador}</span>`,
-    title: d => `${d.jugador} — ${d.display}`,
+    title: d => `${d.jugador} — ${d.display}${d.temporadaLabel ? ' · ' + d.temporadaLabel : ''}`,
     onClick: d => `openPlayerPanel('${d.jugador.replace(/'/g,"\\'")}')`,
     badge: (d, i) => {
       const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `<span style="color:var(--text-sub);font-size:11px;font-weight:700;">${i+1}</span>`;
@@ -4565,11 +4743,65 @@ function renderChartSalarios(el) {
   });
 
   el.innerHTML = `<div class="chart-card">
-    <h4 style="margin-bottom:1.5rem;">Ranking: Contratos más altos${getChartLigaLabel()}</h4>
+    <div style="display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:1.5rem;">
+      <h4 style="margin:0; width:100%;">Ranking: Contratos más altos${getChartLigaLabel()}</h4>
+      ${selectHtml}
+    </div>
     ${chartHtml}
   </div>`;
 }
   
+// ── DETALLE DE MOVIMIENTOS POR EQUIPO (click en gráfico Actividad por equipo) ──
+function openTeamMovsDetail(team) {
+  const list = (window._actividadTeamDetails && window._actividadTeamDetails[team]) || [];
+  const bcColors = { Alta:'var(--c-green)', Baja:'var(--c-red)', Renovación:'var(--c-blue)', Traspaso:'var(--c-purple)', 'Cesión':'var(--c-amber)' };
+  const bcBg = { Alta:'var(--c-green-bg)', Baja:'var(--c-red-bg)', Renovación:'var(--c-blue-bg)', Traspaso:'var(--c-purple-bg)', 'Cesión':'var(--c-amber-bg)' };
+  const bcEmoji = { Alta:'⬆', Baja:'⬇', Renovación:'🔄', Traspaso:'↔', 'Cesión':'🔁' };
+
+  document.getElementById('tmd-team').innerHTML = `${teamLogoHtml(team, 'sm')} ${team}`;
+  document.getElementById('tmd-count').textContent = list.length + (list.length === 1 ? ' movimiento' : ' movimientos');
+
+  if (!list.length) {
+    document.getElementById('tmd-rows').innerHTML = `<div class="empty" style="padding:1.5rem;">Sin movimientos registrados.</div>`;
+  } else {
+    document.getElementById('tmd-rows').innerHTML = list.map((m, i) => `
+      <div style="display:flex; align-items:center; gap:10px; padding:10px 14px; ${i>0?'border-top:1px solid var(--border);':''}">
+        <div style="width:26px; height:26px; border-radius:7px; display:flex; align-items:center; justify-content:center; flex-shrink:0; background:${bcBg[m.tipo]||'var(--c-gray-bg)'}; color:${bcColors[m.tipo]||'var(--c-gray)'};">${bcEmoji[m.tipo]||'•'}</div>
+        <div style="flex:1; cursor:pointer;" onclick="closeModal('modal-team-movs-detail'); openPlayerPanel('${m.jugador.replace(/'/g,"\\'")}')">
+          <div style="font-weight:700; font-size:15px; color:var(--text-main);">${m.jugador}</div>
+          <div style="font-size:11px; color:var(--text-sub);">${m.tipo}: ${m.origen} → ${m.destino} · ${m.fecha||'—'}${m.contrato && m.contrato!=='—' ? ' · '+m.contrato : ''}${m.salario ? ' · '+m.salario : ''}</div>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  openModal('modal-team-movs-detail');
+}
+
+// ── DETALLE DE RUMORES POR EQUIPO (click en gráfico Rumores por equipo) ──
+function openTeamRumorsDetail(team) {
+  const list = (window._rumoresTeamDetails && window._rumoresTeamDetails[team]) || [];
+
+  document.getElementById('trd-team').innerHTML = `${teamLogoHtml(team, 'sm')} ${team}`;
+  document.getElementById('trd-count').textContent = list.length + (list.length === 1 ? ' rumor' : ' rumores');
+
+  if (!list.length) {
+    document.getElementById('trd-rows').innerHTML = `<div class="empty" style="padding:1.5rem;">Sin rumores registrados.</div>`;
+  } else {
+    document.getElementById('trd-rows').innerHTML = list.map((r, i) => `
+      <div style="display:flex; align-items:center; gap:10px; padding:10px 14px; ${i>0?'border-top:1px solid var(--border);':''}">
+        <div style="width:26px; height:26px; border-radius:7px; display:flex; align-items:center; justify-content:center; flex-shrink:0; background:var(--c-amber-bg); color:var(--c-amber);">💬</div>
+        <div style="flex:1; cursor:pointer;" onclick="closeModal('modal-team-rumors-detail'); openPlayerPanel('${r.jugador.replace(/'/g,"\\'")}')">
+          <div style="font-weight:700; font-size:15px; color:var(--text-main);">${r.jugador}</div>
+          <div style="font-size:11px; color:var(--text-sub);">${r.origen} → ${r.destino} · Fiabilidad: ${r.fiabilidad} · ${r.fecha||'—'}${r.fuente ? ' · '+r.fuente : ''}</div>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  openModal('modal-team-rumors-detail');
+}
+
 function openSalaryDetail(team) {
   const details = (window._salaryTeamDetails && window._salaryTeamDetails[team]) || [];
   const sorted = details.slice().sort((a,b) => b.val - a.val);
@@ -4717,18 +4949,21 @@ function importData(event) {
   document.addEventListener('mousedown', (e) => {
     const wrap = e.target.closest('.vertical-chart-wrap');
     if (!wrap) return;
+    if (wrap.scrollWidth <= wrap.clientWidth) return; // nada que arrastrar, deja pasar el click normal
     isDown = true;
     activeEl = wrap;
     moved = false;
     startX = e.pageX;
     scrollStart = wrap.scrollLeft;
-    wrap.classList.add('dragging');
   });
 
   document.addEventListener('mousemove', (e) => {
     if (!isDown || !activeEl) return;
     const dx = e.pageX - startX;
-    if (Math.abs(dx) > 4) moved = true;
+    if (Math.abs(dx) > 8) {
+      if (!moved) activeEl.classList.add('dragging'); // solo al confirmar arrastre real (evita que un clic normal quede bloqueado por pointer-events:none)
+      moved = true;
+    }
     if (moved) e.preventDefault();
     activeEl.scrollLeft = scrollStart - dx;
   });

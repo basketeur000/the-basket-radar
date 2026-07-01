@@ -409,6 +409,13 @@ th.sortable:not(.asc):not(.desc) .sort-icon::after { content: '⇅'; }
 .dash-widget { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 1.25rem; box-shadow: var(--shadow-sm); }
 .dash-widget-title { font-size: 12px; font-weight: 700; color: var(--text-sub); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 1rem; display:flex; align-items:center; gap:6px; }
 
+/* Widgets con estilo de las tarjetas KPI (barra de acento + icono en caja de color) */
+.dash-widget.kpi-style-widget { position: relative; overflow: hidden; transition: transform 0.2s, box-shadow 0.2s; }
+.dash-widget.kpi-style-widget:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); border-color: var(--border-hover); }
+.dash-widget.kpi-style-widget::before { content:''; position:absolute; top:0; left:0; right:0; height:3px; background: var(--kpi-accent, var(--c-blue)); border-radius: var(--radius-md) var(--radius-md) 0 0; }
+.dash-widget.kpi-style-widget .dash-widget-title { text-transform: uppercase; letter-spacing: 0.5px; }
+.dash-widget-icon { width:30px; height:30px; border-radius:8px; background: var(--kpi-accent-bg, var(--c-blue-bg)); color: var(--kpi-accent, var(--c-blue)); display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+
 /* Donut SVG */
 .donut-wrap { display: flex; align-items: center; gap: 16px; }
 .donut-svg { flex-shrink: 0; }
@@ -467,8 +474,10 @@ th.sortable:not(.asc):not(.desc) .sort-icon::after { content: '⇅'; }
 .team-logo-lg { width: 40px; height: 40px; border-radius: 10px; object-fit: contain; background: var(--bg-card); border: 1px solid var(--border); flex-shrink: 0; box-shadow: var(--shadow-sm); }
 
 /* Gráfico Vertical (Especial para Salarios) */
-.vertical-chart-wrap { width: 100%; overflow-x: auto; padding-bottom: 15px; scroll-snap-type: x mandatory; }
+.vertical-chart-wrap { width: 100%; overflow-x: auto; padding-bottom: 15px; scroll-snap-type: x mandatory; cursor: grab; }
 .vertical-chart-wrap::-webkit-scrollbar { display: none; }
+.vertical-chart-wrap.dragging { cursor: grabbing; scroll-snap-type: none; user-select: none; }
+.vertical-chart-wrap.dragging .v-bar-col { pointer-events: none; }
 .vertical-bar-chart { display: flex; align-items: flex-end; gap: 16px; height: 240px; min-width: max-content; padding: 0 10px; }
 .v-bar-col { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; width: 64px; gap: 8px; scroll-snap-align: center; }
 .v-bar-val { font-size: 11px; font-weight: 800; color: var(--c-green); background: var(--c-green-bg); padding: 2px 6px; border-radius: 6px; }
@@ -850,19 +859,23 @@ body:not(.admin-mode) .player-card.has-edit {
 
   <div class="dash-widgets-grid">
     <!-- Widget A: Donut de tipos de movimiento -->
-    <div class="dash-widget">
-      <div class="dash-widget-title">
-        <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 2a10 10 0 0 1 10 10"/></svg>
-        Reparto de movimientos
+    <div class="dash-widget kpi-style-widget" style="--kpi-accent:var(--c-blue); --kpi-accent-bg:var(--c-blue-bg);">
+      <div class="dash-widget-title" style="justify-content:space-between;">
+        <span>Reparto de movimientos</span>
+        <div class="dash-widget-icon">
+          <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 2a10 10 0 0 1 10 10"/></svg>
+        </div>
       </div>
       <div id="widget-donut"></div>
     </div>
 
     <!-- Widget B: Podio Top 3 -->
-    <div class="dash-widget">
-      <div class="dash-widget-title">
-        <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M8 6l4-4 4 4"/><rect x="2" y="14" width="6" height="8" rx="1"/><rect x="9" y="10" width="6" height="12" rx="1"/><rect x="16" y="16" width="6" height="6" rx="1"/></svg>
-        Ranking
+    <div class="dash-widget kpi-style-widget" style="--kpi-accent:var(--c-purple); --kpi-accent-bg:var(--c-purple-bg);">
+      <div class="dash-widget-title" style="justify-content:space-between;">
+        <span>Ranking</span>
+        <div class="dash-widget-icon">
+          <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M8 6l4-4 4 4"/><rect x="2" y="14" width="6" height="8" rx="1"/><rect x="9" y="10" width="6" height="12" rx="1"/><rect x="16" y="16" width="6" height="6" rx="1"/></svg>
+        </div>
       </div>
       <div class="podio-tab">
         <button class="podio-tab-btn on" data-podio="gasto" onclick="selectPodio(this)">💰 Gasto</button>
@@ -870,27 +883,6 @@ body:not(.admin-mode) .player-card.has-edit {
         <button class="podio-tab-btn" data-podio="rumores" onclick="selectPodio(this)">💬 Rumores</button>
       </div>
       <div id="widget-podio" class="podio-wrap"></div>
-    </div>
-
-    <!-- Widget C: Comparador rápido -->
-    <div class="dash-widget" style="grid-column: 1 / -1;">
-      <div class="dash-widget-title" style="justify-content: space-between; cursor: pointer; user-select: none; margin-bottom: 0;" onclick="toggleQuickComp()">
-        <div style="display:flex; align-items:center; gap:8px; font-size:14px;">
-          <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M8 6H5a2 2 0 00-2 2v8a2 2 0 002 2h3M16 6h3a2 2 0 012 2v8a2 2 0 01-2 2h-3M12 3v18"/></svg>
-          Comparador de Equipos
-        </div>
-        <svg id="qc-chevron" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" style="transition: transform 0.3s;"><path d="M19 9l-7 7-7-7"></path></svg>
-      </div>
-      
-      <!-- Contenido desplegable -->
-      <div id="qc-content" style="display:none; margin-top: 1.5rem; padding-top: 1.5rem; border-top: 1px dashed var(--border);">
-        <div class="quick-comp-selects" style="margin-bottom: 1.5rem;">
-          <select id="qc-team-a" onchange="renderQuickComp()" style="height:42px; font-size:14px;"><option value="">— Equipo A —</option></select>
-          <span class="quick-comp-vs" style="font-size:14px;">VS</span>
-          <select id="qc-team-b" onchange="renderQuickComp()" style="height:42px; font-size:14px;"><option value="">— Equipo B —</option></select>
-        </div>
-        <div id="widget-quick-comp"></div>
-      </div>
     </div>
   </div>
 
@@ -914,6 +906,27 @@ body:not(.admin-mode) .player-card.has-edit {
     <button class="stat-toggle-btn" data-chart="heatmap" onclick="selectChart(this)">Mapa de calor</button>
   </div>
   <div id="chart-container"></div>
+
+  <!-- ══ CAPA 3: Comparador de Equipos (al final) ══ -->
+  <div class="dash-widget" style="margin-top:1.5rem;">
+    <div class="dash-widget-title" style="justify-content: space-between; cursor: pointer; user-select: none; margin-bottom: 0;" onclick="toggleQuickComp()">
+      <div style="display:flex; align-items:center; gap:8px; font-size:14px;">
+        <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M8 6H5a2 2 0 00-2 2v8a2 2 0 002 2h3M16 6h3a2 2 0 012 2v8a2 2 0 01-2 2h-3M12 3v18"/></svg>
+        Comparador de Equipos
+      </div>
+      <svg id="qc-chevron" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" style="transition: transform 0.3s;"><path d="M19 9l-7 7-7-7"></path></svg>
+    </div>
+
+    <!-- Contenido desplegable -->
+    <div id="qc-content" style="display:none; margin-top: 1.5rem; padding-top: 1.5rem; border-top: 1px dashed var(--border);">
+      <div class="quick-comp-selects" style="margin-bottom: 1.5rem;">
+        <select id="qc-team-a" onchange="renderQuickComp()" style="height:42px; font-size:14px;"><option value="">— Equipo A —</option></select>
+        <span class="quick-comp-vs" style="font-size:14px;">VS</span>
+        <select id="qc-team-b" onchange="renderQuickComp()" style="height:42px; font-size:14px;"><option value="">— Equipo B —</option></select>
+      </div>
+      <div id="widget-quick-comp"></div>
+    </div>
+  </div>
 </div>
 
 </div>
@@ -3581,6 +3594,39 @@ function getLigaLabel() {
   return sel && sel.value ? ` — ${sel.value}` : '';
 }
 
+// ── GRÁFICO VERTICAL GENÉRICO (mismo estilo que Inversión salarial) ──
+function buildVerticalBarChart(data, opts) {
+  opts = opts || {};
+  const rv = (v, d, i) => typeof v === 'function' ? v(d, i) : v;
+  const max = Math.max(...data.map(d => d.val), 1);
+  const barHeight = opts.barHeight || 140;
+  const bars = data.map((d, i) => {
+    const pct = Math.round((d.val / max) * 100);
+    const fillBg = opts.fillColor ? rv(opts.fillColor, d, i) : '';
+    const valColor = opts.valColor ? rv(opts.valColor, d, i) : '';
+    const valBg = opts.valBg ? rv(opts.valBg, d, i) : '';
+    const clickable = !!opts.onClick;
+    const onclickAttr = clickable ? ` onclick="${rv(opts.onClick, d, i)}"` : '';
+    const titleAttr = (opts.title ? rv(opts.title, d, i) : d.label + (d.val ? ' — ' + d.val : '')).toString().replace(/"/g, '&quot;');
+    const displayVal = opts.display ? rv(opts.display, d, i) : (d.val > 0 ? d.val : '');
+    const logoHtml = opts.logo ? rv(opts.logo, d, i) : teamLogoHtml(d.label, 'lg');
+    const nameHtml = opts.nameLabel ? rv(opts.nameLabel, d, i) : `<span class="v-bar-team-name">${d.label}</span>`;
+    const badgeHtml = opts.badge ? rv(opts.badge, d, i) : '';
+    return `<div class="v-bar-col"${onclickAttr} style="${clickable ? 'cursor:pointer;' : ''}" title="${titleAttr}">
+      ${badgeHtml}
+      <div class="v-bar-val" style="${valColor ? `color:${valColor};` : ''}${valBg ? `background:${valBg};` : ''}">${displayVal}</div>
+      <div class="v-bar-track" style="height:${barHeight}px;">
+        <div class="v-bar-fill" style="height:${pct}%;${fillBg ? `background:${fillBg};` : ''}"></div>
+      </div>
+      <div class="v-bar-label">
+        ${logoHtml}
+        ${nameHtml}
+      </div>
+    </div>`;
+  }).join('');
+  return `<div class="vertical-chart-wrap"><div class="vertical-bar-chart">${bars}</div></div>`;
+}
+
 function renderChartActividad(el) {
   const filteredTeams = getChartFilteredTeams();
   const counts = {};
@@ -3594,13 +3640,19 @@ function renderChartActividad(el) {
   const data = Object.entries(counts).map(([label, val]) => ({ label, val }))
     .sort((a, b) => b.val - a.val).slice(0, 20);
   if (!data.length) { el.innerHTML = '<div class="empty">Sin datos de movimientos para esta liga</div>'; return; }
-  el.innerHTML = `<div class="chart-card"><h4>Equipos con más actividad en el mercado${getChartLigaLabel()}</h4>${buildBarChart(data, (d, p) => `hsl(${220 + p * 0.3},80%,${55 + p * 0.1}%)`)}</div>`;
+  const chartHtml = buildVerticalBarChart(data, {
+    fillColor: () => `linear-gradient(0deg, hsl(220,80%,52%) 0%, hsl(210,90%,68%) 100%)`,
+    valColor: 'var(--c-blue)',
+    valBg: 'var(--c-blue-bg)'
+  });
+  el.innerHTML = `<div class="chart-card"><h4>Equipos con más actividad en el mercado${getChartLigaLabel()}</h4>${chartHtml}</div>`;
 }
 
 function renderChartTipos(el) {
   const filteredTeams = getChartFilteredTeams();
   const tipos = ['Alta', 'Baja', 'Renovación', 'Traspaso'];
   const cols = { Alta: '#15803d', Baja: '#b91c1c', Renovación: '#1d4ed8', Traspaso: '#6d28d9' };
+  const colsLight = { Alta: 'var(--c-green-bg)', Baja: 'var(--c-red-bg)', Renovación: 'var(--c-blue-bg)', Traspaso: 'var(--c-purple-bg)' };
   const data = tipos.map(t => ({
     label: t,
     val: activeMovements().filter(m => {
@@ -3609,7 +3661,14 @@ function renderChartTipos(el) {
       return filteredTeams.has(m.origen) || filteredTeams.has(m.destino);
     }).length
   }));
-  el.innerHTML = `<div class="chart-card"><h4>Movimientos por tipo${getChartLigaLabel()}</h4>${buildBarChart(data, d => cols[d.label])}</div>`;
+  const chartHtml = buildVerticalBarChart(data, {
+    fillColor: d => `linear-gradient(0deg, ${cols[d.label]} 0%, ${cols[d.label]}cc 100%)`,
+    valColor: d => cols[d.label],
+    valBg: d => colsLight[d.label],
+    logo: () => '',
+    nameLabel: d => `<span class="v-bar-team-name" style="font-weight:800;">${d.label}</span>`
+  });
+  el.innerHTML = `<div class="chart-card"><h4>Movimientos por tipo${getChartLigaLabel()}</h4>${chartHtml}</div>`;
 }
 
 function renderChartRumores(el) {
@@ -3626,7 +3685,12 @@ function renderChartRumores(el) {
   });
   const data = Object.entries(counts).map(([label, val]) => ({ label, val })).sort((a, b) => b.val - a.val).slice(0, 20);
   if (!data.length) { el.innerHTML = '<div class="empty">Sin rumores para esta liga</div>'; return; }
-  el.innerHTML = `<div class="chart-card"><h4>Equipos con más rumores vinculados${getChartLigaLabel()}</h4>${buildBarChart(data, (d, p) => `hsl(38,${70 + p * 0.3}%,${50 + p * 0.1}%)`)}</div>`;
+  const chartHtml = buildVerticalBarChart(data, {
+    fillColor: () => `linear-gradient(0deg, hsl(38,80%,48%) 0%, hsl(38,90%,62%) 100%)`,
+    valColor: 'var(--c-amber)',
+    valBg: 'var(--c-amber-bg)'
+  });
+  el.innerHTML = `<div class="chart-card"><h4>Equipos con más rumores vinculados${getChartLigaLabel()}</h4>${chartHtml}</div>`;
 }
 
 function renderChartExpirantes(el) {
@@ -3639,7 +3703,12 @@ function renderChartExpirantes(el) {
   });
   const data = Object.entries(counts).map(([label, val]) => ({ label, val })).sort((a, b) => b.val - a.val);
   if (!data.length) { el.innerHTML = '<div class="empty">Sin datos para esta liga</div>'; return; }
-  el.innerHTML = `<div class="chart-card"><h4>Contratos que expiran en 2026${getChartLigaLabel()}</h4>${buildBarChart(data, (d, p) => `hsl(${30 + p * 0.5},85%,${48 + p * 0.1}%)`)}</div>`;
+  const chartHtml = buildVerticalBarChart(data, {
+    fillColor: () => `linear-gradient(0deg, hsl(30,85%,45%) 0%, hsl(32,90%,60%) 100%)`,
+    valColor: 'var(--c-amber)',
+    valBg: 'var(--c-amber-bg)'
+  });
+  el.innerHTML = `<div class="chart-card"><h4>Contratos que expiran en 2026${getChartLigaLabel()}</h4>${chartHtml}</div>`;
 }
 
 // ── PANEL LATERAL JUGADOR ─────────────────────────────────────
@@ -4480,29 +4549,24 @@ function renderChartSalarios(el) {
     return;
   }
 
-  const max = Math.max(...data.map(d=>d.val), 1);
-  const barsHtml = data.map((d, index) => {
-    const pct = Math.round((d.val/max)*100);
-    const medal = index === 0 ? '🥇' : index === 1 ? '🥈' : index === 2 ? '🥉' : `<span style="color:var(--text-sub);font-size:12px;">${index+1}.</span>`;
-    
-    return `<div class="bar-row">
-      <div class="bar-header">
-        <div class="bar-label" title="${d.jugador}">
-          <span style="width:24px; text-align:center;">${medal}</span> 
-          ${teamLogoHtml(d.equipo, 'sm')} 
-          <span style="color:var(--text-main); font-weight:800; cursor:pointer;" onclick="openPlayerPanel('${d.jugador.replace(/'/g,"\\'")}')">${d.jugador}</span>
-        </div>
-        <div class="bar-val" style="color:var(--c-purple)">${d.display}</div>
-      </div>
-      <div class="bar-track">
-        <div class="bar-fill" style="width:${pct}%; background:linear-gradient(90deg, var(--c-purple) 0%, #a78bfa 100%);"></div>
-      </div>
-    </div>`;
-  }).join('');
+  const chartHtml = buildVerticalBarChart(data, {
+    fillColor: () => `linear-gradient(0deg, var(--c-green) 0%, #4ade80 100%)`,
+    valColor: 'var(--c-green)',
+    valBg: 'var(--c-green-bg)',
+    display: d => d.display,
+    logo: d => teamLogoHtml(d.equipo, 'lg'),
+    nameLabel: d => `<span class="v-bar-team-name" title="${d.jugador}">${d.jugador}</span>`,
+    title: d => `${d.jugador} — ${d.display}`,
+    onClick: d => `openPlayerPanel('${d.jugador.replace(/'/g,"\\'")}')`,
+    badge: (d, i) => {
+      const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `<span style="color:var(--text-sub);font-size:11px;font-weight:700;">${i+1}</span>`;
+      return `<div style="font-size:15px; line-height:1;">${medal}</div>`;
+    }
+  });
 
   el.innerHTML = `<div class="chart-card">
     <h4 style="margin-bottom:1.5rem;">Ranking: Contratos más altos${getChartLigaLabel()}</h4>
-    <div class="bar-chart">${barsHtml}</div>
+    ${chartHtml}
   </div>`;
 }
   
@@ -4645,6 +4709,50 @@ function importData(event) {
     sel.value = cur;
   }
 }
+
+// ── DRAG-TO-SCROLL PARA GRÁFICOS VERTICALES (click y arrastrar con el ratón) ──
+(function initVerticalChartDragScroll() {
+  let isDown = false, activeEl = null, startX = 0, scrollStart = 0, moved = false, suppressClick = false;
+
+  document.addEventListener('mousedown', (e) => {
+    const wrap = e.target.closest('.vertical-chart-wrap');
+    if (!wrap) return;
+    isDown = true;
+    activeEl = wrap;
+    moved = false;
+    startX = e.pageX;
+    scrollStart = wrap.scrollLeft;
+    wrap.classList.add('dragging');
+  });
+
+  document.addEventListener('mousemove', (e) => {
+    if (!isDown || !activeEl) return;
+    const dx = e.pageX - startX;
+    if (Math.abs(dx) > 4) moved = true;
+    if (moved) e.preventDefault();
+    activeEl.scrollLeft = scrollStart - dx;
+  });
+
+  function endDrag() {
+    if (activeEl) {
+      activeEl.classList.remove('dragging');
+      if (moved) suppressClick = true;
+    }
+    isDown = false;
+    activeEl = null;
+  }
+  document.addEventListener('mouseup', endDrag);
+  document.addEventListener('mouseleave', endDrag);
+
+  // Evita que soltar el ratón tras arrastrar dispare el click del elemento (abrir detalle, panel, etc.)
+  document.addEventListener('click', (e) => {
+    if (suppressClick && e.target.closest('.vertical-chart-wrap')) {
+      e.preventDefault();
+      e.stopPropagation();
+      suppressClick = false;
+    }
+  }, true);
+})();
 
 init();
 </script>

@@ -478,7 +478,7 @@ th.sortable:not(.asc):not(.desc) .sort-icon::after { content: '⇅'; }
 .vertical-chart-wrap::-webkit-scrollbar { display: none; }
 .vertical-chart-wrap.dragging { cursor: grabbing; scroll-snap-type: none; user-select: none; }
 .vertical-chart-wrap.dragging .v-bar-col { pointer-events: none; }
-.vertical-bar-chart { display: flex; align-items: flex-end; gap: 16px; height: 240px; min-width: max-content; padding: 0 10px; }
+.vertical-bar-chart { display: flex; align-items: flex-end; justify-content: center; gap: 16px; height: 240px; min-width: max-content; margin: 0 auto; padding: 0 10px; }
 .v-bar-col { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; width: 64px; gap: 8px; scroll-snap-align: center; }
 .v-bar-val { font-size: 11px; font-weight: 800; color: var(--c-green); background: var(--c-green-bg); padding: 2px 6px; border-radius: 6px; }
 .v-bar-track { width: 100%; max-width: 48px; background: var(--bg-app); border-radius: 8px 8px 4px 4px; border: 1px solid var(--border); position: relative; display: flex; align-items: flex-end; overflow: hidden; }
@@ -727,6 +727,7 @@ body:not(.admin-mode) .player-card.has-edit {
       <option value="Alta">Altas</option>
       <option value="Baja">Bajas</option>
       <option value="Renovación">Renovaciones</option>
+      <option value="Traspaso">Traspasos</option>
       <option value="Cesión">Cesiones</option>
     </select>
     <select id="fm-equipo" onchange="window.movLimit=20; renderMov()"><option value="">Todos los equipos</option></select>
@@ -1076,7 +1077,7 @@ body:not(.admin-mode) .player-card.has-edit {
     </div>
     <div><label>Tipo de movimiento *</label>
       <select class="form-input" id="m-tipo" onchange="onTipoChange()">
-        <option>Alta</option><option>Baja</option><option>Renovación</option><option>Cesión</option>
+        <option>Alta</option><option>Baja</option><option>Renovación</option><option>Traspaso</option><option>Cesión</option>
       </select>
       <div id="baja-options" style="display:none; margin-top:8px; padding:8px 10px; border-radius:8px; background:var(--c-red-bg); border:1px solid var(--c-red); border-opacity:0.3;">
         <label style="display:flex; align-items:center; gap:7px; margin:0; cursor:pointer; font-size:13px; color:var(--c-red); font-weight:600;">
@@ -3649,9 +3650,9 @@ function renderChartActividad(el) {
 
 function renderChartTipos(el) {
   const filteredTeams = getChartFilteredTeams();
-  const tipos = ['Alta', 'Baja', 'Renovación', 'Traspaso'];
-  const cols = { Alta: '#15803d', Baja: '#b91c1c', Renovación: '#1d4ed8', Traspaso: '#6d28d9' };
-  const colsLight = { Alta: 'var(--c-green-bg)', Baja: 'var(--c-red-bg)', Renovación: 'var(--c-blue-bg)', Traspaso: 'var(--c-purple-bg)' };
+  const tipos = ['Alta', 'Baja', 'Renovación', 'Cesión'];
+  const cols = { Alta: '#15803d', Baja: '#b91c1c', Renovación: '#1d4ed8', Cesión: '#b45309' };
+  const colsLight = { Alta: 'var(--c-green-bg)', Baja: 'var(--c-red-bg)', Renovación: 'var(--c-blue-bg)', Cesión: 'var(--c-amber-bg)' };
   const data = tipos.map(t => ({
     label: t,
     val: activeMovements().filter(m => {

@@ -456,11 +456,11 @@ th.sortable:not(.asc):not(.desc) .sort-icon::after { content: '⇅'; }
 
 /* ── HEATMAP ── */
 .heatmap-wrap { overflow-x: auto; }
-.heatmap-table { border-collapse: separate; border-spacing: 3px; font-size: 11px; table-layout: fixed; }
-.heatmap-table th { font-size: 10px; font-weight: 700; color: var(--text-sub); text-align: center; padding: 2px 3px; white-space: normal; word-break: keep-all; line-height: 1.15; width: 62px; }
-.heatmap-table td { width: 62px; height: 40px; border-radius: 6px; text-align: center; font-weight: 700; font-size: 12px; cursor: default; transition: transform 0.15s; }
+.heatmap-table { border-collapse: separate; border-spacing: 3px; font-size: 11px; table-layout: fixed; width: 490px; }
+.heatmap-table th { font-size: 10px; font-weight: 700; color: var(--text-sub); text-align: center; padding: 2px 3px; white-space: normal; word-break: keep-all; line-height: 1.15; width: 46px; }
+.heatmap-table td { width: 46px; height: 30px; border-radius: 6px; text-align: center; font-weight: 700; font-size: 11px; cursor: default; transition: transform 0.15s; }
 .heatmap-table td:hover { transform: scale(1.1); z-index: 2; position: relative; }
-.hm-team { text-align: left !important; font-weight: 600; color: var(--text-main); padding-right: 8px; white-space: nowrap; width: 1%; }
+.hm-team, .heatmap-table th.hm-team { text-align: left !important; font-weight: 600; color: var(--text-main); padding-right: 8px; white-space: nowrap; width: 190px !important; }
 .hm-clickable { transition: transform 0.15s, box-shadow 0.15s !important; }
 .hm-clickable:hover { transform: scale(1.1) !important; box-shadow: 0 2px 8px rgba(0,0,0,0.2); }
 .hm-selected { outline: 2px solid var(--text-main) !important; outline-offset: -2px; transform: scale(1.06) !important; z-index: 3 !important; position: relative !important; }
@@ -2352,6 +2352,18 @@ function updateRosterFromMovement(jugador, tipo, origen, destino, contrato, isDt
     });
   }
 
+  // 1c. ALTA / TRASPASO: a diferencia de la Cesión, aquí el jugador deja
+  // definitivamente su equipo de origen, así que lo quitamos de allí
+  // (antes se quedaba duplicado en el equipo viejo y en el nuevo).
+  if ((tipo === 'Alta' || tipo === 'Traspaso') && origen && origen !== '—') {
+    const origens = origen.split(',').map(x=>x.trim());
+    origens.forEach(o => {
+      if (ROSTERS[o]) {
+        ROSTERS[o] = ROSTERS[o].filter(p => p.n.toLowerCase() !== jugador.toLowerCase());
+      }
+    });
+  }
+
   // 2. AÑADIR/ACTUALIZAR EN DESTINO
   if ((tipo === 'Alta' || tipo === 'Traspaso' || tipo === 'Cesión') && destino && destino !== '—') {
     const destinos = destino.split(',').map(x=>x.trim());
@@ -2382,6 +2394,64 @@ function updateRosterFromMovement(jugador, tipo, origen, destino, contrato, isDt
       });
     }
   }
+}
+
+// Convierte la fecha de un movimiento a un valor comparable. Los datos antiguos
+// sin fecha real ("Reciente", "Hoy", vacío) se tratan como los más antiguos,
+// para que cualquier movimiento con fecha real siempre tenga prioridad.
+function movDateValue(f) {
+  if (!f || f === 'Reciente' || f === 'Hoy') return '0000-00-00';
+  return f;
+}
+
+// Reconstruye desde cero la posición de UN jugador en las plantillas, a partir de:
+//  1) su equipo base original (ROSTERS_INITIAL), y
+//  2) TODOS sus movimientos oficiales, aplicados en orden CRONOLÓGICO (por fecha,
+//     no por el orden en que se introdujeron).
+// Así, borrar un movimiento deshace automáticamente su efecto en la plantilla,
+// y añadir un movimiento con una fecha antigua después de uno más reciente no
+// "pisa" el resultado correcto: siempre gana el movimiento con la fecha más nueva.
+function recomputePlayerRoster(jugador) {
+  if (!jugador) return;
+  const nameLower = jugador.toLowerCase();
+
+  // 1. Quitar al jugador de absolutamente todas las plantillas (incluye FA/Retirados)
+  Object.keys(ROSTERS).forEach(team => {
+    ROSTERS[team] = ROSTERS[team].filter(p => p.n.toLowerCase() !== nameLower);
+  });
+
+  // 2. Restaurar su plantilla base original, si la tenía
+  let baseTeam = null, baseEntry = null;
+  Object.entries(ROSTERS_INITIAL).forEach(([team, players]) => {
+    const found = players.find(p => p.n.toLowerCase() === nameLower);
+    if (found) { baseTeam = team; baseEntry = found; }
+  });
+  if (baseTeam && baseEntry) {
+    if (!ROSTERS[baseTeam]) ROSTERS[baseTeam] = [];
+    ROSTERS[baseTeam].push({ ...baseEntry });
+  }
+
+  // 3. Aplicar todos sus movimientos oficiales, en orden cronológico ascendente
+  const playerMovs = movements
+    .filter(m => m.jugador.toLowerCase() === nameLower)
+    .slice()
+    .sort((a, b) => {
+      const cmp = movDateValue(a.fecha).localeCompare(movDateValue(b.fecha));
+      return cmp !== 0 ? cmp : (a.id - b.id);
+    });
+
+  playerMovs.forEach(m => {
+    // Antes de aplicar cada movimiento por separado, volvemos a quitar al jugador
+    // de todas las plantillas. Así, aunque el "origen" guardado en un movimiento
+    // antiguo no coincida exactamente con dónde estaba el jugador en ese momento
+    // (por ejemplo tras editar fechas), nunca se queda duplicado en dos equipos:
+    // el movimiento que se aplica el último (el más reciente por fecha) es
+    // siempre el que manda.
+    Object.keys(ROSTERS).forEach(team => {
+      ROSTERS[team] = ROSTERS[team].filter(p => p.n.toLowerCase() !== nameLower);
+    });
+    updateRosterFromMovement(m.jugador, m.tipo, m.origen, m.destino, m.contrato, m.isDt, m.retiro);
+  });
 }
 
 function editMov(id) {
@@ -2428,6 +2498,7 @@ function saveMov(){
     const idx = movements.findIndex(x => x.id === editingMovId);
     if(idx !== -1) {
       const m = movements.splice(idx, 1)[0]; 
+      const previousJugador = m.jugador;
       m.jugador = j;
       m.isDt = isDt;
       m.tipo = tipoVal;
@@ -2440,7 +2511,10 @@ function saveMov(){
       
       movements.unshift(m); 
       
-      updateRosterFromMovement(j, tipoVal, origenVal, destinoVal, contratoVal, isDt, retiroVal);
+      // Recalculamos la plantilla del jugador (y la del nombre anterior, si se
+      // ha renombrado) a partir de TODOS sus movimientos, en orden cronológico.
+      if (previousJugador.toLowerCase() !== j.toLowerCase()) recomputePlayerRoster(previousJugador);
+      recomputePlayerRoster(j);
     }
   } else {
     movements.unshift({
@@ -2456,7 +2530,7 @@ function saveMov(){
       fecha: document.getElementById('m-fecha').value
     });
     
-    updateRosterFromMovement(j, tipoVal, origenVal, destinoVal, contratoVal, isDt, retiroVal);
+    recomputePlayerRoster(j);
   }
   
   reconcileMovements();
@@ -2892,9 +2966,11 @@ function delMovWithUndo(id) {
   if (!m) return;
   const backup = JSON.parse(JSON.stringify(m));
   movements = movements.filter(x => x.id !== id);
+  recomputePlayerRoster(m.jugador); // deshace el efecto de este movimiento en la plantilla
   updateStats(); renderMov(); renderPlantillas(); saveData();
   showToast(`🗑 Movimiento de ${m.jugador} eliminado`, () => {
     movements.unshift(backup);
+    recomputePlayerRoster(backup.jugador); // restaura la plantilla al deshacer el borrado
     updateStats(); renderMov(); renderPlantillas(); saveData();
   });
 }
@@ -3535,7 +3611,7 @@ function renderChartHeatmap(el) {
     const safeTeam = team.replace(/\\/g,'\\\\').replace(/'/g,"\\'");
     const total = tipos.reduce((s, tp) => s + (teamCounts[team][tp] || 0), 0);
     return `<tr>
-      <td class="hm-team" style="font-size:12px;">${teamLogoHtml(team)} ${team}</td>
+      <td class="hm-team" style="font-size:12px;"><div style="display:flex; align-items:center; gap:8px; min-width:0;">${teamLogoHtml(team)}<span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${team}</span></div></td>
       ${tipos.map(tp => {
         const v = teamCounts[team][tp] || 0;
         const safeTipo = tp.replace(/'/g,"\\'");
@@ -4149,10 +4225,12 @@ function deleteMovFromPanel(id) {
   const player = currentPanelPlayer;
   const backup = JSON.parse(JSON.stringify(m));
   movements = movements.filter(x => x.id !== id);
+  recomputePlayerRoster(m.jugador); // deshace el efecto de este movimiento en la plantilla
   updateStats(); renderMov(); renderPlantillas(); saveData();
   if (player) openPlayerPanel(player); // refrescar panel
   showToast(`🗑 Movimiento de ${m.jugador} eliminado`, () => {
     movements.unshift(backup);
+    recomputePlayerRoster(backup.jugador); // restaura la plantilla al deshacer el borrado
     updateStats(); renderMov(); renderPlantillas(); saveData();
     if (player) openPlayerPanel(player);
   });

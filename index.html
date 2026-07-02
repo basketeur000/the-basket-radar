@@ -811,8 +811,8 @@ body:not(.admin-mode) .player-card.has-edit {
     </button>
   </div>
   <div class="fa-filter-row">
-    <input type="text" id="fa-search" placeholder="🔍 Buscar jugador..." oninput="renderAgentes()">
-    <select id="fa-equipo" onchange="renderAgentes()"><option value="">Todos los equipos</option></select>
+    <input type="text" id="fa-search" placeholder="🔍 Buscar jugador..." oninput="window.faLimit=20; renderAgentes()">
+    <select id="fa-equipo" onchange="window.faLimit=20; renderAgentes()"><option value="">Todos los equipos</option></select>
     <div class="fa-year-toggle">
       <button class="fa-year-btn on" data-year="todos" onclick="selectFaYear(this)">Todos</button>
       <button class="fa-year-btn" data-year="2026" onclick="selectFaYear(this)">2026</button>
@@ -3113,11 +3113,13 @@ function delRumorWithUndo(id) {
 
 // ── AGENTES LIBRES ────────────────────────────────────────────
 let faYear = 'todos';
+window.faLimit = 20; // Límite inicial de paginación
 
 function selectFaYear(btn) {
   document.querySelectorAll('.fa-year-btn').forEach(b => b.classList.remove('on'));
   btn.classList.add('on');
   faYear = btn.dataset.year;
+  window.faLimit = 20;
   renderAgentes();
 }
 
@@ -3211,8 +3213,9 @@ function renderAgentes() {
   }
 
   const sortedRows = getSortedAgentes(rows2);
+  const toShow = sortedRows.slice(0, window.faLimit); // Paginación
   const ini = s => s.split(' ').slice(0,2).map(w=>w[0]||'').join('').toUpperCase();
-  tb.innerHTML = sortedRows.map(r => {
+  let html = toShow.map(r => {
     let contClass, contLabel;
     if (r.status === 'ret') {
       contClass = 'style="background:var(--c-gray-bg);color:var(--text-sub);padding:3px 8px;border-radius:6px;font-size:12px;font-weight:600;"';
@@ -3255,6 +3258,16 @@ function renderAgentes() {
       </td>
     </tr>`;
   }).join('');
+
+  // Botón Cargar Más
+  if (sortedRows.length > window.faLimit) {
+    html += `<tr><td colspan="6" style="text-align:center; padding:20px; border-bottom:none;">
+      <button class="btn-secondary" style="margin:0 auto; width:auto; padding:0 20px;" onclick="window.faLimit += 20; renderAgentes()">
+        ⬇ Cargar más jugadores (${sortedRows.length - window.faLimit} restantes)
+      </button>
+    </td></tr>`;
+  }
+  tb.innerHTML = html;
 }
 
 // ── ESTADÍSTICAS / GRÁFICOS ───────────────────────────────────

@@ -342,6 +342,10 @@ textarea.form-input { height: 90px; padding: 12px; resize: vertical; }
 .pcf-salary-row input { height: 32px; font-size: 12px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-main); outline:none; }
 .pcf-btn-add-salary { background: var(--c-blue-bg); color: var(--c-blue); border: none; padding: 6px 12px; border-radius: 6px; font-size: 11px; cursor: pointer; font-weight: 600; margin-top: 8px; display:inline-block; transition:opacity 0.2s; }
 .pcf-btn-add-salary:hover { opacity: 0.8; }
+.tch-row { display: flex; gap: 8px; margin-top: 6px; align-items: center; }
+.tch-row input { height: 32px; font-size: 12px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-main); outline:none; }
+.tch-row input.tch-season { width: 110px; flex-shrink: 0; }
+.tch-row input.tch-comps { flex: 1; }
 
 /* ── SORTABLE TABLE HEADERS ── */
 th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
@@ -682,7 +686,7 @@ body:not(.admin-mode) .player-card.has-edit {
     </button>
     <button class="tab" onclick="setTab('agentes',this)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="5"/><path d="M3 21v-2a7 7 0 0 1 14 0v2M21 15l-3-3m0 0l-3 3"/></svg>
-      <span>Libres</span>
+      <span>Jugadores</span>
     </button>
     <button class="tab" onclick="setTab('stats',this)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
@@ -800,17 +804,20 @@ body:not(.admin-mode) .player-card.has-edit {
 
 <!-- ── AGENTES LIBRES ── -->
 <div id="view-agentes" class="view-section" style="display:none">  <div class="section-head">
-    <span>Agentes Libres</span>
-    <span style="font-size:13px; font-weight:400; color:var(--text-sub);">Jugadores con contrato expirante o sin contrato</span>
+    <span>Jugadores</span>
+    <span style="font-size:13px; font-weight:400; color:var(--text-sub); flex:1;">Toda la plantilla: jugadores activos, contratos que expiran y agentes libres</span>
+    <button class="btn-secondary" onclick="backfillCareerFromMovements()" title="Genera automáticamente las etapas de carrera de todos los jugadores a partir de los movimientos ya registrados" style="height:32px; font-size:12px;">
+      ↻ Generar historial desde movimientos
+    </button>
   </div>
   <div class="fa-filter-row">
     <input type="text" id="fa-search" placeholder="🔍 Buscar jugador..." oninput="renderAgentes()">
     <select id="fa-equipo" onchange="renderAgentes()"><option value="">Todos los equipos</option></select>
     <div class="fa-year-toggle">
-      <button class="fa-year-btn on" data-year="2026" onclick="selectFaYear(this)">2026</button>
+      <button class="fa-year-btn on" data-year="todos" onclick="selectFaYear(this)">Todos</button>
+      <button class="fa-year-btn" data-year="2026" onclick="selectFaYear(this)">2026</button>
       <button class="fa-year-btn" data-year="2027" onclick="selectFaYear(this)">2027</button>
-      <button class="fa-year-btn" data-year="sin" onclick="selectFaYear(this)">Sin contrato</button>
-      <button class="fa-year-btn" data-year="todos" onclick="selectFaYear(this)">Todos</button>
+      <button class="fa-year-btn" data-year="sin" onclick="selectFaYear(this)">Agentes Libres</button>
     </div>
   </div>
   <div id="agentes-summary" style="margin-bottom:1rem;"></div>
@@ -935,7 +942,7 @@ body:not(.admin-mode) .player-card.has-edit {
 <div class="player-panel-overlay" id="pp-overlay" onclick="closePlayerPanel()"></div>
 <div class="player-panel" id="player-panel">
   <div class="pp-header">
-    <div class="pp-avatar" id="pp-avatar">??</div>
+    <div class="pp-avatar" id="pp-avatar" style="overflow:hidden; padding:0;">??</div>
     <div>
       <div class="pp-name" id="pp-name">—</div>
       <div class="pp-team" id="pp-team">—</div>
@@ -951,6 +958,44 @@ body:not(.admin-mode) .player-card.has-edit {
     </div>
   </div>
   <div class="pp-body">
+    <div class="pp-section">
+      <div class="pp-section-title">Perfil</div>
+      <div class="eq-logo-edit" style="margin-bottom:0.75rem;">
+        <img id="pp-foto-preview-img" class="eq-logo-preview" style="display:none;">
+        <div id="pp-foto-placeholder" class="eq-logo-placeholder">Sin<br>foto</div>
+        <div style="flex:1;">
+          <label>Foto del jugador (URL)</label>
+          <div style="display:flex; gap:8px;">
+            <input class="form-input" id="pp-foto-url" placeholder="https://...foto.jpg" oninput="previewPlayerPhoto(); savePlayerInfo();" style="flex:1;">
+            <button class="btn-secondary" onclick="document.getElementById('pp-foto-file').click()" title="Subir imagen" style="height:40px;">📁</button>
+            <input type="file" id="pp-foto-file" accept="image/*" style="display:none" onchange="handlePlayerPhotoUpload(event)">
+          </div>
+        </div>
+      </div>
+      <div class="form-row" style="margin-bottom:0;">
+        <div>
+          <label>Posición</label>
+          <select class="form-input" id="pp-posicion" onchange="savePlayerInfo()">
+            <option value="">—</option>
+            <option value="Base">Base</option>
+            <option value="Escolta">Escolta</option>
+            <option value="Alero">Alero</option>
+            <option value="Ala-Pívot">Ala-Pívot</option>
+            <option value="Pívot">Pívot</option>
+          </select>
+        </div>
+        <div>
+          <label>Altura (cm)</label>
+          <input type="number" class="form-input" id="pp-altura" placeholder="Ej. 198" min="150" max="240" oninput="savePlayerInfo()">
+        </div>
+      </div>
+      <div class="form-row full" style="margin-top:0.6rem;">
+        <div>
+          <label>Nacionalidad</label>
+          <input type="text" class="form-input" id="pp-nacionalidad" placeholder="Ej. España, Serbia, EE.UU..." oninput="savePlayerInfo()">
+        </div>
+      </div>
+    </div>
     <div class="pp-section">
       <div class="pp-section-title">Datos actuales</div>
       <div class="pp-stat-grid" id="pp-stats"></div>
@@ -1209,10 +1254,20 @@ body:not(.admin-mode) .player-card.has-edit {
     </div>
   </div>
 
+  <div style="margin-bottom:1.25rem;">
+    <label>Competiciones por temporada <span style="font-weight:400; color:var(--text-sub); font-size:11px;">(útil si el equipo ha cambiado de categoría, ej. EuroLeague → EuroCup, o 1ª → 2ª división)</span></label>
+    <div id="eq-comp-history-list"></div>
+    <div class="add-comp-row">
+      <button type="button" onclick="addTeamCompHistoryRow()" style="width:100%;">+ Añadir temporada</button>
+    </div>
+    <datalist id="eq-comp-datalist"></datalist>
+  </div>
+
   <div>
     <label>Jugadores en plantilla</label>
     <div class="eq-player-list" id="eq-player-list"></div>
   </div>
+
 
   <div class="modal-actions" style="justify-content:space-between;">
     <button class="btn-cancel" style="color:var(--c-red); border-color:var(--c-red);" onclick="deleteTeamFromModal()">
@@ -1510,6 +1565,8 @@ const RUMORS_INITIAL = [
 let ROSTERS = {};
 let rumors = [];
 let movements = [];
+let PLAYER_INFO = {}; // { [nombreLower]: { posicion, altura, nacionalidad, foto } }
+let TEAM_COMP_HISTORY = {}; // { equipo: [ {season:"2024-25", comps:["EuroLeague","ACB"]} ] }
 let currentTab = 'rumores';
 let editingMovId = null;
 let editingRumorId = null;
@@ -1597,6 +1654,8 @@ const firebaseConfig = {
       if(data.TEAM_COMPETITIONS) Object.assign(TEAM_COMPETITIONS, data.TEAM_COMPETITIONS);
       if(data.CUSTOM_COMPETITIONS) CUSTOM_COMPETITIONS = data.CUSTOM_COMPETITIONS;
       if(data.TEAM_LOGOS) TEAM_LOGOS = data.TEAM_LOGOS;
+      if(data.PLAYER_INFO) PLAYER_INFO = data.PLAYER_INFO;
+      if(data.TEAM_COMP_HISTORY) TEAM_COMP_HISTORY = data.TEAM_COMP_HISTORY;
 
       // Sincronizar también notas y carrera
       if(data.PLAYER_NOTES) localStorage.setItem('em_player_notes', JSON.stringify(data.PLAYER_NOTES));
@@ -1626,6 +1685,8 @@ function loadData() {
   const storedTeamComps = localStorage.getItem('em_team_comps');
   const storedCustomComps = localStorage.getItem('em_custom_comps');
   const storedTeamLogos = localStorage.getItem('em_team_logos');
+  const storedPlayerInfo = localStorage.getItem('em_player_info');
+  const storedTeamCompHistory = localStorage.getItem('em_team_comp_history');
 
   if(storedRumors) rumors = JSON.parse(storedRumors);
   else rumors = JSON.parse(JSON.stringify(RUMORS_INITIAL));
@@ -1654,6 +1715,14 @@ function loadData() {
     TEAM_LOGOS = JSON.parse(storedTeamLogos);
   }
 
+  if(storedPlayerInfo) {
+    PLAYER_INFO = JSON.parse(storedPlayerInfo);
+  }
+
+  if(storedTeamCompHistory) {
+    TEAM_COMP_HISTORY = JSON.parse(storedTeamCompHistory);
+  }
+
   reconcileLoanRosters();
   sortDataByDate();
 }
@@ -1668,6 +1737,8 @@ async function saveData() {
   localStorage.setItem('em_team_comps', JSON.stringify(TEAM_COMPETITIONS));
   localStorage.setItem('em_custom_comps', JSON.stringify(CUSTOM_COMPETITIONS));
   localStorage.setItem('em_team_logos', JSON.stringify(TEAM_LOGOS));
+  localStorage.setItem('em_player_info', JSON.stringify(PLAYER_INFO));
+  localStorage.setItem('em_team_comp_history', JSON.stringify(TEAM_COMP_HISTORY));
 
   // 2. Subir a Firebase si está inicializado
   if (isFirebaseInitialized && db) {
@@ -1680,6 +1751,8 @@ async function saveData() {
       TEAM_COMPETITIONS: TEAM_COMPETITIONS,
       CUSTOM_COMPETITIONS: CUSTOM_COMPETITIONS,
       TEAM_LOGOS: TEAM_LOGOS,
+      PLAYER_INFO: PLAYER_INFO,
+      TEAM_COMP_HISTORY: TEAM_COMP_HISTORY,
       PLAYER_NOTES: JSON.parse(localStorage.getItem('em_player_notes') || '{}'),
       PLAYER_CAREER: JSON.parse(localStorage.getItem('em_player_career') || '{}')
     });
@@ -1900,7 +1973,7 @@ function renderMov(){
   const ini=s=>s.split(' ').slice(0,2).map(w=>w[0]||'').join('').toUpperCase();
   
   let html = toShow.map(m=>`<tr style="${m.compensada ? 'opacity:0.7;' : ''}">
-    <td data-label="Jugador"><div class="player-cell"><div class="av">${ini(m.jugador)}</div><span style="font-weight:600; cursor:pointer; color:var(--c-blue);" onclick="openPlayerPanel('${m.jugador.replace(/'/g,"\\'")}')">${m.jugador}</span> ${m.isDt ? getDtBadgeHtml() : ''}</div></td>
+    <td data-label="Jugador"><div class="player-cell">${playerAvatarHtml(m.jugador, ini(m.jugador))}<span style="font-weight:600; cursor:pointer; color:var(--c-blue);" onclick="openPlayerPanel('${m.jugador.replace(/'/g,"\\'")}')">${m.jugador}</span> ${m.isDt ? getDtBadgeHtml() : ''}</div></td>
     <td data-label="Tipo"><span class="badge ${bc[m.tipo]||'b-falta'}">${m.tipo}</span>${m.compensada ? ' <span title="Destino pendiente de confirmar" style="font-size:10px;color:var(--text-sub);">·sin destino</span>' : ''}</td>
     <td data-label="De" style="color:var(--text-sub); font-weight:500;">${m.origen}</td>
     <td data-label="A" style="color:var(--text-sub); font-weight:500;">${m.destino}</td>
@@ -2515,9 +2588,10 @@ function saveMov(){
       // ha renombrado) a partir de TODOS sus movimientos, en orden cronológico.
       if (previousJugador.toLowerCase() !== j.toLowerCase()) recomputePlayerRoster(previousJugador);
       recomputePlayerRoster(j);
+      upsertCareerFromMovement(m);
     }
   } else {
-    movements.unshift({
+    const newMov = {
       id: Date.now(),
       jugador:j,
       isDt:isDt,
@@ -2528,9 +2602,11 @@ function saveMov(){
       contrato:contratoVal,
       salario:document.getElementById('m-salario').value.trim(),
       fecha: document.getElementById('m-fecha').value
-    });
+    };
+    movements.unshift(newMov);
     
     recomputePlayerRoster(j);
+    upsertCareerFromMovement(newMov);
   }
   
   reconcileMovements();
@@ -2672,6 +2748,12 @@ function openEditTeamModal(team) {
   const comps = TEAM_COMPETITIONS[team] || [];
   buildCompCheckboxes('eq-comp-checkboxes', comps);
 
+  // Competiciones por temporada (histórico)
+  document.getElementById('eq-comp-datalist').innerHTML = getAllCompetitions().map(c => `<option value="${c.label}">`).join('');
+  const historyEl = document.getElementById('eq-comp-history-list');
+  historyEl.innerHTML = '';
+  (TEAM_COMP_HISTORY[team] || []).forEach(entry => addTeamCompHistoryRow(entry.season, (entry.comps || []).join(', ')));
+
   // Logo
   document.getElementById('eq-logo-url').value = TEAM_LOGOS[team] || '';
   previewTeamLogo('eq');
@@ -2756,11 +2838,48 @@ function teamLogoHtml(team, size) {
   return `<div class="team-logo-placeholder" style="width:${sz}; height:${sz};">${(team[0]||'?').toUpperCase()}</div>`;
 }
 
+// ── COMPETICIONES POR TEMPORADA (histórico por equipo) ─────────
+function addTeamCompHistoryRow(season = '', comps = '') {
+  const container = document.getElementById('eq-comp-history-list');
+  const row = document.createElement('div');
+  row.className = 'tch-row';
+  row.innerHTML = `
+    <input type="text" class="tch-season" placeholder="Temporada (ej. 2024-25)" value="${season}">
+    <input type="text" class="tch-comps" placeholder="Competiciones (ej. EuroCup, ACB)" list="eq-comp-datalist" value="${comps}">
+    <button type="button" class="pp-tl-action-btn del" onclick="this.parentElement.remove()" style="border:1px solid var(--border); background:var(--bg-card); flex-shrink:0;"><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"></path></svg></button>
+  `;
+  container.appendChild(row);
+}
+
+function collectTeamCompHistory() {
+  return Array.from(document.querySelectorAll('#eq-comp-history-list .tch-row')).map(row => {
+    const season = row.querySelector('.tch-season').value.trim();
+    const comps = row.querySelector('.tch-comps').value.trim().split(',').map(s => s.trim()).filter(Boolean);
+    return { season, comps };
+  }).filter(e => e.season || e.comps.length);
+}
+
+// ── PERFIL DE JUGADOR (posición, altura, nacionalidad, foto) ──
+function getPlayerInfo(name) {
+  return PLAYER_INFO[(name || '').toLowerCase()] || {};
+}
+
+function playerAvatarHtml(name, ini, onclickAttr) {
+  const info = getPlayerInfo(name);
+  const click = onclickAttr || '';
+  const cursor = onclickAttr ? 'cursor:pointer;' : '';
+  if (info.foto) {
+    return `<div class="av" style="padding:0; overflow:hidden; ${cursor}" ${click}><img src="${info.foto}" alt="${name}" style="width:100%; height:100%; object-fit:cover; border-radius:inherit;" onerror="this.parentElement.textContent='${ini}';"></div>`;
+  }
+  return `<div class="av" style="${cursor}" ${click}>${ini}</div>`;
+}
+
 function saveTeamEdit() {
   const newName = document.getElementById('eq-name').value.trim();
   if (!newName) { alert('El nombre del equipo no puede estar vacío.'); return; }
   const newComps = getCheckedComps('eq-comp-checkboxes');
   const newLogo = document.getElementById('eq-logo-url').value.trim();
+  const newCompHistory = collectTeamCompHistory();
   const oldName = editingTeamName;
 
   // Renombrar si cambió
@@ -2769,6 +2888,8 @@ function saveTeamEdit() {
     if (ROSTERS[oldName]) { ROSTERS[newName] = ROSTERS[oldName]; delete ROSTERS[oldName]; }
     // TEAM_COMPETITIONS
     if (TEAM_COMPETITIONS[oldName]) { delete TEAM_COMPETITIONS[oldName]; }
+    // TEAM_COMP_HISTORY
+    if (TEAM_COMP_HISTORY[oldName]) { delete TEAM_COMP_HISTORY[oldName]; }
     // TEAM_LOGOS
     if (TEAM_LOGOS[oldName]) { delete TEAM_LOGOS[oldName]; }
     // EUROLEAGUE_TEAMS o CUSTOM_TEAMS
@@ -2779,6 +2900,8 @@ function saveTeamEdit() {
   }
 
   TEAM_COMPETITIONS[newName] = newComps;
+  if (newCompHistory.length) TEAM_COMP_HISTORY[newName] = newCompHistory;
+  else delete TEAM_COMP_HISTORY[newName];
   if (newLogo) TEAM_LOGOS[newName] = newLogo;
   else delete TEAM_LOGOS[newName];
 
@@ -2795,6 +2918,7 @@ function deleteTeamFromModal() {
   const t = editingTeamName;
   delete ROSTERS[t];
   delete TEAM_COMPETITIONS[t];
+  delete TEAM_COMP_HISTORY[t];
   delete TEAM_LOGOS[t];
   const eli = EUROLEAGUE_TEAMS.indexOf(t);
   if (eli !== -1) EUROLEAGUE_TEAMS.splice(eli, 1);
@@ -2988,7 +3112,7 @@ function delRumorWithUndo(id) {
 }
 
 // ── AGENTES LIBRES ────────────────────────────────────────────
-let faYear = '2026';
+let faYear = 'todos';
 
 function selectFaYear(btn) {
   document.querySelectorAll('.fa-year-btn').forEach(b => b.classList.remove('on'));
@@ -3005,7 +3129,7 @@ function populateFaEquipoSelect() {
 }
 
 function playerMatchesYear(p, year) {
-  if (year === 'todos') return p.c && p.c !== '—' && !p.c.startsWith('DT'); // solo con contrato conocido
+  if (year === 'todos') return true; // todos los jugadores, sin excepción
   if (year === 'sin') return !p.c || p.c === '—' || (p.c && !p.c.match(/\d{4}/) && !p.c.startsWith('DT')); // sin fecha de contrato
   return p.c && p.c.includes(year);
 }
@@ -3114,7 +3238,7 @@ function renderAgentes() {
       ? r.rumores.map(ru => `<span class="badge b-rumor" style="font-size:11px;cursor:pointer;" onclick="viewRumor(${ru.id})">${ru.destino !== r.team ? '→ '+ru.destino : '~ '+ru.origen}</span>`).join(' ')
       : '<span style="font-size:12px;color:var(--text-sub)">—</span>';
     return `<tr style="${r.status === 'ret' ? 'opacity:0.65;' : ''}">
-      <td><div class="player-cell"><div class="av" style="cursor:pointer;" onclick="openPlayerPanel('${safeN}')">${ini(r.name)}</div><span style="font-weight:600;cursor:pointer;color:var(--c-blue);" onclick="openPlayerPanel('${safeN}')">${r.name}</span>${r.isCoach ? getDtBadgeHtml() : ''}</div></td>
+      <td><div class="player-cell">${playerAvatarHtml(r.name, ini(r.name), `onclick="openPlayerPanel('${safeN}')"`)}<span style="font-weight:600;cursor:pointer;color:var(--c-blue);" onclick="openPlayerPanel('${safeN}')">${r.name}</span>${r.isCoach ? getDtBadgeHtml() : ''}</div></td>
       <td style="font-weight:500">${teamLabel}</td>
       <td><span ${contClass}>${contLabel}</span></td>
       <td>${r.isCoach ? '<span class="badge b-falta">Entrenador</span>' : '<span class="badge b-renovacion">Jugador</span>'}</td>
@@ -3910,9 +4034,26 @@ function openPlayerPanel(playerName) {
   });
 
   const ini = s => s.split(' ').slice(0,2).map(w=>w[0]||'').join('').toUpperCase();
-  document.getElementById('pp-avatar').textContent = ini(playerName);
   document.getElementById('pp-name').textContent = playerName;
   document.getElementById('pp-team').innerHTML = currentTeam ? `${teamLogoHtml(currentTeam,'sm')} <span style="vertical-align:middle">${currentTeam}</span>` : 'Sin equipo registrado';
+
+  // Perfil (posición, altura, nacionalidad, foto)
+  const pinfo = getPlayerInfo(playerName);
+  document.getElementById('pp-posicion').value = pinfo.posicion || '';
+  document.getElementById('pp-altura').value = pinfo.altura || '';
+  document.getElementById('pp-nacionalidad').value = pinfo.nacionalidad || '';
+  document.getElementById('pp-foto-url').value = pinfo.foto || '';
+  previewPlayerPhoto();
+  const profileBits = [pinfo.posicion, pinfo.altura ? `${pinfo.altura} cm` : '', pinfo.nacionalidad].filter(Boolean);
+  if (profileBits.length) {
+    document.getElementById('pp-team').innerHTML += `<div style="margin-top:2px; font-size:12px; color:var(--text-sub);">${profileBits.join(' · ')}</div>`;
+  }
+  const avatarEl = document.getElementById('pp-avatar');
+  if (pinfo.foto) {
+    avatarEl.innerHTML = `<img src="${pinfo.foto}" alt="${playerName}" style="width:100%; height:100%; object-fit:cover; border-radius:inherit;" onerror="this.parentElement.textContent='${ini(playerName)}';">`;
+  } else {
+    avatarEl.textContent = ini(playerName);
+  }
 
   // Historial de carrera
   editingCareerIdx = null;
@@ -3998,6 +4139,78 @@ function getPlayerCareer(playerName) {
   return data[playerName.toLowerCase()] || [];
 }
 
+// ── AUTO-SINCRONIZACIÓN: MOVIMIENTOS → ETAPAS DE CARRERA ───────
+// Cada vez que se guarda un movimiento oficial (Alta/Traspaso/Cesión/Renovación),
+// se crea o actualiza automáticamente la etapa correspondiente en el historial
+// del jugador, para no tener que rellenar los mismos datos dos veces.
+function movementYear(mov) {
+  if (mov && mov.fecha) {
+    const m = String(mov.fecha).match(/^(\d{4})-/);
+    if (m) return parseInt(m[1]);
+  }
+  return new Date().getFullYear();
+}
+
+function upsertCareerFromMovement(mov) {
+  if (!mov || !mov.jugador) return;
+  const key = mov.jugador.toLowerCase();
+  const year = movementYear(mov);
+  const data = getCareerData();
+  if (!data[key]) data[key] = [];
+  const stints = data[key];
+
+  // Baja / retiro: cerramos la etapa abierta en el equipo de origen (si existe)
+  if (mov.tipo === 'Baja') {
+    if (mov.origen && mov.origen !== '—') {
+      const open = [...stints].reverse().find(s => s.team === mov.origen && !s.to);
+      if (open) open.to = year;
+    }
+    saveCareerData(data);
+    return;
+  }
+
+  if (!mov.destino || mov.destino === '—') return; // sin equipo destino no hay etapa que crear
+
+  // Si es traspaso/cesión, cerramos cualquier etapa abierta en otro equipo
+  if ((mov.tipo === 'Traspaso' || mov.tipo === 'Cesión' || mov.tipo === 'Alta') && mov.origen && mov.origen !== '—' && mov.origen !== mov.destino) {
+    const openElsewhere = [...stints].reverse().find(s => s.team === mov.origen && !s.to);
+    if (openElsewhere) openElsewhere.to = year;
+  }
+
+  // Buscamos una etapa abierta ya existente en el equipo destino para actualizarla,
+  // si no existe, creamos una nueva.
+  let stint = [...stints].reverse().find(s => s.team === mov.destino && !s.to);
+  if (!stint) {
+    stint = { team: mov.destino, from: year, to: null, contrato: '', comp: (TEAM_COMPETITIONS[mov.destino] || [])[0] || '', salarios: {}, playerName: mov.jugador };
+    stints.push(stint);
+  }
+  if (mov.contrato && mov.contrato !== '—') stint.contrato = mov.contrato;
+  if (!stint.comp) stint.comp = (TEAM_COMPETITIONS[mov.destino] || [])[0] || '';
+  if (mov.salario) {
+    if (!stint.salarios) stint.salarios = {};
+    stint.salarios[year] = mov.salario;
+  }
+  stint.playerName = mov.jugador;
+
+  saveCareerData(data);
+}
+
+// Regenera el historial de carrera de TODOS los jugadores a partir de TODOS
+// los movimientos oficiales ya registrados (útil para rellenar de golpe el
+// historial cuando ya tienes muchos movimientos guardados).
+function backfillCareerFromMovements() {
+  if (!confirm('Esto revisará todos los movimientos oficiales guardados y añadirá o actualizará las etapas de carrera de cada jugador automáticamente. Las etapas añadidas a mano no se eliminan. ¿Continuar?')) return;
+  const chronological = [...movements].sort((a, b) => {
+    const pa = (!a.fecha || a.fecha === 'Hoy' || a.fecha === 'Reciente') ? '2024-01-01' : a.fecha;
+    const pb = (!b.fecha || b.fecha === 'Hoy' || b.fecha === 'Reciente') ? '2024-01-01' : b.fecha;
+    return pa.localeCompare(pb);
+  });
+  chronological.forEach(mov => upsertCareerFromMovement(mov));
+  saveData();
+  if (currentPanelPlayer) renderCareer();
+  showToast(`✓ Historial de carrera regenerado a partir de ${chronological.length} movimientos`);
+}
+
 function renderCareer() {
   if (!currentPanelPlayer) return;
   const career = getPlayerCareer(currentPanelPlayer);
@@ -4055,18 +4268,12 @@ function toggleCareerForm() {
 function showCareerForm(stint) {
   const wrap = document.getElementById('pp-career-form-wrap');
   const currentYear = new Date().getFullYear();
-  const teams = getAllTeams();
-  const stintTeamInList = stint && teams.includes(stint.team);
-  const teamOptions = teams.map(t => `<option value="${t}" ${stint && stint.team === t ? 'selected' : ''}>${t}</option>`).join('');
 
   wrap.innerHTML = `
     <div class="pp-career-form">
-      <div>
-        <label>Equipo (de tus plantillas)</label>
-        <select id="pcf-team" onchange="if(this.value) document.getElementById('pcf-team-custom').value='';">
-          <option value="">— Selecciona —</option>
-          ${teamOptions}
-        </select>
+      <div style="grid-column:1 / -1;">
+        <label>Equipo</label>
+        <input type="text" id="pcf-team" list="team-list" placeholder="Escribe o elige un equipo..." value="${stint ? stint.team || '' : ''}" style="width:100%;">
       </div>
       <div>
         <label>Desde</label>
@@ -4092,10 +4299,6 @@ function showCareerForm(stint) {
         <button type="button" class="pcf-btn-add-salary" onclick="window.addSalaryRow()">+ Añadir salario por año</button>
       </div>
 
-      <div style="grid-column:1 / -1;">
-        <label style="display:block; margin-bottom:3px;">O escribe un equipo que no esté en tus plantillas</label>
-        <input type="text" id="pcf-team-custom" placeholder="Ej. Universidad de Sevilla, Joventut B..." value="${stint && !stintTeamInList ? stint.team : ''}" oninput="if(this.value) document.getElementById('pcf-team').value='';" style="width:100%; height:34px; font-size:12px; padding:0 8px; border-radius:7px; border:1px solid var(--border); background:var(--bg-app); color:var(--text-main); outline:none;">
-      </div>
       <div class="pp-career-form-actions">
         <button class="pp-career-cancel" onclick="toggleCareerForm()">Cancelar</button>
         <button class="pp-career-save" onclick="saveCareerStint()">Guardar etapa</button>
@@ -4134,10 +4337,9 @@ function editCareerStint(idx) {
 
 function saveCareerStint() {
   if (!currentPanelPlayer) return;
-  const selVal = document.getElementById('pcf-team').value.trim();
-  const customVal = document.getElementById('pcf-team-custom').value.trim();
-  const team = customVal || selVal;
-  if (!team) { alert('Selecciona un equipo o escribe el nombre de uno.'); return; }
+  const team = document.getElementById('pcf-team').value.trim();
+  if (!team) { alert('Escribe el nombre de un equipo.'); return; }
+  addNewTeams(team);
   const from = document.getElementById('pcf-from').value.trim();
   const to = document.getElementById('pcf-to').value.trim();
   const contrato = document.getElementById('pcf-contrato').value.trim();
@@ -4194,6 +4396,67 @@ function deleteCareerStint(idx) {
     renderCareer();
     saveData();
   });
+}
+
+// ── PERFIL DEL JUGADOR (posición, altura, nacionalidad, foto) ──
+function previewPlayerPhoto() {
+  const url = document.getElementById('pp-foto-url').value.trim();
+  const img = document.getElementById('pp-foto-preview-img');
+  const placeholder = document.getElementById('pp-foto-placeholder');
+  if (url) {
+    img.src = url;
+    img.style.display = 'block';
+    img.onerror = () => { img.style.display = 'none'; placeholder.style.display = 'flex'; };
+    img.onload = () => { placeholder.style.display = 'none'; };
+    placeholder.style.display = 'none';
+  } else {
+    img.style.display = 'none';
+    placeholder.style.display = 'flex';
+  }
+}
+
+function handlePlayerPhotoUpload(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  if (file.size > 1.5 * 1024 * 1024) {
+    alert('La imagen es demasiado grande. Usa un archivo de menos de 1.5MB, o mejor, una URL.');
+    event.target.value = '';
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    document.getElementById('pp-foto-url').value = e.target.result;
+    previewPlayerPhoto();
+    savePlayerInfo();
+  };
+  reader.readAsDataURL(file);
+  event.target.value = '';
+}
+
+function savePlayerInfo() {
+  if (!currentPanelPlayer) return;
+  const key = currentPanelPlayer.toLowerCase();
+  const posicion = document.getElementById('pp-posicion').value;
+  const altura = document.getElementById('pp-altura').value.trim();
+  const nacionalidad = document.getElementById('pp-nacionalidad').value.trim();
+  const foto = document.getElementById('pp-foto-url').value.trim();
+
+  if (!posicion && !altura && !nacionalidad && !foto) {
+    delete PLAYER_INFO[key];
+  } else {
+    PLAYER_INFO[key] = { posicion, altura, nacionalidad, foto };
+  }
+
+  // Actualizar avatar en caliente
+  const ini = s => s.split(' ').slice(0,2).map(w=>w[0]||'').join('').toUpperCase();
+  const avatarEl = document.getElementById('pp-avatar');
+  if (foto) {
+    avatarEl.innerHTML = `<img src="${foto}" alt="${currentPanelPlayer}" style="width:100%; height:100%; object-fit:cover; border-radius:inherit;" onerror="this.parentElement.textContent='${ini(currentPanelPlayer)}';">`;
+  } else {
+    avatarEl.textContent = ini(currentPanelPlayer);
+  }
+
+  saveData();
 }
 
 // ── NOTAS DEL JUGADOR ──────────────────────────────────────────
@@ -4390,6 +4653,7 @@ function deleteCurrentPlayer() {
     delete careerRaw[name.toLowerCase()];
     localStorage.setItem('em_player_career', JSON.stringify(careerRaw));
   } catch(e) {}
+  delete PLAYER_INFO[name.toLowerCase()];
 
   reconcileMovements();
   saveData();
@@ -4956,6 +5220,8 @@ function exportData() {
     TEAM_COMPETITIONS,
     CUSTOM_COMPETITIONS,
     TEAM_LOGOS,
+    PLAYER_INFO,
+    TEAM_COMP_HISTORY,
     PLAYER_NOTES: JSON.parse(localStorage.getItem('em_player_notes') || '{}'),
     PLAYER_CAREER: JSON.parse(localStorage.getItem(CAREER_KEY) || '{}')
   };
@@ -4987,6 +5253,8 @@ function importData(event) {
       if (data.TEAM_COMPETITIONS) Object.assign(TEAM_COMPETITIONS, data.TEAM_COMPETITIONS);
       if (data.CUSTOM_COMPETITIONS) { CUSTOM_COMPETITIONS.length = 0; data.CUSTOM_COMPETITIONS.forEach(c => CUSTOM_COMPETITIONS.push(c)); }
       if (data.TEAM_LOGOS) { TEAM_LOGOS = data.TEAM_LOGOS; }
+      if (data.PLAYER_INFO) { PLAYER_INFO = data.PLAYER_INFO; }
+      if (data.TEAM_COMP_HISTORY) { TEAM_COMP_HISTORY = data.TEAM_COMP_HISTORY; }
       if (data.PLAYER_NOTES) localStorage.setItem('em_player_notes', JSON.stringify(data.PLAYER_NOTES));
       if (data.PLAYER_CAREER) localStorage.setItem(CAREER_KEY, JSON.stringify(data.PLAYER_CAREER));
       saveData();

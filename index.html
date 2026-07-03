@@ -812,7 +812,11 @@ body:not(.admin-mode) .player-card.has-edit {
     <button class="btn-secondary" onclick="backfillCareerFromMovements()" title="Genera automáticamente las etapas de carrera de todos los jugadores a partir de los movimientos ya registrados" style="height:32px; font-size:12px;">
       ↻ Generar historial desde movimientos
     </button>
+    <button class="add-btn" onclick="openAddFaModal()" style="height:32px; font-size:12px;">
+      + Añadir jugador
+    </button>
   </div>
+  <p style="font-size:12px; color:var(--text-sub); margin:-6px 0 12px;">Usa "+ Añadir jugador" para meter directamente a un jugador retirado o sin equipo que ahora mismo no tienes fichado en ninguna plantilla.</p>
   <div class="fa-filter-row">
     <input type="text" id="fa-search" placeholder="🔍 Buscar jugador..." oninput="window.faLimit=20; renderAgentes()">
     <select id="fa-equipo" onchange="window.faLimit=20; renderAgentes()"><option value="">Todos los equipos</option></select>
@@ -1219,6 +1223,41 @@ body:not(.admin-mode) .player-card.has-edit {
   <div class="modal-actions">
     <button class="btn-cancel" onclick="closeModal('modal-p')">Cancelar</button>
     <button class="btn-save" onclick="savePlayer()">Guardar Cambios</button>
+  </div>
+</div>
+</div>
+
+<!-- Modal: Añadir Jugador Retirado / Sin Equipo -->
+<div class="modal-bg" id="modal-fa" onclick="if(event.target===this)closeModal('modal-fa')">
+<div class="modal" style="max-width: 400px;">
+  <h3>Añadir Jugador Retirado / Sin Equipo</h3>
+  <p style="font-size: 12px; color: var(--text-sub); margin-top: -10px; margin-bottom: 15px;">Para jugadores que no están fichados por ningún equipo ahora mismo (agente libre o retirado).</p>
+  <div class="form-row full">
+    <div>
+      <label>Nombre del Jugador *</label>
+      <div style="display:flex; gap:10px; align-items:center;">
+        <input class="form-input" id="fa-jugador" placeholder="Nombre completo">
+        <label style="display:flex; align-items:center; gap:4px; margin:0; cursor:pointer; font-size:12px; color:var(--text-main); font-weight:600;">
+          <input type="checkbox" id="fa-is-dt" style="width:16px; height:16px; cursor:pointer;"> DT
+        </label>
+      </div>
+    </div>
+  </div>
+  <div class="form-row full">
+    <div>
+      <label>Situación *</label>
+      <select class="form-input" id="fa-status">
+        <option value="fa">🆓 Agente Libre</option>
+        <option value="ret">🏁 Retirado</option>
+      </select>
+    </div>
+  </div>
+  <div class="form-row full">
+    <div><label>Último equipo (opcional)</label><input type="text" class="form-input" id="fa-exteam" list="team-list" placeholder="Ej. Valencia Basket"></div>
+  </div>
+  <div class="modal-actions">
+    <button class="btn-cancel" onclick="closeModal('modal-fa')">Cancelar</button>
+    <button class="btn-save" onclick="saveFaPlayer()">Añadir Jugador</button>
   </div>
 </div>
 </div>
@@ -4658,6 +4697,55 @@ function addMovementForPlayer() {
   });
   if (currentTeam) document.getElementById('m-origen').value = currentTeam;
   openModal('modal-m');
+}
+
+// Abrir modal para añadir directamente un jugador retirado / sin equipo
+function openAddFaModal() {
+  document.getElementById('fa-jugador').value = '';
+  document.getElementById('fa-is-dt').checked = false;
+  document.getElementById('fa-status').value = 'fa';
+  document.getElementById('fa-exteam').value = '';
+  openModal('modal-fa');
+  setTimeout(() => document.getElementById('fa-jugador').focus(), 50);
+}
+
+// Guardar un jugador nuevo directamente como Agente Libre o Retirado,
+// sin necesidad de registrar un movimiento de Baja.
+function saveFaPlayer() {
+  const name = document.getElementById('fa-jugador').value.trim();
+  if (!name) { alert('El nombre del jugador es obligatorio.'); return; }
+
+  const isDt = document.getElementById('fa-is-dt').checked;
+  const status = document.getElementById('fa-status').value; // 'fa' | 'ret'
+  const exTeam = document.getElementById('fa-exteam').value.trim() || '—';
+  const faTeam = status === 'ret' ? 'RETIRADOS' : 'AGENTES LIBRES';
+
+  // Comprobar que no exista ya en alguna plantilla (activa, FA o retirados)
+  const allTeamsWithPlayer = Object.keys(ROSTERS).filter(t =>
+    (ROSTERS[t] || []).some(p => p.n.toLowerCase() === name.toLowerCase())
+  );
+  if (allTeamsWithPlayer.length) {
+    if (!confirm(`"${name}" ya existe en: ${allTeamsWithPlayer.join(', ')}.\n¿Quieres moverlo/añadirlo también a ${faTeam}?`)) return;
+    // Quitarlo de cualquier plantilla activa u otra lista especial antes de reubicarlo
+    allTeamsWithPlayer.forEach(t => {
+      ROSTERS[t] = ROSTERS[t].filter(p => p.n.toLowerCase() !== name.toLowerCase());
+    });
+  }
+
+  if (!ROSTERS[faTeam]) ROSTERS[faTeam] = [];
+  ROSTERS[faTeam].push({
+    n: name,
+    c: status === 'ret' ? 'RETIRADO' : 'FA',
+    exTeam,
+    isDt
+  });
+
+  saveData();
+  closeModal('modal-fa');
+  renderAgentes();
+  if (typeof updateTeamLists === 'function') updateTeamLists();
+  if (typeof updateStats === 'function') updateStats();
+  showToast(`${name} añadido a ${faTeam === 'RETIRADOS' ? 'Retirados' : 'Agentes Libres'}`);
 }
 
 // Eliminar un jugador directamente desde la tabla de Agentes Libres / Retirados

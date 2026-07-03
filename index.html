@@ -779,6 +779,9 @@ body:not(.admin-mode) .player-card.has-edit {
       <option value="Winner League">Winner League (Israel)</option>
     </select>
     <select id="fp-equipo" onchange="renderPlantillas()"><option value="">Todos los equipos</option></select>
+    <select id="fp-temporada" onchange="renderPlantillas()" title="Consulta cómo era la plantilla en una temporada concreta, usando los datos del historial de cada jugador">
+      <option value="">Temporada actual</option>
+    </select>
   </div>
   <div class="plantillas-toolbar">
     <div class="toolbar-left">
@@ -1808,6 +1811,91 @@ function updateTeamLists() {
     el.value = val;
   });
   if (typeof renderQuickCompSelects === 'function') renderQuickCompSelects();
+  populateFpTemporadaSelect();
+}
+
+// ── PLANTILLA HISTÓRICA POR TEMPORADA (a partir del historial de cada jugador) ──
+function populateFpTemporadaSelect() {
+  const sel = document.getElementById('fp-temporada');
+  if (!sel) return;
+  const cur = sel.value;
+
+  const years = new Set();
+  const careerData = getCareerData();
+  Object.values(careerData).forEach(stints => {
+    (stints || []).forEach(s => {
+      if (s.from) years.add(s.from);
+      if (s.to) years.add(s.to);
+    });
+  });
+  const thisYear = new Date().getFullYear();
+  for (let y = thisYear - 1; y <= thisYear + 1; y++) years.add(y);
+
+  const sorted = Array.from(years).filter(y => y && !isNaN(y)).sort((a, b) => b - a);
+  sel.innerHTML = `<option value="">Temporada actual</option>` +
+    sorted.map(y => `<option value="${y}">Temporada ${y - 1}-${String(y).slice(2)}</option>`).join('');
+
+  if (cur && sorted.map(String).includes(cur)) sel.value = cur;
+}
+
+// Reconstruye quién jugaba en un equipo durante una temporada concreta,
+// usando el historial de etapas (carrera) que se guarda desde el panel de
+// cada jugador. "year" es el año de FIN de la temporada (ej. 2025 = temp. 2024-25).
+// Calcula, para las etapas de UN jugador, el rango de años en el que cada
+// una estuvo realmente vigente. Si una etapa no tiene "Hasta" relleno, en
+// vez de considerarla abierta para siempre (lo cual la hacía aparecer a la
+// vez en su equipo viejo y en el nuevo), la cerramos justo donde empieza
+// la siguiente etapa cronológica del mismo jugador. Así cada temporada solo
+// puede pertenecer a UN equipo.
+function resolveStintTimeline(stints) {
+  const withTeam = (stints || []).filter(s => s.team);
+  const sorted = [...withTeam].sort((a, b) => (a.from || 0) - (b.from || 0));
+  return sorted.map((s, i) => {
+    const effectiveFrom = s.from || 1990;
+    let effectiveTo = s.to || null;
+    if (!effectiveTo) {
+      const next = sorted[i + 1];
+      effectiveTo = (next && next.from) ? Math.max(next.from - 1, effectiveFrom) : 9999;
+    }
+    return { ...s, effectiveFrom, effectiveTo };
+  });
+}
+
+function getHistoricalRoster(team, year) {
+  const careerData = getCareerData();
+  const result = [];
+
+  Object.entries(careerData).forEach(([key, stints]) => {
+    if (!stints || !stints.length) return;
+    const timeline = resolveStintTimeline(stints);
+
+    // De todas las etapas del jugador que cubren esta temporada, nos
+    // quedamos solo con UNA: la más reciente (por si hay datos solapados
+    // metidos a mano). Así el jugador nunca sale duplicado en dos equipos
+    // a la vez para la misma temporada.
+    const covering = timeline.filter(s => year >= s.effectiveFrom && year <= s.effectiveTo);
+    if (!covering.length) return;
+    const active = covering.sort((a, b) => b.effectiveFrom - a.effectiveFrom)[0];
+    if (active.team !== team) return;
+
+    let salario = null;
+    if (active.salarios) {
+      salario = active.salarios[year] || active.salarios[String(year)] || active.salarios[`${year - 1}-${year}`] || active.salarios[`${year - 1}/${year}`] || active.salarios['General'] || null;
+    } else if (active.salario) {
+      salario = active.salario;
+    }
+
+    result.push({
+      n: active.playerName || key,
+      c: active.contrato || '—',
+      comp: active.comp || '',
+      salario,
+      isCoach: active.contrato && active.contrato.startsWith('DT')
+    });
+  });
+
+  result.sort((a, b) => a.n.localeCompare(b.n));
+  return result;
 }
 
 function addNewTeams(inputStr) {
@@ -2072,6 +2160,9 @@ function renderPlantillas(){
   const qTeam = normText(document.getElementById('sp-equipo').value).trim();
   const qComp = document.getElementById('fp-comp').value;
   const fe = document.getElementById('fp-equipo').value;
+  const season = document.getElementById('fp-temporada') ? document.getElementById('fp-temporada').value : '';
+  const isHistorical = !!season;
+  const seasonYear = isHistorical ? parseInt(season) : null;
   
   const el = document.getElementById('plantillas-list');
   const allTeams = getAllTeams();
@@ -2088,11 +2179,11 @@ function renderPlantillas(){
       if(!comps.includes(qComp)) return;
     }
 
-    let players = ROSTERS[t] || [];
-    let teamRumors = rumors.filter(r => r.destino.includes(t) || r.origen.includes(t));
+    let players = isHistorical ? getHistoricalRoster(t, seasonYear) : (ROSTERS[t] || []);
+    let teamRumors = isHistorical ? [] : rumors.filter(r => r.destino.includes(t) || r.origen.includes(t));
     // Bajas reales del equipo: excluir canceladas y compensadas sin destinoReal.
     // Las compensadas CON destinoReal son bajas enriquecidas (par Baja+Alta fusionado).
-    let teamBajas = movements.filter(m => {
+    let teamBajas = isHistorical ? [] : movements.filter(m => {
       if (m.cancelado) return false;
       if (!m.origen.includes(t) || m.origen === '—') return false;
       if (m.tipo !== 'Baja' && m.tipo !== 'Traspaso' && m.tipo !== 'Alta') return false;
@@ -2139,6 +2230,7 @@ function renderPlantillas(){
         </div>
         <div style="display:flex; align-items:center; gap:10px; flex-shrink:0;">
           <div class="eq-counts">
+            ${isHistorical ? `<span class="count-pill" style="background:var(--c-blue-bg); color:var(--c-blue);">📅 Temporada ${seasonYear - 1}-${String(seasonYear).slice(2)}</span>` : ''}
             ${players.length > 0 ? `<span class="count-pill">${players.length} Jugadores</span>` : '<span class="count-pill">Plantilla Vacía</span>'}
             ${expiring > 0 ? `<span class="count-pill warn">${expiring} Exp. 2026</span>` : ''}
             ${teamBajas.length > 0 ? `<span class="count-pill" style="background:var(--c-red-bg); color:var(--c-red)">${teamBajas.length} Bajas</span>` : ''}
@@ -2156,6 +2248,17 @@ function renderPlantillas(){
           ${players.map((p, pIndex)=>{
             const isCoach = p.c && p.c.startsWith('DT');
             const exp26=p.c&&p.c.includes('2026') && !isCoach;
+
+            if (isHistorical) {
+              return `
+              <div class="player-card">
+                <div class="pc-info" style="cursor:pointer;" onclick="openPlayerPanel('${p.n.replace(/'/g,"\\'")}')">
+                  <span class="pc-name" style="color:var(--c-blue)">${p.n}</span>
+                  ${p.isCoach ? `<span class="pc-type">Entrenador</span>` : (p.comp ? `<span class="pc-type">${p.comp}</span>` : '')}
+                </div>
+                <div class="pc-cont">${p.salario || (p.c ? p.c.replace('DT ','') : '—')}</div>
+              </div>`;
+            }
             
             // Lógica de cesión
             const loanedOut = movements.find(m => m.jugador.toLowerCase() === p.n.toLowerCase() && m.tipo === 'Cesión' && m.origen.split(',').map(x=>x.trim()).includes(t));
@@ -2176,10 +2279,12 @@ function renderPlantillas(){
           }).join('')}
         </div>
         
+        ${isHistorical ? `<div style="font-size:11px; color:var(--text-sub); margin-top:10px;">📅 Vista histórica generada a partir del historial de carrera de cada jugador. Para corregirla, edita las etapas desde el panel de cada jugador.</div>` : `
         <button class="add-btn add-player-btn" onclick="openAddPlayerModal('${escTeam}')">
           <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"></path></svg>
           Añadir Jugador/Entrenador
         </button>
+        `}
         `;
 
         if(teamBajas.length > 0) {
@@ -4248,6 +4353,7 @@ function backfillCareerFromMovements() {
   });
   chronological.forEach(mov => upsertCareerFromMovement(mov));
   saveData();
+  populateFpTemporadaSelect();
   if (currentPanelPlayer) renderCareer();
   showToast(`✓ Historial de carrera regenerado a partir de ${chronological.length} movimientos`);
 }
@@ -4415,6 +4521,7 @@ function saveCareerStint() {
   document.getElementById('pp-career-form-wrap').style.display = 'none';
   document.getElementById('pp-career-form-wrap').innerHTML = '';
   renderCareer();
+  populateFpTemporadaSelect();
   saveData();
 }
 

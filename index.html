@@ -643,7 +643,8 @@ body:not(.admin-mode) .btn-secondary,
 body:not(.admin-mode) .add-comp-row,
 body:not(.admin-mode) .pp-notes-textarea,
 body:not(.admin-mode) .pp-notes-saved,
-body:not(.admin-mode) button[onclick="deleteCurrentPlayer()"] {
+body:not(.admin-mode) button[onclick="deleteCurrentPlayer()"],
+body:not(.admin-mode) .admin-hint-text {
     display: none !important;
 }
 
@@ -816,7 +817,7 @@ body:not(.admin-mode) .player-card.has-edit {
       + Añadir jugador
     </button>
   </div>
-  <p style="font-size:12px; color:var(--text-sub); margin:-6px 0 12px;">Usa "+ Añadir jugador" para meter directamente a un jugador retirado o sin equipo que ahora mismo no tienes fichado en ninguna plantilla.</p>
+  <p class="admin-hint-text" style="font-size:12px; color:var(--text-sub); margin:-6px 0 12px;">Usa "+ Añadir jugador" para meter directamente a un jugador retirado o sin equipo que ahora mismo no tienes fichado en ninguna plantilla.</p>
   <div class="fa-filter-row">
     <input type="text" id="fa-search" placeholder="🔍 Buscar jugador..." oninput="window.faLimit=20; renderAgentes()">
     <select id="fa-equipo" onchange="window.faLimit=20; renderAgentes()"><option value="">Todos los equipos</option></select>
@@ -4439,6 +4440,14 @@ function renderCareer() {
   }).join('');
 }
 
+// Extrae un año numérico de una etiqueta de temporada (ej. "2024", "2024-2025",
+// "2024/25") para poder ordenar cronológicamente. Las etiquetas sin año
+// (ej. "General") se mandan al final.
+function parseSeasonYear(label) {
+  const m = String(label || '').match(/\d{4}/);
+  return m ? parseInt(m[0], 10) : 9999;
+}
+
 function toggleCareerForm() {
   const wrap = document.getElementById('pp-career-form-wrap');
   if (wrap.style.display === 'none') {
@@ -4510,7 +4519,10 @@ function showCareerForm(stint) {
   if (stint && stint.salario && Object.keys(salariosObj).length === 0) {
       salariosObj["General"] = stint.salario; // migración por si guardaste un único salario antes
   }
-  Object.entries(salariosObj).forEach(([y, v]) => window.addSalaryRow(y, v));
+  // Mostrarlos ya ordenados por temporada para no liarse al editar
+  Object.entries(salariosObj)
+    .sort((a, b) => parseSeasonYear(a[0]) - parseSeasonYear(b[0]))
+    .forEach(([y, v]) => window.addSalaryRow(y, v));
 }
 
 function editCareerStint(id) {
@@ -4531,12 +4543,18 @@ function saveCareerStint() {
   const contrato = document.getElementById('pcf-contrato').value.trim();
   const comp = document.getElementById('pcf-comp').value.trim();
   
-  const salarios = {};
+  // Recogemos las filas de salario y las ordenamos por temporada (año) antes
+  // de guardarlas, para que la etapa quede siempre en orden cronológico y
+  // no se mezclen las temporadas al volver a abrirla para editar.
+  const salarioRows = [];
   document.querySelectorAll('.pcf-salary-row').forEach(row => {
       const y = row.querySelector('.pcf-s-year').value.trim();
       const v = row.querySelector('.pcf-s-val').value.trim();
-      if (y || v) salarios[y || 'General'] = v;
+      if (y || v) salarioRows.push({ y: y || 'General', v });
   });
+  salarioRows.sort((a, b) => parseSeasonYear(a.y) - parseSeasonYear(b.y));
+  const salarios = {};
+  salarioRows.forEach(({ y, v }) => { salarios[y] = v; });
 
   const data = getCareerData();
   const key = currentPanelPlayer.toLowerCase();

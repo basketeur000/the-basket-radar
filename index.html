@@ -1324,6 +1324,11 @@ body:not(.admin-mode) .player-card.has-edit {
 
 <script>
   // === MOTOR DE FECHAS ===
+// ── BÚSQUEDA SIN TILDES (normaliza acentos para que "monaco" encuentre "Mónaco") ──
+function normText(s) {
+  return (s === null || s === undefined ? '' : String(s)).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
 function getTodayYMD() {
   return new Date().toISOString().split('T')[0];
 }
@@ -1911,13 +1916,13 @@ function getDtBadgeHtml() {
 }
 
 function renderRumores(){
-  const q=(document.getElementById('sr').value||'').toLowerCase();
+  const q=normText(document.getElementById('sr').value);
   const feq=document.getElementById('fr-equipo').value;
   const ffb=document.getElementById('fr-fiab').value;
   const list=rumors.filter(r=>{
     if(ffb&&r.fiabilidad!==ffb) return false;
     if(feq && !r.origen.includes(feq) && !r.destino.includes(feq)) return false;
-    const txt=(r.jugador+r.origen+r.destino+r.desc).toLowerCase();
+    const txt=normText(r.jugador+r.origen+r.destino+r.desc);
     if(q&&!txt.includes(q)) return false;
     return true;
   });
@@ -1949,14 +1954,14 @@ function renderRumores(){
 window.movLimit = 20; // Límite inicial de paginación
 
 function renderMov(){
-  const q=(document.getElementById('sm').value||'').toLowerCase();
+  const q=normText(document.getElementById('sm').value);
   const ft=document.getElementById('fm-tipo').value;
   const fe=document.getElementById('fm-equipo').value;
   const rows=movements.filter(m=>{
     if(m.cancelado) return false;
     if(ft&&m.tipo!==ft) return false;
     if(fe && !m.origen.includes(fe) && !m.destino.includes(fe)) return false;
-    const txt=(m.jugador+m.origen+m.destino).toLowerCase();
+    const txt=normText(m.jugador+m.origen+m.destino);
     if(q&&!txt.includes(q)) return false;
     return true;
   });
@@ -2063,8 +2068,8 @@ function savePlayer() {
 }
 
 function renderPlantillas(){
-  const qPlayer = (document.getElementById('sp').value || '').toLowerCase().trim();
-  const qTeam = (document.getElementById('sp-equipo').value || '').toLowerCase().trim();
+  const qPlayer = normText(document.getElementById('sp').value).trim();
+  const qTeam = normText(document.getElementById('sp-equipo').value).trim();
   const qComp = document.getElementById('fp-comp').value;
   const fe = document.getElementById('fp-equipo').value;
   
@@ -2075,7 +2080,7 @@ function renderPlantillas(){
   
   teams.forEach((t, index) => {
     // 1. Filtro buscador de equipo
-    if(qTeam && !t.toLowerCase().includes(qTeam)) return;
+    if(qTeam && !normText(t).includes(qTeam)) return;
     
     // 2. Filtro de competición
     if(qComp) {
@@ -2099,9 +2104,9 @@ function renderPlantillas(){
 
     // 3. Filtro de jugador
     if(qPlayer) {
-      players = players.filter(p => p.n.toLowerCase().includes(qPlayer));
-      teamRumors = teamRumors.filter(r => r.jugador.toLowerCase().includes(qPlayer));
-      teamBajas = teamBajas.filter(m => m.jugador.toLowerCase().includes(qPlayer));
+      players = players.filter(p => normText(p.n).includes(qPlayer));
+      teamRumors = teamRumors.filter(r => normText(r.jugador).includes(qPlayer));
+      teamBajas = teamBajas.filter(m => normText(m.jugador).includes(qPlayer));
       
       // Si estamos buscando un jugador y no está en este equipo (ni en rumores ni en bajas), lo ocultamos
       if(!players.length && !teamRumors.length && !teamBajas.length) return;
@@ -2933,21 +2938,21 @@ function deleteTeamFromModal() {
 
 // ── BÚSQUEDA GLOBAL ───────────────────────────────────────────
 function renderGlobalSearch() {
-  const q = (document.getElementById('global-search').value || '').trim().toLowerCase();
+  const q = normText(document.getElementById('global-search').value).trim();
   const panel = document.getElementById('global-results');
   if (!q || q.length < 2) { panel.style.display = 'none'; panel.innerHTML = ''; return; }
 
   const bc = { Alta:'b-alta', Baja:'b-baja', Renovación:'b-renovacion', Traspaso:'b-traspaso', Cesión:'b-cesion', Rumor:'b-rumor' };
 
   // Buscar en rumores
-  const rRes = rumors.filter(r => (r.jugador+r.origen+r.destino+r.desc).toLowerCase().includes(q)).slice(0, 4);
+  const rRes = rumors.filter(r => normText(r.jugador+r.origen+r.destino+r.desc).includes(q)).slice(0, 4);
   // Buscar en movimientos
-  const mRes = movements.filter(m => (m.jugador+m.origen+m.destino).toLowerCase().includes(q)).slice(0, 4);
+  const mRes = movements.filter(m => normText(m.jugador+m.origen+m.destino).includes(q)).slice(0, 4);
   // Buscar en plantillas (jugadores)
   const pRes = [];
   Object.entries(ROSTERS).forEach(([team, players]) => {
     players.forEach(p => {
-      if (p.n.toLowerCase().includes(q)) pRes.push({ name: p.n, team, contrato: p.c });
+      if (normText(p.n).includes(q)) pRes.push({ name: p.n, team, contrato: p.c });
     });
   });
   const pResSliced = pRes.slice(0, 5);
@@ -3137,7 +3142,7 @@ function playerMatchesYear(p, year) {
 }
 
 function renderAgentes() {
-  const q = (document.getElementById('fa-search').value || '').toLowerCase();
+  const q = normText(document.getElementById('fa-search').value);
   const fe = document.getElementById('fa-equipo').value;
 
   const rows = [];
@@ -3148,7 +3153,7 @@ function renderAgentes() {
     if (fe && team !== fe) return;
     players.forEach(p => {
       if (!playerMatchesYear(p, faYear)) return;
-      if (q && !p.n.toLowerCase().includes(q) && !team.toLowerCase().includes(q)) return;
+      if (q && !normText(p.n).includes(q) && !normText(team).includes(q)) return;
       const isCoach = p.c && p.c.startsWith('DT');
       const playerRumors = rumors.filter(r => r.jugador.toLowerCase() === p.n.toLowerCase());
       rows.push({ name: p.n, team, contrato: p.c || '—', isCoach, rumores: playerRumors, status: 'expira' });
@@ -3159,7 +3164,7 @@ function renderAgentes() {
   if (faYear === 'sin' || faYear === 'todos') {
     if (!fe || fe === 'AGENTES LIBRES') {
       (ROSTERS['AGENTES LIBRES'] || []).forEach(p => {
-        if (q && !p.n.toLowerCase().includes(q) && !(p.exTeam||'').toLowerCase().includes(q)) return;
+        if (q && !normText(p.n).includes(q) && !normText(p.exTeam||'').includes(q)) return;
         const playerRumors = rumors.filter(r => r.jugador.toLowerCase() === p.n.toLowerCase());
         rows.push({ name: p.n, team: p.exTeam || '—', contrato: 'FA', isCoach: p.isDt || false, rumores: playerRumors, status: 'fa' });
       });
@@ -3170,7 +3175,7 @@ function renderAgentes() {
   if (faYear === 'sin' || faYear === 'todos') {
     if (!fe || fe === 'RETIRADOS') {
       (ROSTERS['RETIRADOS'] || []).forEach(p => {
-        if (q && !p.n.toLowerCase().includes(q) && !(p.exTeam||'').toLowerCase().includes(q)) return;
+        if (q && !normText(p.n).includes(q) && !normText(p.exTeam||'').includes(q)) return;
         const playerRumors = rumors.filter(r => r.jugador.toLowerCase() === p.n.toLowerCase());
         rows.push({ name: p.n, team: p.exTeam || '—', contrato: 'RETIRADO', isCoach: p.isDt || false, rumores: playerRumors, status: 'ret' });
       });
@@ -4069,7 +4074,7 @@ function openPlayerPanel(playerName) {
   }
 
   // Historial de carrera
-  editingCareerIdx = null;
+  editingCareerId = null;
   document.getElementById('pp-career-form-wrap').style.display = 'none';
   document.getElementById('pp-career-form-wrap').innerHTML = '';
   renderCareer();
@@ -4139,7 +4144,7 @@ function openPlayerPanel(playerName) {
 
 // ── HISTORIAL DE CARRERA (ETAPAS POR CLUB) ────────────────────
 const CAREER_KEY = 'em_player_career';
-let editingCareerIdx = null;
+let editingCareerId = null;
 
 function getCareerData() {
   return JSON.parse(localStorage.getItem(CAREER_KEY) || '{}');
@@ -4150,6 +4155,28 @@ function saveCareerData(data) {
 function getPlayerCareer(playerName) {
   const data = getCareerData();
   return data[playerName.toLowerCase()] || [];
+}
+
+// Cada etapa necesita un identificador propio y estable (no basado en su
+// posición en el array), porque la sincronización automática de movimientos
+// puede añadir etapas en segundo plano y desordenar/desplazar los índices.
+// Sin un id fijo, "editar" o "borrar" por índice podría acabar afectando a
+// la etapa equivocada.
+function ensureStintId(stint) {
+  if (!stint.id) stint.id = 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+  return stint.id;
+}
+
+// Migración: a las etapas antiguas (guardadas antes de este cambio) que no
+// tengan id, les asigna uno la primera vez que se leen, y lo persiste.
+function getPlayerCareerWithIds(playerName) {
+  const data = getCareerData();
+  const key = playerName.toLowerCase();
+  const stints = data[key] || [];
+  let changed = false;
+  stints.forEach(s => { if (!s.id) { ensureStintId(s); changed = true; } });
+  if (changed) saveCareerData(data);
+  return stints;
 }
 
 // ── AUTO-SINCRONIZACIÓN: MOVIMIENTOS → ETAPAS DE CARRERA ───────
@@ -4194,9 +4221,10 @@ function upsertCareerFromMovement(mov) {
   // si no existe, creamos una nueva.
   let stint = [...stints].reverse().find(s => s.team === mov.destino && !s.to);
   if (!stint) {
-    stint = { team: mov.destino, from: year, to: null, contrato: '', comp: (TEAM_COMPETITIONS[mov.destino] || [])[0] || '', salarios: {}, playerName: mov.jugador };
+    stint = { id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team: mov.destino, from: year, to: null, contrato: '', comp: (TEAM_COMPETITIONS[mov.destino] || [])[0] || '', salarios: {}, playerName: mov.jugador };
     stints.push(stint);
   }
+  ensureStintId(stint);
   if (mov.contrato && mov.contrato !== '—') stint.contrato = mov.contrato;
   if (!stint.comp) stint.comp = (TEAM_COMPETITIONS[mov.destino] || [])[0] || '';
   if (mov.salario) {
@@ -4226,12 +4254,11 @@ function backfillCareerFromMovements() {
 
 function renderCareer() {
   if (!currentPanelPlayer) return;
-  const career = getPlayerCareer(currentPanelPlayer);
+  const career = getPlayerCareerWithIds(currentPanelPlayer); // asegura que todas las etapas tengan id
   const el = document.getElementById('pp-career');
 
   // Ordenar por temporada de inicio descendente (más reciente arriba)
-  const sorted = [...career].map((c, i) => ({...c, _idx: career.indexOf(c)}))
-    .sort((a, b) => (a.from || 9999) - (b.from || 9999));
+  const sorted = [...career].sort((a, b) => (a.from || 9999) - (b.from || 9999));
 
   if (!sorted.length) {
     el.innerHTML = '<div class="pp-empty">Sin etapas registradas. Añade los clubes y temporadas en los que ha jugado.</div>';
@@ -4249,10 +4276,10 @@ function renderCareer() {
           <span title="${c.team}">${c.team}</span>
         </div>
         <div class="pp-career-actions">
-          <button class="pp-tl-action-btn" onclick="editCareerStint(${c._idx})" title="Editar etapa">
+          <button class="pp-tl-action-btn" onclick="editCareerStint('${c.id}')" title="Editar etapa">
             <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
           </button>
-          <button class="pp-tl-action-btn del" onclick="deleteCareerStint(${c._idx})" title="Eliminar etapa">
+          <button class="pp-tl-action-btn del" onclick="deleteCareerStint('${c.id}')" title="Eliminar etapa">
             <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"></path></svg>
           </button>
         </div>
@@ -4270,7 +4297,7 @@ function renderCareer() {
 function toggleCareerForm() {
   const wrap = document.getElementById('pp-career-form-wrap');
   if (wrap.style.display === 'none') {
-    editingCareerIdx = null;
+    editingCareerId = null;
     showCareerForm();
   } else {
     wrap.style.display = 'none';
@@ -4341,11 +4368,12 @@ function showCareerForm(stint) {
   Object.entries(salariosObj).forEach(([y, v]) => window.addSalaryRow(y, v));
 }
 
-function editCareerStint(idx) {
+function editCareerStint(id) {
   if (!currentPanelPlayer) return;
-  editingCareerIdx = idx;
-  const career = getPlayerCareer(currentPanelPlayer);
-  showCareerForm(career[idx]);
+  editingCareerId = id;
+  const career = getPlayerCareerWithIds(currentPanelPlayer);
+  const stint = career.find(s => s.id === id);
+  showCareerForm(stint);
 }
 
 function saveCareerStint() {
@@ -4369,42 +4397,42 @@ function saveCareerStint() {
   const key = currentPanelPlayer.toLowerCase();
   if (!data[key]) data[key] = [];
 
-  const stint = {
-    team,
-    from: from ? parseInt(from) : null,
-    to: to ? parseInt(to) : null,
-    contrato,
-    comp,
-    salarios, // Guardamos el objeto entero con todos los años
-    playerName: currentPanelPlayer // nombre tal cual, con su capitalización original
-  };
-
-  if (editingCareerIdx !== null) {
-    data[key][editingCareerIdx] = stint;
+  if (editingCareerId !== null) {
+    const idx = data[key].findIndex(s => s.id === editingCareerId);
+    if (idx !== -1) {
+      // Conservamos el id existente para no romper referencias
+      data[key][idx] = { id: editingCareerId, team, from: from ? parseInt(from) : null, to: to ? parseInt(to) : null, contrato, comp, salarios, playerName: currentPanelPlayer };
+    } else {
+      // No debería pasar, pero por seguridad la añadimos como nueva en vez de perderla
+      data[key].push({ id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team, from: from ? parseInt(from) : null, to: to ? parseInt(to) : null, contrato, comp, salarios, playerName: currentPanelPlayer });
+    }
   } else {
-    data[key].push(stint);
+    data[key].push({ id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team, from: from ? parseInt(from) : null, to: to ? parseInt(to) : null, contrato, comp, salarios, playerName: currentPanelPlayer });
   }
   saveCareerData(data);
 
-  editingCareerIdx = null;
+  editingCareerId = null;
   document.getElementById('pp-career-form-wrap').style.display = 'none';
   document.getElementById('pp-career-form-wrap').innerHTML = '';
   renderCareer();
   saveData();
 }
 
-function deleteCareerStint(idx) {
+function deleteCareerStint(id) {
   if (!currentPanelPlayer) return;
   const data = getCareerData();
   const key = currentPanelPlayer.toLowerCase();
   if (!data[key]) return;
+  const idx = data[key].findIndex(s => s.id === id);
+  if (idx === -1) return;
   const removed = data[key].splice(idx, 1)[0];
   saveCareerData(data);
   renderCareer();
+  saveData();
   showToast(`🗑 Etapa en ${removed.team} eliminada`, () => {
     const d2 = getCareerData();
     if (!d2[key]) d2[key] = [];
-    d2[key].splice(idx, 0, removed);
+    d2[key].push(removed);
     saveCareerData(d2);
     renderCareer();
     saveData();

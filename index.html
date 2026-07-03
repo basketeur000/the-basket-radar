@@ -4374,7 +4374,11 @@ function upsertCareerFromMovement(mov) {
   if (!stint.comp) stint.comp = (TEAM_COMPETITIONS[mov.destino] || [])[0] || '';
   if (mov.salario) {
     if (!stint.salarios) stint.salarios = {};
-    stint.salarios[year] = mov.salario;
+    // El año del movimiento (ej. 2026) marca el INICIO de la temporada de
+    // mercado (ej. 2026-2027), no su final. Guardamos la clave como rango
+    // "2026-2027" para que se asigne a la temporada correcta y no a la
+    // anterior (2025-2026).
+    stint.salarios[`${year}-${year + 1}`] = mov.salario;
   }
   stint.playerName = mov.jugador;
 

@@ -1667,6 +1667,7 @@ function toggleTheme() {
 // === 1. NUEVAS VARIABLES DE FIREBASE ===
 let db;
 let isFirebaseInitialized = false;
+let _writingOwnData = false; // evita repintar toda la app cuando el "eco" de nuestro propio guardado vuelve desde Firebase
 
 // === 2. INICIALIZAR FIREBASE Y ESCUCHAR CAMBIOS ===
 async function initFirebase() {
@@ -1708,6 +1709,11 @@ const firebaseConfig = {
       // Sincronizar también notas y carrera
       if(data.PLAYER_NOTES) localStorage.setItem('em_player_notes', JSON.stringify(data.PLAYER_NOTES));
       if(data.PLAYER_CAREER) localStorage.setItem('em_player_career', JSON.stringify(data.PLAYER_CAREER));
+
+      // Si este cambio viene de un guardado nuestro (eco), ya tenemos la
+      // interfaz actualizada localmente: nos ahorramos repintar TODO otra
+      // vez (esto era una causa importante de lag al escribir).
+      if (_writingOwnData) return;
 
       // Actualizar la interfaz automáticamente al recibir datos
       reconcileLoanRosters();
@@ -1776,6 +1782,17 @@ function loadData() {
 }
 
 // === 4. REESCRIBIR saveData (Sube los datos a la nube) ===
+// Versión "debounced" de saveData: en vez de subir TODO a Firebase en cada
+// tecla que se pulsa (lo cual generaba mucho lag al escribir notas, altura,
+// nacionalidad, etc.), esperamos a que el usuario pare de escribir un
+// momento antes de sincronizar. El guardado local (localStorage) de las
+// notas se sigue haciendo al instante para no perder nada.
+let _saveDataDebounceTimer = null;
+function saveDataDebounced(delay = 700) {
+  clearTimeout(_saveDataDebounceTimer);
+  _saveDataDebounceTimer = setTimeout(() => { saveData(); }, delay);
+}
+
 async function saveData() {
   // 1. Guardar en local como respaldo
   localStorage.setItem('em_rumors', JSON.stringify(rumors));
@@ -1790,6 +1807,7 @@ async function saveData() {
 
   // 2. Subir a Firebase si está inicializado
   if (isFirebaseInitialized && db) {
+    _writingOwnData = true;
     const { doc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
     await setDoc(doc(db, "mercado", "datos_globales"), {
       rumors: rumors,
@@ -1804,6 +1822,9 @@ async function saveData() {
       PLAYER_NOTES: JSON.parse(localStorage.getItem('em_player_notes') || '{}'),
       PLAYER_CAREER: JSON.parse(localStorage.getItem('em_player_career') || '{}')
     });
+    // Pequeño margen para que el "eco" de este mismo guardado llegue por
+    // onSnapshot antes de volver a permitir repintados por snapshot.
+    setTimeout(() => { _writingOwnData = false; }, 1500);
   }
 }
 
@@ -4665,7 +4686,7 @@ function savePlayerInfo() {
     avatarEl.textContent = ini(currentPanelPlayer);
   }
 
-  saveData();
+  saveDataDebounced();
 }
 
 // ── NOTAS DEL JUGADOR ──────────────────────────────────────────
@@ -4683,7 +4704,7 @@ function savePlayerNote() {
   savedEl.classList.add('show');
   clearTimeout(notesSaveTimer);
   notesSaveTimer = setTimeout(() => savedEl.classList.remove('show'), 1500);
-  saveData();
+  saveDataDebounced();
 }
 
 // ── EDITAR / ELIMINAR / AÑADIR MOVIMIENTO DESDE EL PANEL ──────

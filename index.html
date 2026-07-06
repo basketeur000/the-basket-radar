@@ -739,6 +739,7 @@ body:not(.admin-mode) .player-card.has-edit {
       <option value="Cesión">Cesiones</option>
     </select>
     <select id="fm-equipo" onchange="window.movLimit=20; renderMov()"><option value="">Todos los equipos</option></select>
+    <select id="fm-liga" onchange="window.movLimit=20; renderMov()"><option value="">Todas las ligas</option></select>
   </div>
   <div class="section-head">
     <span>Mercado Oficial</span>
@@ -1890,6 +1891,7 @@ function updateTeamLists() {
   if (typeof renderQuickCompSelects === 'function') renderQuickCompSelects();
   populateFpTemporadaSelect();
   if (typeof refreshNacionalidadList === 'function') refreshNacionalidadList();
+  if (typeof populateStatsLigaSelect === 'function') populateStatsLigaSelect();
 }
 
 // ── PLANTILLA HISTÓRICA POR TEMPORADA (a partir del historial de cada jugador) ──
@@ -2075,6 +2077,7 @@ function setTab(t,el){
   });
   if(t==='agentes') { populateFaEquipoSelect(); renderAgentes(); }
   if(t==='stats') { populateStatsLigaSelect(); renderStatsDashboard(); }
+  if(t==='movimientos') { populateStatsLigaSelect(); renderMov(); }
 }
 
 function getDtBadgeHtml() {
@@ -2123,10 +2126,16 @@ function renderMov(){
   const q=normText(document.getElementById('sm').value);
   const ft=document.getElementById('fm-tipo').value;
   const fe=document.getElementById('fm-equipo').value;
+  const fliga=document.getElementById('fm-liga') ? document.getElementById('fm-liga').value : '';
   const rows=movements.filter(m=>{
     if(m.cancelado) return false;
     if(ft&&m.tipo!==ft) return false;
     if(fe && !m.origen.includes(fe) && !m.destino.includes(fe)) return false;
+    if(fliga){
+      const teams=[...(m.origen||'').split(','), ...(m.destino||'').split(',')].map(t=>t.trim()).filter(Boolean);
+      const matches=teams.some(t => (TEAM_COMPETITIONS[t]||[]).includes(fliga));
+      if(!matches) return false;
+    }
     const txt=normText(m.jugador+m.origen+m.destino);
     if(q&&!txt.includes(q)) return false;
     return true;
@@ -3516,14 +3525,17 @@ function selectChart(btn) {
 function populateStatsLigaSelect() {
   const sel = document.getElementById('stats-liga');
   const chartSel = document.getElementById('chart-liga');
+  const fmSel = document.getElementById('fm-liga');
   const cur = sel ? sel.value : '';
   const curChart = chartSel ? chartSel.value : '';
+  const curFm = fmSel ? fmSel.value : '';
   const allComps = new Set();
   Object.values(TEAM_COMPETITIONS).forEach(comps => comps.forEach(c => allComps.add(c)));
   const opts = `<option value="">Todas las ligas</option>` +
     [...allComps].sort().map(c => `<option value="${c}">${c}</option>`).join('');
   if (sel) { sel.innerHTML = opts; if ([...allComps].includes(cur)) sel.value = cur; }
   if (chartSel) { chartSel.innerHTML = opts; if ([...allComps].includes(curChart)) chartSel.value = curChart; }
+  if (fmSel) { fmSel.innerHTML = opts; if ([...allComps].includes(curFm)) fmSel.value = curFm; }
 }
 
 // Filtro para la Capa 1 (KPIs + widgets) — usa stats-liga

@@ -242,6 +242,8 @@ body.dark-theme .team-link:hover { color: #bfdbfe; }
 .btn-secondary { height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-card); color: var(--text-main); font-size: 13px; font-weight: 500; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: all 0.2s; }
 .btn-secondary:hover { background: var(--bg-app); border-color: var(--border-hover); }
 .btn-secondary.danger:hover { background: var(--c-red-bg); color: var(--c-red); border-color: var(--c-red); }
+.load-more-btn { height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-card); color: var(--text-main); font-size: 13px; font-weight: 500; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: all 0.2s; }
+.load-more-btn:hover { background: var(--bg-app); border-color: var(--border-hover); }
 
 /* Modales */
 .modal-bg { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.7); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; z-index: 300; padding: 1rem; opacity: 0; pointer-events: none; transition: opacity 0.3s ease; }
@@ -660,6 +662,7 @@ body:not(.admin-mode) .player-card.has-edit {
 
 <div class="app">
 <datalist id="team-list"></datalist>
+<datalist id="nacionalidad-list"></datalist>
 
 <div class="nav">
   <div class="nav-header-group">
@@ -821,6 +824,15 @@ body:not(.admin-mode) .player-card.has-edit {
   <div class="fa-filter-row">
     <input type="text" id="fa-search" placeholder="🔍 Buscar jugador..." oninput="window.faLimit=20; renderAgentes()">
     <select id="fa-equipo" onchange="window.faLimit=20; renderAgentes()"><option value="">Todos los equipos</option></select>
+    <select id="fa-posicion" onchange="window.faLimit=20; renderAgentes()">
+      <option value="">Todas las posiciones</option>
+      <option value="Base">Base</option>
+      <option value="Escolta">Escolta</option>
+      <option value="Alero">Alero</option>
+      <option value="Ala-Pívot">Ala-Pívot</option>
+      <option value="Pívot">Pívot</option>
+    </select>
+    <select id="fa-nacionalidad" onchange="window.faLimit=20; renderAgentes()"><option value="">Todas las nacionalidades</option></select>
     <div class="fa-year-toggle">
       <button class="fa-year-btn on" data-year="todos" onclick="selectFaYear(this)">Todos</button>
       <button class="fa-year-btn" data-year="2026" onclick="selectFaYear(this)">2026</button>
@@ -997,10 +1009,14 @@ body:not(.admin-mode) .player-card.has-edit {
           <input type="number" class="form-input" id="pp-altura" placeholder="Ej. 198" min="150" max="240" oninput="savePlayerInfo()">
         </div>
       </div>
-      <div class="form-row full" style="margin-top:0.6rem;">
+      <div class="form-row" style="margin-top:0.6rem;">
         <div>
           <label>Nacionalidad</label>
-          <input type="text" class="form-input" id="pp-nacionalidad" placeholder="Ej. España, Serbia, EE.UU..." oninput="savePlayerInfo()">
+          <input type="text" class="form-input" id="pp-nacionalidad" list="nacionalidad-list" placeholder="Ej. España" oninput="savePlayerInfo()">
+        </div>
+        <div>
+          <label>2ª Nacionalidad <span style="font-weight:400; color:var(--text-sub);">(opcional)</span></label>
+          <input type="text" class="form-input" id="pp-nacionalidad2" list="nacionalidad-list" placeholder="Ej. Serbia" oninput="savePlayerInfo()">
         </div>
       </div>
     </div>
@@ -1873,6 +1889,7 @@ function updateTeamLists() {
   });
   if (typeof renderQuickCompSelects === 'function') renderQuickCompSelects();
   populateFpTemporadaSelect();
+  if (typeof refreshNacionalidadList === 'function') refreshNacionalidadList();
 }
 
 // ── PLANTILLA HISTÓRICA POR TEMPORADA (a partir del historial de cada jugador) ──
@@ -2145,7 +2162,7 @@ function renderMov(){
   // Botón Cargar Más
   if(sorted.length > window.movLimit) {
       html += `<tr><td colspan="8" style="text-align:center; padding:20px; border-bottom:none;">
-        <button class="btn-secondary" style="margin:0 auto; width:auto; padding:0 20px;" onclick="window.movLimit += 20; renderMov()">
+        <button class="load-more-btn" style="margin:0 auto; width:auto; padding:0 20px;" onclick="window.movLimit += 20; renderMov()">
           ⬇ Cargar más movimientos (${sorted.length - window.movLimit} restantes)
         </button>
       </td></tr>`;
@@ -3035,6 +3052,22 @@ function getPlayerInfo(name) {
   return PLAYER_INFO[(name || '').toLowerCase()] || {};
 }
 
+function getPlayerNationalities(name) {
+  const info = getPlayerInfo(name);
+  return [info.nacionalidad, info.nacionalidad2].filter(Boolean);
+}
+
+function refreshNacionalidadList() {
+  const dl = document.getElementById('nacionalidad-list');
+  if (!dl) return;
+  const set = new Set();
+  Object.values(PLAYER_INFO).forEach(info => {
+    if (info.nacionalidad) set.add(info.nacionalidad.trim());
+    if (info.nacionalidad2) set.add(info.nacionalidad2.trim());
+  });
+  dl.innerHTML = [...set].sort().map(n => `<option value="${n}">`).join('');
+}
+
 function playerAvatarHtml(name, ini, onclickAttr) {
   const info = getPlayerInfo(name);
   const click = onclickAttr || '';
@@ -3299,6 +3332,20 @@ function populateFaEquipoSelect() {
   const cur = sel.value;
   sel.innerHTML = `<option value="">Todos los equipos</option>` + getAllTeams().map(t => `<option value="${t}">${t}</option>`).join('');
   sel.value = cur;
+  populateFaNacionalidadSelect();
+}
+
+function populateFaNacionalidadSelect() {
+  const sel = document.getElementById('fa-nacionalidad');
+  if (!sel) return;
+  const cur = sel.value;
+  const set = new Set();
+  Object.values(PLAYER_INFO).forEach(info => {
+    if (info.nacionalidad) set.add(info.nacionalidad.trim());
+    if (info.nacionalidad2) set.add(info.nacionalidad2.trim());
+  });
+  sel.innerHTML = `<option value="">Todas las nacionalidades</option>` + [...set].sort().map(n => `<option value="${n}">${n}</option>`).join('');
+  if ([...set].includes(cur)) sel.value = cur;
 }
 
 function playerMatchesYear(p, year) {
@@ -3310,6 +3357,8 @@ function playerMatchesYear(p, year) {
 function renderAgentes() {
   const q = normText(document.getElementById('fa-search').value);
   const fe = document.getElementById('fa-equipo').value;
+  const fpos = document.getElementById('fa-posicion') ? document.getElementById('fa-posicion').value : '';
+  const fnac = document.getElementById('fa-nacionalidad') ? document.getElementById('fa-nacionalidad').value : '';
 
   const rows = [];
 
@@ -3362,7 +3411,20 @@ function renderAgentes() {
       deduped.push(r);
     }
   });
-  const rows2 = deduped;
+  let rows2 = deduped;
+
+  // Filtro por posición y nacionalidad (usan el perfil del jugador)
+  if (fpos || fnac) {
+    rows2 = rows2.filter(r => {
+      const info = getPlayerInfo(r.name);
+      if (fpos && info.posicion !== fpos) return false;
+      if (fnac) {
+        const nacs = [info.nacionalidad, info.nacionalidad2].filter(Boolean);
+        if (!nacs.includes(fnac)) return false;
+      }
+      return true;
+    });
+  }
 
   // Summary pills
   const summaryEl = document.getElementById('agentes-summary');
@@ -3433,7 +3495,7 @@ function renderAgentes() {
   // Botón Cargar Más
   if (sortedRows.length > window.faLimit) {
     html += `<tr><td colspan="6" style="text-align:center; padding:20px; border-bottom:none;">
-      <button class="btn-secondary" style="margin:0 auto; width:auto; padding:0 20px;" onclick="window.faLimit += 20; renderAgentes()">
+      <button class="load-more-btn" style="margin:0 auto; width:auto; padding:0 20px;" onclick="window.faLimit += 20; renderAgentes()">
         ⬇ Cargar más jugadores (${sortedRows.length - window.faLimit} restantes)
       </button>
     </td></tr>`;
@@ -3476,6 +3538,32 @@ function getFilteredTeams() {
 }
 
 // Filtro para la Capa 2 (gráficos detallados) — usa chart-liga
+// Extrae el año de FIN de una temporada en cualquier formato habitual
+// ("2024-25", "2024-2025", "2024/25", "2025"...) para poder compararla
+// con el "año" que usan las tablas de salarios (que siempre es el año de fin).
+function parseSeasonEndYear(str) {
+  const nums = String(str || '').match(/\d{2,4}/g);
+  if (!nums || !nums.length) return null;
+  if (nums.length === 1) return nums[0].length === 4 ? parseInt(nums[0], 10) : null;
+  let start = nums[0];
+  let end = nums[1];
+  if (start.length === 2) start = '20' + start;
+  if (end.length === 2) end = start.slice(0, 2) + end;
+  return parseInt(end, 10);
+}
+
+// Devuelve las competiciones de un equipo en una temporada concreta usando
+// su historial (TEAM_COMP_HISTORY). Si no hay historial guardado para esa
+// temporada, usamos como reserva las competiciones ACTUALES del equipo.
+function getTeamCompsForYear(team, year) {
+  const hist = TEAM_COMP_HISTORY[team];
+  if (hist && hist.length) {
+    const match = hist.find(e => parseSeasonEndYear(e.season) === year);
+    if (match) return match.comps || [];
+  }
+  return TEAM_COMPETITIONS[team] || [];
+}
+
 function getChartFilteredTeams() {
   const liga = document.getElementById('chart-liga') ? document.getElementById('chart-liga').value : '';
   if (!liga) return null;
@@ -4226,9 +4314,11 @@ function openPlayerPanel(playerName) {
   document.getElementById('pp-posicion').value = pinfo.posicion || '';
   document.getElementById('pp-altura').value = pinfo.altura || '';
   document.getElementById('pp-nacionalidad').value = pinfo.nacionalidad || '';
+  document.getElementById('pp-nacionalidad2').value = pinfo.nacionalidad2 || '';
   document.getElementById('pp-foto-url').value = pinfo.foto || '';
   previewPlayerPhoto();
-  const profileBits = [pinfo.posicion, pinfo.altura ? `${pinfo.altura} cm` : '', pinfo.nacionalidad].filter(Boolean);
+  const nacionalidadesLabel = [pinfo.nacionalidad, pinfo.nacionalidad2].filter(Boolean).join(' / ');
+  const profileBits = [pinfo.posicion, pinfo.altura ? `${pinfo.altura} cm` : '', nacionalidadesLabel].filter(Boolean);
   if (profileBits.length) {
     document.getElementById('pp-team').innerHTML += `<div style="margin-top:2px; font-size:12px; color:var(--text-sub);">${profileBits.join(' · ')}</div>`;
   }
@@ -4669,13 +4759,15 @@ function savePlayerInfo() {
   const posicion = document.getElementById('pp-posicion').value;
   const altura = document.getElementById('pp-altura').value.trim();
   const nacionalidad = document.getElementById('pp-nacionalidad').value.trim();
+  const nacionalidad2 = document.getElementById('pp-nacionalidad2').value.trim();
   const foto = document.getElementById('pp-foto-url').value.trim();
 
-  if (!posicion && !altura && !nacionalidad && !foto) {
+  if (!posicion && !altura && !nacionalidad && !nacionalidad2 && !foto) {
     delete PLAYER_INFO[key];
   } else {
-    PLAYER_INFO[key] = { posicion, altura, nacionalidad, foto };
+    PLAYER_INFO[key] = { posicion, altura, nacionalidad, nacionalidad2, foto };
   }
+  refreshNacionalidadList();
 
   // Actualizar avatar en caliente
   const ini = s => s.split(' ').slice(0,2).map(w=>w[0]||'').join('').toUpperCase();
@@ -5044,7 +5136,7 @@ function resolvePlayerDisplayName(lowerKey, stint) {
 // Recopila entradas individuales de salario (jugador+equipo+valor) para uno o varios años,
 // combinando la Trayectoria de carrera y los Movimientos Oficiales. Reutilizada por el
 // gráfico de Inversión salarial (agregado por equipo) y por el de Top Jugadores (individual).
-function collectSalaryEntries(selectedYears, filteredTeams) {
+function collectSalaryEntries(selectedYears, liga) {
   const isMovimientosMode = selectedYears.includes('movimientos');
   const entries = []; // { team, jugador, val, display, temporadaLabel }
 
@@ -5065,7 +5157,9 @@ function collectSalaryEntries(selectedYears, filteredTeams) {
 
           if (targetYear >= from && targetYear <= to) {
             const t = stint.team;
-            if (filteredTeams && !filteredTeams.has(t)) return;
+            // Filtramos por la/s competición/es del equipo EN ESA TEMPORADA
+            // (usando su historial), no por sus competiciones actuales.
+            if (liga && !getTeamCompsForYear(t, targetYear).includes(liga)) return;
 
             let salToUse = null;
             if (stint.salarios) {
@@ -5114,7 +5208,7 @@ function collectSalaryEntries(selectedYears, filteredTeams) {
 
         if (targetYear >= startYear && targetYear <= endYear) {
           team.split(',').map(t=>t.trim()).forEach(t => {
-            if (filteredTeams && !filteredTeams.has(t)) return;
+            if (liga && !getTeamCompsForYear(t, targetYear).includes(liga)) return;
             const val = _parseSalary(m.salario);
             entries.push({ team: t, jugador: m.jugador, val, display: _formatSalary(val), temporadaLabel: `${targetYear-1}-${targetYear}` });
           });
@@ -5124,13 +5218,14 @@ function collectSalaryEntries(selectedYears, filteredTeams) {
     });
 
   } else {
-    // "Últimos Movimientos": comportamiento por defecto
+    // "Últimos Movimientos": no hay una temporada concreta seleccionada,
+    // así que usamos las competiciones ACTUALES de cada equipo.
     activeMovements().forEach(m => {
       if (!m.salario) return;
       const team = m.destino && m.destino !== '—' ? m.destino : m.origen;
       if (!team || team === '—') return;
       team.split(',').map(t=>t.trim()).forEach(t => {
-        if (filteredTeams && !filteredTeams.has(t)) return;
+        if (liga && !(TEAM_COMPETITIONS[t] || []).includes(liga)) return;
         const val = _parseSalary(m.salario);
         entries.push({ team: t, jugador: m.jugador, val, display: _formatSalary(val), temporadaLabel: 'Últ. mov.' });
       });
@@ -5142,7 +5237,7 @@ function collectSalaryEntries(selectedYears, filteredTeams) {
 
 function renderChartSalarios(el) {
   if (!el) return;
-  const filteredTeams = getChartFilteredTeams();
+  const liga = document.getElementById('chart-liga') ? document.getElementById('chart-liga').value : '';
   // Parsear salario (acepta "1.5M", "800k", etc.)
   const parseSalary = s => {
     if (!s) return 0;
@@ -5160,7 +5255,7 @@ function renderChartSalarios(el) {
   const selectedYears = (window.currentSalaryYears && window.currentSalaryYears.length) ? window.currentSalaryYears : ['movimientos'];
   const isMovimientosMode = selectedYears.includes('movimientos');
 
-  const entries = collectSalaryEntries(selectedYears, filteredTeams);
+  const entries = collectSalaryEntries(selectedYears, liga);
   const teamSalary = {};
   // teamDetails[equipo] = [{ jugador, salario, val, temporada }]
   const teamDetails = {};
@@ -5288,11 +5383,11 @@ function toggleTopSalarySeasonDropdown(ev) {
 }
 
 function renderChartTopJugadores(el) {
-  const filteredTeams = getChartFilteredTeams();
+  const liga = document.getElementById('chart-liga') ? document.getElementById('chart-liga').value : '';
   const selectedYears = (window.currentTopSalaryYears && window.currentTopSalaryYears.length) ? window.currentTopSalaryYears : ['movimientos'];
   const isMovimientosMode = selectedYears.includes('movimientos');
 
-  const entries = collectSalaryEntries(selectedYears, filteredTeams);
+  const entries = collectSalaryEntries(selectedYears, liga);
 
   // Nos quedamos con el salario más alto registrado por jugador dentro de la selección
   const byPlayer = {};

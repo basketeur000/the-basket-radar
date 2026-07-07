@@ -738,7 +738,7 @@ body:not(.admin-mode) .player-card.has-edit {
       <option value="Traspaso">Traspasos</option>
       <option value="Cesión">Cesiones</option>
     </select>
-    <select id="fm-equipo" onchange="window.movLimit=20; renderMov()"><option value="">Todos los equipos</option></select>
+    <input type="text" id="fm-equipo" list="team-list" placeholder="🔍 Buscar equipo..." oninput="window.movLimit=20; renderMov()">
     <select id="fm-liga" onchange="window.movLimit=20; renderMov()"><option value="">Todas las ligas</option></select>
   </div>
   <div class="section-head">
@@ -1869,7 +1869,7 @@ function updateTeamLists() {
   const dl = document.getElementById('team-list');
   if(dl) dl.innerHTML = getAllTeams().map(t => `<option value="${t}">`).join('');
   
-  ['fr-equipo','fp-equipo','fm-equipo'].forEach(id => {
+  ['fr-equipo','fp-equipo'].forEach(id => {
     const el = document.getElementById(id);
     if(!el) return;
     const val = el.value;
@@ -2125,12 +2125,12 @@ window.movLimit = 20; // Límite inicial de paginación
 function renderMov(){
   const q=normText(document.getElementById('sm').value);
   const ft=document.getElementById('fm-tipo').value;
-  const fe=document.getElementById('fm-equipo').value;
+  const fe=normText(document.getElementById('fm-equipo').value);
   const fliga=document.getElementById('fm-liga') ? document.getElementById('fm-liga').value : '';
   const rows=movements.filter(m=>{
     if(m.cancelado) return false;
     if(ft&&m.tipo!==ft) return false;
-    if(fe && !m.origen.includes(fe) && !m.destino.includes(fe)) return false;
+    if(fe && !normText(m.origen).includes(fe) && !normText(m.destino).includes(fe)) return false;
     if(fliga){
       const teams=[...(m.origen||'').split(','), ...(m.destino||'').split(',')].map(t=>t.trim()).filter(Boolean);
       const matches=teams.some(t => (TEAM_COMPETITIONS[t]||[]).includes(fliga));
@@ -4530,8 +4530,12 @@ function renderCareer() {
   const career = getPlayerCareerWithIds(currentPanelPlayer); // asegura que todas las etapas tengan id
   const el = document.getElementById('pp-career');
 
-  // Ordenar por temporada de inicio descendente (más reciente arriba)
-  const sorted = [...career].sort((a, b) => (a.from || 9999) - (b.from || 9999));
+  // Ordenar por temporada de inicio (y, si coincide, por temporada de fin) ascendente
+  const sorted = [...career].sort((a, b) => {
+    const fromDiff = (a.from || 9999) - (b.from || 9999);
+    if (fromDiff !== 0) return fromDiff;
+    return (a.to || a.from || 9999) - (b.to || b.from || 9999);
+  });
 
   if (!sorted.length) {
     el.innerHTML = '<div class="pp-empty">Sin etapas registradas. Añade los clubes y temporadas en los que ha jugado.</div>';

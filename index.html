@@ -646,7 +646,8 @@ body:not(.admin-mode) .add-comp-row,
 body:not(.admin-mode) .pp-notes-textarea,
 body:not(.admin-mode) .pp-notes-saved,
 body:not(.admin-mode) button[onclick="deleteCurrentPlayer()"],
-body:not(.admin-mode) .admin-hint-text {
+body:not(.admin-mode) .admin-hint-text,
+body:not(.admin-mode) .admin-only-tab {
     display: none !important;
 }
 
@@ -695,6 +696,10 @@ body:not(.admin-mode) .player-card.has-edit {
     <button class="tab" onclick="setTab('stats',this)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
       <span>Datos</span>
+    </button>
+    <button class="tab admin-only-tab" onclick="setTab('admin',this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>
+      <span>Admin</span>
     </button>
   </div>
   </div>
@@ -956,6 +961,47 @@ body:not(.admin-mode) .player-card.has-edit {
     </div>
   </div>
 </div>
+
+<!-- ── PANEL DE ADMINISTRACIÓN (solo admin) ── -->
+<div id="view-admin" class="view-section" style="display:none">
+  <div class="section-head">
+    <span>Panel de Administración</span>
+    <span style="font-size:13px; font-weight:400; color:var(--text-sub); flex:1;">Añade rápido una temporada de un jugador en un equipo (con salario) directamente a su trayectoria</span>
+  </div>
+
+  <div style="background:var(--bg-card); border:1px solid var(--border); border-radius:var(--radius-md); padding:1.25rem; margin-bottom:1.5rem; box-shadow:var(--shadow-sm);">
+    <div class="form-row">
+      <div>
+        <label>Jugador</label>
+        <input type="text" class="form-input" id="adm-jugador" list="admin-player-list" placeholder="Escribe o elige un jugador..." oninput="renderAdminPlayerStints()">
+      </div>
+      <div>
+        <label>Temporada</label>
+        <input type="text" class="form-input" id="adm-temporada" placeholder="Ej. 2025-2026">
+      </div>
+    </div>
+    <div class="form-row">
+      <div>
+        <label>Equipo</label>
+        <input type="text" class="form-input" id="adm-equipo" list="team-list" placeholder="Ej. Real Madrid">
+      </div>
+      <div>
+        <label>Salario <span style="font-weight:400; color:var(--text-sub);">(opcional)</span></label>
+        <input type="text" class="form-input" id="adm-salario" placeholder="Ej. 1.5M">
+      </div>
+    </div>
+    <div class="modal-actions" style="margin-top:1rem; justify-content:flex-end;">
+      <button class="btn-cancel" onclick="clearAdminForm()">Limpiar</button>
+      <button class="btn-save" id="adm-save-btn" onclick="saveAdminStint()">Guardar en trayectoria</button>
+    </div>
+  </div>
+
+  <div class="section-head" style="margin-bottom:0.75rem;">
+    <span style="font-size:15px;">Trayectoria del jugador</span>
+  </div>
+  <div id="adm-player-stints" class="pp-timeline"></div>
+</div>
+<datalist id="admin-player-list"></datalist>
 
 </div>
 
@@ -2069,15 +2115,17 @@ function updateStats(){
 }
 
 function setTab(t,el){
+  if (t === 'admin' && !document.body.classList.contains('admin-mode')) return;
   currentTab=t;
   document.querySelectorAll('.tab').forEach(b=>b.classList.remove('on'));
   el.classList.add('on');
-  ['rumores','movimientos','plantillas','agentes','stats'].forEach(v=>{
+  ['rumores','movimientos','plantillas','agentes','stats','admin'].forEach(v=>{
     document.getElementById('view-'+v).style.display=v===t?'block':'none';
   });
   if(t==='agentes') { populateFaEquipoSelect(); renderAgentes(); }
   if(t==='stats') { populateStatsLigaSelect(); renderStatsDashboard(); }
   if(t==='movimientos') { populateStatsLigaSelect(); renderMov(); }
+  if(t==='admin') { populateAdminPlayerList(); renderAdminPlayerStints(); }
 }
 
 function getDtBadgeHtml() {
@@ -4523,6 +4571,182 @@ function backfillCareerFromMovements() {
   populateFpTemporadaSelect();
   if (currentPanelPlayer) renderCareer();
   showToast(`✓ Historial de carrera regenerado a partir de ${chronological.length} movimientos`);
+}
+
+// ── PANEL DE ADMINISTRACIÓN: alta rápida de temporada+equipo+salario en la trayectoria ──
+let adminEditingStintId = null;
+
+function getAllKnownPlayerNames() {
+  const names = new Map(); // lowerkey -> nombre "bonito"
+  Object.values(ROSTERS).forEach(players => {
+    (players || []).forEach(p => { if (p.n) names.set(p.n.toLowerCase(), p.n); });
+  });
+  const careerData = getCareerData();
+  Object.entries(careerData).forEach(([key, stints]) => {
+    if (!names.has(key)) {
+      const withName = (stints || []).find(s => s.playerName);
+      names.set(key, withName ? withName.playerName : key.replace(/(^|\s|-)\S/g, c => c.toUpperCase()));
+    }
+  });
+  return [...names.values()].sort((a, b) => a.localeCompare(b));
+}
+
+function populateAdminPlayerList() {
+  const dl = document.getElementById('admin-player-list');
+  if (!dl) return;
+  dl.innerHTML = getAllKnownPlayerNames().map(n => `<option value="${n}">`).join('');
+}
+
+function renderAdminPlayerStints() {
+  const el = document.getElementById('adm-player-stints');
+  if (!el) return;
+  const name = document.getElementById('adm-jugador').value.trim();
+  if (!name) {
+    el.innerHTML = '<div class="pp-empty">Escribe el nombre de un jugador para ver o editar su trayectoria.</div>';
+    return;
+  }
+  const stints = getPlayerCareerWithIds(name);
+  if (!stints.length) {
+    el.innerHTML = '<div class="pp-empty">Este jugador todavía no tiene etapas registradas.</div>';
+    return;
+  }
+  const sorted = [...stints].sort((a, b) => {
+    const fromDiff = (a.from || 9999) - (b.from || 9999);
+    if (fromDiff !== 0) return fromDiff;
+    return (a.to || a.from || 9999) - (b.to || b.from || 9999);
+  });
+  el.innerHTML = sorted.map(c => {
+    const years = c.from && c.to ? `${c.from}-${c.to}` : (c.from ? `${c.from}-actualidad` : '—');
+    let sal = '';
+    if (c.salarios && Object.keys(c.salarios).length) {
+      sal = c.salarios[`${c.from}-${c.to}`] || Object.values(c.salarios)[0] || '';
+    } else if (c.salario) {
+      sal = c.salario;
+    }
+    return `<div class="pp-career-row">
+      <div class="pcr-top">
+        <div class="pcr-team">${teamLogoHtml(c.team, 'sm')}<span title="${c.team}">${c.team}</span></div>
+        <div class="pp-career-actions">
+          <button class="pp-tl-action-btn" onclick="editAdminStint('${c.id}')" title="Editar etapa">
+            <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+          </button>
+          <button class="pp-tl-action-btn del" onclick="deleteAdminStint('${c.id}')" title="Eliminar etapa">
+            <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"></path></svg>
+          </button>
+        </div>
+      </div>
+      <div class="pcr-bottom">
+        <div class="pcr-years">${years}</div>
+        ${c.comp ? `<span class="comp-badge" style="font-size:10px;">${c.comp}</span>` : ''}
+        ${sal ? `<div class="pcr-cont" style="color:var(--c-green); background:var(--c-green-bg);">💰 ${sal}</div>` : ''}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function editAdminStint(id) {
+  const name = document.getElementById('adm-jugador').value.trim();
+  if (!name) return;
+  const stints = getPlayerCareerWithIds(name);
+  const s = stints.find(x => x.id === id);
+  if (!s) return;
+  adminEditingStintId = id;
+  document.getElementById('adm-temporada').value = (s.from && s.to) ? `${s.from}-${s.to}` : '';
+  document.getElementById('adm-equipo').value = s.team || '';
+  let sal = '';
+  if (s.salarios && Object.keys(s.salarios).length) {
+    sal = s.salarios[`${s.from}-${s.to}`] || Object.values(s.salarios)[0] || '';
+  } else if (s.salario) {
+    sal = s.salario;
+  }
+  document.getElementById('adm-salario').value = sal;
+  document.getElementById('adm-save-btn').textContent = 'Actualizar etapa';
+}
+
+function deleteAdminStint(id) {
+  const name = document.getElementById('adm-jugador').value.trim();
+  if (!name) return;
+  if (!confirm('¿Eliminar esta etapa de la trayectoria del jugador?')) return;
+  const data = getCareerData();
+  const key = name.toLowerCase();
+  if (!data[key]) return;
+  const idx = data[key].findIndex(s => s.id === id);
+  if (idx === -1) return;
+  const removed = data[key].splice(idx, 1)[0];
+  saveCareerData(data);
+  saveData();
+  if (adminEditingStintId === id) { adminEditingStintId = null; clearAdminForm(true); }
+  renderAdminPlayerStints();
+  if (currentPanelPlayer && currentPanelPlayer.toLowerCase() === key) renderCareer();
+  showToast(`🗑 Etapa en ${removed.team} eliminada`, () => {
+    const d2 = getCareerData();
+    if (!d2[key]) d2[key] = [];
+    d2[key].push(removed);
+    saveCareerData(d2);
+    saveData();
+    renderAdminPlayerStints();
+    if (currentPanelPlayer && currentPanelPlayer.toLowerCase() === key) renderCareer();
+  });
+}
+
+function clearAdminForm(keepPlayer) {
+  adminEditingStintId = null;
+  if (!keepPlayer) document.getElementById('adm-jugador').value = '';
+  document.getElementById('adm-temporada').value = '';
+  document.getElementById('adm-equipo').value = '';
+  document.getElementById('adm-salario').value = '';
+  document.getElementById('adm-save-btn').textContent = 'Guardar en trayectoria';
+  renderAdminPlayerStints();
+}
+
+function saveAdminStint() {
+  const name = document.getElementById('adm-jugador').value.trim();
+  if (!name) { alert('Escribe el nombre del jugador.'); return; }
+
+  const temporada = document.getElementById('adm-temporada').value.trim();
+  const m = temporada.match(/^(\d{4})\s*-\s*(\d{4})$/);
+  if (!m) { alert('Escribe la temporada con el formato 2025-2026.'); return; }
+  const from = parseInt(m[1], 10), to = parseInt(m[2], 10);
+  if (to < from) { alert('El segundo año debe ser igual o posterior al primero.'); return; }
+
+  const equipo = document.getElementById('adm-equipo').value.trim();
+  if (!equipo) { alert('Escribe el equipo.'); return; }
+  addNewTeams(equipo);
+
+  const salario = document.getElementById('adm-salario').value.trim();
+
+  const data = getCareerData();
+  const key = name.toLowerCase();
+  if (!data[key]) data[key] = [];
+  const stints = data[key];
+
+  let stint = adminEditingStintId ? stints.find(s => s.id === adminEditingStintId) : null;
+  if (!stint) {
+    // Evitar duplicados: si ya existe una etapa idéntica (mismo equipo y temporada), la reutilizamos
+    stint = stints.find(s => s.team === equipo && s.from === from && s.to === to);
+  }
+  if (!stint) {
+    stint = { id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team: equipo, from, to, contrato: '', comp: '', salarios: {}, playerName: name };
+    stints.push(stint);
+  } else {
+    stint.team = equipo;
+    stint.from = from;
+    stint.to = to;
+    stint.playerName = name;
+  }
+  if (!stint.comp) stint.comp = (TEAM_COMPETITIONS[equipo] || [])[0] || '';
+  if (!stint.salarios) stint.salarios = {};
+  if (salario) stint.salarios[`${from}-${to}`] = salario;
+
+  saveCareerData(data);
+  saveData();
+  populateFpTemporadaSelect();
+  populateAdminPlayerList();
+
+  const savedName = name;
+  clearAdminForm(true);
+  if (currentPanelPlayer && currentPanelPlayer.toLowerCase() === key) renderCareer();
+  showToast(`✓ Temporada ${from}-${to} en ${equipo} guardada en la trayectoria de ${savedName}`);
 }
 
 function renderCareer() {

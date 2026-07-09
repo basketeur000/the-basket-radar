@@ -104,6 +104,50 @@ body.dark-theme .icon-sun { display: block !important; }
 body.dark-theme .tab.on { color: #60a5fa; }
 body.dark-theme .tab.on svg { filter: drop-shadow(0 2px 4px rgba(96, 165, 250, 0.4)); }
 
+/* ── SIDEBAR EN ESCRITORIO (pantallas grandes) ── */
+@media (min-width: 1024px) {
+  body { padding: 0; }
+  .app { max-width: none; margin: 0; display: flex; align-items: flex-start; }
+  .nav {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    width: 232px;
+    flex-shrink: 0;
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    padding: 1.5rem 1.1rem;
+    border-right: 1px solid var(--border);
+    background: var(--bg-card);
+    margin-bottom: 0;
+    gap: 1.75rem;
+    overflow-y: auto;
+  }
+  .nav-header-group { gap: 6px; }
+  .nav-title { font-size: 20px; }
+  .tabs {
+    flex-direction: column;
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    padding: 0;
+    gap: 4px;
+  }
+  .tab {
+    justify-content: flex-start;
+    padding: 10px 12px;
+    font-size: 14px;
+  }
+  .app-content {
+    flex: 1;
+    min-width: 0;
+    padding: 1.75rem 2.5rem;
+    max-width: 1100px;
+    margin: 0 auto;
+  }
+}
+
 /* Estadísticas */
 .stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1rem; margin-bottom: 2rem; }
 .sc { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 1.2rem; text-align: center; box-shadow: var(--shadow-sm); transition: transform 0.2s ease; }
@@ -646,7 +690,8 @@ body:not(.admin-mode) .add-comp-row,
 body:not(.admin-mode) .pp-notes-textarea,
 body:not(.admin-mode) .pp-notes-saved,
 body:not(.admin-mode) button[onclick="deleteCurrentPlayer()"],
-body:not(.admin-mode) .admin-hint-text {
+body:not(.admin-mode) .admin-hint-text,
+body:not(.admin-mode) .admin-only-tab {
     display: none !important;
 }
 
@@ -663,6 +708,7 @@ body:not(.admin-mode) .player-card.has-edit {
 <div class="app">
 <datalist id="team-list"></datalist>
 <datalist id="nacionalidad-list"></datalist>
+<datalist id="all-player-list"></datalist>
 
 <div class="nav">
   <div class="nav-header-group">
@@ -696,9 +742,14 @@ body:not(.admin-mode) .player-card.has-edit {
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
       <span>Datos</span>
     </button>
+    <button class="tab admin-only-tab" onclick="setTab('admin',this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/><path d="M9 12l2 2 4-4"/></svg>
+      <span>Admin</span>
+    </button>
   </div>
   </div>
   
+<div class="app-content">
 <div class="stats-row" id="stats-row"></div>
 <!-- Búsqueda global -->
 <div class="global-search-wrap">
@@ -955,6 +1006,61 @@ body:not(.admin-mode) .player-card.has-edit {
       <div id="widget-quick-comp"></div>
     </div>
   </div>
+</div>
+
+<div id="view-admin" class="view-section" style="display:none">
+  <div class="section-head">
+    <span>Carga Rápida de Etapas <span style="font-size:14px; font-weight:400; color:var(--text-sub); margin-left:8px;">Añade jugador + equipo + salarios por temporada en un único paso</span></span>
+  </div>
+
+  <div class="chart-card">
+    <h4 style="border-bottom:none; padding-bottom:0; margin-bottom:1rem;">Nueva etapa</h4>
+    <div class="pp-career-form" style="margin-top:0;">
+      <div style="grid-column:1 / -1;">
+        <label>Jugador</label>
+        <input type="text" id="qa-jugador" list="all-player-list" placeholder="Escribe o elige un jugador..." style="width:100%;">
+      </div>
+      <div style="grid-column:1 / -1;">
+        <label>Equipo</label>
+        <input type="text" id="qa-team" list="team-list" placeholder="Escribe o elige un equipo..." style="width:100%;">
+      </div>
+      <div>
+        <label>Desde</label>
+        <input type="number" id="qa-from" placeholder="2024" min="1990" max="2099" onchange="qaAutoFillSalaries()">
+      </div>
+      <div>
+        <label>Hasta</label>
+        <input type="number" id="qa-to" placeholder="2025" min="1990" max="2099" onchange="qaAutoFillSalaries()">
+      </div>
+      <div>
+        <label>Contrato/Rol</label>
+        <input type="text" id="qa-contrato" placeholder="Ej. Cesión, DT...">
+      </div>
+      <div>
+        <label>Competición</label>
+        <input type="text" id="qa-comp" placeholder="Ej. EuroLeague..." list="pcf-comp-list">
+      </div>
+
+      <div class="pcf-salaries-wrap">
+        <label style="font-size:11px; font-weight:600; color:var(--text-main);">Desglose salarial por temporada</label>
+        <div id="qa-salarios-list"></div>
+        <button type="button" class="pcf-btn-add-salary" onclick="qaAddSalaryRow()">+ Añadir salario por año</button>
+      </div>
+
+      <div class="pp-career-form-actions">
+        <button class="pp-career-cancel" onclick="clearQuickAdminForm()">Limpiar</button>
+        <button class="pp-career-save" onclick="saveQuickAdminEntry()">Guardar etapa</button>
+      </div>
+    </div>
+    <p style="font-size:11px; color:var(--text-sub); margin-top:10px;">💡 Al escribir "Desde" y "Hasta" se generan solas las filas de salario por temporada. El formulario se limpia tras guardar (menos el equipo) para encadenar jugadores del mismo club más rápido.</p>
+  </div>
+
+  <div class="chart-card">
+    <h4>Últimas etapas añadidas aquí</h4>
+    <div id="qa-recent-list"></div>
+  </div>
+</div>
+
 </div>
 
 </div>
@@ -1856,6 +1962,7 @@ async function init(){
   reconcileMovements();
   initTheme();
   updateTeamLists();
+  populateAllPlayerList();
   updateStats();
   renderRumores();
   renderMov();
@@ -2072,12 +2179,13 @@ function setTab(t,el){
   currentTab=t;
   document.querySelectorAll('.tab').forEach(b=>b.classList.remove('on'));
   el.classList.add('on');
-  ['rumores','movimientos','plantillas','agentes','stats'].forEach(v=>{
+  ['rumores','movimientos','plantillas','agentes','stats','admin'].forEach(v=>{
     document.getElementById('view-'+v).style.display=v===t?'block':'none';
   });
   if(t==='agentes') { populateFaEquipoSelect(); renderAgentes(); }
   if(t==='stats') { populateStatsLigaSelect(); renderStatsDashboard(); }
   if(t==='movimientos') { populateStatsLigaSelect(); renderMov(); }
+  if(t==='admin') { populateAllPlayerList(); renderAdminRecentEntries(); }
 }
 
 function getDtBadgeHtml() {
@@ -4760,6 +4868,170 @@ function deleteCareerStint(id) {
   });
 }
 
+// ── ADMIN: CARGA RÁPIDA DE ETAPAS (JUGADOR + EQUIPO + SALARIOS EN UN PASO) ──
+// Pensado para meter datos históricos rápido sin tener que abrir el panel
+// lateral de cada jugador uno a uno. Crea/actualiza directamente una etapa
+// en el mismo historial de carrera que usa el panel lateral (misma fuente
+// de datos), así que todo lo que aparece aquí se ve también en el jugador.
+const QA_LOG_KEY = 'em_admin_quickadd_log';
+
+function getAllPlayerNamesGlobal() {
+  const names = new Set();
+  Object.values(ROSTERS).forEach(list => {
+    (list || []).forEach(p => { if (p && p.n) names.add(p.n); });
+  });
+  const career = getCareerData();
+  Object.values(career).forEach(stints => {
+    (stints || []).forEach(s => { if (s.playerName) names.add(s.playerName); });
+  });
+  return [...names].sort((a, b) => a.localeCompare(b));
+}
+
+function populateAllPlayerList() {
+  const dl = document.getElementById('all-player-list');
+  if (dl) dl.innerHTML = getAllPlayerNamesGlobal().map(n => `<option value="${n}">`).join('');
+}
+
+// Generador de filas de salario propio de la Carga Rápida (independiente del
+// que usa el panel lateral, para que no puedan pisarse entre sí).
+function qaAddSalaryRow(year = '', val = '') {
+  const container = document.getElementById('qa-salarios-list');
+  const row = document.createElement('div');
+  row.className = 'pcf-salary-row qa-salary-row';
+  row.innerHTML = `
+      <input type="text" class="qa-s-year" placeholder="Año (ej. 2024)" value="${year}" style="width:100px;">
+      <input type="text" class="qa-s-val" placeholder="Salario (ej. 500k)" value="${val}" style="flex:1;">
+      <button type="button" class="pp-tl-action-btn del" onclick="this.parentElement.remove()" style="border:1px solid var(--border); background:var(--bg-card);"><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"></path></svg></button>
+  `;
+  container.appendChild(row);
+}
+
+function qaAutoFillSalaries() {
+  const from = parseInt(document.getElementById('qa-from').value);
+  const to = parseInt(document.getElementById('qa-to').value);
+  const container = document.getElementById('qa-salarios-list');
+  if (from && to && from < to && container.children.length === 0) {
+    for (let y = from; y < to; y++) {
+      qaAddSalaryRow(y.toString(), '');
+    }
+  }
+}
+
+function clearQuickAdminForm(keepTeam) {
+  document.getElementById('qa-jugador').value = '';
+  document.getElementById('qa-from').value = '';
+  document.getElementById('qa-to').value = '';
+  document.getElementById('qa-contrato').value = '';
+  document.getElementById('qa-comp').value = '';
+  document.getElementById('qa-salarios-list').innerHTML = '';
+  if (!keepTeam) document.getElementById('qa-team').value = '';
+}
+
+function getQaLog() {
+  return JSON.parse(localStorage.getItem(QA_LOG_KEY) || '[]');
+}
+function saveQaLog(log) {
+  localStorage.setItem(QA_LOG_KEY, JSON.stringify(log.slice(0, 15)));
+}
+
+function saveQuickAdminEntry() {
+  const jugador = document.getElementById('qa-jugador').value.trim();
+  const team = document.getElementById('qa-team').value.trim();
+  if (!jugador) { alert('Escribe el nombre del jugador.'); return; }
+  if (!team) { alert('Escribe el nombre de un equipo.'); return; }
+  addNewTeams(team);
+
+  const from = document.getElementById('qa-from').value.trim();
+  const to = document.getElementById('qa-to').value.trim();
+  const contrato = document.getElementById('qa-contrato').value.trim();
+  const comp = document.getElementById('qa-comp').value.trim();
+
+  const salarioRows = [];
+  document.querySelectorAll('#qa-salarios-list .qa-salary-row').forEach(row => {
+    const y = row.querySelector('.qa-s-year').value.trim();
+    const v = row.querySelector('.qa-s-val').value.trim();
+    if (y || v) salarioRows.push({ y: y || 'General', v });
+  });
+  salarioRows.sort((a, b) => parseSeasonYear(a.y) - parseSeasonYear(b.y));
+  const salarios = {};
+  salarioRows.forEach(({ y, v }) => { salarios[y] = v; });
+
+  const fromNum = from ? parseInt(from) : null;
+  const toNum = to ? parseInt(to) : null;
+
+  const data = getCareerData();
+  const key = jugador.toLowerCase();
+  if (!data[key]) data[key] = [];
+
+  // Si ya existe una etapa de ese jugador en ese equipo empezando el mismo
+  // año, la actualizamos en vez de duplicarla (por si se corrige un dato).
+  let stint = data[key].find(s => s.team === team && s.from === fromNum);
+  if (stint) {
+    stint.to = toNum;
+    if (contrato) stint.contrato = contrato;
+    if (comp) stint.comp = comp;
+    stint.salarios = Object.assign({}, stint.salarios || {}, salarios);
+    stint.playerName = jugador;
+    ensureStintId(stint);
+  } else {
+    stint = { id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team, from: fromNum, to: toNum, contrato, comp, salarios, playerName: jugador };
+    data[key].push(stint);
+  }
+  saveCareerData(data);
+  populateFpTemporadaSelect();
+  populateAllPlayerList();
+  saveData();
+
+  // Registro local de "últimas añadidas aquí", para poder revisar/deshacer
+  // rápido mientras se mete una tanda larga de datos.
+  const log = getQaLog();
+  log.unshift({ playerKey: key, playerName: jugador, stintId: stint.id, team, from: fromNum, to: toNum, seasons: Object.keys(salarios).length, ts: Date.now() });
+  saveQaLog(log);
+
+  showToast(`✅ Etapa guardada: ${jugador} · ${team}`);
+
+  clearQuickAdminForm(true); // mantiene el equipo puesto para encadenar jugadores del mismo club
+  document.getElementById('qa-jugador').focus();
+  renderAdminRecentEntries();
+}
+
+function qaDeleteEntry(playerKey, stintId) {
+  const data = getCareerData();
+  if (!data[playerKey]) return;
+  const idx = data[playerKey].findIndex(s => s.id === stintId);
+  if (idx !== -1) {
+    data[playerKey].splice(idx, 1);
+    saveCareerData(data);
+    saveData();
+  }
+  const log = getQaLog().filter(e => e.stintId !== stintId);
+  saveQaLog(log);
+  renderAdminRecentEntries();
+  showToast('🗑 Etapa eliminada');
+}
+
+function renderAdminRecentEntries() {
+  const el = document.getElementById('qa-recent-list');
+  if (!el) return;
+  const log = getQaLog();
+  if (!log.length) {
+    el.innerHTML = '<div class="pp-empty">Todavía no has añadido nada aquí en esta sesión.</div>';
+    return;
+  }
+  el.innerHTML = log.map(e => {
+    const years = e.from ? `${e.from}${e.to ? '–' + e.to : '–actual'}` : '—';
+    return `
+      <div class="pp-timeline-item" style="align-items:center;">
+        <div class="pp-tl-dot" style="background:var(--c-blue-bg); color:var(--c-blue);">🏀</div>
+        <div style="flex:1;">
+          <div class="pp-tl-main">${e.playerName} · ${e.team}</div>
+          <div class="pp-tl-sub">${years} · ${e.seasons} temporada${e.seasons === 1 ? '' : 's'} con salario</div>
+        </div>
+        <button class="pp-tl-action-btn del" onclick="qaDeleteEntry('${e.playerKey}','${e.stintId}')" title="Deshacer"><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"></path></svg></button>
+      </div>`;
+  }).join('');
+}
+
 // ── PERFIL DEL JUGADOR (posición, altura, nacionalidad, foto) ──
 function previewPlayerPhoto() {
   const url = document.getElementById('pp-foto-url').value.trim();
@@ -5755,5 +6027,3 @@ init();
 </script>
 </body>
 </html>
-
-      

@@ -4583,7 +4583,19 @@ function toggleCareerForm() {
   const wrap = document.getElementById('pp-career-form-wrap');
   if (wrap.style.display === 'none') {
     editingCareerId = null;
-    showCareerForm();
+
+    // Novedad: Calcular el último año jugado para pre-rellenarlo
+    let defaultFrom = '';
+    if (currentPanelPlayer) {
+        const career = getPlayerCareerWithIds(currentPanelPlayer);
+        if (career.length > 0) {
+            // Encuentra el año "to" más alto registrado
+            const lastYear = Math.max(...career.map(c => c.to || 0));
+            if (lastYear > 0) defaultFrom = lastYear;
+        }
+    }
+
+    showCareerForm({ from: defaultFrom }); // Le pasamos el año pre-calculado
   } else {
     wrap.style.display = 'none';
     wrap.innerHTML = '';
@@ -4602,11 +4614,11 @@ function showCareerForm(stint) {
       </div>
       <div>
         <label>Desde</label>
-        <input type="number" id="pcf-from" placeholder="${currentYear}" value="${stint ? stint.from || '' : ''}" min="1990" max="2099">
+        <input type="number" id="pcf-from" placeholder="${currentYear}" value="${stint ? stint.from || '' : ''}" min="1990" max="2099" onchange="autoFillSalaries()">
       </div>
       <div>
         <label>Hasta</label>
-        <input type="number" id="pcf-to" placeholder="Actual" value="${stint ? stint.to || '' : ''}" min="1990" max="2099">
+        <input type="number" id="pcf-to" placeholder="Actual" value="${stint ? stint.to || '' : ''}" min="1990" max="2099" onchange="autoFillSalaries()">
       </div>
       <div>
         <label>Contrato/Rol</label>
@@ -4643,6 +4655,20 @@ function showCareerForm(stint) {
           <button type="button" class="pp-tl-action-btn del" onclick="this.parentElement.remove()" style="border:1px solid var(--border); background:var(--bg-card);"><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"></path></svg></button>
       `;
       container.appendChild(row);
+  };
+
+  // Novedad: auto-genera las filas de salario en blanco al rellenar Desde/Hasta
+  window.autoFillSalaries = function() {
+      const from = parseInt(document.getElementById('pcf-from').value);
+      const to = parseInt(document.getElementById('pcf-to').value);
+      const container = document.getElementById('pcf-salarios-list');
+
+      // Solo autogenera si has puesto ambos años y la lista de salarios está vacía
+      if (from && to && from < to && container.children.length === 0) {
+          for (let y = from; y < to; y++) {
+              window.addSalaryRow(y.toString(), '');
+          }
+      }
   };
 
   // Cargar salarios existentes si estamos editando
@@ -5729,3 +5755,5 @@ init();
 </script>
 </body>
 </html>
+
+      

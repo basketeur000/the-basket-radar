@@ -1075,10 +1075,11 @@ body:not(.admin-mode) .player-card.has-edit {
 
       <div class="pp-career-form-actions">
         <button class="pp-career-cancel" onclick="clearQuickAdminForm()">Limpiar</button>
+        <button class="pp-career-cancel" onclick="saveQaProfileOnly()" style="color:var(--c-blue); border-color:var(--c-blue) !important;">Guardar solo perfil</button>
         <button class="pp-career-save" onclick="saveQuickAdminEntry()">Guardar etapa</button>
       </div>
     </div>
-    <p style="font-size:11px; color:var(--text-sub); margin-top:10px;">💡 Al escribir "Desde" y "Hasta" se generan solas las filas de salario por temporada. El formulario se limpia tras guardar (menos el equipo) para encadenar jugadores del mismo club más rápido.</p>
+    <p style="font-size:11px; color:var(--text-sub); margin-top:10px;">💡 Al escribir "Desde" y "Hasta" se generan solas las filas de salario por temporada. El formulario se limpia tras guardar (menos el jugador) para encadenar varias etapas suyas en distintos equipos más rápido.</p>
   </div>
 
   <div class="chart-card">
@@ -4943,18 +4944,20 @@ function qaAutoFillSalaries() {
   }
 }
 
-function clearQuickAdminForm(keepTeam) {
-  document.getElementById('qa-jugador').value = '';
+function clearQuickAdminForm(keepPlayer) {
+  if (!keepPlayer) {
+    document.getElementById('qa-jugador').value = '';
+    document.getElementById('qa-posicion').value = '';
+    document.getElementById('qa-altura').value = '';
+    document.getElementById('qa-nacionalidad').value = '';
+    document.getElementById('qa-nacionalidad2').value = '';
+  }
+  document.getElementById('qa-team').value = '';
   document.getElementById('qa-from').value = '';
   document.getElementById('qa-to').value = '';
   document.getElementById('qa-contrato').value = '';
   document.getElementById('qa-comp').value = '';
   document.getElementById('qa-salarios-list').innerHTML = '';
-  document.getElementById('qa-posicion').value = '';
-  document.getElementById('qa-altura').value = '';
-  document.getElementById('qa-nacionalidad').value = '';
-  document.getElementById('qa-nacionalidad2').value = '';
-  if (!keepTeam) document.getElementById('qa-team').value = '';
   renderQaExistingCareer();
 }
 
@@ -5029,6 +5032,39 @@ function saveQaLog(log) {
   localStorage.setItem(QA_LOG_KEY, JSON.stringify(log.slice(0, 15)));
 }
 
+
+// Guarda posición/altura/nacionalidad para un jugador dado, conservando la
+// foto si ya tenía una. Se usa tanto al guardar una etapa como al guardar
+// solo el perfil sin necesidad de crear ninguna etapa.
+function qaPersistProfile(jugador) {
+  const key = jugador.toLowerCase();
+  const posicion = document.getElementById('qa-posicion').value;
+  const altura = document.getElementById('qa-altura').value.trim();
+  const nacionalidad = document.getElementById('qa-nacionalidad').value.trim();
+  const nacionalidad2 = document.getElementById('qa-nacionalidad2').value.trim();
+  const fotoPrevia = (PLAYER_INFO[key] || {}).foto || '';
+  if (posicion || altura || nacionalidad || nacionalidad2 || fotoPrevia) {
+    PLAYER_INFO[key] = { posicion, altura, nacionalidad, nacionalidad2, foto: fotoPrevia };
+  } else {
+    delete PLAYER_INFO[key];
+  }
+  refreshNacionalidadList();
+}
+
+// Guarda solo posición/altura/nacionalidad, SIN tocar el historial de
+// etapas ni exigir un equipo — para cuando solo quieres corregir el perfil.
+function saveQaProfileOnly() {
+  const jugador = document.getElementById('qa-jugador').value.trim();
+  if (!jugador) { alert('Escribe el nombre del jugador.'); return; }
+
+  qaPersistProfile(jugador);
+  populateAllPlayerList();
+  saveData();
+
+  showToast(`✅ Perfil actualizado: ${jugador}`);
+  renderQaExistingCareer();
+}
+
 function saveQuickAdminEntry() {
   const jugador = document.getElementById('qa-jugador').value.trim();
   const team = document.getElementById('qa-team').value.trim();
@@ -5078,17 +5114,7 @@ function saveQuickAdminEntry() {
 
   // Guardamos también el perfil (posición/altura/nacionalidad) si se ha
   // escrito o cambiado algo, conservando la foto si ya tenía una guardada.
-  const posicion = document.getElementById('qa-posicion').value;
-  const altura = document.getElementById('qa-altura').value.trim();
-  const nacionalidad = document.getElementById('qa-nacionalidad').value.trim();
-  const nacionalidad2 = document.getElementById('qa-nacionalidad2').value.trim();
-  const fotoPrevia = (PLAYER_INFO[key] || {}).foto || '';
-  if (posicion || altura || nacionalidad || nacionalidad2 || fotoPrevia) {
-    PLAYER_INFO[key] = { posicion, altura, nacionalidad, nacionalidad2, foto: fotoPrevia };
-  } else {
-    delete PLAYER_INFO[key];
-  }
-  refreshNacionalidadList();
+  qaPersistProfile(jugador);
 
   saveData();
 
@@ -5100,8 +5126,8 @@ function saveQuickAdminEntry() {
 
   showToast(`✅ Etapa guardada: ${jugador} · ${team}`);
 
-  clearQuickAdminForm(true); // mantiene el equipo puesto para encadenar jugadores del mismo club
-  document.getElementById('qa-jugador').focus();
+  clearQuickAdminForm(true); // mantiene el jugador puesto para encadenar etapas suyas en otros equipos
+  document.getElementById('qa-team').focus();
   renderAdminRecentEntries();
 }
 

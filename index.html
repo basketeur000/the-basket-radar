@@ -1018,7 +1018,33 @@ body:not(.admin-mode) .player-card.has-edit {
     <div class="pp-career-form" style="margin-top:0;">
       <div style="grid-column:1 / -1;">
         <label>Jugador</label>
-        <input type="text" id="qa-jugador" list="all-player-list" placeholder="Escribe o elige un jugador..." style="width:100%;">
+        <input type="text" id="qa-jugador" list="all-player-list" placeholder="Escribe o elige un jugador..." style="width:100%;" oninput="qaLoadPlayerInfo()" onchange="qaLoadPlayerInfo()">
+        <div id="qa-existing-career"></div>
+      </div>
+      <div style="grid-column:1 / -1; display:grid; grid-template-columns: 1fr 90px 1fr 1fr; gap:6px;">
+        <div>
+          <label>Posición</label>
+          <select id="qa-posicion">
+            <option value="">—</option>
+            <option value="Base">Base</option>
+            <option value="Escolta">Escolta</option>
+            <option value="Alero">Alero</option>
+            <option value="Ala-Pívot">Ala-Pívot</option>
+            <option value="Pívot">Pívot</option>
+          </select>
+        </div>
+        <div>
+          <label>Altura (cm)</label>
+          <input type="number" id="qa-altura" placeholder="198" min="150" max="240">
+        </div>
+        <div>
+          <label>Nacionalidad</label>
+          <input type="text" id="qa-nacionalidad" list="nacionalidad-list" placeholder="Ej. España">
+        </div>
+        <div>
+          <label>2ª Nacionalidad</label>
+          <input type="text" id="qa-nacionalidad2" list="nacionalidad-list" placeholder="Ej. Serbia">
+        </div>
       </div>
       <div style="grid-column:1 / -1;">
         <label>Equipo</label>
@@ -2185,7 +2211,7 @@ function setTab(t,el){
   if(t==='agentes') { populateFaEquipoSelect(); renderAgentes(); }
   if(t==='stats') { populateStatsLigaSelect(); renderStatsDashboard(); }
   if(t==='movimientos') { populateStatsLigaSelect(); renderMov(); }
-  if(t==='admin') { populateAllPlayerList(); renderAdminRecentEntries(); }
+  if(t==='admin') { populateAllPlayerList(); renderAdminRecentEntries(); renderQaExistingCareer(); }
 }
 
 function getDtBadgeHtml() {
@@ -4924,7 +4950,76 @@ function clearQuickAdminForm(keepTeam) {
   document.getElementById('qa-contrato').value = '';
   document.getElementById('qa-comp').value = '';
   document.getElementById('qa-salarios-list').innerHTML = '';
+  document.getElementById('qa-posicion').value = '';
+  document.getElementById('qa-altura').value = '';
+  document.getElementById('qa-nacionalidad').value = '';
+  document.getElementById('qa-nacionalidad2').value = '';
   if (!keepTeam) document.getElementById('qa-team').value = '';
+  renderQaExistingCareer();
+}
+
+// Pinta debajo del nombre todas las etapas que ya tiene registradas ese
+// jugador, para poder detectar de un vistazo duplicados, huecos o años que
+// se solapan entre dos equipos antes de añadir una etapa nueva.
+function renderQaExistingCareer() {
+  const el = document.getElementById('qa-existing-career');
+  if (!el) return;
+  const name = document.getElementById('qa-jugador').value.trim();
+  if (!name) { el.innerHTML = ''; return; }
+
+  const career = getPlayerCareerWithIds(name).slice().sort((a, b) => (a.from || 0) - (b.from || 0));
+  if (!career.length) {
+    el.innerHTML = `<div style="margin-top:6px; font-size:11px; color:var(--text-sub);">Jugador nuevo — todavía no tiene etapas registradas.</div>`;
+    return;
+  }
+
+  // Detecta pares de etapas de EQUIPOS DISTINTOS cuyos años se solapan
+  // (fichó por dos sitios el mismo año sin que una de ellas se cerrara).
+  const overlapIds = new Set();
+  for (let i = 0; i < career.length; i++) {
+    for (let j = i + 1; j < career.length; j++) {
+      const a = career[i], b = career[j];
+      if (a.team === b.team) continue;
+      const aTo = a.to || 9999, bTo = b.to || 9999;
+      if ((a.from || 0) < bTo && (b.from || 0) < aTo) {
+        overlapIds.add(a.id); overlapIds.add(b.id);
+      }
+    }
+  }
+
+  el.innerHTML = `
+    <div style="margin-top:6px; padding:8px 10px; background:var(--bg-app); border:1px dashed var(--border); border-radius:8px;">
+      <div style="font-size:11px; font-weight:700; color:var(--text-sub); margin-bottom:6px;">Etapas ya registradas de ${name} (${career.length})</div>
+      ${career.map(s => {
+        const years = `${s.from || '?'}–${s.to || 'actual'}`;
+        const nSal = s.salarios ? Object.keys(s.salarios).length : 0;
+        const warn = overlapIds.has(s.id);
+        return `
+        <div style="display:flex; align-items:center; gap:6px; padding:4px 0; font-size:12px; flex-wrap:wrap; ${warn ? 'color:var(--c-red); font-weight:600;' : ''}">
+          <span>${warn ? '⚠️' : '🏀'}</span>
+          <strong>${s.team}</strong>
+          <span style="color:${warn ? 'var(--c-red)' : 'var(--text-sub)'};">${years}</span>
+          ${nSal ? `<span style="color:${warn ? 'var(--c-red)' : 'var(--text-sub)'};">· ${nSal} temporada${nSal === 1 ? '' : 's'} con salario</span>` : `<span style="color:var(--c-amber);">· sin salarios</span>`}
+          ${s.contrato ? `<span style="color:${warn ? 'var(--c-red)' : 'var(--text-sub)'};">· ${s.contrato}</span>` : ''}
+        </div>`;
+      }).join('')}
+      ${overlapIds.size ? `<div style="margin-top:6px; font-size:11px; color:var(--c-red); font-weight:700;">⚠️ Hay etapas de equipos distintos con años que se solapan — revisa las fechas.</div>` : ''}
+    </div>
+  `;
+}
+
+// Al escribir/elegir un jugador ya existente, rellena su posición, altura y
+// nacionalidad(es) actuales para poder revisarlas o corregirlas aquí mismo.
+// Si el nombre no coincide con nadie conocido, deja los campos en blanco
+// (para no dejar pegado el perfil del jugador anterior por error).
+function qaLoadPlayerInfo() {
+  const name = document.getElementById('qa-jugador').value.trim();
+  const info = name ? getPlayerInfo(name) : {};
+  document.getElementById('qa-posicion').value = info.posicion || '';
+  document.getElementById('qa-altura').value = info.altura || '';
+  document.getElementById('qa-nacionalidad').value = info.nacionalidad || '';
+  document.getElementById('qa-nacionalidad2').value = info.nacionalidad2 || '';
+  renderQaExistingCareer();
 }
 
 function getQaLog() {
@@ -4980,6 +5075,21 @@ function saveQuickAdminEntry() {
   saveCareerData(data);
   populateFpTemporadaSelect();
   populateAllPlayerList();
+
+  // Guardamos también el perfil (posición/altura/nacionalidad) si se ha
+  // escrito o cambiado algo, conservando la foto si ya tenía una guardada.
+  const posicion = document.getElementById('qa-posicion').value;
+  const altura = document.getElementById('qa-altura').value.trim();
+  const nacionalidad = document.getElementById('qa-nacionalidad').value.trim();
+  const nacionalidad2 = document.getElementById('qa-nacionalidad2').value.trim();
+  const fotoPrevia = (PLAYER_INFO[key] || {}).foto || '';
+  if (posicion || altura || nacionalidad || nacionalidad2 || fotoPrevia) {
+    PLAYER_INFO[key] = { posicion, altura, nacionalidad, nacionalidad2, foto: fotoPrevia };
+  } else {
+    delete PLAYER_INFO[key];
+  }
+  refreshNacionalidadList();
+
   saveData();
 
   // Registro local de "últimas añadidas aquí", para poder revisar/deshacer

@@ -6196,11 +6196,35 @@ function detectDuplicatedPlayers() {
     });
   });
 
-  // 2. Filtrar los que aparecen en más de un sitio
-  const duplicates = Object.values(occurrences).filter(item => item.teams.length > 1);
+  // 2. Determinar qué "duplicados" son en realidad cesiones legítimas
+  //    (el jugador está a la vez en su equipo de origen y en el de destino
+  //    porque hay una Cesión activa entre esos dos equipos exactos)
+  function isLegitimateLoan(playerName, uniqueTeams) {
+    if (uniqueTeams.length !== 2) return false;
+    const [t1, t2] = uniqueTeams;
+    return movements.some(m => {
+      if (m.tipo !== 'Cesión') return false;
+      if (m.jugador.toLowerCase() !== playerName.toLowerCase()) return false;
+      const origens = (m.origen || '').split(',').map(x => x.trim());
+      const destinos = (m.destino || '').split(',').map(x => x.trim());
+      return (origens.includes(t1) && destinos.includes(t2)) ||
+             (origens.includes(t2) && destinos.includes(t1));
+    });
+  }
+
+  // 3. Filtrar los que aparecen en más de un sitio, excluyendo cesiones legítimas.
+  //    Los "repetidos en la misma plantilla" (error real) siempre se mantienen.
+  const duplicates = Object.values(occurrences).filter(item => {
+    if (item.teams.length <= 1) return false;
+    const hasRepeatedInSameTeam = item.teams.some(t => t.includes('(Repetido en la misma plantilla)'));
+    if (hasRepeatedInSameTeam) return true;
+    const uniqueTeams = [...new Set(item.teams)];
+    if (isLegitimateLoan(item.name, uniqueTeams)) return false;
+    return true;
+  });
   const container = document.getElementById('admin-duplicates-list');
 
-  // 3. Renderizar resultados
+  // 4. Renderizar resultados
   if (duplicates.length === 0) {
     container.innerHTML = `
       <div style="padding: 10px; background: var(--c-green-bg); color: var(--c-green); border-radius: 8px; font-weight: 600; text-align: center;">

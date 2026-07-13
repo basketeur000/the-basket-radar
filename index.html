@@ -760,9 +760,9 @@ body:not(.admin-mode) .player-card.has-edit {
 <div id="global-results" style="margin-bottom:1.5rem; display:none;"></div>
 
 <div id="view-rumores" class="view-section">  <div class="filters">
-    <input type="text" id="sr" placeholder="🔍 Buscar jugador..." oninput="debouncedRenderRumores()">
-    <select id="fr-equipo" onchange="renderRumores()"><option value="">Todos los equipos</option></select>
-    <select id="fr-fiab" onchange="renderRumores()">
+    <input type="text" id="sr" placeholder="🔍 Buscar jugador..." oninput="window.rumorLimit=20; debouncedRenderRumores()">
+    <select id="fr-equipo" onchange="window.rumorLimit=20; renderRumores()"><option value="">Todos los equipos</option></select>
+    <select id="fr-fiab" onchange="window.rumorLimit=20; renderRumores()">
       <option value="">Toda fiabilidad</option>
       <option value="Alta">Alta ✓</option>
       <option value="Media">Media ~</option>
@@ -818,8 +818,8 @@ body:not(.admin-mode) .player-card.has-edit {
 
 <div id="view-plantillas" class="view-section" style="display:none">  <div class="filters">
     <input type="text" id="sp" placeholder="🔍 Buscar jugador..." oninput="debouncedRenderPlantillas()">
-    <input type="text" id="sp-equipo" placeholder="🔍 Buscar equipo..." oninput="debouncedRenderPlantillas()">
-    <select id="fp-comp" onchange="renderPlantillas()">
+    <input type="text" id="sp-equipo" placeholder="🔍 Buscar equipo..." oninput="window.plantillasLimit=20; debouncedRenderPlantillas()">
+    <select id="fp-comp" onchange="window.plantillasLimit=20; renderPlantillas()">
       <option value="">Todas las competiciones</option>
       <option value="EuroLeague">EuroLeague</option>
       <option value="EuroCup">EuroCup</option>
@@ -2258,6 +2258,8 @@ function getDtBadgeHtml() {
   return '<span class="badge" style="background:var(--c-gray-bg);color:var(--text-sub);padding:2px 6px;font-size:10px;margin-left:4px;border:1px solid var(--border);">DT</span>';
 }
 
+window.rumorLimit = 20; // Límite inicial de paginación (igual que en Movimientos)
+
 function renderRumores(){
   const q=normText(document.getElementById('sr').value);
   const feq=document.getElementById('fr-equipo').value;
@@ -2272,7 +2274,8 @@ function renderRumores(){
   document.getElementById('rumor-count').textContent=`(${list.length})`;
   const el=document.getElementById('rumores-list');
   if(!list.length){el.innerHTML='<div class="empty">No hay rumores que coincidan con la búsqueda</div>';return;}
-  el.innerHTML=list.map(r=>`
+  const toShow = list.slice(0, window.rumorLimit); // Paginación
+  let html=toShow.map(r=>`
     <div class="rumor-card" onclick="viewRumor(${r.id})">
       <div class="card-actions">
         <button class="card-action-btn edit" onclick="event.stopPropagation(); editRumor(${r.id})" title="Editar Rumor"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg></button>
@@ -2292,9 +2295,19 @@ function renderRumores(){
       </div>
     </div>
   `).join('');
+
+  // Botón "Cargar más" (igual que en Movimientos)
+  if (list.length > window.rumorLimit) {
+    html += `<button class="load-more-btn" style="margin:10px auto 0; width:auto; padding:0 20px;" onclick="window.rumorLimit += 20; renderRumores()">
+      ⬇ Cargar más rumores (${list.length - window.rumorLimit} restantes)
+    </button>`;
+  }
+
+  el.innerHTML = html;
 }
 
 window.movLimit = 20; // Límite inicial de paginación
+window.plantillasLimit = 20; // Límite inicial de paginación (equipos mostrados en Plantillas)
 
 function renderMov(){
   const q=normText(document.getElementById('sm').value);
@@ -2429,6 +2442,8 @@ function renderPlantillas(){
   const allTeams = getAllTeams();
   const teams = fe ? [fe] : allTeams; 
   let html = '';
+  let shownTeamsCount = 0;
+  let hiddenTeamsCount = 0;
 
   // ── RENDIMIENTO: antes, por CADA jugador de CADA equipo se recorría
   // el array `movements` entero (con split/map/toLowerCase) para saber
@@ -2483,6 +2498,13 @@ function renderPlantillas(){
     } else {
       // Si no estamos buscando jugador, y la plantilla está totalmente vacía y sin rumores/bajas, la mostramos igual para que se pueda editar
     }
+
+    // ── RENDIMIENTO: paginación de equipos (igual que en Movimientos/
+    // Rumores). Se aplica DESPUÉS de todos los filtros de arriba, así que
+    // siempre se muestran los primeros N equipos que realmente coinciden
+    // con la búsqueda, nunca se "pierden" resultados por el límite. ──
+    if (shownTeamsCount >= window.plantillasLimit) { hiddenTeamsCount++; return; }
+    shownTeamsCount++;
     
     const expiring=players.filter(p=>p.c&&p.c.includes('2026')).length;
     const isSearchActive = qPlayer.length > 0 || qTeam.length > 0 || fe.length > 0;
@@ -2634,6 +2656,14 @@ function renderPlantillas(){
       </div>
     </details>`;
   });
+
+  // Botón "Cargar más equipos" (igual que en Movimientos/Rumores)
+  if (hiddenTeamsCount > 0) {
+    html += `<button class="load-more-btn" style="margin:10px auto 0; width:auto; padding:0 20px;" onclick="window.plantillasLimit += 20; renderPlantillas()">
+      ⬇ Cargar más equipos (${hiddenTeamsCount} restantes)
+    </button>`;
+  }
+
   el.innerHTML=html||'<div class="empty">No se encontraron equipos ni jugadores que coincidan con la búsqueda.</div>';
 }
 

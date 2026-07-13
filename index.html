@@ -1090,11 +1090,16 @@ body:not(.admin-mode) .player-card.has-edit {
   <div class="chart-card">
     <h4 style="border-bottom:none; padding-bottom:0; margin-bottom:1rem;">Mantenimiento de Datos</h4>
     <p style="font-size:12px; color:var(--text-sub); margin-top:-10px; margin-bottom:12px;">
-      Busca jugadores que estén registrados simultáneamente en más de un equipo (o en un equipo y en la lista de Agentes Libres/Retirados a la vez).
+      Busca jugadores que estén registrados simultáneamente en más de un equipo (o atascados en Agentes Libres por error).
     </p>
-    <button class="btn-secondary" onclick="detectDuplicatedPlayers()" style="margin-bottom: 12px; border-color: var(--c-amber); color: var(--c-amber);">
-      🔍 Escanear duplicados
-    </button>
+    <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom: 12px;">
+      <button class="btn-secondary" onclick="detectDuplicatedPlayers()" style="border-color: var(--c-amber); color: var(--c-amber);">
+        🔍 Escanear duplicados
+      </button>
+      <button class="btn-secondary" onclick="forceRecomputeAllRosters()" style="border-color: var(--c-blue); color: var(--c-blue);">
+        🔄 Auto-sincronizar plantillas
+      </button>
+    </div>
     <div id="admin-duplicates-list" style="font-size: 13px; color: var(--text-sub);"></div>
   </div>
 </div>
@@ -6170,7 +6175,7 @@ function importData(event) {
   }, true);
 })();
 
-// ── ADMIN: DETECCIÓN DE DUPLICADOS ────────────────────────────
+// ── ADMIN: MANTENIMIENTO DE DATOS Y DUPLICADOS ────────────────────────────
 function detectDuplicatedPlayers() {
   const occurrences = {};
 
@@ -6181,7 +6186,13 @@ function detectDuplicatedPlayers() {
       if (!occurrences[key]) {
         occurrences[key] = { name: p.n, teams: [] };
       }
-      occurrences[key].teams.push(team);
+
+      // Evitar contar el mismo equipo 2 veces si el jugador se duplicó dentro de la misma plantilla
+      if (!occurrences[key].teams.includes(team)) {
+        occurrences[key].teams.push(team);
+      } else {
+        occurrences[key].teams.push(team + " (Repetido en la misma plantilla)");
+      }
     });
   });
 
@@ -6193,7 +6204,7 @@ function detectDuplicatedPlayers() {
   if (duplicates.length === 0) {
     container.innerHTML = `
       <div style="padding: 10px; background: var(--c-green-bg); color: var(--c-green); border-radius: 8px; font-weight: 600; text-align: center;">
-        ✅ Todo limpio. No hay jugadores duplicados.
+        ✅ Todo limpio. No hay jugadores atascados ni duplicados.
       </div>`;
     return;
   }
@@ -6216,9 +6227,50 @@ function detectDuplicatedPlayers() {
   });
 
   html += `</div>`;
-  html += `<div style="margin-top: 12px; font-size: 11px;">💡 Haz clic en el nombre de un jugador para abrir su panel y eliminarlo de donde sobre usando el botón "Eliminar".</div>`;
+  html += `<div style="margin-top: 12px; font-size: 11px;">💡 Usa el botón "Auto-sincronizar plantillas" para limpiarlos todos de golpe basándose en su último movimiento oficial.</div>`;
 
   container.innerHTML = html;
+}
+
+// Aprovecha la función que ya tenías creada para forzar la sincronización masiva
+function forceRecomputeAllRosters() {
+  if (!confirm("Esto recalculará en qué equipo debe estar cada jugador basándose estrictamente en sus movimientos oficiales.\n\nLimpiará jugadores atascados en Agentes Libres (como Isaac Nogués) y borrará duplicados.\n\n¿Continuar?")) return;
+
+  // 1. Obtener todos los jugadores únicos en la base de movimientos
+  const allPlayersInMovs = [...new Set(movements.map(m => m.jugador))];
+
+  // 2. Recalcular la plantilla de cada uno de ellos
+  allPlayersInMovs.forEach(jugador => {
+    recomputePlayerRoster(jugador); // Tu función mágica hace el trabajo pesado
+  });
+
+  // 3. Limpiar también duplicados dentro de la lista de FA que no tengan movimientos
+  ['AGENTES LIBRES', 'RETIRADOS'].forEach(faTeam => {
+     if (ROSTERS[faTeam]) {
+        const unicos = [];
+        const nombres = new Set();
+        ROSTERS[faTeam].forEach(p => {
+           if(!nombres.has(p.n.toLowerCase())) {
+              nombres.add(p.n.toLowerCase());
+              unicos.push(p);
+           }
+        });
+        ROSTERS[faTeam] = unicos;
+     }
+  });
+
+  saveData();
+  renderPlantillas();
+  renderAgentes();
+
+  if (typeof showToast === 'function') {
+    showToast("🔄 Plantillas y Agentes Libres auto-sincronizados");
+  } else {
+    alert("Plantillas y Agentes Libres auto-sincronizados correctamente.");
+  }
+
+  // Refrescar la lista de duplicados si estaba abierta
+  detectDuplicatedPlayers();
 }
 
 init();

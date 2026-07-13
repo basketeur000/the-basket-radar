@@ -2429,6 +2429,24 @@ function renderPlantillas(){
   const allTeams = getAllTeams();
   const teams = fe ? [fe] : allTeams; 
   let html = '';
+
+  // ── RENDIMIENTO: antes, por CADA jugador de CADA equipo se recorría
+  // el array `movements` entero (con split/map/toLowerCase) para saber
+  // si estaba cedido. Con cientos de jugadores y movimientos, esto eran
+  // decenas de miles de operaciones repetidas en cada render de esta
+  // pestaña (carga inicial, cada guardado, cada sincronización). Aquí
+  // lo precalculamos UNA vez en un mapa jugador → cesión, y luego cada
+  // jugador solo hace una consulta directa a ese mapa. ──
+  const loanMovementsByPlayer = isHistorical ? null : (() => {
+    const map = {};
+    movements.forEach(m => {
+      if (m.tipo !== 'Cesión' || !m.origen || m.origen === '—') return;
+      const key = m.jugador.toLowerCase();
+      if (!map[key]) map[key] = [];
+      map[key].push({ origens: m.origen.split(',').map(x => x.trim()), destino: m.destino });
+    });
+    return map;
+  })();
   
   teams.forEach((t, index) => {
     // 1. Filtro buscador de equipo
@@ -2521,8 +2539,9 @@ function renderPlantillas(){
               </div>`;
             }
             
-            // Lógica de cesión
-            const loanedOut = movements.find(m => m.jugador.toLowerCase() === p.n.toLowerCase() && m.tipo === 'Cesión' && m.origen.split(',').map(x=>x.trim()).includes(t));
+            // Lógica de cesión (usa el mapa precalculado, no recorre movements aquí)
+            const playerLoans = loanMovementsByPlayer[p.n.toLowerCase()];
+            const loanedOut = playerLoans ? playerLoans.find(l => l.origens.includes(t)) : null;
             const cardOpacity = loanedOut ? '0.75' : '1';
             const extraTag = loanedOut ? `<span class="pc-type" style="color:var(--c-amber); font-weight:700;">CEDIDO A ${loanedOut.destino.toUpperCase()}</span>` : '';
 
@@ -3545,6 +3564,16 @@ function renderAgentes() {
 
   const rows = [];
 
+  // ── RENDIMIENTO: evita recorrer `rumors` entero por cada jugador
+  // (antes era O(jugadores × rumores) en cada render de esta pestaña). ──
+  const rumorsByPlayer = {};
+  rumors.forEach(r => {
+    const key = r.jugador.toLowerCase();
+    if (!rumorsByPlayer[key]) rumorsByPlayer[key] = [];
+    rumorsByPlayer[key].push(r);
+  });
+  const getPlayerRumors = name => rumorsByPlayer[name.toLowerCase()] || [];
+
   // Jugadores con contrato expirante en sus equipos actuales
   Object.entries(ROSTERS).forEach(([team, players]) => {
     if (team === 'AGENTES LIBRES' || team === 'RETIRADOS') return;
@@ -3553,7 +3582,7 @@ function renderAgentes() {
       if (!playerMatchesYear(p, faYear)) return;
       if (q && !normText(p.n).includes(q) && !normText(team).includes(q)) return;
       const isCoach = p.c && p.c.startsWith('DT');
-      const playerRumors = rumors.filter(r => r.jugador.toLowerCase() === p.n.toLowerCase());
+      const playerRumors = getPlayerRumors(p.n);
       rows.push({ name: p.n, team, contrato: p.c || '—', isCoach, rumores: playerRumors, status: 'expira' });
     });
   });
@@ -3563,7 +3592,7 @@ function renderAgentes() {
     if (!fe || fe === 'AGENTES LIBRES') {
       (ROSTERS['AGENTES LIBRES'] || []).forEach(p => {
         if (q && !normText(p.n).includes(q) && !normText(p.exTeam||'').includes(q)) return;
-        const playerRumors = rumors.filter(r => r.jugador.toLowerCase() === p.n.toLowerCase());
+        const playerRumors = getPlayerRumors(p.n);
         rows.push({ name: p.n, team: p.exTeam || '—', contrato: 'FA', isCoach: p.isDt || false, rumores: playerRumors, status: 'fa' });
       });
     }
@@ -3574,7 +3603,7 @@ function renderAgentes() {
     if (!fe || fe === 'RETIRADOS') {
       (ROSTERS['RETIRADOS'] || []).forEach(p => {
         if (q && !normText(p.n).includes(q) && !normText(p.exTeam||'').includes(q)) return;
-        const playerRumors = rumors.filter(r => r.jugador.toLowerCase() === p.n.toLowerCase());
+        const playerRumors = getPlayerRumors(p.n);
         rows.push({ name: p.n, team: p.exTeam || '—', contrato: 'RETIRADO', isCoach: p.isDt || false, rumores: playerRumors, status: 'ret' });
       });
     }

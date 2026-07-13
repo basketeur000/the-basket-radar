@@ -1086,6 +1086,17 @@ body:not(.admin-mode) .player-card.has-edit {
     <h4>Últimas etapas añadidas aquí</h4>
     <div id="qa-recent-list"></div>
   </div>
+
+  <div class="chart-card">
+    <h4 style="border-bottom:none; padding-bottom:0; margin-bottom:1rem;">Mantenimiento de Datos</h4>
+    <p style="font-size:12px; color:var(--text-sub); margin-top:-10px; margin-bottom:12px;">
+      Busca jugadores que estén registrados simultáneamente en más de un equipo (o en un equipo y en la lista de Agentes Libres/Retirados a la vez).
+    </p>
+    <button class="btn-secondary" onclick="detectDuplicatedPlayers()" style="margin-bottom: 12px; border-color: var(--c-amber); color: var(--c-amber);">
+      🔍 Escanear duplicados
+    </button>
+    <div id="admin-duplicates-list" style="font-size: 13px; color: var(--text-sub);"></div>
+  </div>
 </div>
 
 </div>
@@ -6158,6 +6169,57 @@ function importData(event) {
     }
   }, true);
 })();
+
+// ── ADMIN: DETECCIÓN DE DUPLICADOS ────────────────────────────
+function detectDuplicatedPlayers() {
+  const occurrences = {};
+
+  // 1. Recorrer todos los rosters (incluyendo FA y Retirados)
+  Object.entries(ROSTERS).forEach(([team, players]) => {
+    players.forEach(p => {
+      const key = p.n.toLowerCase();
+      if (!occurrences[key]) {
+        occurrences[key] = { name: p.n, teams: [] };
+      }
+      occurrences[key].teams.push(team);
+    });
+  });
+
+  // 2. Filtrar los que aparecen en más de un sitio
+  const duplicates = Object.values(occurrences).filter(item => item.teams.length > 1);
+  const container = document.getElementById('admin-duplicates-list');
+
+  // 3. Renderizar resultados
+  if (duplicates.length === 0) {
+    container.innerHTML = `
+      <div style="padding: 10px; background: var(--c-green-bg); color: var(--c-green); border-radius: 8px; font-weight: 600; text-align: center;">
+        ✅ Todo limpio. No hay jugadores duplicados.
+      </div>`;
+    return;
+  }
+
+  let html = `<div style="color: var(--c-red); font-weight: 600; margin-bottom: 10px;">⚠️ Se han encontrado ${duplicates.length} jugador(es) duplicado(s):</div>`;
+  html += `<div style="display: flex; flex-direction: column; gap: 8px; max-height: 300px; overflow-y: auto; padding-right: 4px;">`;
+
+  duplicates.forEach(d => {
+    const safeName = d.name.replace(/'/g, "\\'");
+    html += `
+      <div style="background: var(--bg-app); border: 1px solid var(--border); padding: 8px 12px; border-radius: 8px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+        <strong style="color: var(--text-main); cursor: pointer;" onclick="openPlayerPanel('${safeName}')" title="Abrir perfil">
+          ${d.name}
+        </strong>
+        <span style="background: var(--c-amber-bg); color: var(--c-amber); padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; text-align: right;">
+          ${d.teams.join(' / ')}
+        </span>
+      </div>
+    `;
+  });
+
+  html += `</div>`;
+  html += `<div style="margin-top: 12px; font-size: 11px;">💡 Haz clic en el nombre de un jugador para abrir su panel y eliminarlo de donde sobre usando el botón "Eliminar".</div>`;
+
+  container.innerHTML = html;
+}
 
 init();
 </script>

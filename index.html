@@ -59,7 +59,7 @@ body { font-family: 'Inter', system-ui, sans-serif; background: var(--bg-app); c
 .nav-title { font-size: 24px; font-weight: 700; letter-spacing: -0.5px; }
 .nav-sub { font-size: 14px; color: var(--text-sub); }
 
-.theme-toggle { background: var(--bg-card); border: 1px solid var(--border); color: var(--text-main); width: 34px; height: 34px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.2s ease; }
+.theme-toggle { background: var(--bg-card); border: 1px solid var(--border); color: var(--text-main); width: 34px; height: 34px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease; }
 .theme-toggle:hover { background: var(--bg-app); border-color: var(--border-hover); }
 body.dark-theme .icon-moon { display: none; }
 body.dark-theme .icon-sun { display: block !important; }
@@ -87,7 +87,7 @@ body.dark-theme .icon-sun { display: block !important; }
   background: transparent; 
   color: var(--text-sub); 
   font-weight: 600; 
-  transition: all 0.2s ease; 
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease; 
 }
 .tab svg { 
   width: 18px; 
@@ -179,7 +179,7 @@ optgroup { font-weight: 600; color: var(--text-sub); }
 .b-falta { background: var(--c-gray-bg); color: var(--c-gray); }
 .b-cesion { background: var(--c-amber-bg); color: var(--c-amber); }
 /* Rumores */
-.rumor-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 1.25rem; margin-bottom: 1rem; position: relative; box-shadow: var(--shadow-sm); transition: all 0.2s ease; cursor: pointer; }
+.rumor-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 1.25rem; margin-bottom: 1rem; position: relative; box-shadow: var(--shadow-sm); transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease; cursor: pointer; }
 .rumor-card:hover { border-color: var(--border-hover); box-shadow: var(--shadow-md); }
 .rh { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; margin-bottom: 8px; padding-right: 4rem; }
 .rplayer { font-weight: 600; font-size: 16px; display:flex; align-items:center; gap:6px; }
@@ -190,7 +190,7 @@ optgroup { font-weight: 600; color: var(--text-sub); }
 
 .card-actions { position: absolute; top: 12px; right: 12px; display: flex; gap: 6px; opacity: 0; transition: opacity 0.2s; z-index: 2; }
 .rumor-card:hover .card-actions { opacity: 1; }
-.card-action-btn { background: var(--bg-app); color: var(--text-sub); border: 1px solid var(--border); cursor: pointer; width: 28px; height: 28px; border-radius: 6px; font-size: 14px; display: flex; align-items: center; justify-content: center; transition: all 0.2s; }
+.card-action-btn { background: var(--bg-app); color: var(--text-sub); border: 1px solid var(--border); cursor: pointer; width: 28px; height: 28px; border-radius: 6px; font-size: 14px; display: flex; align-items: center; justify-content: center; transition: background-color 0.2s, border-color 0.2s, color 0.2s, transform 0.2s, box-shadow 0.2s, opacity 0.2s; }
 .card-action-btn:hover { background: var(--border); color: var(--text-main); }
 .card-action-btn.edit:hover { background: var(--c-blue-bg); color: var(--c-blue); border-color: var(--c-blue); }
 .card-action-btn.del:hover { background: var(--c-red-bg); color: var(--c-red); border-color: var(--c-red); }
@@ -210,7 +210,7 @@ body.dark-theme .link-btn:hover { background: rgba(96, 165, 250, 0.25); }
 .player-cell { display: flex; align-items: center; gap: 10px; }
 .av { width: 32px; height: 32px; border-radius: 50%; background: var(--c-gray-bg); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; color: var(--c-gray); flex-shrink: 0; }
 
-.action-btn { background: none; border: none; color: var(--text-sub); cursor: pointer; padding: 4px; border-radius: 4px; transition: all 0.2s; display: inline-flex; align-items: center; justify-content: center; }
+.action-btn { background: none; border: none; color: var(--text-sub); cursor: pointer; padding: 4px; border-radius: 4px; transition: background-color 0.2s, border-color 0.2s, color 0.2s, transform 0.2s, box-shadow 0.2s, opacity 0.2s; display: inline-flex; align-items: center; justify-content: center; }
 .action-btn:hover { background: var(--border); color: var(--text-main); }
 .action-btn.del:hover { background: var(--c-red-bg); color: var(--c-red); }
 .td-actions { display: flex; gap: 4px; align-items: center; }
@@ -232,7 +232,7 @@ details[open] .chevron { transform: rotate(180deg); }
 
 .roster-wrapper { padding: 16px; background: var(--bg-card); }
 .roster-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
-.player-card { background: var(--bg-app); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; transition: all 0.2s ease; position: relative; }
+.player-card { background: var(--bg-app); border: 1px solid var(--border); border-radius: 8px; padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease; position: relative; }
 .player-card.has-edit { padding-right: 36px; }
 .player-card:hover { transform: translateY(-2px); border-color: var(--border-hover); box-shadow: var(--shadow-sm); background: var(--bg-card); }
 .pc-info { display: flex; flex-direction: column; gap: 2px; }
@@ -241,7 +241,7 @@ details[open] .chevron { transform: rotate(180deg); }
 .pc-cont { font-size: 12px; font-weight: 500; padding: 3px 8px; border-radius: 6px; background: var(--c-gray-bg); color: var(--text-sub); }
 .pc-cont.expiring { background: var(--c-amber-bg); color: var(--c-amber); }
 
-.pc-edit-btn { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 26px; height: 26px; opacity: 0; background: var(--bg-app); border: 1px solid var(--border); border-radius: 6px; color: var(--text-sub); display: flex; align-items: center; justify-content: center; cursor: pointer; transition: all 0.2s; }
+.pc-edit-btn { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 26px; height: 26px; opacity: 0; background: var(--bg-app); border: 1px solid var(--border); border-radius: 6px; color: var(--text-sub); display: flex; align-items: center; justify-content: center; cursor: pointer; transition: background-color 0.2s, border-color 0.2s, color 0.2s, transform 0.2s, box-shadow 0.2s, opacity 0.2s; }
 .pc-edit-btn:hover { background: var(--c-blue-bg); color: var(--c-blue); border-color: var(--c-blue); }
 .player-card:hover .pc-edit-btn { opacity: 1; }
 
@@ -261,13 +261,13 @@ body.dark-theme .team-link:hover { color: #bfdbfe; }
 
 /* Botones de acción en cabecera equipo */
 .eq-header-actions { display: flex; gap: 6px; align-items: center; flex-shrink: 0; }
-.eq-action-btn { width: 28px; height: 28px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-sub); cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.2s; flex-shrink: 0; }
+.eq-action-btn { width: 28px; height: 28px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-sub); cursor: pointer; display: flex; align-items: center; justify-content: center; transition: background-color 0.2s, border-color 0.2s, color 0.2s, transform 0.2s, box-shadow 0.2s, opacity 0.2s; flex-shrink: 0; }
 .eq-action-btn:hover { background: var(--c-blue-bg); color: var(--c-blue); border-color: var(--c-blue); }
 .eq-action-btn.del-team:hover { background: var(--c-red-bg); color: var(--c-red); border-color: var(--c-red); }
 
 /* Modal de edición de equipo */
 .comp-checkboxes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
-.comp-check-label { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border); transition: all 0.15s; }
+.comp-check-label { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border); transition: background-color 0.15s, border-color 0.15s, color 0.15s, transform 0.15s, box-shadow 0.15s, opacity 0.15s; }
 .comp-check-label:hover { background: var(--bg-app); border-color: var(--border-hover); }
 .comp-check-label input[type=checkbox] { width: 15px; height: 15px; cursor: pointer; accent-color: var(--c-blue); }
 .comp-check-label.checked { background: var(--c-blue-bg); border-color: var(--c-blue); color: var(--c-blue); }
@@ -277,16 +277,16 @@ body.dark-theme .team-link:hover { color: #bfdbfe; }
 .eq-player-row { display: flex; align-items: center; gap: 8px; padding: 7px 10px; background: var(--bg-card); border-radius: 8px; border: 1px solid var(--border); font-size: 13px; }
 .eq-player-row .pname { flex: 1; font-weight: 600; }
 .eq-player-row .pcont { font-size: 11px; color: var(--text-sub); background: var(--bg-app); border-radius: 5px; padding: 2px 7px; border: 1px solid var(--border); }
-.eq-player-row .del-player-btn { width: 24px; height: 24px; border-radius: 5px; border: none; background: transparent; cursor: pointer; color: var(--text-sub); display: flex; align-items: center; justify-content: center; transition: all 0.15s; flex-shrink: 0; }
+.eq-player-row .del-player-btn { width: 24px; height: 24px; border-radius: 5px; border: none; background: transparent; cursor: pointer; color: var(--text-sub); display: flex; align-items: center; justify-content: center; transition: background-color 0.15s, border-color 0.15s, color 0.15s, transform 0.15s, box-shadow 0.15s, opacity 0.15s; flex-shrink: 0; }
 .eq-player-row .del-player-btn:hover { background: var(--c-red-bg); color: var(--c-red); }
 
 /* Barra superior plantillas con botones adicionales */
 .plantillas-toolbar { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 1rem; flex-wrap: wrap; }
 .toolbar-left { display: flex; gap: 8px; align-items: center; }
-.btn-secondary { height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-card); color: var(--text-main); font-size: 13px; font-weight: 500; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: all 0.2s; }
+.btn-secondary { height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-card); color: var(--text-main); font-size: 13px; font-weight: 500; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: background-color 0.2s, border-color 0.2s, color 0.2s, transform 0.2s, box-shadow 0.2s, opacity 0.2s; }
 .btn-secondary:hover { background: var(--bg-app); border-color: var(--border-hover); }
 .btn-secondary.danger:hover { background: var(--c-red-bg); color: var(--c-red); border-color: var(--c-red); }
-.load-more-btn { height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-card); color: var(--text-main); font-size: 13px; font-weight: 500; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: all 0.2s; }
+.load-more-btn { height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-card); color: var(--text-main); font-size: 13px; font-weight: 500; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: background-color 0.2s, border-color 0.2s, color 0.2s, transform 0.2s, box-shadow 0.2s, opacity 0.2s; }
 .load-more-btn:hover { background: var(--bg-app); border-color: var(--border-hover); }
 
 /* Modales */
@@ -333,7 +333,7 @@ textarea.form-input { height: 90px; padding: 12px; resize: vertical; }
 .pp-avatar { width: 52px; height: 52px; border-radius: 14px; background: var(--c-blue-bg); color: var(--c-blue); font-size: 18px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .pp-name { font-size: 20px; font-weight: 700; line-height: 1.2; }
 .pp-team { font-size: 13px; color: var(--text-sub); margin-top: 3px; }
-.pp-close { margin-left: auto; width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--border); background: transparent; color: var(--text-sub); cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; transition: all 0.15s; }
+.pp-close { margin-left: auto; width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--border); background: transparent; color: var(--text-sub); cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; transition: background-color 0.15s, border-color 0.15s, color 0.15s, transform 0.15s, box-shadow 0.15s, opacity 0.15s; }
 .pp-close:hover { background: var(--c-red-bg); color: var(--c-red); border-color: var(--c-red); }
 .pp-body { padding: 1.25rem 1.5rem; flex: 1; }
 .pp-section { margin-bottom: 1.5rem; }
@@ -350,10 +350,10 @@ textarea.form-input { height: 90px; padding: 12px; resize: vertical; }
 .pp-tl-sub { font-size: 12px; color: var(--text-sub); margin-top: 2px; }
 .pp-empty { font-size: 13px; color: var(--text-sub); text-align: center; padding: 16px; background: var(--bg-app); border-radius: 8px; border: 1px dashed var(--border); }
 .pp-tl-actions { display: flex; gap: 4px; margin-left: auto; flex-shrink: 0; }
-.pp-tl-action-btn { width: 24px; height: 24px; border-radius: 6px; border: none; background: transparent; color: var(--text-sub); cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.15s; flex-shrink: 0; }
+.pp-tl-action-btn { width: 24px; height: 24px; border-radius: 6px; border: none; background: transparent; color: var(--text-sub); cursor: pointer; display: flex; align-items: center; justify-content: center; transition: background-color 0.15s, border-color 0.15s, color 0.15s, transform 0.15s, box-shadow 0.15s, opacity 0.15s; flex-shrink: 0; }
 .pp-tl-action-btn:hover { background: var(--c-blue-bg); color: var(--c-blue); }
 .pp-tl-action-btn.del:hover { background: var(--c-red-bg); color: var(--c-red); }
-.pp-add-mov-btn { width: 100%; height: 38px; border-radius: 8px; border: 1px dashed var(--border); background: transparent; color: var(--text-sub); font-size: 13px; font-weight: 600; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; transition: all 0.15s; margin-top: 8px; }
+.pp-add-mov-btn { width: 100%; height: 38px; border-radius: 8px; border: 1px dashed var(--border); background: transparent; color: var(--text-sub); font-size: 13px; font-weight: 600; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; transition: background-color 0.15s, border-color 0.15s, color 0.15s, transform 0.15s, box-shadow 0.15s, opacity 0.15s; margin-top: 8px; }
 .pp-add-mov-btn:hover { border-color: var(--c-blue); color: var(--c-blue); background: var(--c-blue-bg); }
 .pp-notes-textarea { width: 100%; min-height: 80px; font-size: 13px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-main); outline: none; resize: vertical; font-family: inherit; transition: border-color 0.2s; }
 .pp-notes-textarea:focus { border-color: var(--c-blue); background: var(--bg-card); }
@@ -434,7 +434,7 @@ th.sortable:not(.asc):not(.desc) .sort-icon::after { content: '⇅'; }
 .fa-filter-row input { flex: 1; min-width: 160px; }
 .fa-filter-row select { min-width: 140px; }
 .fa-year-toggle { display: flex; gap: 4px; background: var(--bg-app); border: 1px solid var(--border); border-radius: 8px; padding: 3px; }
-.fa-year-btn { padding: 4px 12px; border-radius: 5px; font-size: 13px; font-weight: 600; border: none; background: transparent; color: var(--text-sub); cursor: pointer; transition: all 0.15s; }
+.fa-year-btn { padding: 4px 12px; border-radius: 5px; font-size: 13px; font-weight: 600; border: none; background: transparent; color: var(--text-sub); cursor: pointer; transition: background-color 0.15s, border-color 0.15s, color 0.15s, transform 0.15s, box-shadow 0.15s, opacity 0.15s; }
 .fa-year-btn.on { background: var(--c-amber-bg); color: var(--c-amber); }
 
 /* ── DASHBOARD KPIs (v2) ── */
@@ -478,7 +478,7 @@ th.sortable:not(.asc):not(.desc) .sort-icon::after { content: '⇅'; }
 /* Podio Top 3 */
 .podio-wrap { display: flex; flex-direction: column; gap: 7px; }
 .podio-tab { display: flex; gap: 6px; background: var(--bg-app); border: 1px solid var(--border); border-radius: 8px; padding: 3px; margin-bottom: 10px; }
-.podio-tab-btn { flex:1; padding: 4px; border-radius: 6px; font-size: 11px; font-weight: 600; border: none; background: transparent; color: var(--text-sub); cursor: pointer; transition: all 0.15s; }
+.podio-tab-btn { flex:1; padding: 4px; border-radius: 6px; font-size: 11px; font-weight: 600; border: none; background: transparent; color: var(--text-sub); cursor: pointer; transition: background-color 0.15s, border-color 0.15s, color 0.15s, transform 0.15s, box-shadow 0.15s, opacity 0.15s; }
 .podio-tab-btn.on { background: var(--bg-card); color: var(--text-main); box-shadow: var(--shadow-sm); }
 .podio-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--border); background: var(--bg-app); transition: background 0.15s; }
 .podio-row:hover { background: var(--bg-card); }
@@ -500,7 +500,7 @@ th.sortable:not(.asc):not(.desc) .sort-icon::after { content: '⇅'; }
 
 /* ── CAPA 2: PESTAÑAS DETALLADAS ── */
 .stat-toggle { display: inline-flex; background: var(--bg-app); border: 1px solid var(--border); border-radius: 10px; padding: 4px; margin-bottom: 1.5rem; flex-wrap: wrap; gap: 4px; }
-.stat-toggle-btn { padding: 6px 16px; border-radius: 8px; font-size: 13px; font-weight: 600; border: 1px solid transparent; background: transparent; color: var(--text-sub); cursor: pointer; transition: all 0.2s; white-space: nowrap; }
+.stat-toggle-btn { padding: 6px 16px; border-radius: 8px; font-size: 13px; font-weight: 600; border: 1px solid transparent; background: transparent; color: var(--text-sub); cursor: pointer; transition: background-color 0.2s, border-color 0.2s, color 0.2s, transform 0.2s, box-shadow 0.2s, opacity 0.2s; white-space: nowrap; }
 .stat-toggle-btn:hover { color: var(--text-main); }
 .stat-toggle-btn.on { background: var(--bg-card); color: var(--text-main); box-shadow: var(--shadow-sm); border-color: var(--border); }
 
@@ -754,13 +754,13 @@ body:not(.admin-mode) .player-card.has-edit {
 <!-- Búsqueda global -->
 <div class="global-search-wrap">
   <svg class="global-search-icon" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"></circle><path d="M21 21l-4.35-4.35"></path></svg>
-  <input class="global-search-input" id="global-search" type="text" placeholder="Buscar jugador, equipo o movimiento en todo..." oninput="renderGlobalSearch()" autocomplete="off">
+  <input class="global-search-input" id="global-search" type="text" placeholder="Buscar jugador, equipo o movimiento en todo..." oninput="debouncedRenderGlobalSearch()" autocomplete="off">
   <span class="global-search-kbd">⌘K</span>
 </div>
 <div id="global-results" style="margin-bottom:1.5rem; display:none;"></div>
 
 <div id="view-rumores" class="view-section">  <div class="filters">
-    <input type="text" id="sr" placeholder="🔍 Buscar jugador..." oninput="renderRumores()">
+    <input type="text" id="sr" placeholder="🔍 Buscar jugador..." oninput="debouncedRenderRumores()">
     <select id="fr-equipo" onchange="renderRumores()"><option value="">Todos los equipos</option></select>
     <select id="fr-fiab" onchange="renderRumores()">
       <option value="">Toda fiabilidad</option>
@@ -780,7 +780,7 @@ body:not(.admin-mode) .player-card.has-edit {
 </div>
 
 <div id="view-movimientos" class="view-section" style="display:none">  <div class="filters">
-    <input type="text" id="sm" placeholder="🔍 Buscar jugador..." oninput="window.movLimit=20; renderMov()">
+    <input type="text" id="sm" placeholder="🔍 Buscar jugador..." oninput="window.movLimit=20; debouncedRenderMov()">
     <select id="fm-tipo" onchange="window.movLimit=20; renderMov()">
       <option value="">Todos los tipos</option>
       <option value="Alta">Altas</option>
@@ -789,7 +789,7 @@ body:not(.admin-mode) .player-card.has-edit {
       <option value="Traspaso">Traspasos</option>
       <option value="Cesión">Cesiones</option>
     </select>
-    <input type="text" id="fm-equipo" list="team-list" placeholder="🔍 Buscar equipo..." oninput="window.movLimit=20; renderMov()">
+    <input type="text" id="fm-equipo" list="team-list" placeholder="🔍 Buscar equipo..." oninput="window.movLimit=20; debouncedRenderMov()">
     <select id="fm-liga" onchange="window.movLimit=20; renderMov()"><option value="">Todas las ligas</option></select>
   </div>
   <div class="section-head">
@@ -817,8 +817,8 @@ body:not(.admin-mode) .player-card.has-edit {
 </div>
 
 <div id="view-plantillas" class="view-section" style="display:none">  <div class="filters">
-    <input type="text" id="sp" placeholder="🔍 Buscar jugador..." oninput="renderPlantillas()">
-    <input type="text" id="sp-equipo" placeholder="🔍 Buscar equipo..." oninput="renderPlantillas()">
+    <input type="text" id="sp" placeholder="🔍 Buscar jugador..." oninput="debouncedRenderPlantillas()">
+    <input type="text" id="sp-equipo" placeholder="🔍 Buscar equipo..." oninput="debouncedRenderPlantillas()">
     <select id="fp-comp" onchange="renderPlantillas()">
       <option value="">Todas las competiciones</option>
       <option value="EuroLeague">EuroLeague</option>
@@ -874,7 +874,7 @@ body:not(.admin-mode) .player-card.has-edit {
   </div>
   <p class="admin-hint-text" style="font-size:12px; color:var(--text-sub); margin:-6px 0 12px;">Usa "+ Añadir jugador" para meter directamente a un jugador retirado o sin equipo que ahora mismo no tienes fichado en ninguna plantilla.</p>
   <div class="fa-filter-row">
-    <input type="text" id="fa-search" placeholder="🔍 Buscar jugador..." oninput="window.faLimit=20; renderAgentes()">
+    <input type="text" id="fa-search" placeholder="🔍 Buscar jugador..." oninput="window.faLimit=20; debouncedRenderAgentes()">
     <select id="fa-equipo" onchange="window.faLimit=20; renderAgentes()"><option value="">Todos los equipos</option></select>
     <select id="fa-posicion" onchange="window.faLimit=20; renderAgentes()">
       <option value="">Todas las posiciones</option>
@@ -1533,6 +1533,17 @@ body:not(.admin-mode) .player-card.has-edit {
 
 <script>
   // === MOTOR DE FECHAS ===
+// ── RENDIMIENTO: debounce genérico para no repintar listas grandes en
+//    cada pulsación de tecla al buscar/filtrar (esto es lo que más
+//    notaba el usuario al escribir rápido en los buscadores). ──
+function debounce(fn, delay = 180) {
+  let t = null;
+  return function (...args) {
+    clearTimeout(t);
+    t = setTimeout(() => fn.apply(this, args), delay);
+  };
+}
+
 // ── BÚSQUEDA SIN TILDES (normaliza acentos para que "monaco" encuentre "Mónaco") ──
 function normText(s) {
   return (s === null || s === undefined ? '' : String(s)).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -1993,6 +2004,18 @@ async function saveData() {
     setTimeout(() => { _writingOwnData = false; }, 1500);
   }
 }
+
+// ── RENDIMIENTO: versiones "debounced" de los renders que se disparan
+//    al escribir en un buscador. Evitan repintar listas enteras (a
+//    veces cientos de tarjetas/filas) en cada pulsación de tecla, que
+//    era la causa principal de que la página se notara "trabada" al
+//    escribir rápido, sobre todo con otras apps (p.ej. un vídeo)
+//    compitiendo por CPU. ──
+const debouncedRenderGlobalSearch = debounce(() => renderGlobalSearch());
+const debouncedRenderRumores = debounce(() => renderRumores());
+const debouncedRenderMov = debounce(() => renderMov());
+const debouncedRenderPlantillas = debounce(() => renderPlantillas());
+const debouncedRenderAgentes = debounce(() => renderAgentes());
 
 // === 5. ACTUALIZAR init ===
 async function init(){
@@ -3181,7 +3204,7 @@ function teamLogoHtml(team, size) {
   if (size === 'lg') { cls = 'team-logo-lg'; sz = '40px'; }
 
   const logo = getTeamLogo(team);
-  if (logo) return `<img class="${cls}" src="${logo}" alt="${team}" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+  if (logo) return `<img class="${cls}" src="${logo}" alt="${team}" loading="lazy" decoding="async" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
     <div class="team-logo-placeholder" style="display:none; width:${sz}; height:${sz};">${(team[0]||'?').toUpperCase()}</div>`;
   return `<div class="team-logo-placeholder" style="width:${sz}; height:${sz};">${(team[0]||'?').toUpperCase()}</div>`;
 }
@@ -3233,7 +3256,7 @@ function playerAvatarHtml(name, ini, onclickAttr) {
   const click = onclickAttr || '';
   const cursor = onclickAttr ? 'cursor:pointer;' : '';
   if (info.foto) {
-    return `<div class="av" style="padding:0; overflow:hidden; ${cursor}" ${click}><img src="${info.foto}" alt="${name}" style="width:100%; height:100%; object-fit:cover; border-radius:inherit;" onerror="this.parentElement.textContent='${ini}';"></div>`;
+    return `<div class="av" style="padding:0; overflow:hidden; ${cursor}" ${click}><img src="${info.foto}" alt="${name}" loading="lazy" decoding="async" style="width:100%; height:100%; object-fit:cover; border-radius:inherit;" onerror="this.parentElement.textContent='${ini}';"></div>`;
   }
   return `<div class="av" style="${cursor}" ${click}>${ini}</div>`;
 }
@@ -4487,7 +4510,7 @@ function openPlayerPanel(playerName) {
   }
   const avatarEl = document.getElementById('pp-avatar');
   if (pinfo.foto) {
-    avatarEl.innerHTML = `<img src="${pinfo.foto}" alt="${playerName}" style="width:100%; height:100%; object-fit:cover; border-radius:inherit;" onerror="this.parentElement.textContent='${ini(playerName)}';">`;
+    avatarEl.innerHTML = `<img src="${pinfo.foto}" alt="${playerName}" decoding="async" style="width:100%; height:100%; object-fit:cover; border-radius:inherit;" onerror="this.parentElement.textContent='${ini(playerName)}';">`;
   } else {
     avatarEl.textContent = ini(playerName);
   }
@@ -5239,7 +5262,7 @@ function savePlayerInfo() {
   const ini = s => s.split(' ').slice(0,2).map(w=>w[0]||'').join('').toUpperCase();
   const avatarEl = document.getElementById('pp-avatar');
   if (foto) {
-    avatarEl.innerHTML = `<img src="${foto}" alt="${currentPanelPlayer}" style="width:100%; height:100%; object-fit:cover; border-radius:inherit;" onerror="this.parentElement.textContent='${ini(currentPanelPlayer)}';">`;
+    avatarEl.innerHTML = `<img src="${foto}" alt="${currentPanelPlayer}" decoding="async" style="width:100%; height:100%; object-fit:cover; border-radius:inherit;" onerror="this.parentElement.textContent='${ini(currentPanelPlayer)}';">`;
   } else {
     avatarEl.textContent = ini(currentPanelPlayer);
   }

@@ -722,7 +722,11 @@ body:not(.admin-mode) .player-card.has-edit {
     <div class="nav-sub">Seguimiento de plantillas y movimientos 2025–26</div>
   </div>
   <div class="tabs">
-    <button class="tab on" onclick="setTab('rumores',this)">
+    <button class="tab on" onclick="setTab('inicio',this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
+      <span>Inicio</span>
+    </button>
+    <button class="tab" onclick="setTab('rumores',this)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
       <span>Rumores</span>
     </button>
@@ -759,7 +763,50 @@ body:not(.admin-mode) .player-card.has-edit {
 </div>
 <div id="global-results" style="margin-bottom:1.5rem; display:none;"></div>
 
-<div id="view-rumores" class="view-section">  <div class="filters">
+<div id="view-inicio" class="view-section">
+  <div class="section-head">
+    <span>Última Hora del Mercado</span>
+    <span id="inicio-updated" style="font-size:12px; font-weight:400; color:var(--text-sub);"></span>
+  </div>
+  <div class="dash-widgets-grid" style="grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));">
+
+    <!-- Últimos Rumores -->
+    <div class="dash-widget kpi-style-widget" style="--kpi-accent:var(--c-amber); --kpi-accent-bg:var(--c-amber-bg);">
+      <div class="dash-widget-title" style="justify-content:space-between;">
+        <span>Últimos Rumores</span>
+        <div class="dash-widget-icon">
+          <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+        </div>
+      </div>
+      <div id="inicio-rumores" class="podio-wrap"></div>
+    </div>
+
+    <!-- Últimos Movimientos -->
+    <div class="dash-widget kpi-style-widget" style="--kpi-accent:var(--c-blue); --kpi-accent-bg:var(--c-blue-bg);">
+      <div class="dash-widget-title" style="justify-content:space-between;">
+        <span>Últimos Mov. Oficiales</span>
+        <div class="dash-widget-icon">
+          <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"></path></svg>
+        </div>
+      </div>
+      <div id="inicio-movimientos" class="podio-wrap"></div>
+    </div>
+
+    <!-- Últimos Salarios -->
+    <div class="dash-widget kpi-style-widget" style="--kpi-accent:var(--c-green); --kpi-accent-bg:var(--c-green-bg);">
+      <div class="dash-widget-title" style="justify-content:space-between;">
+        <span>Últimos Salarios</span>
+        <div class="dash-widget-icon">
+          <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v10M9.5 9.5c0-1.4 1.1-2.5 2.5-2.5s2.5.8 2.5 2c0 2-5 1.5-5 4 0 1.2 1.1 2 2.5 2s2.5-1.1 2.5-2.5"></path></svg>
+        </div>
+      </div>
+      <div id="inicio-salarios" class="podio-wrap"></div>
+    </div>
+
+  </div>
+</div>
+
+<div id="view-rumores" class="view-section" style="display:none">  <div class="filters">
     <input type="text" id="sr" placeholder="🔍 Buscar jugador..." oninput="window.rumorLimit=20; debouncedRenderRumores()">
     <select id="fr-equipo" onchange="window.rumorLimit=20; renderRumores()"><option value="">Todos los equipos</option></select>
     <select id="fr-fiab" onchange="window.rumorLimit=20; renderRumores()">
@@ -1792,7 +1839,7 @@ let rumors = [];
 let movements = [];
 let PLAYER_INFO = {}; // { [nombreLower]: { posicion, altura, nacionalidad, foto } }
 let TEAM_COMP_HISTORY = {}; // { equipo: [ {season:"2024-25", comps:["EuroLeague","ACB"]} ] }
-let currentTab = 'rumores';
+let currentTab = 'inicio';
 let editingMovId = null;
 let editingRumorId = null;
 let editingPlayerInfo = null;
@@ -1898,6 +1945,7 @@ const firebaseConfig = {
       updateTeamLists();
       updatePlantillasCompSelect();
       updateStats();
+      renderInicio();
       renderRumores();
       renderMov();
       renderPlantillas();
@@ -2030,6 +2078,7 @@ async function init(){
   updateTeamLists();
   populateAllPlayerList();
   updateStats();
+  renderInicio();
   renderRumores();
   renderMov();
   renderPlantillas();
@@ -2241,13 +2290,83 @@ function updateStats(){
   `;
 }
 
+// ── RENDER PESTAÑA INICIO ─────────────────────────────────────
+function renderInicio() {
+  const limit = 5;
+  const ini = s => s.split(' ').slice(0,2).map(w=>w[0]||'').join('').toUpperCase();
+  const activeMovs = activeMovements();
+
+  const updatedEl = document.getElementById('inicio-updated');
+  if (updatedEl) updatedEl.textContent = `${activeMovs.length} movimientos · ${rumors.length} rumores activos`;
+
+  // 1. Rumores más recientes
+  const recRumors = rumors.slice(0, limit);
+  const rHtml = recRumors.map(r => {
+    const safeName = r.jugador.replace(/'/g, "\\'");
+    return `
+    <div class="podio-row" style="cursor:pointer; padding: 10px;" onclick="viewRumor(${r.id})">
+      ${playerAvatarHtml(r.jugador, ini(r.jugador))}
+      <div style="flex:1; min-width:0; margin-left:8px;">
+        <div class="podio-name" style="font-size: 14px;">${r.jugador} ${r.isDt ? getDtBadgeHtml() : ''}</div>
+        <div style="display:flex; align-items:center; gap:5px; font-size:11px; color:var(--text-sub); overflow:hidden;">
+          ${teamLogoHtml(r.destino, 'sm')}
+          <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${r.origen} → ${r.destino}</span>
+        </div>
+      </div>
+      <span class="podio-val" style="background:var(--bg-app); color:var(--text-sub); font-size:11px; border:1px solid var(--border);">${formatDisplayDate(r.fecha)}</span>
+    </div>`;
+  }).join('');
+  document.getElementById('inicio-rumores').innerHTML = rHtml || '<div class="empty" style="padding: 1rem;">Sin rumores recientes</div>';
+
+  // 2. Movimientos oficiales más recientes
+  const recMovs = activeMovs.slice(0, limit);
+  const bc = { Alta:'var(--c-green)', Baja:'var(--c-red)', Renovación:'var(--c-blue)', Traspaso:'var(--c-purple)', Cesión:'var(--c-amber)' };
+  const bcBg = { Alta:'var(--c-green-bg)', Baja:'var(--c-red-bg)', Renovación:'var(--c-blue-bg)', Traspaso:'var(--c-purple-bg)', Cesión:'var(--c-amber-bg)' };
+  const mHtml = recMovs.map(m => {
+    const safeName = m.jugador.replace(/'/g, "\\'");
+    return `
+    <div class="podio-row" style="cursor:pointer; padding: 10px;" onclick="openPlayerPanel('${safeName}')">
+      ${playerAvatarHtml(m.jugador, ini(m.jugador))}
+      <div style="flex:1; min-width:0; margin-left:8px;">
+        <div class="podio-name" style="font-size: 14px;">${m.jugador} ${m.isDt ? getDtBadgeHtml() : ''}</div>
+        <div style="display:flex; align-items:center; gap:5px; font-size:11px; color:var(--text-sub); overflow:hidden;">
+          ${teamLogoHtml(m.destino, 'sm')}
+          <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${m.tipo}: ${m.origen} → ${m.destino}</span>
+        </div>
+      </div>
+      <span class="podio-val" style="background:${bcBg[m.tipo]||'var(--bg-app)'}; color:${bc[m.tipo]||'var(--text-sub)'}; font-size:11px;">${formatDisplayDate(m.fecha)}</span>
+    </div>`;
+  }).join('');
+  document.getElementById('inicio-movimientos').innerHTML = mHtml || '<div class="empty" style="padding: 1rem;">Sin movimientos recientes</div>';
+
+  // 3. Salarios más recientes
+  const recSals = activeMovs.filter(m => m.salario && m.salario.trim() !== '').slice(0, limit);
+  const sHtml = recSals.map(m => {
+    const safeName = m.jugador.replace(/'/g, "\\'");
+    return `
+    <div class="podio-row" style="cursor:pointer; padding: 10px;" onclick="openPlayerPanel('${safeName}')">
+      ${playerAvatarHtml(m.jugador, ini(m.jugador))}
+      <div style="flex:1; min-width:0; margin-left:8px;">
+        <div class="podio-name" style="font-size: 14px;">${m.jugador} ${m.isDt ? getDtBadgeHtml() : ''}</div>
+        <div style="display:flex; align-items:center; gap:5px; font-size:11px; color:var(--text-sub); overflow:hidden;">
+          ${teamLogoHtml(m.destino !== '—' ? m.destino : m.origen, 'sm')}
+          <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${m.destino !== '—' ? m.destino : m.origen}</span>
+        </div>
+      </div>
+      <span class="podio-val" style="background:var(--c-green-bg); color:var(--c-green); font-size:12px; font-weight:800;">${m.salario}</span>
+    </div>`;
+  }).join('');
+  document.getElementById('inicio-salarios').innerHTML = sHtml || '<div class="empty" style="padding: 1rem;">Sin salarios recientes</div>';
+}
+
 function setTab(t,el){
   currentTab=t;
   document.querySelectorAll('.tab').forEach(b=>b.classList.remove('on'));
   el.classList.add('on');
-  ['rumores','movimientos','plantillas','agentes','stats','admin'].forEach(v=>{
+  ['inicio','rumores','movimientos','plantillas','agentes','stats','admin'].forEach(v=>{
     document.getElementById('view-'+v).style.display=v===t?'block':'none';
   });
+  if(t==='inicio') { renderInicio(); }
   if(t==='agentes') { populateFaEquipoSelect(); renderAgentes(); }
   if(t==='stats') { populateStatsLigaSelect(); renderStatsDashboard(); }
   if(t==='movimientos') { populateStatsLigaSelect(); renderMov(); }

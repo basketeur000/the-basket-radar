@@ -2467,8 +2467,8 @@ function renderMov(){
   let html = toShow.map(m=>`<tr style="${m.compensada ? 'opacity:0.7;' : ''}">
     <td data-label="Jugador"><div class="player-cell">${playerAvatarHtml(m.jugador, ini(m.jugador))}<span style="font-weight:600; cursor:pointer; color:var(--c-blue);" onclick="openPlayerPanel('${m.jugador.replace(/'/g,"\\'")}')">${m.jugador}</span> ${m.isDt ? getDtBadgeHtml() : ''}</div></td>
     <td data-label="Tipo"><span class="badge ${bc[m.tipo]||'b-falta'}">${m.tipo}</span>${m.compensada ? ' <span title="Destino pendiente de confirmar" style="font-size:10px;color:var(--text-sub);">·sin destino</span>' : ''}</td>
-    <td data-label="De" style="color:var(--text-sub); font-weight:500;">${m.origen}</td>
-    <td data-label="A" style="color:var(--text-sub); font-weight:500;">${m.destino}</td>
+    <td data-label="De" style="color:var(--text-sub); font-weight:500;"><div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">${teamLogosMultiHtml(m.origen, 'sm')}<span>${m.origen}</span></div></td>
+    <td data-label="A" style="color:var(--text-sub); font-weight:500;"><div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">${teamLogosMultiHtml(m.destino, 'sm')}<span>${m.destino}</span></div></td>
     <td data-label="Contrato"><span style="background:var(--c-gray-bg); padding:4px 8px; border-radius:6px; font-size:12px; font-weight:500;">${m.contrato||'—'}</span></td>
     <td data-label="Salario" style="font-size:12px; font-weight:600; color:var(--c-green);">${m.salario ? m.salario : '<span style="color:var(--text-sub);font-weight:400">—</span>'}</td>
     <td data-label="Fecha" style="color:var(--text-sub); font-size:12px;">${formatDisplayDate(m.fecha)}</td>

@@ -768,6 +768,10 @@ body:not(.admin-mode) .player-card.has-edit {
     <span>Última Hora del Mercado</span>
     <span id="inicio-updated" style="font-size:12px; font-weight:400; color:var(--text-sub);"></span>
   </div>
+
+  <!-- NUEVO: Contenedor Fichajes Estrella -->
+  <div id="inicio-estrella" style="margin-bottom:1.5rem;"></div>
+
   <div class="dash-widgets-grid" style="grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));">
 
     <!-- Últimos Rumores -->
@@ -1408,6 +1412,13 @@ body:not(.admin-mode) .player-card.has-edit {
   </div>
   <div class="form-row full">
     <div><label>Fecha de confirmación</label><input type="date" class="form-input" id="m-fecha"></div>
+  </div>
+  <!-- NUEVO: Checkbox Estrella -->
+  <div class="form-row full" style="margin-top:-8px; margin-bottom:16px;">
+    <label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-weight:600; color:var(--c-amber); background:var(--c-amber-bg); padding:8px 12px; border-radius:8px; border:1px solid var(--c-amber); width:fit-content;">
+      <input type="checkbox" id="m-estrella" style="width:16px; height:16px; cursor:pointer; accent-color:var(--c-amber);">
+      ⭐ Marcar manualmente como Fichaje Estrella
+    </label>
   </div>
   <div class="modal-actions">
     <button class="btn-cancel" onclick="closeModal('modal-m')">Cancelar</button>
@@ -2290,6 +2301,26 @@ function updateStats(){
   `;
 }
 
+function getStarMovements() {
+  return activeMovements().filter(m => {
+    // 1. Si tú como admin lo forzaste manualmente
+    if (m.estrella) return true;
+    
+    // 2. Lógica Automática: Traspasos o Altas entre élites
+    if (m.tipo !== 'Alta' && m.tipo !== 'Traspaso') return false;
+    if (!m.destino || m.destino === '—') return false;
+
+    const destinos = m.destino.split(',').map(x=>x.trim());
+    const origenes = (m.origen || '').split(',').map(x=>x.trim());
+
+    const destIsEL = destinos.some(d => EUROLEAGUE_TEAMS.includes(d));
+    const origIsEL = origenes.some(o => EUROLEAGUE_TEAMS.includes(o) || o.includes('NBA'));
+
+    // Es estrella si viene de Euroliga/NBA y va a Euroliga
+    return destIsEL && origIsEL;
+  }).slice(0, 3); // Mostramos solo los 3 más recientes para no saturar
+}
+
 // ── RENDER PESTAÑA INICIO ─────────────────────────────────────
 function renderInicio() {
   const limit = 5;
@@ -2298,6 +2329,43 @@ function renderInicio() {
 
   const updatedEl = document.getElementById('inicio-updated');
   if (updatedEl) updatedEl.textContent = `${activeMovs.length} movimientos · ${rumors.length} rumores activos`;
+
+  // NUEVO: Renderizar Movimientos Estrella
+  const starMovs = getStarMovements();
+  const starContainer = document.getElementById('inicio-estrella');
+  if(starContainer) {
+    if(starMovs.length > 0) {
+      const starHtml = starMovs.map(m => `
+        <div style="display:flex; align-items:center; gap:16px; background:linear-gradient(135deg, var(--bg-card), var(--c-blue-bg)); border:1px solid rgba(29, 78, 216, 0.2); border-radius:var(--radius-md); padding:16px; box-shadow:var(--shadow-md); position:relative; overflow:hidden; cursor:pointer; transition:transform 0.2s;" onclick="openPlayerPanel('${m.jugador.replace(/'/g, "\\'")}')" onmouseover="this.style.transform='translateY(-2px)'" onmouseout="this.style.transform='translateY(0)'">
+          <div style="position:absolute; right:-15px; top:-15px; font-size:80px; opacity:0.05; pointer-events:none;">⭐</div>
+          <div style="transform: scale(1.4); margin-left: 6px; margin-right: 6px;">
+             ${playerAvatarHtml(m.jugador, ini(m.jugador))}
+          </div>
+          <div style="flex:1;">
+             <div style="font-size:18px; font-weight:800; color:var(--text-main); line-height:1.2;">${m.jugador}</div>
+             <div style="display:flex; align-items:center; gap:6px; font-size:13px; color:var(--text-sub); margin-top:4px; flex-wrap:wrap;">
+               ${teamLogosMultiHtml(m.origen, 'sm')} <span>${m.origen}</span>
+               <span style="color:var(--c-blue); font-weight:700;">➔</span>
+               ${teamLogosMultiHtml(m.destino, 'sm')} <span style="font-weight:700; color:var(--text-main);">${m.destino}</span>
+             </div>
+          </div>
+          ${m.salario ? `<div style="font-size:15px; font-weight:800; color:var(--c-green); background:var(--bg-card); padding:6px 12px; border-radius:8px; box-shadow:var(--shadow-sm);">${m.salario}</div>` : ''}
+        </div>
+      `).join('');
+
+      starContainer.innerHTML = `
+        <div class="dash-widget-title" style="font-size:13px; color:var(--c-amber); display:flex; align-items:center; gap:6px; margin-bottom:10px;">
+          <svg width="16" height="16" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"></path></svg>
+          ÚLTIMA HORA EUROLIGA
+        </div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:14px;">
+          ${starHtml}
+        </div>
+      `;
+    } else {
+      starContainer.innerHTML = '';
+    }
+  }
 
   // 1. Rumores más recientes
   const recRumors = rumors.slice(0, limit);
@@ -3092,6 +3160,7 @@ function editMov(id) {
   const esRetiro = m.retiro || false;
   document.getElementById('m-retiro').checked = esRetiro;
   document.getElementById('baja-options').style.display = m.tipo === 'Baja' ? 'block' : 'none';
+  document.getElementById('m-estrella').checked = m.estrella || false;
   
   document.getElementById('modal-m-title').textContent = 'Editar Movimiento';
   document.getElementById('btn-save-m').textContent = 'Guardar Cambios';
@@ -3105,6 +3174,7 @@ function saveMov(){
   const isDt = document.getElementById('m-is-dt').checked;
   const tipoVal = document.getElementById('m-tipo').value;
   const retiroVal = tipoVal === 'Baja' && document.getElementById('m-retiro').checked;
+  const estrellaVal = document.getElementById('m-estrella').checked;
   const origenVal = document.getElementById('m-origen').value.trim() || '—';
   const destinoVal = document.getElementById('m-destino').value.trim() || '—';
   const contratoVal = document.getElementById('m-contrato').value.trim() || '—';
@@ -3121,6 +3191,7 @@ function saveMov(){
       m.isDt = isDt;
       m.tipo = tipoVal;
       m.retiro = retiroVal;
+      m.estrella = estrellaVal;
       m.origen = origenVal;
       m.destino = destinoVal;
       m.contrato = contratoVal;
@@ -3142,6 +3213,7 @@ function saveMov(){
       isDt:isDt,
       tipo:tipoVal,
       retiro:retiroVal,
+      estrella:estrellaVal,
       origen:origenVal,
       destino:destinoVal,
       contrato:contratoVal,
@@ -3191,6 +3263,7 @@ function clearMForm(){
   document.getElementById('btn-save-m').textContent = 'Confirmar Oficial';
   document.getElementById('m-is-dt').checked = false;
   document.getElementById('m-retiro').checked = false;
+  document.getElementById('m-estrella').checked = false;
   document.getElementById('baja-options').style.display = 'none';
   ['m-jugador','m-contrato','m-salario', 'm-origen', 'm-destino'].forEach(id=>document.getElementById(id).value='');
   document.getElementById('m-tipo').value='Alta';

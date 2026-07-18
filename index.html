@@ -2591,6 +2591,42 @@ function editPlayer(team, index) {
   openModal('modal-p');
 }
 
+// Migra toda la información asociada a un jugador (info física, notas, carrera,
+// movimientos y rumores) de su nombre antiguo al nuevo, para que al renombrarlo
+// desde Plantillas no se pierda su historial ni se cree un jugador "nuevo".
+function renamePlayerEverywhere(oldName, newName) {
+  const oldKey = (oldName || '').trim().toLowerCase();
+  const newKey = (newName || '').trim().toLowerCase();
+  if (!oldKey || !newKey || oldKey === newKey) return;
+
+  // 1. Info física (posición, altura, nacionalidad, foto)
+  if (PLAYER_INFO[oldKey] && !PLAYER_INFO[newKey]) {
+    PLAYER_INFO[newKey] = PLAYER_INFO[oldKey];
+  }
+  delete PLAYER_INFO[oldKey];
+
+  // 2. Notas y carrera guardadas en localStorage
+  ['em_player_notes', 'em_player_career'].forEach(storageKey => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(storageKey) || '{}');
+      if (raw[oldKey] !== undefined && raw[newKey] === undefined) {
+        raw[newKey] = raw[oldKey];
+      }
+      delete raw[oldKey];
+      localStorage.setItem(storageKey, JSON.stringify(raw));
+    } catch(e) {}
+  });
+
+  // 3. Movimientos y rumores del jugador
+  movements.forEach(m => { if (m.jugador && m.jugador.trim().toLowerCase() === oldKey) m.jugador = newName; });
+  rumors.forEach(r => { if (r.jugador && r.jugador.trim().toLowerCase() === oldKey) r.jugador = newName; });
+
+  // 4. Cualquier otra aparición del nombre en otras plantillas (FA, retirados, etc.)
+  Object.keys(ROSTERS).forEach(team => {
+    ROSTERS[team].forEach(p => { if (p.n && p.n.trim().toLowerCase() === oldKey) p.n = newName; });
+  });
+}
+
 function savePlayer() {
   if (!editingPlayerInfo) return;
   const j = document.getElementById('p-jugador').value.trim();
@@ -2612,6 +2648,10 @@ function savePlayer() {
     if (!j) { 
       ROSTERS[editingPlayerInfo.team].splice(editingPlayerInfo.index, 1);
     } else {
+      const oldName = ROSTERS[editingPlayerInfo.team][editingPlayerInfo.index].n;
+      if (oldName && oldName.trim().toLowerCase() !== j.toLowerCase()) {
+        renamePlayerEverywhere(oldName, j);
+      }
       ROSTERS[editingPlayerInfo.team][editingPlayerInfo.index].n = j;
       ROSTERS[editingPlayerInfo.team][editingPlayerInfo.index].c = c;
     }

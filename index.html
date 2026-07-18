@@ -392,6 +392,8 @@ textarea.form-input { height: 90px; padding: 12px; resize: vertical; }
 .tch-row input { height: 32px; font-size: 12px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-main); outline:none; }
 .tch-row input.tch-season { width: 110px; flex-shrink: 0; }
 .tch-row input.tch-comps { flex: 1; }
+.tch-row input.tch-logo { width: 150px; flex-shrink: 0; }
+.tch-row img.tch-logo-preview { width: 24px; height: 24px; border-radius: 6px; object-fit: contain; background: var(--bg-app); border: 1px solid var(--border); flex-shrink: 0; }
 
 /* ── SORTABLE TABLE HEADERS ── */
 th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
@@ -1522,7 +1524,7 @@ body:not(.admin-mode) .player-card.has-edit {
   </div>
 
   <div style="margin-bottom:1.25rem;">
-    <label>Competiciones por temporada <span style="font-weight:400; color:var(--text-sub); font-size:11px;">(útil si el equipo ha cambiado de categoría, ej. EuroLeague → EuroCup, o 1ª → 2ª división)</span></label>
+    <label>Competiciones y logo por temporada <span style="font-weight:400; color:var(--text-sub); font-size:11px;">(útil si el equipo ha cambiado de categoría, ej. EuroLeague → EuroCup, o de escudo/patrocinador. Si una temporada no tiene datos, se usa lo que el equipo tiene actualmente)</span></label>
     <div id="eq-comp-history-list"></div>
     <div class="add-comp-row">
       <button type="button" onclick="addTeamCompHistoryRow()" style="width:100%;">+ Añadir temporada</button>
@@ -2702,7 +2704,7 @@ function renderPlantillas(){
     
     // 2. Filtro de competición
     if(qComp) {
-      const comps = TEAM_COMPETITIONS[t] || [];
+      const comps = isHistorical ? getTeamCompsForYear(t, seasonYear) : (TEAM_COMPETITIONS[t] || []);
       if(!comps.includes(qComp)) return;
     }
 
@@ -2744,7 +2746,7 @@ function renderPlantillas(){
     const isOpen = index === 0 || isSearchActive ? 'open' : '';
     
     const escTeam = t.replace(/'/g, "\\'");
-    const teamComps = TEAM_COMPETITIONS[t] || [];
+    const teamComps = isHistorical ? getTeamCompsForYear(t, seasonYear) : (TEAM_COMPETITIONS[t] || []);
     const compBadgesHtml = teamComps.map(c => {
       const cfg = getAllCompetitions().find(x => x.key === c);
       const cls = cfg && cfg.cls ? cfg.cls : '';
@@ -2756,7 +2758,7 @@ function renderPlantillas(){
       <summary class="eq-header">
         <div class="eq-title-group">
           <svg class="chevron" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M19 9l-7 7-7-7"></path></svg>
-          ${teamLogoHtml(t)}
+          ${teamLogoHtml(t, undefined, isHistorical ? seasonYear : null)}
           <div>
             <span class="eq-name">${t}</span>
             ${compBadgesHtml ? `<div class="comp-badges-row">${compBadgesHtml}</div>` : ''}
@@ -3410,7 +3412,7 @@ function openEditTeamModal(team) {
   document.getElementById('eq-comp-datalist').innerHTML = getAllCompetitions().map(c => `<option value="${c.label}">`).join('');
   const historyEl = document.getElementById('eq-comp-history-list');
   historyEl.innerHTML = '';
-  (TEAM_COMP_HISTORY[team] || []).forEach(entry => addTeamCompHistoryRow(entry.season, (entry.comps || []).join(', ')));
+  (TEAM_COMP_HISTORY[team] || []).forEach(entry => addTeamCompHistoryRow(entry.season, (entry.comps || []).join(', '), entry.logo || ''));
 
   // Logo
   document.getElementById('eq-logo-url').value = TEAM_LOGOS[team] || '';
@@ -3484,13 +3486,13 @@ function getTeamLogo(team) {
   return TEAM_LOGOS[team] || null;
 }
 
-function teamLogoHtml(team, size) {
+function teamLogoHtml(team, size, year) {
   let cls = 'team-logo';
   let sz = '28px';
   if (size === 'sm') { cls = 'team-logo-sm'; sz = '20px'; }
   if (size === 'lg') { cls = 'team-logo-lg'; sz = '40px'; }
 
-  const logo = getTeamLogo(team);
+  const logo = year ? getTeamLogoForYear(team, year) : getTeamLogo(team);
   if (logo) return `<img class="${cls}" src="${logo}" alt="${team}" loading="lazy" decoding="async" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
     <div class="team-logo-placeholder" style="display:none; width:${sz}; height:${sz};">${(team[0]||'?').toUpperCase()}</div>`;
   return `<div class="team-logo-placeholder" style="width:${sz}; height:${sz};">${(team[0]||'?').toUpperCase()}</div>`;
@@ -3505,13 +3507,15 @@ function teamLogosMultiHtml(str, size) {
 }
 
 // ── COMPETICIONES POR TEMPORADA (histórico por equipo) ─────────
-function addTeamCompHistoryRow(season = '', comps = '') {
+function addTeamCompHistoryRow(season = '', comps = '', logo = '') {
   const container = document.getElementById('eq-comp-history-list');
   const row = document.createElement('div');
   row.className = 'tch-row';
   row.innerHTML = `
     <input type="text" class="tch-season" placeholder="Temporada (ej. 2024-25)" value="${season}">
     <input type="text" class="tch-comps" placeholder="Competiciones (ej. EuroCup, ACB)" list="eq-comp-datalist" value="${comps}">
+    <input type="text" class="tch-logo" placeholder="Logo de esa temporada (URL, opcional)" value="${logo}" oninput="const p=this.parentElement.querySelector('.tch-logo-preview'); p.style.display = this.value.trim() ? 'inline-block' : 'none'; p.src = this.value.trim();">
+    <img class="tch-logo-preview" src="${logo}" style="${logo ? '' : 'display:none;'}" onerror="this.style.display='none'">
     <button type="button" class="pp-tl-action-btn del" onclick="this.parentElement.remove()" style="border:1px solid var(--border); background:var(--bg-card); flex-shrink:0;"><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"></path></svg></button>
   `;
   container.appendChild(row);
@@ -3521,8 +3525,9 @@ function collectTeamCompHistory() {
   return Array.from(document.querySelectorAll('#eq-comp-history-list .tch-row')).map(row => {
     const season = row.querySelector('.tch-season').value.trim();
     const comps = row.querySelector('.tch-comps').value.trim().split(',').map(s => s.trim()).filter(Boolean);
-    return { season, comps };
-  }).filter(e => e.season || e.comps.length);
+    const logo = row.querySelector('.tch-logo').value.trim();
+    return { season, comps, logo };
+  }).filter(e => e.season || e.comps.length || e.logo);
 }
 
 // ── PERFIL DE JUGADOR (posición, altura, nacionalidad, foto) ──
@@ -4053,6 +4058,18 @@ function getTeamCompsForYear(team, year) {
     if (match) return match.comps || [];
   }
   return TEAM_COMPETITIONS[team] || [];
+}
+
+// Igual que getTeamCompsForYear pero para el escudo: si esa temporada tiene
+// un logo propio guardado en el histórico, se usa ese; si no, se mantiene
+// el logo ACTUAL del equipo (no desaparece el escudo por no tener uno histórico).
+function getTeamLogoForYear(team, year) {
+  const hist = TEAM_COMP_HISTORY[team];
+  if (hist && hist.length) {
+    const match = hist.find(e => parseSeasonEndYear(e.season) === year);
+    if (match && match.logo) return match.logo;
+  }
+  return getTeamLogo(team);
 }
 
 function getChartFilteredTeams() {

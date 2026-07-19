@@ -59,7 +59,6 @@
   </div>
   
 <div class="app-content">
-<div class="stats-row" id="stats-row"></div>
 <!-- Búsqueda global -->
 <div class="global-search-wrap">
   <svg class="global-search-icon" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"></circle><path d="M21 21l-4.35-4.35"></path></svg>
@@ -69,6 +68,9 @@
 <div id="global-results" style="margin-bottom:1.5rem; display:none;"></div>
 
 <div id="view-inicio" class="view-section">
+  <!-- Cuadrados de resumen (Altas, Bajas, Renov./Traspasos, Rumores): ahora solo en Inicio -->
+  <div class="stats-row" id="stats-row"></div>
+
   <div class="section-head">
     <span>Última Hora del Mercado</span>
     <span id="inicio-updated" style="font-size:12px; font-weight:400; color:var(--text-sub);"></span>
@@ -175,7 +177,7 @@
 <div id="view-plantillas" class="view-section" style="display:none">  <div class="filters">
     <input type="text" id="sp" placeholder="🔍 Buscar jugador..." oninput="debouncedRenderPlantillas()">
     <input type="text" id="sp-equipo" placeholder="🔍 Buscar equipo..." oninput="window.plantillasLimit=20; debouncedRenderPlantillas()">
-    <select id="fp-comp" onchange="window.plantillasLimit=20; renderPlantillas()">
+    <select id="fp-comp" onchange="window.plantillasLimit=20; renderPlantillas(); onCompFilterChange(this.value)">
       <option value="">Todas las competiciones</option>
       <option value="EuroLeague">EuroLeague</option>
       <option value="EuroCup">EuroCup</option>
@@ -474,6 +476,10 @@
       <div class="pp-team" id="pp-team">—</div>
     </div>
     <div style="display:flex; flex-direction:column; gap:6px; margin-left:auto;">
+      <button onclick="copyPlayerLink()" title="Copiar enlace directo a este jugador" style="border:1px solid var(--border); background:var(--c-blue-bg); color:var(--c-blue); border-radius:7px; padding:5px 9px; cursor:pointer; display:flex; align-items:center; gap:5px; font-size:11px; font-weight:700; white-space:nowrap;">
+        <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.07 0l1.93-1.93a5 5 0 0 0-7.07-7.07L10.5 5.5"/><path d="M14 11a5 5 0 0 0-7.07 0L5 12.93a5 5 0 0 0 7.07 7.07L13.5 18.5"/></svg>
+        Enlace
+      </button>
       <button class="pp-close" onclick="closePlayerPanel()">
         <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"></path></svg>
       </button>

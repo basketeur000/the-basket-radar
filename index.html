@@ -466,6 +466,45 @@
 
 </div>
 
+<!-- ── PÁGINA DEDICADA DEL JUGADOR (consulta pública) ── -->
+<div class="pj-page" id="pj-page">
+  <div class="pj-page-inner">
+    <div id="pj-header"></div>
+
+    <div class="pj-section">
+      <h2 class="pj-section-title">Información rápida</h2>
+      <div class="pj-quickstats" id="pj-quickstats"></div>
+    </div>
+
+    <div class="pj-section">
+      <h2 class="pj-section-title">Historial de carrera</h2>
+      <div class="pj-timeline" id="pj-career-timeline"></div>
+    </div>
+
+    <div class="pj-section">
+      <h2 class="pj-section-title">Evolución salarial</h2>
+      <div id="pj-salary-chart"></div>
+    </div>
+
+    <div class="pj-section">
+      <h2 class="pj-section-title">Movimientos oficiales</h2>
+      <div class="pj-movements" id="pj-movements"></div>
+    </div>
+
+    <div class="pj-section">
+      <div style="display:flex; align-items:center; justify-content:space-between;">
+        <h2 class="pj-section-title" style="margin-bottom:0;">Palmarés</h2>
+      </div>
+      <div class="pj-trophies" id="pj-trophies"></div>
+    </div>
+
+    <div class="pj-section">
+      <h2 class="pj-section-title">Jugadores relacionados</h2>
+      <div class="pj-related" id="pj-related"></div>
+    </div>
+  </div>
+</div>
+
 <!-- ── PANEL LATERAL JUGADOR ── -->
 <div class="player-panel-overlay" id="pp-overlay" onclick="closePlayerPanel()"></div>
 <div class="player-panel" id="player-panel">
@@ -529,6 +568,31 @@
         <div>
           <label>2ª Nacionalidad <span style="font-weight:400; color:var(--text-sub);">(opcional)</span></label>
           <input type="text" class="form-input" id="pp-nacionalidad2" list="nacionalidad-list" placeholder="Ej. Serbia" oninput="savePlayerInfo()">
+        </div>
+      </div>
+      <div class="form-row" style="margin-top:0.6rem;">
+        <div>
+          <label>Fecha de nacimiento</label>
+          <input type="date" class="form-input" id="pp-fecha-nac" onchange="savePlayerInfo()">
+        </div>
+        <div>
+          <label>Peso (kg)</label>
+          <input type="number" class="form-input" id="pp-peso" placeholder="Ej. 92" min="50" max="180" oninput="savePlayerInfo()">
+        </div>
+      </div>
+      <div class="form-row" style="margin-top:0.6rem;">
+        <div>
+          <label>Mano dominante</label>
+          <select class="form-input" id="pp-mano" onchange="savePlayerInfo()">
+            <option value="">—</option>
+            <option value="Derecha">Derecha</option>
+            <option value="Izquierda">Izquierda</option>
+            <option value="Ambidiestro">Ambidiestro</option>
+          </select>
+        </div>
+        <div>
+          <label>Dorsal</label>
+          <input type="number" class="form-input" id="pp-dorsal" placeholder="Ej. 23" min="0" max="99" oninput="savePlayerInfo()">
         </div>
       </div>
     </div>

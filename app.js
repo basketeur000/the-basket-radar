@@ -744,7 +744,7 @@ function renderInicio() {
   if(starContainer) {
     if(starMovs.length > 0) {
       const starHtml = starMovs.map(m => `
-        <div style="display:flex; align-items:center; gap:16px; background:linear-gradient(135deg, var(--bg-card), var(--c-blue-bg)); border:1px solid rgba(29, 78, 216, 0.2); border-radius:var(--radius-md); padding:16px; box-shadow:var(--shadow-md); position:relative; overflow:hidden; cursor:pointer; transition:transform 0.2s;" onclick="openPlayerPanel('${m.jugador.replace(/'/g, "\\'")}')" onmouseover="this.style.transform='translateY(-2px)'" onmouseout="this.style.transform='translateY(0)'">
+        <div style="display:flex; align-items:center; gap:16px; background:linear-gradient(135deg, var(--bg-card), var(--c-blue-bg)); border:1px solid rgba(29, 78, 216, 0.2); border-radius:var(--radius-md); padding:16px; box-shadow:var(--shadow-md); position:relative; overflow:hidden; cursor:pointer; transition:transform 0.2s;" onclick="showPlayerPage('${m.jugador.replace(/'/g, "\\'")}')" onmouseover="this.style.transform='translateY(-2px)'" onmouseout="this.style.transform='translateY(0)'">
           <div style="position:absolute; right:-15px; top:-15px; font-size:80px; opacity:0.05; pointer-events:none;">⭐</div>
           <div style="transform: scale(1.4); margin-left: 6px; margin-right: 6px;">
              ${playerAvatarHtml(m.jugador, ini(m.jugador))}
@@ -801,7 +801,7 @@ function renderInicio() {
   const mHtml = recMovs.map(m => {
     const safeName = m.jugador.replace(/'/g, "\\'");
     return `
-    <div class="podio-row" style="cursor:pointer; padding: 10px;" onclick="openPlayerPanel('${safeName}')">
+    <div class="podio-row" style="cursor:pointer; padding: 10px;" onclick="showPlayerPage('${safeName}')">
       ${playerAvatarHtml(m.jugador, ini(m.jugador))}
       <div style="flex:1; min-width:0; margin-left:8px;">
         <div class="podio-name" style="font-size: 14px;">${m.jugador} ${m.isDt ? getDtBadgeHtml() : ''}</div>
@@ -820,7 +820,7 @@ function renderInicio() {
   const sHtml = recSals.map(m => {
     const safeName = m.jugador.replace(/'/g, "\\'");
     return `
-    <div class="podio-row" style="cursor:pointer; padding: 10px;" onclick="openPlayerPanel('${safeName}')">
+    <div class="podio-row" style="cursor:pointer; padding: 10px;" onclick="showPlayerPage('${safeName}')">
       ${playerAvatarHtml(m.jugador, ini(m.jugador))}
       <div style="flex:1; min-width:0; margin-left:8px;">
         <div class="podio-name" style="font-size: 14px;">${m.jugador} ${m.isDt ? getDtBadgeHtml() : ''}</div>
@@ -941,7 +941,7 @@ function renderMov(){
   const ini=s=>s.split(' ').slice(0,2).map(w=>w[0]||'').join('').toUpperCase();
   
   let html = toShow.map(m=>`<tr style="${m.compensada ? 'opacity:0.7;' : ''}">
-    <td data-label="Jugador"><div class="player-cell">${playerAvatarHtml(m.jugador, ini(m.jugador))}<span style="font-weight:600; cursor:pointer; color:var(--c-blue);" onclick="openPlayerPanel('${m.jugador.replace(/'/g,"\\'")}')">${m.jugador}</span> ${m.isDt ? getDtBadgeHtml() : ''}</div></td>
+    <td data-label="Jugador"><div class="player-cell">${playerAvatarHtml(m.jugador, ini(m.jugador))}<span style="font-weight:600; cursor:pointer; color:var(--c-blue);" onclick="showPlayerPage('${m.jugador.replace(/'/g,"\\'")}')">${m.jugador}</span> ${m.isDt ? getDtBadgeHtml() : ''}</div></td>
     <td data-label="Tipo"><span class="badge ${bc[m.tipo]||'b-falta'}">${m.tipo}</span>${m.compensada ? ' <span title="Destino pendiente de confirmar" style="font-size:10px;color:var(--text-sub);">·sin destino</span>' : ''}</td>
     <td data-label="De" style="color:var(--text-sub); font-weight:500;"><div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">${teamLogosMultiHtml(m.origen, 'sm')}<span>${m.origen}</span></div></td>
     <td data-label="A" style="color:var(--text-sub); font-weight:500;"><div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">${teamLogosMultiHtml(m.destino, 'sm')}<span>${m.destino}</span></div></td>
@@ -1197,7 +1197,7 @@ function renderPlantillas(){
             if (isHistorical) {
               return `
               <div class="player-card">
-                <div class="pc-info" style="cursor:pointer;" onclick="openPlayerPanel('${p.n.replace(/'/g,"\\'")}')">
+                <div class="pc-info" style="cursor:pointer;" onclick="showPlayerPage('${p.n.replace(/'/g,"\\'")}')">
                   <span class="pc-name" style="color:var(--c-blue)">${p.n}</span>
                   ${p.isCoach ? `<span class="pc-type">Entrenador</span>` : (p.comp ? `<span class="pc-type">${p.comp}</span>` : '')}
                 </div>
@@ -1213,7 +1213,7 @@ function renderPlantillas(){
 
             return `
             <div class="player-card has-edit" style="opacity: ${cardOpacity};">
-              <div class="pc-info" style="cursor:pointer;" onclick="openPlayerPanel('${p.n.replace(/'/g,"\\'")}')">
+              <div class="pc-info" style="cursor:pointer;" onclick="showPlayerPage('${p.n.replace(/'/g,"\\'")}')">
                 <span class="pc-name" style="color:var(--c-blue)">${p.n}</span>
                 ${isCoach ? `<span class="pc-type">Entrenador</span>` : extraTag}
               </div>
@@ -1687,7 +1687,7 @@ function saveMov(){
 
   // Refrescar panel lateral si está abierto
   if (document.getElementById('player-panel').classList.contains('open')) {
-    openPlayerPanel(currentPanelPlayer || j);
+    openPlayerEditPanel(currentPanelPlayer || j);
   }
 }
 
@@ -2387,14 +2387,14 @@ function renderAgentes() {
       ? r.rumores.map(ru => `<span class="badge b-rumor" style="font-size:11px;cursor:pointer;" onclick="viewRumor(${ru.id})">${ru.destino !== r.team ? '→ '+ru.destino : '~ '+ru.origen}</span>`).join(' ')
       : '<span style="font-size:12px;color:var(--text-sub)">—</span>';
     return `<tr style="${r.status === 'ret' ? 'opacity:0.65;' : ''}">
-      <td><div class="player-cell">${playerAvatarHtml(r.name, ini(r.name), `onclick="openPlayerPanel('${safeN}')"`)}<span style="font-weight:600;cursor:pointer;color:var(--c-blue);" onclick="openPlayerPanel('${safeN}')">${r.name}</span>${r.isCoach ? getDtBadgeHtml() : ''}</div></td>
+      <td><div class="player-cell">${playerAvatarHtml(r.name, ini(r.name), `onclick="showPlayerPage('${safeN}')"`)}<span style="font-weight:600;cursor:pointer;color:var(--c-blue);" onclick="showPlayerPage('${safeN}')">${r.name}</span>${r.isCoach ? getDtBadgeHtml() : ''}</div></td>
       <td style="font-weight:500">${teamLabel}</td>
       <td><span ${contClass}>${contLabel}</span></td>
       <td>${r.isCoach ? '<span class="badge b-falta">Entrenador</span>' : '<span class="badge b-renovacion">Jugador</span>'}</td>
       <td>${rumorHtml}</td>
       <td>
         <div class="td-actions">
-          <button class="action-btn" onclick="openPlayerPanel('${safeN}')" title="Ver perfil">
+          <button class="action-btn" onclick="showPlayerPage('${safeN}')" title="Ver perfil">
             <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg>
           </button>
           <button class="action-btn del" onclick="deleteAgentRow('${safeN}','${r.status}')" title="Eliminar jugador">
@@ -2996,7 +2996,7 @@ function showHeatmapDrill(cell, team, tipo) {
     const otroEquipo = tipo === 'Baja' ? m.destino : tipo === 'Alta' ? m.origen : (m.destino !== team ? m.destino : m.origen);
     const contraLabel = m.contrato && m.contrato !== '—' ? m.contrato : '';
     const safeN = m.jugador.replace(/'/g,"\'");
-    return `<div onclick="openPlayerPanel('${safeN}')" style="display:flex; align-items:center; gap:10px; padding:10px 12px; border-radius:10px; border:1px solid var(--border); background:var(--bg-app); cursor:pointer; transition:background 0.15s;" onmouseover="this.style.background='var(--bg-card)'" onmouseout="this.style.background='var(--bg-app)'">
+    return `<div onclick="showPlayerPage('${safeN}')" style="display:flex; align-items:center; gap:10px; padding:10px 12px; border-radius:10px; border:1px solid var(--border); background:var(--bg-app); cursor:pointer; transition:background 0.15s;" onmouseover="this.style.background='var(--bg-card)'" onmouseout="this.style.background='var(--bg-app)'">
       <div style="width:34px; height:34px; border-radius:8px; background:${bg}; color:${accent}; display:flex; align-items:center; justify-content:center; font-size:11px; font-weight:700; flex-shrink:0;">${ini(m.jugador)}</div>
       <div style="flex:1; min-width:0;">
         <div style="font-weight:700; font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${m.jugador}${m.isDt ? ' <span style="font-size:10px;padding:1px 5px;border-radius:4px;background:var(--c-purple-bg);color:var(--c-purple);">DT</span>' : ''}</div>
@@ -3207,7 +3207,7 @@ function openTeamExpirantesDetail(team) {
     document.getElementById('ted-rows').innerHTML = list.map((p, i) => `
       <div style="display:flex; align-items:center; gap:10px; padding:10px 14px; ${i>0?'border-top:1px solid var(--border);':''}">
         <div style="width:26px; height:26px; border-radius:7px; display:flex; align-items:center; justify-content:center; flex-shrink:0; background:var(--c-amber-bg); color:var(--c-amber);">⏳</div>
-        <div style="flex:1; cursor:pointer;" onclick="closeModal('modal-team-expirantes-detail'); openPlayerPanel('${p.n.replace(/'/g,"\\'")}')">
+        <div style="flex:1; cursor:pointer;" onclick="closeModal('modal-team-expirantes-detail'); showPlayerPage('${p.n.replace(/'/g,"\\'")}')">
           <div style="font-weight:700; font-size:15px; color:var(--text-main);">${p.n}</div>
           <div style="font-size:11px; color:var(--text-sub);">${p.c || '—'}</div>
         </div>
@@ -3221,7 +3221,7 @@ function openTeamExpirantesDetail(team) {
 // ── PANEL LATERAL JUGADOR ─────────────────────────────────────
 let currentPanelPlayer = null;
 
-function openPlayerPanel(playerName) {
+function openPlayerEditPanel(playerName) {
   const panel = document.getElementById('player-panel');
   const overlay = document.getElementById('pp-overlay');
   currentPanelPlayer = playerName;
@@ -3244,6 +3244,10 @@ function openPlayerPanel(playerName) {
   document.getElementById('pp-nacionalidad').value = pinfo.nacionalidad || '';
   document.getElementById('pp-nacionalidad2').value = pinfo.nacionalidad2 || '';
   document.getElementById('pp-foto-url').value = pinfo.foto || '';
+  const fnEl = document.getElementById('pp-fecha-nac'); if (fnEl) fnEl.value = pinfo.fechaNacimiento || '';
+  const pesoEl = document.getElementById('pp-peso'); if (pesoEl) pesoEl.value = pinfo.peso || '';
+  const manoEl = document.getElementById('pp-mano'); if (manoEl) manoEl.value = pinfo.mano || '';
+  const dorsalEl = document.getElementById('pp-dorsal'); if (dorsalEl) dorsalEl.value = pinfo.dorsal || '';
   previewPlayerPhoto();
   const nacionalidadesLabel = [pinfo.nacionalidad, pinfo.nacionalidad2].filter(Boolean).join(' / ');
   const profileBits = [pinfo.posicion, pinfo.altura ? `${pinfo.altura} cm` : '', nacionalidadesLabel].filter(Boolean);
@@ -3335,6 +3339,274 @@ function copyPlayerLink(playerName) {
   const url = location.origin + location.pathname + '#/jugador/' + encodeURIComponent(playerName || currentPanelPlayer || '');
   navigator.clipboard.writeText(url).then(() => showToast('🔗 Enlace copiado al portapapeles'))
     .catch(() => showToast('No se pudo copiar el enlace'));
+}
+
+// ════════════════════════════════════════════════════════════════
+// PÁGINA DEDICADA DEL JUGADOR (/#/jugador/:nombre) — solo consulta.
+// Sustituye la apertura del panel lateral cuando se pulsa un jugador
+// desde cualquier parte de la app. La edición sigue viviendo en el
+// panel lateral (openPlayerEditPanel), accesible con el botón "Editar".
+// ════════════════════════════════════════════════════════════════
+let pjPreviousTab = null;
+
+// NOTA: la página dedicada de equipo (/#/equipo/:nombre) llega en la
+// siguiente fase. Mientras tanto, reutilizamos la navegación existente
+// a la ficha de plantilla para que los enlaces de equipo no rompan nada.
+function showTeamPage(teamName) {
+  if (typeof goToPlantilla === 'function') goToPlantilla(teamName);
+}
+
+function calcAge(dateStr) {
+  if (!dateStr) return null;
+  const b = new Date(dateStr);
+  if (isNaN(b.getTime())) return null;
+  const t = new Date();
+  let age = t.getFullYear() - b.getFullYear();
+  const m = t.getMonth() - b.getMonth();
+  if (m < 0 || (m === 0 && t.getDate() < b.getDate())) age--;
+  return age;
+}
+
+function flagEmoji(nat) {
+  // Mini-diccionario de banderas para las nacionalidades más habituales del
+  // mercado europeo de baloncesto. Si no está mapeada, se usa un globo.
+  const map = {
+    'España':'🇪🇸','Estados Unidos':'🇺🇸','USA':'🇺🇸','Serbia':'🇷🇸','Francia':'🇫🇷','Grecia':'🇬🇷',
+    'Italia':'🇮🇹','Lituania':'🇱🇹','Turquía':'🇹🇷','Alemania':'🇩🇪','Croacia':'🇭🇷','Eslovenia':'🇸🇮',
+    'Montenegro':'🇲🇪','Israel':'🇮🇱','Rusia':'🇷🇺','Canadá':'🇨🇦','Australia':'🇦🇺','Bélgica':'🇧🇪',
+    'Polonia':'🇵🇱','República Checa':'🇨🇿','Georgia':'🇬🇪','Letonia':'🇱🇻','Ucrania':'🇺🇦','Portugal':'🇵🇹',
+    'Bosnia':'🇧🇦','Macedonia del Norte':'🇲🇰','Finlandia':'🇫🇮','Suecia':'🇸🇪','Angola':'🇦🇴','Senegal':'🇸🇳',
+    'Nigeria':'🇳🇬','Brasil':'🇧🇷','Argentina':'🇦🇷','Puerto Rico':'🇵🇷','República Dominicana':'🇩🇴',
+    'Camerún':'🇨🇲','Congo':'🇨🇩','Mali':'🇲🇱','Reino Unido':'🇬🇧','Suiza':'🇨🇭','Países Bajos':'🇳🇱',
+    'Hungría':'🇭🇺','Eslovaquia':'🇸🇰','Austria':'🇦🇹','Japón':'🇯🇵','China':'🇨🇳','Nueva Zelanda':'🇳🇿'
+  };
+  return map[nat] || '🌍';
+}
+
+function showPlayerPage(playerName) {
+  if (!playerName) return;
+  const overlay = document.getElementById('pj-page');
+  if (!overlay) return;
+  currentPanelPlayer = playerName;
+  renderPlayerPage(playerName);
+  overlay.classList.add('open');
+  document.body.style.overflow = 'hidden';
+  if (!isRouting) {
+    history.pushState({ route: 'jugador', id: playerName }, '', '#/jugador/' + encodeURIComponent(playerName));
+  }
+}
+
+function closePlayerPage() {
+  const overlay = document.getElementById('pj-page');
+  if (overlay) overlay.classList.remove('open');
+  document.body.style.overflow = '';
+  if (/^#\/jugador\//.test(location.hash)) {
+    history.pushState(null, '', location.pathname + location.search);
+  }
+}
+
+function getPlayerCurrentTeam(playerName) {
+  let team = null, contrato = null, isCoach = false;
+  Object.entries(ROSTERS).forEach(([t, players]) => {
+    const found = players.find(p => p.n.toLowerCase() === playerName.toLowerCase());
+    if (found) { team = t; contrato = found.c; isCoach = !!found.isCoach; }
+  });
+  return { team, contrato, isCoach };
+}
+
+function findRelatedPlayers(playerName, pinfo, team) {
+  const nameLower = playerName.toLowerCase();
+  const all = [];
+  Object.entries(ROSTERS).forEach(([t, players]) => {
+    players.forEach(p => {
+      if (p.n.toLowerCase() === nameLower || p.isCoach) return;
+      const pi = getPlayerInfo(p.n);
+      let score = 0;
+      if (t === team) score += 3;
+      if (pinfo.posicion && pi.posicion === pinfo.posicion) score += 2;
+      if (pinfo.nacionalidad && pi.nacionalidad === pinfo.nacionalidad) score += 1;
+      if (score > 0) all.push({ name: p.n, team: t, info: pi, score });
+    });
+  });
+  all.sort((a, b) => b.score - a.score);
+  const seen = new Set();
+  return all.filter(x => { if (seen.has(x.name.toLowerCase())) return false; seen.add(x.name.toLowerCase()); return true; }).slice(0, 8);
+}
+
+function renderPlayerPage(playerName) {
+  const pinfo = getPlayerInfo(playerName);
+  const { team, contrato, isCoach } = getPlayerCurrentTeam(playerName);
+  const ini = s => s.split(' ').slice(0, 2).map(w => w[0] || '').join('').toUpperCase();
+  const stints = getPlayerCareerWithIds(playerName).slice().sort((a, b) => (a.from || 0) - (b.from || 0));
+  const playerMovs = movements.filter(m => m.jugador.toLowerCase() === playerName.toLowerCase() && !m.cancelado)
+    .sort((a, b) => new Date(b.fecha || 0) - new Date(a.fecha || 0));
+  const playerRumors = rumors.filter(r => r.jugador.toLowerCase() === playerName.toLowerCase());
+  const age = calcAge(pinfo.fechaNacimiento);
+  const nacionalidades = [pinfo.nacionalidad, pinfo.nacionalidad2].filter(Boolean);
+  const isFreeAgent = !team && !isCoach;
+  const lastSalary = playerMovs.find(m => m.salario)?.salario;
+
+  // ── CABECERA ──
+  const avatarHtml = pinfo.foto
+    ? `<img src="${pinfo.foto}" alt="${playerName}" onerror="this.parentElement.textContent='${ini(playerName)}';" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;">`
+    : ini(playerName);
+  const flagsHtml = nacionalidades.length
+    ? nacionalidades.map(n => `<span class="pj-flag" title="${n}">${flagEmoji(n)} ${n}</span>`).join('')
+    : '<span class="pj-flag">🌍 Nacionalidad no registrada</span>';
+  const teamBlockHtml = team
+    ? `${teamLogoHtml(team, 'sm')} <span class="pj-team-name" onclick="closePlayerPage(); showTeamPage('${team.replace(/'/g,"\\'")}')" style="cursor:pointer;">${team}</span>`
+    : (isFreeAgent ? '<span class="pj-badge free">Agente libre</span>' : '—');
+  const teamComps = team ? (TEAM_COMPETITIONS[team] || []) : [];
+
+  document.getElementById('pj-header').innerHTML = `
+    <button class="pj-back" onclick="closePlayerPage()">← Volver</button>
+    <div class="pj-hero">
+      <div class="pj-hero-photo">${avatarHtml}</div>
+      <div class="pj-hero-info">
+        <div class="pj-hero-flags">${flagsHtml}</div>
+        <h1 class="pj-hero-name">${playerName} ${isCoach ? getDtBadgeHtml() : ''}</h1>
+        <div class="pj-hero-sub">
+          ${pinfo.posicion ? `<span>${pinfo.posicion}</span>` : ''}
+          ${age ? `<span>${age} años</span>` : ''}
+          ${pinfo.fechaNacimiento ? `<span>${formatDisplayDate(pinfo.fechaNacimiento)}</span>` : ''}
+          ${pinfo.altura ? `<span>${pinfo.altura} cm</span>` : ''}
+          ${pinfo.peso ? `<span>${pinfo.peso} kg</span>` : ''}
+          ${pinfo.mano ? `<span>Mano ${pinfo.mano}</span>` : ''}
+          ${pinfo.dorsal ? `<span>Dorsal #${pinfo.dorsal}</span>` : ''}
+        </div>
+        <div class="pj-hero-team">${teamBlockHtml} ${teamComps.map(c => `<span class="comp-badge">${c}</span>`).join('')}</div>
+        <div class="pj-hero-contract">
+          ${contrato ? `<span class="pj-badge">📄 ${contrato}</span>` : ''}
+          ${lastSalary ? `<span class="pj-badge green">💰 ${lastSalary}</span>` : ''}
+        </div>
+      </div>
+      <div class="pj-hero-actions">
+        <button class="btn-secondary" onclick="copyPlayerLink('${playerName.replace(/'/g,"\\'")}')" title="Copiar enlace">🔗 Compartir</button>
+        <button class="btn-secondary admin-only-tab" onclick="closePlayerPage(); openPlayerEditPanel('${playerName.replace(/'/g,"\\'")}')" title="Editar ficha">✏️ Editar</button>
+      </div>
+    </div>`;
+
+  // ── INFO RÁPIDA ──
+  const titulos = stints.filter(s => s.titulo).length;
+  document.getElementById('pj-quickstats').innerHTML = `
+    <div class="pj-qs-card"><div class="pj-qs-n">${stints.length || '—'}</div><div class="pj-qs-l">Etapas / Equipos</div></div>
+    <div class="pj-qs-card"><div class="pj-qs-n">${new Set(stints.map(s => s.team)).size || '—'}</div><div class="pj-qs-l">Equipos distintos</div></div>
+    <div class="pj-qs-card"><div class="pj-qs-n" style="color:var(--c-amber)">${playerRumors.length}</div><div class="pj-qs-l">Rumores activos</div></div>
+    <div class="pj-qs-card"><div class="pj-qs-n" style="color:var(--c-green)">${lastSalary || '—'}</div><div class="pj-qs-l">Salario actual</div></div>
+    <div class="pj-qs-card"><div class="pj-qs-n">${playerMovs.length}</div><div class="pj-qs-l">Movimientos oficiales</div></div>
+    <div class="pj-qs-card"><div class="pj-qs-n">${titulos || 0}</div><div class="pj-qs-l">Títulos registrados</div></div>
+  `;
+
+  // ── TIMELINE DE CARRERA ──
+  const careerEl = document.getElementById('pj-career-timeline');
+  if (!stints.length) {
+    careerEl.innerHTML = '<div class="pp-empty">Sin historial de carrera registrado todavía.</div>';
+  } else {
+    const teamCounts = {};
+    stints.forEach(s => { teamCounts[s.team] = (teamCounts[s.team] || 0) + 1; });
+    careerEl.innerHTML = stints.slice().reverse().map(s => {
+      const isReturn = teamCounts[s.team] > 1;
+      const years = `${s.from || '—'}–${s.to || 'actualidad'}`;
+      return `
+      <div class="pj-tl-item">
+        <div class="pj-tl-dot">${teamLogoHtml(s.team, 'sm')}</div>
+        <div class="pj-tl-card">
+          <div class="pj-tl-top">
+            <span class="pj-tl-team" onclick="closePlayerPage(); showTeamPage('${(s.team||'').replace(/'/g,"\\'")}')">${s.team || '—'}</span>
+            ${isReturn ? '<span class="pj-badge amber">🔁 Regreso</span>' : ''}
+            <span class="pj-tl-years">${years}</span>
+          </div>
+          <div class="pj-tl-meta">
+            ${s.comp ? `<span class="comp-badge">${s.comp}</span>` : ''}
+            ${s.contrato ? `<span>${s.contrato}</span>` : ''}
+          </div>
+        </div>
+      </div>`;
+    }).join('');
+  }
+
+  // ── EVOLUCIÓN SALARIAL ──
+  renderPlayerSalaryChart(stints);
+
+  // ── MOVIMIENTOS OFICIALES ──
+  const bcColors = { Alta:'var(--c-green)', Baja:'var(--c-red)', Renovación:'var(--c-blue)', Traspaso:'var(--c-purple)', 'Cesión':'var(--c-amber)' };
+  const bcBg = { Alta:'var(--c-green-bg)', Baja:'var(--c-red-bg)', Renovación:'var(--c-blue-bg)', Traspaso:'var(--c-purple-bg)', 'Cesión':'var(--c-amber-bg)' };
+  const movEl = document.getElementById('pj-movements');
+  movEl.innerHTML = playerMovs.length ? playerMovs.map(m => `
+    <div class="pj-mov-card">
+      <div class="pj-mov-dot" style="background:${bcBg[m.tipo]||'var(--c-gray-bg)'}; color:${bcColors[m.tipo]||'var(--c-gray)'};">${m.tipo === 'Alta' ? '⬆' : m.tipo === 'Baja' ? '⬇' : m.tipo === 'Traspaso' ? '↔' : '🔄'}</div>
+      <div class="pj-mov-body">
+        <div class="pj-mov-title">${m.tipo}: ${m.origen || '—'} → ${m.destino || '—'}</div>
+        <div class="pj-mov-sub">${formatDisplayDate(m.fecha)}${m.contrato && m.contrato !== '—' ? ' · ' + m.contrato : ''}${m.salario ? ' · ' + m.salario : ''}</div>
+      </div>
+      <span class="pj-badge ${m.estado === 'Oficial' ? 'green' : ''}">${m.estado || 'Oficial'}</span>
+    </div>`).join('') : '<div class="pp-empty">Sin movimientos oficiales registrados.</div>';
+
+  // ── PALMARÉS ──
+  renderPlayerTrophies(playerName, stints);
+
+  // ── JUGADORES RELACIONADOS ──
+  const related = findRelatedPlayers(playerName, pinfo, team);
+  const relEl = document.getElementById('pj-related');
+  relEl.innerHTML = related.length ? related.map(r => `
+    <div class="pj-related-card" onclick="showPlayerPage('${r.name.replace(/'/g,"\\'")}')">
+      <div class="pj-related-avatar">${ini(r.name)}</div>
+      <div class="pj-related-name">${r.name}</div>
+      <div class="pj-related-sub">${r.team || 'Agente libre'}${r.info.posicion ? ' · ' + r.info.posicion : ''}</div>
+    </div>`).join('') : '<div class="pp-empty">No se han encontrado jugadores relacionados.</div>';
+}
+
+function renderPlayerSalaryChart(stints) {
+  const el = document.getElementById('pj-salary-chart');
+  // Reunimos salario por temporada (año) desde los desgloses de cada etapa
+  const rows = [];
+  stints.forEach(s => {
+    const from = s.from || 0, to = s.to || (new Date().getFullYear() + 1);
+    for (let y = from; y < to; y++) {
+      const sal = (s.salarios && s.salarios[y]) ? s.salarios[y] : null;
+      rows.push({ temporada: `${y}-${String(y + 1).slice(2)}`, team: s.team, salario: sal });
+    }
+  });
+  if (!rows.length) { el.innerHTML = '<div class="pp-empty">No hay datos salariales disponibles.</div>'; return; }
+  const parseNum = v => { if (!v) return 0; const n = parseFloat(String(v).replace(/[^\d.,]/g, '').replace(',', '.')); return isNaN(n) ? 0 : n; };
+  const max = Math.max(...rows.map(r => parseNum(r.salario)), 1);
+  el.innerHTML = `<div class="pj-salary-bars">${rows.map(r => {
+    const val = parseNum(r.salario);
+    const h = val ? Math.max(6, Math.round((val / max) * 100)) : 4;
+    return `<div class="pj-salary-col" title="${r.temporada} · ${r.team}">
+      <div class="pj-salary-value">${r.salario ? r.salario : 'No disponible'}</div>
+      <div class="pj-salary-bar ${r.salario ? '' : 'empty'}" style="height:${h}%"></div>
+      <div class="pj-salary-label">${r.temporada}</div>
+    </div>`;
+  }).join('')}</div>`;
+}
+
+// ── PALMARÉS / TROFEOS DEL JUGADOR (editable) ──
+const TROPHIES_KEY = 'em_trophies'; // { [teamLower]: { [competicion]: [ {year, id} ] } }
+function getTrophyData() { return JSON.parse(localStorage.getItem(TROPHIES_KEY) || '{}'); }
+function saveTrophyData(data) { localStorage.setItem(TROPHIES_KEY, JSON.stringify(data)); saveDataDebounced(); }
+
+function renderPlayerTrophies(playerName, stints) {
+  const el = document.getElementById('pj-trophies');
+  const trophyData = getTrophyData();
+  // Un jugador "gana" un título de un equipo si jugó en ese equipo la temporada del título
+  const won = [];
+  Object.entries(trophyData).forEach(([teamLower, comps]) => {
+    Object.entries(comps).forEach(([comp, entries]) => {
+      (entries || []).forEach(entry => {
+        const match = stints.find(s => (s.team || '').toLowerCase() === teamLower && s.from <= entry.year && (!s.to || s.to > entry.year));
+        if (match) won.push({ comp, year: entry.year, team: s => s, teamName: match.team });
+      });
+    });
+  });
+  won.sort((a, b) => b.year - a.year);
+  el.innerHTML = won.length ? won.map(w => `
+    <div class="pj-trophy-card">
+      <div class="pj-trophy-icon">🏆</div>
+      <div class="pj-trophy-comp">${w.comp}</div>
+      <div class="pj-trophy-year">${w.year}</div>
+      <div class="pj-trophy-team">${w.teamName}</div>
+    </div>`).join('') : '<div class="pp-empty">Sin títulos registrados todavía. Los títulos se añaden desde la página del equipo (Editar palmarés).</div>';
 }
 
 // ── HISTORIAL DE CARRERA (ETAPAS POR CLUB) ────────────────────
@@ -4003,11 +4275,19 @@ function savePlayerInfo() {
   const nacionalidad = document.getElementById('pp-nacionalidad').value.trim();
   const nacionalidad2 = document.getElementById('pp-nacionalidad2').value.trim();
   const foto = document.getElementById('pp-foto-url').value.trim();
+  const fnEl = document.getElementById('pp-fecha-nac');
+  const pesoEl = document.getElementById('pp-peso');
+  const manoEl = document.getElementById('pp-mano');
+  const dorsalEl = document.getElementById('pp-dorsal');
+  const fechaNacimiento = fnEl ? fnEl.value : '';
+  const peso = pesoEl ? pesoEl.value.trim() : '';
+  const mano = manoEl ? manoEl.value : '';
+  const dorsal = dorsalEl ? dorsalEl.value.trim() : '';
 
-  if (!posicion && !altura && !nacionalidad && !nacionalidad2 && !foto) {
+  if (!posicion && !altura && !nacionalidad && !nacionalidad2 && !foto && !fechaNacimiento && !peso && !mano && !dorsal) {
     delete PLAYER_INFO[key];
   } else {
-    PLAYER_INFO[key] = { posicion, altura, nacionalidad, nacionalidad2, foto };
+    PLAYER_INFO[key] = { posicion, altura, nacionalidad, nacionalidad2, foto, fechaNacimiento, peso, mano, dorsal };
   }
   refreshNacionalidadList();
 
@@ -4054,12 +4334,12 @@ function deleteMovFromPanel(id) {
   movements = movements.filter(x => x.id !== id);
   recomputePlayerRoster(m.jugador); // deshace el efecto de este movimiento en la plantilla
   updateStats(); renderMov(); renderPlantillas(); saveData();
-  if (player) openPlayerPanel(player); // refrescar panel
+  if (player) openPlayerEditPanel(player); // refrescar panel
   showToast(`🗑 Movimiento de ${m.jugador} eliminado`, () => {
     movements.unshift(backup);
     recomputePlayerRoster(backup.jugador); // restaura la plantilla al deshacer el borrado
     updateStats(); renderMov(); renderPlantillas(); saveData();
-    if (player) openPlayerPanel(player);
+    if (player) openPlayerEditPanel(player);
   });
 }
 
@@ -4218,7 +4498,7 @@ function deleteCurrentPlayer() {
       reconcileMovements();
       saveData();
       renderPlantillas();
-      openPlayerPanel(name); // refrescar panel
+      openPlayerEditPanel(name); // refrescar panel
       return;
     } else if (n === inRosters.length + 1) {
       if (!confirm(`¿Eliminar a "${name}" de TODA la base de datos?\n\nSe borrará de ${inRosters.length} plantilla(s), ${inMovements} movimiento(s) y ${inRumors} rumor(es).\n\nEsta acción no se puede deshacer.`)) return;
@@ -4242,7 +4522,7 @@ function deleteCurrentPlayer() {
       reconcileMovements();
       saveData();
       renderPlantillas();
-      openPlayerPanel(name);
+      openPlayerEditPanel(name);
       return;
     } else if (resp.trim() !== '2') {
       return;
@@ -4697,7 +4977,7 @@ function renderChartTopJugadores(el) {
     logo: d => teamLogoHtml(d.equipo, 'lg'),
     nameLabel: d => `<span class="v-bar-team-name" title="${d.jugador}">${d.jugador}</span>`,
     title: d => `${d.jugador} — ${d.display}${d.temporadaLabel ? ' · ' + d.temporadaLabel : ''}`,
-    onClick: d => `openPlayerPanel('${d.jugador.replace(/'/g,"\\'")}')`,
+    onClick: d => `showPlayerPage('${d.jugador.replace(/'/g,"\\'")}')`,
     badge: (d, i) => {
       const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `<span style="color:var(--text-sub);font-size:11px;font-weight:700;">${i+1}</span>`;
       return `<div style="font-size:15px; line-height:1;">${medal}</div>`;
@@ -4729,7 +5009,7 @@ function openTeamMovsDetail(team) {
     document.getElementById('tmd-rows').innerHTML = list.map((m, i) => `
       <div style="display:flex; align-items:center; gap:10px; padding:10px 14px; ${i>0?'border-top:1px solid var(--border);':''}">
         <div style="width:26px; height:26px; border-radius:7px; display:flex; align-items:center; justify-content:center; flex-shrink:0; background:${bcBg[m.tipo]||'var(--c-gray-bg)'}; color:${bcColors[m.tipo]||'var(--c-gray)'};">${bcEmoji[m.tipo]||'•'}</div>
-        <div style="flex:1; cursor:pointer;" onclick="closeModal('modal-team-movs-detail'); openPlayerPanel('${m.jugador.replace(/'/g,"\\'")}')">
+        <div style="flex:1; cursor:pointer;" onclick="closeModal('modal-team-movs-detail'); showPlayerPage('${m.jugador.replace(/'/g,"\\'")}')">
           <div style="font-weight:700; font-size:15px; color:var(--text-main);">${m.jugador}</div>
           <div style="font-size:11px; color:var(--text-sub);">${m.tipo}: ${m.origen} → ${m.destino} · ${m.fecha||'—'}${m.contrato && m.contrato!=='—' ? ' · '+m.contrato : ''}${m.salario ? ' · '+m.salario : ''}</div>
         </div>
@@ -4753,7 +5033,7 @@ function openTeamRumorsDetail(team) {
     document.getElementById('trd-rows').innerHTML = list.map((r, i) => `
       <div style="display:flex; align-items:center; gap:10px; padding:10px 14px; ${i>0?'border-top:1px solid var(--border);':''}">
         <div style="width:26px; height:26px; border-radius:7px; display:flex; align-items:center; justify-content:center; flex-shrink:0; background:var(--c-amber-bg); color:var(--c-amber);">💬</div>
-        <div style="flex:1; cursor:pointer;" onclick="closeModal('modal-team-rumors-detail'); openPlayerPanel('${r.jugador.replace(/'/g,"\\'")}')">
+        <div style="flex:1; cursor:pointer;" onclick="closeModal('modal-team-rumors-detail'); showPlayerPage('${r.jugador.replace(/'/g,"\\'")}')">
           <div style="font-weight:700; font-size:15px; color:var(--text-main);">${r.jugador}</div>
           <div style="font-size:11px; color:var(--text-sub);">${r.origen} → ${r.destino} · Fiabilidad: ${r.fiabilidad} · ${r.fecha||'—'}${r.fuente ? ' · '+r.fuente : ''}</div>
         </div>
@@ -4784,7 +5064,7 @@ function openSalaryDetail(team) {
     document.getElementById('sd-rows').innerHTML = sorted.map((d, i) => `
       <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 14px; ${i>0?'border-top:1px solid var(--border);':''}">
         <div style="display:flex; flex-direction:column;">
-          <span style="font-weight:600; color:var(--text-main); cursor:pointer;" onclick="closeModal('modal-salary-detail'); openPlayerPanel('${d.jugador.replace(/'/g,"\\'")}')">${d.jugador}</span>
+          <span style="font-weight:600; color:var(--text-main); cursor:pointer;" onclick="closeModal('modal-salary-detail'); showPlayerPage('${d.jugador.replace(/'/g,"\\'")}')">${d.jugador}</span>
           <span style="font-size:11px; color:var(--text-sub);">${d.temporadaLabel}</span>
         </div>
         <span style="font-weight:700; color:var(--c-green); white-space:nowrap;">${d.salDisplay}</span>
@@ -5020,7 +5300,7 @@ function detectDuplicatedPlayers() {
     const safeName = d.name.replace(/'/g, "\\'");
     html += `
       <div style="background: var(--bg-app); border: 1px solid var(--border); padding: 8px 12px; border-radius: 8px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
-        <strong style="color: var(--text-main); cursor: pointer;" onclick="openPlayerPanel('${safeName}')" title="Abrir perfil">
+        <strong style="color: var(--text-main); cursor: pointer;" onclick="showPlayerPage('${safeName}')" title="Abrir perfil">
           ${d.name}
         </strong>
         <span style="background: var(--c-amber-bg); color: var(--c-amber); padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; text-align: right;">
@@ -5116,18 +5396,22 @@ function parseRoute() {
 
 function router() {
   const route = parseRoute();
-  if (!route) return; // sin ruta reconocida: no tocamos lo que ya se esté mostrando
+  if (!route) {
+    // Navegación hacia atrás sin ruta: cerramos páginas dedicadas si están abiertas
+    const pj = document.getElementById('pj-page');
+    if (pj && pj.classList.contains('open')) { pj.classList.remove('open'); document.body.style.overflow = ''; }
+    return;
+  }
 
   isRouting = true;
   try {
+    if (route.type !== 'jugador') {
+      const pj = document.getElementById('pj-page');
+      if (pj && pj.classList.contains('open')) { pj.classList.remove('open'); document.body.style.overflow = ''; }
+    }
     if (route.type === 'jugador') {
-      // Necesitamos una pestaña de fondo visible tras la que abrir el panel
-      if (currentTab !== 'plantillas' && currentTab !== 'agentes') {
-        const btn = findTabButton('jugadores');
-        if (btn) setTab('agentes', btn);
-      }
       if (typeof getPlayerInfo === 'function') {
-        openPlayerPanel(route.id);
+        showPlayerPage(route.id);
       }
     } else if (route.type === 'equipo') {
       const btn = findTabButton('equipos') || findTabButton('plantillas');

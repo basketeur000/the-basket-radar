@@ -3558,15 +3558,26 @@ function renderPlayerPage(playerName) {
 
 function renderPlayerSalaryChart(stints) {
   const el = document.getElementById('pj-salary-chart');
-  // Reunimos salario por temporada (año) desde los desgloses de cada etapa
+  // Reunimos salario por temporada desde los desgloses de cada etapa. Las
+  // claves de "salarios" son el texto tal cual lo escribió el admin (p.ej.
+  // "2024-25", "2024", "General"), así que las recorremos directamente en
+  // vez de asumir que son años numéricos, y las ordenamos con parseSeasonYear.
   const rows = [];
   stints.forEach(s => {
-    const from = s.from || 0, to = s.to || (new Date().getFullYear() + 1);
-    for (let y = from; y < to; y++) {
-      const sal = (s.salarios && s.salarios[y]) ? s.salarios[y] : null;
-      rows.push({ temporada: `${y}-${String(y + 1).slice(2)}`, team: s.team, salario: sal });
+    const entries = Object.entries(s.salarios || {});
+    if (entries.length) {
+      entries.forEach(([temporada, salario]) => {
+        rows.push({ temporada, team: s.team, salario, sortKey: parseSeasonYear(temporada) });
+      });
+    } else if (s.from) {
+      // Sin desglose por temporada: mostramos la etapa igualmente como "No disponible"
+      const to = s.to || (new Date().getFullYear() + 1);
+      for (let y = s.from; y < to; y++) {
+        rows.push({ temporada: `${y}-${String(y + 1).slice(2)}`, team: s.team, salario: null, sortKey: y });
+      }
     }
   });
+  rows.sort((a, b) => a.sortKey - b.sortKey);
   if (!rows.length) { el.innerHTML = '<div class="pp-empty">No hay datos salariales disponibles.</div>'; return; }
   const parseNum = v => { if (!v) return 0; const n = parseFloat(String(v).replace(/[^\d.,]/g, '').replace(',', '.')); return isNaN(n) ? 0 : n; };
   const max = Math.max(...rows.map(r => parseNum(r.salario)), 1);

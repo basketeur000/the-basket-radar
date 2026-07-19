@@ -694,3 +694,120 @@ body:not(.admin-mode) .admin-only-tab {
 body:not(.admin-mode) .player-card.has-edit { 
     padding-right: 14px; 
 }
+
+/* ════════════════════════════════════════════════════════════════
+   PÁGINA DEDICADA DEL JUGADOR — estilo plataforma deportiva
+   ════════════════════════════════════════════════════════════════ */
+.pj-page {
+  display: none;
+  position: fixed; inset: 0; z-index: 500;
+  background: var(--bg-app);
+  overflow-y: auto;
+  animation: pjFadeIn 0.25s ease;
+}
+.pj-page.open { display: block; }
+@keyframes pjFadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+
+.pj-page-inner { max-width: 1100px; margin: 0 auto; padding: 1.5rem 1.5rem 4rem; }
+
+.pj-back {
+  background: var(--bg-card); border: 1px solid var(--border); color: var(--text-main);
+  font-size: 13px; font-weight: 600; padding: 8px 14px; border-radius: 10px; cursor: pointer;
+  margin-bottom: 1.25rem; transition: background-color 0.2s, border-color 0.2s;
+}
+.pj-back:hover { background: var(--bg-app); border-color: var(--border-hover); }
+
+.pj-hero {
+  display: grid; grid-template-columns: auto 1fr auto; gap: 1.75rem; align-items: center;
+  background: linear-gradient(135deg, var(--bg-card), var(--c-blue-bg));
+  border: 1px solid var(--border); border-radius: var(--radius-lg);
+  padding: 1.75rem; box-shadow: var(--shadow-md); margin-bottom: 1.75rem;
+}
+.pj-hero-photo {
+  width: 128px; height: 128px; border-radius: 20px; overflow: hidden;
+  background: var(--c-blue); color: #fff; display: flex; align-items: center; justify-content: center;
+  font-size: 36px; font-weight: 800; box-shadow: var(--shadow-md); flex-shrink: 0;
+}
+.pj-hero-info { min-width: 0; }
+.pj-hero-flags { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.pj-flag { font-size: 12px; font-weight: 600; color: var(--text-sub); background: var(--bg-card); border: 1px solid var(--border); padding: 3px 9px; border-radius: 20px; }
+.pj-hero-name { font-size: 30px; font-weight: 800; letter-spacing: -0.5px; margin-bottom: 6px; line-height: 1.1; }
+.pj-hero-sub { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 14px; color: var(--text-sub); font-weight: 600; margin-bottom: 10px; }
+.pj-hero-team { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 15px; font-weight: 700; margin-bottom: 8px; }
+.pj-team-name { color: var(--c-blue); }
+.pj-hero-contract { display: flex; gap: 8px; flex-wrap: wrap; }
+.pj-hero-actions { display: flex; flex-direction: column; gap: 8px; }
+
+.pj-badge {
+  display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700;
+  padding: 5px 10px; border-radius: 8px; background: var(--bg-card); border: 1px solid var(--border); color: var(--text-main);
+}
+.pj-badge.green { background: var(--c-green-bg); color: var(--c-green); border-color: transparent; }
+.pj-badge.amber { background: var(--c-amber-bg); color: var(--c-amber); border-color: transparent; }
+.pj-badge.free { background: var(--c-gray-bg); color: var(--c-gray); }
+
+.pj-section { margin-bottom: 2.25rem; }
+.pj-section-title { font-size: 18px; font-weight: 800; margin-bottom: 1rem; letter-spacing: -0.3px; }
+
+.pj-quickstats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; }
+.pj-qs-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px; text-align: center; box-shadow: var(--shadow-sm); transition: transform 0.15s; }
+.pj-qs-card:hover { transform: translateY(-2px); }
+.pj-qs-n { font-size: 22px; font-weight: 800; }
+.pj-qs-l { font-size: 11px; color: var(--text-sub); font-weight: 600; margin-top: 2px; text-transform: uppercase; letter-spacing: 0.3px; }
+
+/* Timeline vertical de carrera */
+.pj-timeline { position: relative; padding-left: 28px; }
+.pj-timeline::before { content: ''; position: absolute; left: 13px; top: 6px; bottom: 6px; width: 2px; background: var(--border); }
+.pj-tl-item { position: relative; margin-bottom: 16px; }
+.pj-tl-dot {
+  position: absolute; left: -28px; top: 0; width: 28px; height: 28px; border-radius: 50%;
+  background: var(--bg-card); border: 2px solid var(--border); display: flex; align-items: center; justify-content: center;
+  overflow: hidden; box-shadow: var(--shadow-sm);
+}
+.pj-tl-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 12px 16px; box-shadow: var(--shadow-sm); transition: border-color 0.15s; }
+.pj-tl-card:hover { border-color: var(--border-hover); }
+.pj-tl-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+.pj-tl-team { font-weight: 700; font-size: 15px; color: var(--c-blue); cursor: pointer; }
+.pj-tl-years { margin-left: auto; font-size: 12px; font-weight: 700; color: var(--text-sub); }
+.pj-tl-meta { display: flex; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--text-sub); align-items: center; }
+
+/* Gráfico de evolución salarial (barras CSS) */
+.pj-salary-bars { display: flex; align-items: flex-end; gap: 10px; overflow-x: auto; padding: 1rem; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); min-height: 200px; box-shadow: var(--shadow-sm); }
+.pj-salary-col { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; min-width: 64px; height: 160px; }
+.pj-salary-value { font-size: 10px; font-weight: 700; color: var(--text-sub); margin-bottom: 4px; white-space: nowrap; }
+.pj-salary-bar { width: 28px; background: linear-gradient(180deg, var(--c-blue), var(--c-blue-bg)); border-radius: 6px 6px 0 0; transition: height 0.4s ease; }
+.pj-salary-bar.empty { background: var(--border); }
+.pj-salary-label { font-size: 10px; color: var(--text-sub); margin-top: 6px; font-weight: 600; white-space: nowrap; }
+
+/* Movimientos oficiales */
+.pj-movements { display: flex; flex-direction: column; gap: 10px; }
+.pj-mov-card { display: flex; align-items: center; gap: 12px; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 12px 16px; box-shadow: var(--shadow-sm); }
+.pj-mov-dot { width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 15px; flex-shrink: 0; }
+.pj-mov-body { flex: 1; min-width: 0; }
+.pj-mov-title { font-weight: 700; font-size: 14px; }
+.pj-mov-sub { font-size: 12px; color: var(--text-sub); margin-top: 2px; }
+
+/* Palmarés */
+.pj-trophies { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.pj-trophy-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px; text-align: center; box-shadow: var(--shadow-sm); transition: transform 0.15s; }
+.pj-trophy-card:hover { transform: translateY(-3px); }
+.pj-trophy-icon { font-size: 26px; margin-bottom: 6px; }
+.pj-trophy-comp { font-weight: 800; font-size: 13px; }
+.pj-trophy-year { font-size: 20px; font-weight: 800; color: var(--c-amber); margin: 2px 0; }
+.pj-trophy-team { font-size: 11px; color: var(--text-sub); font-weight: 600; }
+
+/* Jugadores relacionados */
+.pj-related { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.pj-related-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px; text-align: center; cursor: pointer; box-shadow: var(--shadow-sm); transition: transform 0.15s, border-color 0.15s; }
+.pj-related-card:hover { transform: translateY(-3px); border-color: var(--border-hover); }
+.pj-related-avatar { width: 44px; height: 44px; margin: 0 auto 8px; border-radius: 50%; background: var(--c-blue-bg); color: var(--c-blue); display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; }
+.pj-related-name { font-weight: 700; font-size: 13px; }
+.pj-related-sub { font-size: 11px; color: var(--text-sub); margin-top: 2px; }
+
+@media (max-width: 720px) {
+  .pj-hero { grid-template-columns: 1fr; text-align: center; }
+  .pj-hero-photo { margin: 0 auto; }
+  .pj-hero-flags, .pj-hero-sub, .pj-hero-team, .pj-hero-contract { justify-content: center; }
+  .pj-hero-actions { flex-direction: row; justify-content: center; }
+  .pj-page-inner { padding: 1rem 1rem 3rem; }
+}

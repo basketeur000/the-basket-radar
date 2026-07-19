@@ -1179,6 +1179,9 @@ function renderPlantillas(){
             ${teamRumors.length > 0 ? `<span class="count-pill" style="background:var(--c-amber-bg); color:var(--c-amber)">${teamRumors.length} Rumores</span>` : ''}
           </div>
           <div class="eq-header-actions">
+            <button class="eq-action-btn" onclick="event.preventDefault(); event.stopPropagation(); copyTeamLink('${escTeam}')" title="Copiar enlace directo a este equipo">
+              <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.07 0l1.93-1.93a5 5 0 0 0-7.07-7.07L10.5 5.5"/><path d="M14 11a5 5 0 0 0-7.07 0L5 12.93a5 5 0 0 0 7.07 7.07L13.5 18.5"/></svg>
+            </button>
             <button class="eq-action-btn" onclick="event.preventDefault(); event.stopPropagation(); openEditTeamModal('${escTeam}')" title="Editar equipo">
               <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
             </button>
@@ -1723,7 +1726,7 @@ function goToPlantilla(team, e) {
   closeModal('modal-r-detail');
   
   document.querySelectorAll('.tab').forEach(b => {
-    if(b.textContent.trim().toLowerCase() === 'plantillas') {
+    if(b.textContent.trim().toLowerCase() === 'equipos' || b.textContent.trim().toLowerCase() === 'plantillas') {
       setTab('plantillas', b);
     }
   });
@@ -1741,6 +1744,17 @@ function goToPlantilla(team, e) {
   }
 
   renderPlantillas();
+
+  // URL única para este equipo (Fase 1: navegación por URLs)
+  if (!isRouting) {
+    history.pushState({ route: 'equipo', id: team }, '', '#/equipo/' + encodeURIComponent(team));
+  }
+}
+
+function copyTeamLink(team) {
+  const url = location.origin + location.pathname + '#/equipo/' + encodeURIComponent(team);
+  navigator.clipboard.writeText(url).then(() => showToast('🔗 Enlace del equipo copiado'))
+    .catch(() => showToast('No se pudo copiar el enlace'));
 }
 
 // ── EDITAR EQUIPO ──────────────────────────────────────────────
@@ -3310,6 +3324,17 @@ function openPlayerPanel(playerName) {
 
   overlay.classList.add('open');
   panel.classList.add('open');
+
+  // URL única para este jugador (Fase 1: navegación por URLs)
+  if (!isRouting) {
+    history.pushState({ route: 'jugador', id: playerName }, '', '#/jugador/' + encodeURIComponent(playerName));
+  }
+}
+
+function copyPlayerLink(playerName) {
+  const url = location.origin + location.pathname + '#/jugador/' + encodeURIComponent(playerName || currentPanelPlayer || '');
+  navigator.clipboard.writeText(url).then(() => showToast('🔗 Enlace copiado al portapapeles'))
+    .catch(() => showToast('No se pudo copiar el enlace'));
 }
 
 // ── HISTORIAL DE CARRERA (ETAPAS POR CLUB) ────────────────────
@@ -4160,6 +4185,10 @@ function deleteAgentRow(name, status) {
 function closePlayerPanel() {
   document.getElementById('player-panel').classList.remove('open');
   document.getElementById('pp-overlay').classList.remove('open');
+  // Quitar la ruta del jugador de la URL al cerrar el panel (si sigue ahí)
+  if (!isRouting && /^#\/jugador\//.test(location.hash)) {
+    history.pushState(null, '', location.pathname + location.search);
+  }
 }
 
 function deleteCurrentPlayer() {
@@ -5048,4 +5077,79 @@ function forceRecomputeAllRosters() {
   detectDuplicatedPlayers();
 }
 
+// ════════════════════════════════════════════════════════════════
+// FASE 1 — NAVEGACIÓN POR URLs ÚNICAS
+// Cada jugador (#/jugador/<nombre>), equipo (#/equipo/<nombre>) y
+// competición (#/competicion/<clave>) tiene su propia URL, compartible
+// y compatible con el botón atrás/adelante del navegador. No sustituye
+// las vistas existentes (paneles/pestañas): simplemente las hace
+// direccionables por URL.
+// ════════════════════════════════════════════════════════════════
+let isRouting = false; // evita que el propio router dispare de nuevo cambios de URL
+
+function findTabButton(labelLower) {
+  return Array.from(document.querySelectorAll('.tab')).find(b => {
+    const span = b.querySelector('span');
+    const label = (span ? span.textContent : b.textContent).trim().toLowerCase();
+    return label === labelLower;
+  });
+}
+
+function onCompFilterChange(value) {
+  if (isRouting) return;
+  if (value) {
+    history.pushState({ route: 'competicion', id: value }, '', '#/competicion/' + encodeURIComponent(value));
+  } else if (/^#\/competicion\//.test(location.hash)) {
+    history.pushState(null, '', location.pathname + location.search);
+  }
+}
+
+function parseRoute() {
+  const raw = (location.hash || '').replace(/^#\/?/, '');
+  if (!raw) return null;
+  const parts = raw.split('/').filter(Boolean);
+  if (parts.length < 2) return null;
+  let id;
+  try { id = decodeURIComponent(parts[1]); } catch (e) { id = parts[1]; }
+  return { type: parts[0], id };
+}
+
+function router() {
+  const route = parseRoute();
+  if (!route) return; // sin ruta reconocida: no tocamos lo que ya se esté mostrando
+
+  isRouting = true;
+  try {
+    if (route.type === 'jugador') {
+      // Necesitamos una pestaña de fondo visible tras la que abrir el panel
+      if (currentTab !== 'plantillas' && currentTab !== 'agentes') {
+        const btn = findTabButton('jugadores');
+        if (btn) setTab('agentes', btn);
+      }
+      if (typeof getPlayerInfo === 'function') {
+        openPlayerPanel(route.id);
+      }
+    } else if (route.type === 'equipo') {
+      const btn = findTabButton('equipos') || findTabButton('plantillas');
+      if (btn) goToPlantilla(route.id);
+    } else if (route.type === 'competicion') {
+      const btn = findTabButton('equipos') || findTabButton('plantillas');
+      if (btn) setTab('plantillas', btn);
+      const compSel = document.getElementById('fp-comp');
+      if (compSel) {
+        compSel.value = route.id;
+        renderPlantillas();
+      }
+    }
+  } finally {
+    isRouting = false;
+  }
+}
+
+window.addEventListener('popstate', router);
+
 init();
+
+// Al cargar, si la URL ya apunta a un jugador/equipo/competición (enlace
+// compartido), la abrimos directamente en cuanto los datos estén listos.
+router();

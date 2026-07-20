@@ -505,6 +505,57 @@
   </div>
 </div>
 
+<!-- ── PÁGINA DEDICADA DEL EQUIPO (consulta pública) ── -->
+<div class="pj-page" id="eq-page">
+  <div class="pj-page-inner">
+    <div id="eqp-header"></div>
+
+    <div class="pj-section">
+      <h2 class="pj-section-title">Tarjetas rápidas</h2>
+      <div class="pj-quickstats" id="eqp-quickstats"></div>
+    </div>
+
+    <div class="pj-section">
+      <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+        <h2 class="pj-section-title" style="margin-bottom:0;">Plantilla</h2>
+        <select class="form-input" id="eqp-season-select" style="width:auto; height:36px;" onchange="onEqpSeasonChange()"></select>
+      </div>
+      <div id="eqp-coach"></div>
+      <div class="eqp-roster-grid" id="eqp-roster"></div>
+    </div>
+
+    <div class="pj-section">
+      <h2 class="pj-section-title">Movimientos</h2>
+      <div class="pj-movements" id="eqp-movements"></div>
+    </div>
+
+    <div class="pj-section">
+      <h2 class="pj-section-title">Rumores</h2>
+      <div class="pj-movements" id="eqp-rumors"></div>
+    </div>
+
+    <div class="pj-section">
+      <h2 class="pj-section-title">Salary Tracker</h2>
+      <div class="eqp-salary-wrap" id="eqp-salary"></div>
+    </div>
+
+    <div class="pj-section">
+      <h2 class="pj-section-title">Palmarés</h2>
+      <div class="pj-trophies" id="eqp-trophies"></div>
+    </div>
+
+    <div class="pj-section">
+      <h2 class="pj-section-title">Estadísticas</h2>
+      <div class="pj-quickstats" id="eqp-stats"></div>
+    </div>
+
+    <div class="pj-section">
+      <h2 class="pj-section-title">Equipos relacionados</h2>
+      <div class="pj-related" id="eqp-related"></div>
+    </div>
+  </div>
+</div>
+
 <!-- ── PANEL LATERAL JUGADOR ── -->
 <div class="player-panel-overlay" id="pp-overlay" onclick="closePlayerPanel()"></div>
 <div class="player-panel" id="player-panel">
@@ -627,6 +678,40 @@
       <div class="pp-timeline" id="pp-rumors"></div>
     </div>
   </div>
+</div>
+
+<div class="modal-bg" id="modal-trophy" onclick="if(event.target===this)closeModal('modal-trophy')">
+<div class="modal" style="max-width:520px;">
+  <h3 id="trophy-modal-title">🏆 Palmarés</h3>
+  <p style="font-size:12px; color:var(--text-sub); margin-top:-8px; margin-bottom:12px;">
+    Añade los títulos ganados por el equipo, temporada a temporada, en cualquiera de sus competiciones. Los jugadores que estuvieran en la plantilla esa temporada mostrarán el título en su propia página.
+  </p>
+  <div class="form-row">
+    <div>
+      <label>Competición</label>
+      <select class="form-input" id="trophy-comp-select" onchange="onTrophyCompChange()"></select>
+    </div>
+    <div>
+      <label>Año</label>
+      <input type="number" class="form-input" id="trophy-year-input" placeholder="Ej. 2023" min="1900" max="2100">
+    </div>
+  </div>
+  <div id="trophy-comp-other" style="display:none; margin-top:8px;">
+    <label>Nombre de la competición</label>
+    <input type="text" class="form-input" id="trophy-comp-other-input" placeholder="Ej. Copa Intercontinental">
+  </div>
+  <div style="margin-top:12px;">
+    <button class="btn-save" style="width:100%; justify-content:center;" onclick="addTrophy()">+ Añadir título</button>
+  </div>
+
+  <div style="margin-top:20px; border-top:1px solid var(--border); padding-top:14px;">
+    <div id="trophy-list"></div>
+  </div>
+
+  <div class="modal-actions" style="margin-top:16px;">
+    <button class="btn-cancel" onclick="closeModal('modal-trophy')">Cerrar</button>
+  </div>
+</div>
 </div>
 
 <div class="modal-bg" id="modal-r" onclick="if(event.target===this)closeModal('modal-r')">
@@ -885,6 +970,23 @@
       <label>Nombre del equipo</label>
       <input class="form-input" id="eq-name" placeholder="Nombre del equipo">
     </div>
+  </div>
+
+  <div class="form-row" style="margin-bottom:0.6rem;">
+    <div><label>Ciudad</label><input class="form-input" id="eq-ciudad" placeholder="Ej. Madrid"></div>
+    <div><label>País</label><input class="form-input" id="eq-pais" list="nacionalidad-list" placeholder="Ej. España"></div>
+  </div>
+  <div class="form-row" style="margin-bottom:0.6rem;">
+    <div><label>Pabellón</label><input class="form-input" id="eq-pabellon" placeholder="Ej. WiZink Center"></div>
+    <div><label>Capacidad</label><input type="number" class="form-input" id="eq-capacidad" placeholder="Ej. 15000"></div>
+  </div>
+  <div class="form-row" style="margin-bottom:0.6rem;">
+    <div><label>Presidente</label><input class="form-input" id="eq-presidente" placeholder="Ej. Florentino Pérez"></div>
+    <div><label>Fundación</label><input type="number" class="form-input" id="eq-fundacion" placeholder="Ej. 1931"></div>
+  </div>
+  <div class="form-row" style="margin-bottom:1.25rem;">
+    <div><label>Colores</label><input class="form-input" id="eq-colores" placeholder="Ej. Blanco y morado"></div>
+    <div><label>Web oficial</label><input class="form-input" id="eq-web" placeholder="https://..."></div>
   </div>
 
   <div style="margin-bottom:1.25rem;">

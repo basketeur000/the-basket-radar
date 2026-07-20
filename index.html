@@ -192,7 +192,6 @@
       <option value="LKL">LKL (Lituania)</option>
       <option value="Winner League">Winner League (Israel)</option>
     </select>
-    <select id="fp-equipo" onchange="renderPlantillas()"><option value="">Todos los equipos</option></select>
     <select id="fp-temporada" onchange="renderPlantillas()" title="Consulta cómo era la plantilla en una temporada concreta, usando los datos del historial de cada jugador">
       <option value="">Temporada actual</option>
     </select>
@@ -233,7 +232,7 @@
   <p class="admin-hint-text" style="font-size:12px; color:var(--text-sub); margin:-6px 0 12px;">Usa "+ Añadir jugador" para meter directamente a un jugador retirado o sin equipo que ahora mismo no tienes fichado en ninguna plantilla.</p>
   <div class="fa-filter-row">
     <input type="text" id="fa-search" placeholder="🔍 Buscar jugador..." oninput="window.faLimit=20; debouncedRenderAgentes()">
-    <select id="fa-equipo" onchange="window.faLimit=20; renderAgentes()"><option value="">Todos los equipos</option></select>
+    <input type="text" id="fa-equipo-search" placeholder="🔍 Buscar equipo..." oninput="window.faLimit=20; debouncedRenderAgentes()">
     <select id="fa-posicion" onchange="window.faLimit=20; renderAgentes()">
       <option value="">Todas las posiciones</option>
       <option value="Base">Base</option>

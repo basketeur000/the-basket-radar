@@ -1158,7 +1158,7 @@ function renderPlantillas(){
     shownTeamsCount++;
     
     const expiring=players.filter(p=>p.c&&p.c.includes('2026')).length;
-    const isSearchActive = qPlayer.length > 0 || qTeam.length > 0 || fe.length > 0;
+    const isSearchActive = qPlayer.length > 0 || qTeam.length > 0;
     const isOpen = index === 0 || isSearchActive ? 'open' : '';
     
     const escTeam = t.replace(/'/g, "\\'");
@@ -2309,7 +2309,7 @@ function renderAgentes() {
 
   // Agentes libres (Baja confirmada) — solo en "sin contrato" o "todos"
   if (faYear === 'sin' || faYear === 'todos') {
-    if (!fe || fe === 'AGENTES LIBRES') {
+    if (!fe || normText('AGENTES LIBRES').includes(fe)) {
       (ROSTERS['AGENTES LIBRES'] || []).forEach(p => {
         if (q && !normText(p.n).includes(q) && !normText(p.exTeam||'').includes(q)) return;
         const playerRumors = getPlayerRumors(p.n);
@@ -2320,7 +2320,7 @@ function renderAgentes() {
 
   // Retirados — solo en "sin contrato" o "todos"
   if (faYear === 'sin' || faYear === 'todos') {
-    if (!fe || fe === 'RETIRADOS') {
+    if (!fe || normText('RETIRADOS').includes(fe)) {
       (ROSTERS['RETIRADOS'] || []).forEach(p => {
         if (q && !normText(p.n).includes(q) && !normText(p.exTeam||'').includes(q)) return;
         const playerRumors = getPlayerRumors(p.n);

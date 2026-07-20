@@ -866,3 +866,79 @@ body:not(.admin-mode) .player-card.has-edit {
 @media (max-width: 720px) {
   .eqp-salary-grid { grid-template-columns: 1fr; }
 }
+
+/* ════════════════════════════════════════════════════════════════
+   PULIDO VISUAL FINAL — solo CSS (transiciones/transform con GPU,
+   sin librerías ni peticiones extra, así que no afecta al rendimiento)
+   ════════════════════════════════════════════════════════════════ */
+
+/* Scroll más agradable dentro de las páginas dedicadas */
+.pj-page { scroll-behavior: smooth; }
+.pj-page::-webkit-scrollbar { width: 10px; }
+.pj-page::-webkit-scrollbar-track { background: transparent; }
+.pj-page::-webkit-scrollbar-thumb { background: var(--border); border-radius: 10px; }
+.pj-page::-webkit-scrollbar-thumb:hover { background: var(--border-hover); }
+
+/* Más aire entre bloques y cabeceras de sección más cuidadas */
+.pj-page-inner { padding-top: 2rem; }
+.pj-section { margin-bottom: 2.75rem; }
+.pj-section-title {
+  position: relative; padding-left: 12px; margin-bottom: 1.15rem;
+}
+.pj-section-title::before {
+  content: ''; position: absolute; left: 0; top: 2px; bottom: 2px; width: 4px;
+  background: var(--c-blue); border-radius: 4px;
+}
+
+/* Entrada suave de la cabecera y de cada sección al abrir la página */
+.pj-hero { animation: pjRise 0.35s ease both; }
+.pj-section { animation: pjRise 0.35s ease both; animation-delay: 0.05s; }
+@keyframes pjRise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+/* Tarjetas: transición más suave y consistente en todas (KPIs, trofeos, relacionados, plantilla) */
+.pj-qs-card, .pj-trophy-card, .pj-related-card, .eqp-player-card, .pj-tl-card, .pj-mov-card {
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+.pj-qs-card:hover, .pj-trophy-card:hover, .pj-related-card:hover, .eqp-player-card:hover {
+  box-shadow: var(--shadow-md);
+}
+.pj-mov-card:hover, .pj-tl-card:hover { border-color: var(--border-hover); }
+
+/* Foto de cabecera con transición suave al cargar */
+.pj-hero-photo, .eqp-player-photo, .pj-related-avatar {
+  transition: transform 0.2s ease;
+}
+.eqp-player-card:hover .eqp-player-photo,
+.pj-related-card:hover .pj-related-avatar {
+  transform: scale(1.06);
+}
+
+/* Botones con feedback táctil sutil */
+.pj-back, .pj-share-btn, .btn-save, .btn-cancel, .eq-action-btn {
+  transition: transform 0.12s ease, background-color 0.18s ease, border-color 0.18s ease, opacity 0.18s ease;
+}
+.pj-back:active, .pj-share-btn:active { transform: scale(0.97); }
+
+/* Barras de evolución salarial: transición ya existente, añadimos sombra sutil */
+.pj-salary-bar { box-shadow: 0 -2px 6px rgba(0,0,0,0.08); }
+
+/* Badges de competición con tipografía más cuidada */
+.comp-badge { letter-spacing: 0.2px; font-weight: 700; }
+
+/* Chips de trofeo con leve animación al añadir */
+.trophy-chip { animation: pjPop 0.2s ease both; }
+@keyframes pjPop { from { opacity: 0; transform: scale(0.85); } to { opacity: 1; transform: scale(1); } }
+
+/* Gráfico circular del salary tracker con borde sutil para que destaque en fondos claros y oscuros */
+.eqp-pie { border: 4px solid var(--bg-card); }
+
+/* Estados vacíos más discretos y consistentes */
+.pp-empty { text-align: center; padding: 1.5rem; font-style: normal; opacity: 0.75; }
+
+/* Reduce el movimiento si el usuario lo prefiere (accesibilidad, coste cero) */
+@media (prefers-reduced-motion: reduce) {
+  .pj-hero, .pj-section, .trophy-chip { animation: none !important; }
+  .pj-qs-card, .pj-trophy-card, .pj-related-card, .eqp-player-card, .pj-hero-photo, .eqp-player-photo, .pj-related-avatar {
+    transition: none !important;
+  }
+}

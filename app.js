@@ -521,7 +521,7 @@ function updateTeamLists() {
   const dl = document.getElementById('team-list');
   if(dl) dl.innerHTML = getAllTeams().map(t => `<option value="${t}">`).join('');
   
-  ['fr-equipo','fp-equipo'].forEach(id => {
+  ['fr-equipo'].forEach(id => {
     const el = document.getElementById(id);
     if(!el) return;
     const val = el.value;
@@ -854,7 +854,7 @@ function setTab(t,el){
     document.getElementById('view-'+v).style.display=v===t?'block':'none';
   });
   if(t==='inicio') { renderInicio(); }
-  if(t==='agentes') { populateFaEquipoSelect(); renderAgentes(); }
+  if(t==='agentes') { populateFaNacionalidadSelect(); renderAgentes(); }
   if(t==='stats') { populateStatsLigaSelect(); renderStatsDashboard(); }
   if(t==='movimientos') { populateStatsLigaSelect(); renderMov(); }
   if(t==='admin') { populateAllPlayerList(); renderAdminRecentEntries(); renderQaExistingCareer(); }
@@ -1085,14 +1085,13 @@ function renderPlantillas(){
   const qPlayer = normText(document.getElementById('sp').value).trim();
   const qTeam = normText(document.getElementById('sp-equipo').value).trim();
   const qComp = document.getElementById('fp-comp').value;
-  const fe = document.getElementById('fp-equipo').value;
   const season = document.getElementById('fp-temporada') ? document.getElementById('fp-temporada').value : '';
   const isHistorical = !!season;
   const seasonYear = isHistorical ? parseInt(season) : null;
   
   const el = document.getElementById('plantillas-list');
   const allTeams = getAllTeams();
-  const teams = fe ? [fe] : allTeams; 
+  const teams = allTeams; 
   let html = '';
   let shownTeamsCount = 0;
   let hiddenTeamsCount = 0;
@@ -1745,15 +1744,7 @@ function goToPlantilla(team, e) {
 
   document.getElementById('sp').value = '';
   document.getElementById('fp-comp').value = '';
-  
-  const selectEl = document.getElementById('fp-equipo');
-  let exactMatch = Array.from(selectEl.options).some(opt => opt.value === team);
-  if(exactMatch) {
-    selectEl.value = team;
-  } else {
-    selectEl.value = "";
-    document.getElementById('sp-equipo').value = team; 
-  }
+  document.getElementById('sp-equipo').value = team;
 
   renderPlantillas();
 
@@ -2148,10 +2139,8 @@ function clearGlobalSearch() {
 function goToPlantillaFromSearch(team) {
   clearGlobalSearch();
   document.querySelectorAll('.tab').forEach(b => { if(b.textContent.trim() === 'Plantillas') setTab('plantillas', b); });
-  document.getElementById('sp-equipo').value = '';
   document.getElementById('sp').value = '';
-  const sel = document.getElementById('fp-equipo');
-  if (Array.from(sel.options).some(o => o.value === team)) sel.value = team;
+  document.getElementById('sp-equipo').value = team;
   renderPlantillas();
 }
 
@@ -2268,14 +2257,6 @@ function selectFaYear(btn) {
   renderAgentes();
 }
 
-function populateFaEquipoSelect() {
-  const sel = document.getElementById('fa-equipo');
-  const cur = sel.value;
-  sel.innerHTML = `<option value="">Todos los equipos</option>` + getAllTeams().map(t => `<option value="${t}">${t}</option>`).join('');
-  sel.value = cur;
-  populateFaNacionalidadSelect();
-}
-
 function populateFaNacionalidadSelect() {
   const sel = document.getElementById('fa-nacionalidad');
   if (!sel) return;
@@ -2297,7 +2278,7 @@ function playerMatchesYear(p, year) {
 
 function renderAgentes() {
   const q = normText(document.getElementById('fa-search').value);
-  const fe = document.getElementById('fa-equipo').value;
+  const fe = normText(document.getElementById('fa-equipo-search').value).trim();
   const fpos = document.getElementById('fa-posicion') ? document.getElementById('fa-posicion').value : '';
   const fnac = document.getElementById('fa-nacionalidad') ? document.getElementById('fa-nacionalidad').value : '';
 
@@ -2316,7 +2297,7 @@ function renderAgentes() {
   // Jugadores con contrato expirante en sus equipos actuales
   Object.entries(ROSTERS).forEach(([team, players]) => {
     if (team === 'AGENTES LIBRES' || team === 'RETIRADOS') return;
-    if (fe && team !== fe) return;
+    if (fe && !normText(team).includes(fe)) return;
     players.forEach(p => {
       if (!playerMatchesYear(p, faYear)) return;
       if (q && !normText(p.n).includes(q) && !normText(team).includes(q)) return;

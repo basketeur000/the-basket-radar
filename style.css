@@ -811,3 +811,58 @@ body:not(.admin-mode) .player-card.has-edit {
   .pj-hero-actions { flex-direction: row; justify-content: center; }
   .pj-page-inner { padding: 1rem 1rem 3rem; }
 }
+
+/* Botón "Compartir" de la página de jugador — visible siempre, no es edición */
+.pj-share-btn {
+  height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--border);
+  background: var(--bg-card); color: var(--text-main); font-size: 13px; font-weight: 600;
+  cursor: pointer; display: flex; align-items: center; gap: 6px; white-space: nowrap;
+  transition: background-color 0.2s, border-color 0.2s;
+}
+.pj-share-btn:hover { background: var(--bg-app); border-color: var(--border-hover); }
+
+/* Modal de edición de palmarés/trofeos */
+.trophy-group { margin-bottom: 14px; }
+.trophy-group-title { font-size: 12px; font-weight: 700; color: var(--text-sub); text-transform: uppercase; letter-spacing: 0.3px; margin-bottom: 6px; }
+.trophy-group-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.trophy-chip {
+  display: inline-flex; align-items: center; gap: 6px; background: var(--c-amber-bg); color: var(--c-amber);
+  font-size: 12px; font-weight: 700; padding: 5px 8px 5px 10px; border-radius: 20px;
+}
+.trophy-chip button {
+  background: none; border: none; color: inherit; cursor: pointer; font-size: 12px; opacity: 0.7;
+  padding: 0; display: flex; align-items: center;
+}
+.trophy-chip button:hover { opacity: 1; }
+
+/* ════════════════════════════════════════════════════════════════
+   PÁGINA DEDICADA DEL EQUIPO
+   ════════════════════════════════════════════════════════════════ */
+.eqp-roster-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; margin-top: 12px; }
+.eqp-player-card {
+  background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md);
+  padding: 14px; text-align: center; cursor: pointer; box-shadow: var(--shadow-sm);
+  transition: transform 0.15s, border-color 0.15s;
+}
+.eqp-player-card:hover { transform: translateY(-3px); border-color: var(--border-hover); }
+.eqp-player-photo {
+  width: 56px; height: 56px; margin: 0 auto 8px; border-radius: 50%; overflow: hidden;
+  background: var(--c-blue-bg); color: var(--c-blue); display: flex; align-items: center; justify-content: center;
+  font-weight: 800; font-size: 16px;
+}
+.eqp-player-name { font-weight: 700; font-size: 13px; }
+.eqp-player-meta { font-size: 11px; color: var(--text-sub); margin-top: 2px; }
+.eqp-player-contract { font-size: 11px; font-weight: 600; margin-top: 6px; color: var(--text-main); }
+.eqp-player-salary { font-size: 12px; font-weight: 800; color: var(--c-green); margin-top: 2px; }
+
+.eqp-salary-wrap { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 1.25rem; box-shadow: var(--shadow-sm); }
+.eqp-salary-grid { display: grid; grid-template-columns: 1fr 1.3fr; gap: 1.5rem; align-items: center; }
+.eqp-pie-wrap { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.eqp-pie { width: 150px; height: 150px; border-radius: 50%; flex-shrink: 0; box-shadow: var(--shadow-sm); }
+.eqp-pie-legend { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.eqp-legend-item { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: var(--text-main); }
+.eqp-legend-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+
+@media (max-width: 720px) {
+  .eqp-salary-grid { grid-template-columns: 1fr; }
+}

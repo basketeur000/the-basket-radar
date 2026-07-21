@@ -3451,6 +3451,12 @@ function renderTeamPage(team) {
   const rosterRaw = isHistorical ? getHistoricalRoster(team, eqpSeasonYear) : (ROSTERS[team] || []);
   const players = rosterRaw.filter(p => !(p.c && p.c.startsWith('DT')) && !p.isCoach);
   const coach = rosterRaw.find(p => (p.c && p.c.startsWith('DT')) || p.isCoach);
+  // Si estamos viendo una temporada histórica, la edad de cada jugador se
+  // calcula A FECHA DE ESA TEMPORADA (mitad de temporada, 31 de diciembre
+  // del año de inicio), no con la fecha de hoy. Así un jugador de la
+  // temporada 2010-11 no sale con su edad actual, sino con la que tenía
+  // entonces.
+  const seasonRefDate = isHistorical ? `${eqpSeasonYear - 1}-12-31` : null;
 
   // ── CABECERA ──
   document.getElementById('eqp-header').innerHTML = `
@@ -3482,7 +3488,7 @@ function renderTeamPage(team) {
     </div>`;
 
   // ── TARJETAS RÁPIDAS ──
-  const ages = players.map(p => calcAge((getPlayerInfo(p.n) || {}).fechaNacimiento)).filter(Boolean);
+  const ages = players.map(p => calcAge((getPlayerInfo(p.n) || {}).fechaNacimiento, seasonRefDate)).filter(Boolean);
   const heights = players.map(p => parseFloat((getPlayerInfo(p.n) || {}).altura)).filter(v => !isNaN(v));
   const salaries = players.map(p => _parseSalary(getPlayerSalaryAtTeam(p.n, team))).filter(v => v > 0);
   const totalSalary = salaries.reduce((a, b) => a + b, 0);
@@ -3510,7 +3516,7 @@ function renderTeamPage(team) {
   const ini = s => s.split(' ').slice(0, 2).map(w => w[0] || '').join('').toUpperCase();
   document.getElementById('eqp-roster').innerHTML = players.length ? players.map(p => {
     const pinfo = getPlayerInfo(p.n);
-    const age = calcAge(pinfo.fechaNacimiento);
+    const age = calcAge(pinfo.fechaNacimiento, seasonRefDate);
     const sal = getPlayerSalaryAtTeam(p.n, team);
     const avatarHtml = pinfo.foto
       ? `<img src="${pinfo.foto}" alt="${p.n}" onerror="this.parentElement.textContent='${ini(p.n)}';" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;">`
@@ -3558,20 +3564,21 @@ function renderTeamPage(team) {
 
   // ── PALMARÉS ──
   const trophyData = getTrophyData()[team.toLowerCase()] || {};
-  // Agrupamos por competición (todos los títulos de la misma competición
-  // juntos) y, dentro de cada competición, ordenamos los años de más
-  // reciente a más antiguo. Las competiciones se ordenan por número de
-  // títulos (de más a menos) y, en caso de empate, alfabéticamente.
+  // Agrupamos por competición: un único card por competición con TODOS sus
+  // años debajo (de más reciente a más antiguo). Las competiciones se
+  // ordenan por número de títulos (de más a menos) y, en caso de empate,
+  // alfabéticamente.
   const grouped = Object.entries(trophyData)
     .map(([comp, entries]) => ({ comp, years: (entries || []).map(e => e.year).sort((a, b) => b - a) }))
     .filter(g => g.years.length)
     .sort((a, b) => b.years.length - a.years.length || a.comp.localeCompare(b.comp));
-  const allTrophies = grouped.flatMap(g => g.years.map(year => ({ comp: g.comp, year })));
-  document.getElementById('eqp-trophies').innerHTML = allTrophies.length ? allTrophies.map(t => `
+  document.getElementById('eqp-trophies').innerHTML = grouped.length ? grouped.map(g => `
     <div class="pj-trophy-card">
       <div class="pj-trophy-icon">🏆</div>
-      <div class="pj-trophy-comp">${t.comp}</div>
-      <div class="pj-trophy-year">${t.year}</div>
+      <div class="pj-trophy-comp">${g.comp}</div>
+      <div class="pj-trophy-years">
+        ${g.years.map(y => `<span class="trophy-chip">${y}</span>`).join('')}
+      </div>
     </div>`).join('') : '<div class="pp-empty">Sin títulos registrados. Añádelos con el botón 🏆 desde Equipos.</div>';
 
   // ── ESTADÍSTICAS ──
@@ -3656,11 +3663,14 @@ function renderRelatedTeams(team, comps) {
     </div>`).join('') : '<div class="pp-empty">No se han encontrado equipos relacionados.</div>';
 }
 
-function calcAge(dateStr) {
+function calcAge(dateStr, referenceDate) {
   if (!dateStr) return null;
   const b = new Date(dateStr);
   if (isNaN(b.getTime())) return null;
-  const t = new Date();
+  // Si se pasa una fecha de referencia (p.ej. una temporada histórica),
+  // calculamos la edad en ESE momento en lugar de con la fecha de hoy.
+  const t = referenceDate ? new Date(referenceDate) : new Date();
+  if (isNaN(t.getTime())) return null;
   let age = t.getFullYear() - b.getFullYear();
   const m = t.getMonth() - b.getMonth();
   if (m < 0 || (m === 0 && t.getDate() < b.getDate())) age--;
@@ -3989,19 +3999,21 @@ function renderPlayerTrophies(playerName, stints) {
       });
     });
   });
-  // Agrupamos por competición, igual que en la página de equipo
+  // Agrupamos por competición: un único card por competición con TODOS los
+  // años ganados debajo (junto al equipo con el que lo ganó, por si cambió
+  // de equipo dentro de la misma competición).
   const byComp = {};
   won.forEach(w => { (byComp[w.comp] = byComp[w.comp] || []).push(w); });
   const wonGrouped = Object.entries(byComp)
     .map(([comp, list]) => ({ comp, list: list.sort((a, b) => b.year - a.year) }))
-    .sort((a, b) => b.list.length - a.list.length || a.comp.localeCompare(b.comp))
-    .flatMap(g => g.list);
-  el.innerHTML = wonGrouped.length ? wonGrouped.map(w => `
+    .sort((a, b) => b.list.length - a.list.length || a.comp.localeCompare(b.comp));
+  el.innerHTML = wonGrouped.length ? wonGrouped.map(g => `
     <div class="pj-trophy-card">
       <div class="pj-trophy-icon">🏆</div>
-      <div class="pj-trophy-comp">${w.comp}</div>
-      <div class="pj-trophy-year">${w.year}</div>
-      <div class="pj-trophy-team">${w.teamName}</div>
+      <div class="pj-trophy-comp">${g.comp}</div>
+      <div class="pj-trophy-years">
+        ${g.list.map(w => `<span class="trophy-chip">${w.year}${w.teamName ? ' · ' + w.teamName : ''}</span>`).join('')}
+      </div>
     </div>`).join('') : '<div class="pp-empty">Sin títulos registrados todavía. Los títulos se añaden desde la página del equipo (Editar palmarés).</div>';
 }
 

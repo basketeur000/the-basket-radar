@@ -942,3 +942,9 @@ body:not(.admin-mode) .player-card.has-edit {
     transition: none !important;
   }
 }
+
+/* Contenedor del gráfico de evolución salarial (SVG: barras + línea) */
+.pj-salary-chart-scroll {
+  background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md);
+  padding: 1rem; box-shadow: var(--shadow-sm); overflow-x: auto;
+}

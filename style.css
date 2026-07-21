@@ -795,6 +795,8 @@ body:not(.admin-mode) .player-card.has-edit {
 .pj-trophy-comp { font-weight: 800; font-size: 13px; }
 .pj-trophy-year { font-size: 20px; font-weight: 800; color: var(--c-amber); margin: 2px 0; }
 .pj-trophy-team { font-size: 11px; color: var(--text-sub); font-weight: 600; }
+.pj-trophy-years { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 8px; }
+.pj-trophy-years .trophy-chip { background: var(--c-amber-bg); color: var(--c-amber); }
 
 /* Jugadores relacionados */
 .pj-related { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }

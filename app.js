@@ -2491,12 +2491,20 @@ function parseSeasonEndYear(str) {
 // su historial (TEAM_COMP_HISTORY). Si no hay historial guardado para esa
 // temporada, usamos como reserva las competiciones ACTUALES del equipo.
 function getTeamCompsForYear(team, year) {
-  const hist = TEAM_COMP_HISTORY[team];
+  if (!team) return [];
+  const teamLower = team.trim().toLowerCase();
+
+  // Buscar el equipo en el historial sin importar mayúsculas o espacios extra
+  const histKey = Object.keys(TEAM_COMP_HISTORY).find(k => k.trim().toLowerCase() === teamLower);
+  const hist = histKey ? TEAM_COMP_HISTORY[histKey] : null;
   if (hist && hist.length) {
     const match = hist.find(e => parseSeasonEndYear(e.season) === year);
     if (match) return match.comps || [];
   }
-  return TEAM_COMPETITIONS[team] || [];
+
+  // Reserva: competiciones ACTUALES del equipo, también tolerante a mayúsculas/espacios
+  const compKey = Object.keys(TEAM_COMPETITIONS).find(k => k.trim().toLowerCase() === teamLower);
+  return compKey ? TEAM_COMPETITIONS[compKey] : [];
 }
 
 // Igual que getTeamCompsForYear pero para el escudo: si esa temporada tiene
@@ -3550,9 +3558,15 @@ function renderTeamPage(team) {
 
   // ── PALMARÉS ──
   const trophyData = getTrophyData()[team.toLowerCase()] || {};
-  const allTrophies = [];
-  Object.entries(trophyData).forEach(([comp, entries]) => (entries || []).forEach(e => allTrophies.push({ comp, year: e.year })));
-  allTrophies.sort((a, b) => b.year - a.year);
+  // Agrupamos por competición (todos los títulos de la misma competición
+  // juntos) y, dentro de cada competición, ordenamos los años de más
+  // reciente a más antiguo. Las competiciones se ordenan por número de
+  // títulos (de más a menos) y, en caso de empate, alfabéticamente.
+  const grouped = Object.entries(trophyData)
+    .map(([comp, entries]) => ({ comp, years: (entries || []).map(e => e.year).sort((a, b) => b - a) }))
+    .filter(g => g.years.length)
+    .sort((a, b) => b.years.length - a.years.length || a.comp.localeCompare(b.comp));
+  const allTrophies = grouped.flatMap(g => g.years.map(year => ({ comp: g.comp, year })));
   document.getElementById('eqp-trophies').innerHTML = allTrophies.length ? allTrophies.map(t => `
     <div class="pj-trophy-card">
       <div class="pj-trophy-icon">🏆</div>
@@ -3975,8 +3989,14 @@ function renderPlayerTrophies(playerName, stints) {
       });
     });
   });
-  won.sort((a, b) => b.year - a.year);
-  el.innerHTML = won.length ? won.map(w => `
+  // Agrupamos por competición, igual que en la página de equipo
+  const byComp = {};
+  won.forEach(w => { (byComp[w.comp] = byComp[w.comp] || []).push(w); });
+  const wonGrouped = Object.entries(byComp)
+    .map(([comp, list]) => ({ comp, list: list.sort((a, b) => b.year - a.year) }))
+    .sort((a, b) => b.list.length - a.list.length || a.comp.localeCompare(b.comp))
+    .flatMap(g => g.list);
+  el.innerHTML = wonGrouped.length ? wonGrouped.map(w => `
     <div class="pj-trophy-card">
       <div class="pj-trophy-icon">🏆</div>
       <div class="pj-trophy-comp">${w.comp}</div>
@@ -5167,12 +5187,14 @@ function collectSalaryEntries(selectedYears, liga) {
 
             let salToUse = null;
             if (stint.salarios) {
-              if (stint.salarios[targetYear.toString()]) {
-                salToUse = stint.salarios[targetYear.toString()];
-              } else if (stint.salarios[`${targetYear-1}-${targetYear}`]) {
-                salToUse = stint.salarios[`${targetYear-1}-${targetYear}`];
-              } else if (stint.salarios[`${targetYear-1}/${targetYear}`]) {
-                salToUse = stint.salarios[`${targetYear-1}/${targetYear}`];
+              // Recorremos todas las claves de temporada guardadas y usamos parseSeasonEndYear
+              // para reconocer el año de fin sin importar el formato ("2020-21", "2020-2021",
+              // "2020/21", "21", etc.). Así no dependemos de que el texto coincida exactamente.
+              const matchedKey = Object.keys(stint.salarios).find(k =>
+                k.toLowerCase() !== 'general' && parseSeasonEndYear(k) === targetYear
+              );
+              if (matchedKey) {
+                salToUse = stint.salarios[matchedKey];
               } else if (stint.salarios["General"]) {
                 salToUse = stint.salarios["General"];
               }

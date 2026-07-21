@@ -3702,21 +3702,74 @@ function getPlayerCurrentTeam(playerName) {
 
 function findRelatedPlayers(playerName, pinfo, team) {
   const nameLower = playerName.toLowerCase();
-  const all = [];
+  const currentYear = new Date().getFullYear() + 1;
+
+  // 1. Temporadas (equipo+año) en las que ha jugado el propio jugador, según
+  // su historial de carrera guardado en la base de datos.
+  const myStints = getPlayerCareerWithIds(playerName);
+  const mySeasons = new Set();
+  myStints.forEach(s => {
+    if (!s.team || !s.from) return;
+    const to = s.to || currentYear;
+    for (let y = s.from; y < to; y++) mySeasons.add(s.team.toLowerCase() + '|' + y);
+  });
+
+  const candidates = new Map(); // lowerKey -> { name, sharedSeasons, team, info, score }
+
+  // 2. Para cada jugador con historial de carrera, contamos cuántas
+  // temporadas coinciden exactamente (mismo equipo, mismo año) con el jugador actual.
+  const careerData = getCareerData();
+  Object.entries(careerData).forEach(([lowerKey, stints]) => {
+    if (lowerKey === nameLower || !mySeasons.size) return;
+    let shared = 0;
+    (stints || []).forEach(s => {
+      if (!s.team || !s.from) return;
+      const to = s.to || currentYear;
+      for (let y = s.from; y < to; y++) {
+        if (mySeasons.has(s.team.toLowerCase() + '|' + y)) shared++;
+      }
+    });
+    if (shared > 0) {
+      candidates.set(lowerKey, { name: resolvePlayerDisplayName(lowerKey, stints[0]), sharedSeasons: shared });
+    }
+  });
+
+  // 3. Añadimos candidatos por equipo actual / posición / nacionalidad como
+  // señal secundaria, sobre todo útil cuando no hay suficiente historial.
   Object.entries(ROSTERS).forEach(([t, players]) => {
     players.forEach(p => {
       if (p.n.toLowerCase() === nameLower || p.isCoach) return;
+      const key = p.n.toLowerCase();
       const pi = getPlayerInfo(p.n);
       let score = 0;
       if (t === team) score += 3;
       if (pinfo.posicion && pi.posicion === pinfo.posicion) score += 2;
       if (pinfo.nacionalidad && pi.nacionalidad === pinfo.nacionalidad) score += 1;
-      if (score > 0) all.push({ name: p.n, team: t, info: pi, score });
+      const existing = candidates.get(key);
+      if (existing) {
+        existing.team = t; existing.info = pi; existing.score = score;
+      } else if (score > 0) {
+        candidates.set(key, { name: p.n, sharedSeasons: 0, team: t, info: pi, score });
+      }
     });
   });
-  all.sort((a, b) => b.score - a.score);
-  const seen = new Set();
-  return all.filter(x => { if (seen.has(x.name.toLowerCase())) return false; seen.add(x.name.toLowerCase()); return true; }).slice(0, 8);
+
+  // Rellenamos equipo/info para los que solo vinieron del historial de carrera
+  candidates.forEach((c, key) => {
+    if (!c.info) {
+      c.info = getPlayerInfo(c.name);
+      let curTeam = null;
+      Object.entries(ROSTERS).forEach(([t, players]) => { if (players.some(p => p.n.toLowerCase() === key)) curTeam = t; });
+      c.team = curTeam;
+      c.score = c.score || 0;
+    }
+  });
+
+  const all = Array.from(candidates.values());
+  // Orden principal: temporadas jugadas juntos (de más a menos). Empate: la
+  // señal secundaria (mismo equipo actual / posición / nacionalidad).
+  all.sort((a, b) => (b.sharedSeasons - a.sharedSeasons) || ((b.score || 0) - (a.score || 0)));
+  return all.slice(0, 8);
 }
 
 function renderPlayerPage(playerName) {
@@ -3838,7 +3891,7 @@ function renderPlayerPage(playerName) {
     <div class="pj-related-card" onclick="showPlayerPage('${r.name.replace(/'/g,"\\'")}')">
       <div class="pj-related-avatar">${ini(r.name)}</div>
       <div class="pj-related-name">${r.name}</div>
-      <div class="pj-related-sub">${r.team || 'Agente libre'}${r.info.posicion ? ' · ' + r.info.posicion : ''}</div>
+      <div class="pj-related-sub">${r.sharedSeasons > 0 ? '🤝 ' + r.sharedSeasons + (r.sharedSeasons === 1 ? ' temporada juntos' : ' temporadas juntos') : (r.team || 'Agente libre') + (r.info.posicion ? ' · ' + r.info.posicion : '')}</div>
     </div>`).join('') : '<div class="pp-empty">No se han encontrado jugadores relacionados.</div>';
 }
 
@@ -3869,15 +3922,39 @@ function renderPlayerSalaryChart(stints) {
   // correctamente sufijos "K" y "M" (300K = 300.000, 1.5M = 1.500.000).
   const parseNum = v => _parseSalary(v);
   const max = Math.max(...rows.map(r => parseNum(r.salario)), 1);
-  el.innerHTML = `<div class="pj-salary-bars">${rows.map(r => {
+
+  // Gráfico en SVG: barras (como antes) + una línea que conecta las temporadas
+  // con salario conocido, para ver la tendencia de un vistazo. Las temporadas
+  // sin dato ("No disponible") se siguen mostrando como barra vacía, pero no
+  // participan en la línea (no se interpola un valor que no existe).
+  const colW = 76, barW = 30, chartH = 170, padTop = 26, padBottom = 34;
+  const width = Math.max(rows.length * colW, 320);
+  const height = chartH + padTop + padBottom;
+
+  let bars = '', labels = '';
+  const points = [];
+  rows.forEach((r, i) => {
     const val = parseNum(r.salario);
-    const h = val ? Math.max(6, Math.round((val / max) * 100)) : 4;
-    return `<div class="pj-salary-col" title="${r.temporada} · ${r.team}">
-      <div class="pj-salary-value">${r.salario ? r.salario : 'No disponible'}</div>
-      <div class="pj-salary-bar ${r.salario ? '' : 'empty'}" style="height:${h}%"></div>
-      <div class="pj-salary-label">${r.temporada}</div>
-    </div>`;
-  }).join('')}</div>`;
+    const barH = val ? Math.max(6, Math.round((val / max) * chartH)) : 4;
+    const colX = i * colW;
+    const barX = colX + (colW - barW) / 2;
+    const y = padTop + (chartH - barH);
+    bars += `<rect x="${barX}" y="${y}" width="${barW}" height="${barH}" rx="6" style="fill:${val ? 'var(--c-blue)' : 'var(--border)'}; opacity:${val ? 0.85 : 0.5};"><title>${r.temporada} · ${r.team}: ${r.salario ? r.salario : 'No disponible'}</title></rect>`;
+    labels += `<text x="${colX + colW / 2}" y="${y - 8}" text-anchor="middle" style="font-size:10px; font-weight:700; fill:var(--text-sub);">${r.salario ? r.salario : 'N/D'}</text>`;
+    labels += `<text x="${colX + colW / 2}" y="${height - 12}" text-anchor="middle" style="font-size:10px; font-weight:600; fill:var(--text-sub);">${r.temporada}</text>`;
+    if (val) points.push({ x: barX + barW / 2, y });
+  });
+  const linePath = points.length > 1 ? 'M ' + points.map(p => `${p.x} ${p.y}`).join(' L ') : '';
+  const circles = points.map(p => `<circle cx="${p.x}" cy="${p.y}" r="4" style="fill:var(--c-green); stroke:var(--bg-card); stroke-width:2;"></circle>`).join('');
+
+  el.innerHTML = `<div class="pj-salary-chart-scroll">
+    <svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" style="display:block;">
+      ${bars}
+      ${linePath ? `<path d="${linePath}" fill="none" style="stroke:var(--c-green); stroke-width:2.5;" stroke-linecap="round" stroke-linejoin="round"></path>` : ''}
+      ${circles}
+      ${labels}
+    </svg>
+  </div>`;
 }
 
 // ── PALMARÉS / TROFEOS DEL JUGADOR (editable) ──
@@ -4257,7 +4334,7 @@ function showCareerForm(stint) {
       // Solo autogenera si has puesto ambos años y la lista de salarios está vacía
       if (from && to && from < to && container.children.length === 0) {
           for (let y = from; y < to; y++) {
-              window.addSalaryRow(y.toString(), '');
+              window.addSalaryRow(`${y}-${y + 1}`, '');
           }
       }
   };
@@ -4395,7 +4472,7 @@ function qaAutoFillSalaries() {
   const container = document.getElementById('qa-salarios-list');
   if (from && to && from < to && container.children.length === 0) {
     for (let y = from; y < to; y++) {
-      qaAddSalaryRow(y.toString(), '');
+      qaAddSalaryRow(`${y}-${y + 1}`, '');
     }
   }
 }
@@ -4957,6 +5034,15 @@ function deleteCurrentPlayer() {
 // Cerrar panel con Escape
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') closePlayerPanel();
+});
+
+// Cerrar páginas dedicadas de jugador/equipo con Escape, volviendo a donde estaba
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  const pj = document.getElementById('pj-page');
+  const eqp = document.getElementById('eq-page');
+  if (pj && pj.classList.contains('open')) { closePlayerPage(); return; }
+  if (eqp && eqp.classList.contains('open')) { closeTeamPage(); }
 });
 
 // ── ORDENACIÓN DE TABLAS ──────────────────────────────────────

@@ -96,6 +96,28 @@ function getAllTeams() {
   return [...EUROLEAGUE_TEAMS, ...CUSTOM_TEAMS];
 }
 
+// Orden estándar de posiciones para mostrar las plantillas: de bases a
+// pívots. Los jugadores sin posición asignada van al final, justo antes
+// que el entrenador (que siempre se muestra separado, el último de todos).
+const POSITION_ORDER = ['Base', 'Escolta', 'Alero', 'Ala-Pívot', 'Pívot'];
+function sortPlayersByPosition(players) {
+  return [...players].sort((a, b) => {
+    const posA = (getPlayerInfo(a.n) || {}).posicion || '';
+    const posB = (getPlayerInfo(b.n) || {}).posicion || '';
+    let iA = POSITION_ORDER.indexOf(posA); if (iA === -1) iA = POSITION_ORDER.length;
+    let iB = POSITION_ORDER.indexOf(posB); if (iB === -1) iB = POSITION_ORDER.length;
+    return iA - iB;
+  });
+}
+// Igual que sortPlayersByPosition, pero para listas de plantilla que
+// todavía incluyen al entrenador mezclado: lo manda siempre al final.
+function sortRosterList(list) {
+  const isCoachEntry = p => (p.c && p.c.startsWith('DT')) || p.isCoach;
+  const coaches = list.filter(isCoachEntry);
+  const rest = sortPlayersByPosition(list.filter(p => !isCoachEntry(p)));
+  return [...rest, ...coaches];
+}
+
 const ROSTERS_INITIAL = {
   "Partizan":[
     {n:"Carlik Jones",c:"2028"},{n:"Mitar Bosnjakovic",c:"—"},{n:"Dylan Osetkowski",c:"2026"},{n:"Uros Mijailovic",c:"—"},
@@ -258,7 +280,7 @@ let rumors = [];
 let movements = [];
 let PLAYER_INFO = {}; // { [nombreLower]: { posicion, altura, nacionalidad, foto } }
 let TEAM_COMP_HISTORY = {}; // { equipo: [ {season:"2024-25", comps:["EuroLeague","ACB"]} ] }
-let TEAM_INFO = {}; // { [equipoLower]: { ciudad, pais, pabellon, capacidad, presidente, fundacion, colores, web } }
+let TEAM_INFO = {}; // { [equipoLower]: { ciudad, pais, pabellon, capacidad, presidente, fundacion, colores, web, lat, lng } }
 let currentTab = 'inicio';
 let editingMovId = null;
 let editingRumorId = null;
@@ -857,8 +879,8 @@ function setTab(t,el){
   if(t==='agentes') { populateFaNacionalidadSelect(); renderAgentes(); }
   if(t==='stats') { populateStatsLigaSelect(); renderStatsDashboard(); }
   if(t==='movimientos') { populateStatsLigaSelect(); renderMov(); }
-  if(t==='admin') { populateAllPlayerList(); renderAdminRecentEntries(); renderQaExistingCareer(); }
-  if(t==='mapa') { renderMapa(); }
+  if(t==='mapa') { renderMapaView(); }
+  if(t==='admin') { populateAllPlayerList(); renderAdminRecentEntries(); renderQaExistingCareer(); renderAdminTrophyReview(); }
 }
 
 function getDtBadgeHtml() {
@@ -1125,7 +1147,7 @@ function renderPlantillas(){
       if(!comps.includes(qComp)) return;
     }
 
-    let players = isHistorical ? getHistoricalRoster(t, seasonYear) : (ROSTERS[t] || []);
+    let players = sortRosterList(isHistorical ? getHistoricalRoster(t, seasonYear) : (ROSTERS[t] || []));
     let teamRumors = isHistorical ? [] : rumors.filter(r => r.destino.includes(t) || r.origen.includes(t));
     // Bajas reales del equipo: excluir canceladas y compensadas sin destinoReal.
     // Las compensadas CON destinoReal son bajas enriquecidas (par Baja+Alta fusionado).
@@ -1841,6 +1863,9 @@ function openEditTeamModal(team) {
   document.getElementById('eq-fundacion').value = tinfo.fundacion || '';
   document.getElementById('eq-colores').value = tinfo.colores || '';
   document.getElementById('eq-web').value = tinfo.web || '';
+  document.getElementById('eq-lat').value = tinfo.lat != null ? tinfo.lat : '';
+  document.getElementById('eq-lng').value = tinfo.lng != null ? tinfo.lng : '';
+  document.getElementById('eq-geocode-status').textContent = '';
 
   // Competiciones por temporada (histórico)
   document.getElementById('eq-comp-datalist').innerHTML = getAllCompetitions().map(c => `<option value="${c.label}">`).join('');
@@ -1995,6 +2020,49 @@ function playerAvatarHtml(name, ini, onclickAttr) {
   return `<div class="av" style="${cursor}" ${click}>${ini}</div>`;
 }
 
+// Cuando se renombra un equipo, su nombre viejo puede seguir escrito en
+// muchos otros sitios: movimientos (altas/bajas), rumores, la trayectoria
+// de cada jugador (sus etapas por equipo) y el palmarés/trofeos. Esta
+// función reemplaza el nombre antiguo por el nuevo en TODOS esos sitios,
+// para que un cambio de nombre no deje información "huérfana" ni rompa
+// el histórico ya guardado.
+function renameTeamEverywhere(oldName, newName) {
+  const replaceInList = (str) => {
+    if (!str) return str;
+    return str.split(',').map(x => x.trim() === oldName ? newName : x.trim()).join(', ');
+  };
+  movements.forEach(m => {
+    if (m.origen) m.origen = replaceInList(m.origen);
+    if (m.destino) m.destino = replaceInList(m.destino);
+    if (m.destinoReal) m.destinoReal = replaceInList(m.destinoReal);
+  });
+  rumors.forEach(r => {
+    if (r.origen) r.origen = replaceInList(r.origen);
+    if (r.destino) r.destino = replaceInList(r.destino);
+  });
+  // Trayectoria de cada jugador (etapas por equipo)
+  const careerData = getCareerData();
+  Object.keys(careerData).forEach(pk => {
+    (careerData[pk] || []).forEach(stint => {
+      if (stint.team === oldName) stint.team = newName;
+    });
+  });
+  saveCareerData(careerData);
+  // Palmarés / trofeos
+  const trophyData = getTrophyData();
+  const oldKey = oldName.toLowerCase();
+  const newKey = newName.toLowerCase();
+  if (trophyData[oldKey]) {
+    const merged = trophyData[newKey] || {};
+    Object.entries(trophyData[oldKey]).forEach(([comp, entries]) => {
+      merged[comp] = [...(merged[comp] || []), ...entries];
+    });
+    trophyData[newKey] = merged;
+    delete trophyData[oldKey];
+    saveTrophyData(trophyData);
+  }
+}
+
 function saveTeamEdit() {
   const newName = document.getElementById('eq-name').value.trim();
   if (!newName) { alert('El nombre del equipo no puede estar vacío.'); return; }
@@ -2002,6 +2070,9 @@ function saveTeamEdit() {
   const newLogo = document.getElementById('eq-logo-url').value.trim();
   const newCompHistory = collectTeamCompHistory();
   const oldName = editingTeamName;
+  const prevInfo = TEAM_INFO[oldName.toLowerCase()] || {};
+  const latField = document.getElementById('eq-lat').value.trim();
+  const lngField = document.getElementById('eq-lng').value.trim();
   const teamInfoVals = {
     ciudad: document.getElementById('eq-ciudad').value.trim(),
     pais: document.getElementById('eq-pais').value.trim(),
@@ -2012,9 +2083,23 @@ function saveTeamEdit() {
     colores: document.getElementById('eq-colores').value.trim(),
     web: document.getElementById('eq-web').value.trim()
   };
+  // Coordenadas: si el usuario ha escrito unas manualmente, mandan siempre.
+  // Si no, y la ciudad/país no ha cambiado, conservamos las que ya
+  // teníamos geolocalizadas automáticamente. Si la ciudad/país SÍ cambió
+  // y no hay coordenadas manuales, las borramos para que se recalculen
+  // solas la próxima vez que se abra el Mapa.
+  const cityChanged = teamInfoVals.ciudad !== (prevInfo.ciudad || '') || teamInfoVals.pais !== (prevInfo.pais || '');
+  if (latField && lngField) {
+    teamInfoVals.lat = parseFloat(latField);
+    teamInfoVals.lng = parseFloat(lngField);
+  } else if (!cityChanged && prevInfo.lat != null && prevInfo.lng != null) {
+    teamInfoVals.lat = prevInfo.lat;
+    teamInfoVals.lng = prevInfo.lng;
+  }
 
   // Renombrar si cambió
   if (newName !== oldName) {
+    renameTeamEverywhere(oldName, newName);
     // Rosters
     if (ROSTERS[oldName]) { ROSTERS[newName] = ROSTERS[oldName]; delete ROSTERS[oldName]; }
     // TEAM_COMPETITIONS
@@ -3381,6 +3466,187 @@ let eqpSeasonYear = null; // null = temporada actual
 // NOTA: función legacy que empuja a la pestaña "Equipos" con el filtro
 // puesto en el equipo indicado. Se mantiene para el flujo de administración
 // (abrir/editar plantilla) y como fallback si algo no encuentra showTeamPage.
+// ══════════════════ MAPA MUNDIAL DE EQUIPOS ══════════════════
+// Usa Leaflet + Leaflet.markercluster (cargados por CDN en index.html).
+// Los equipos se geolocalizan automáticamente por Ciudad/País (API pública
+// y gratuita de OpenStreetMap Nominatim) y el resultado se guarda en
+// TEAM_INFO[equipo].lat/lng para no tener que volver a pedirlo. Los
+// escudos se agrupan (clusterizan) cuando están muy juntos y se separan
+// al hacer zoom, para que nunca se solapen.
+let mapaLeafletMap = null;
+let mapaMarkerCluster = null;
+const mapaGeocodeCache = {}; // caché en memoria de esta sesión: "ciudad, país" -> {lat,lng}|null
+let mapaGeocodeQueueBusy = false;
+const mapaGeocodeQueue = [];
+
+function ensureMapaMap() {
+  if (mapaLeafletMap) return;
+  mapaLeafletMap = L.map('mapa-map', { worldCopyJump: true }).setView([48, 12], 4);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 18,
+    attribution: '&copy; OpenStreetMap contributors'
+  }).addTo(mapaLeafletMap);
+  mapaMarkerCluster = L.markerClusterGroup({
+    maxClusterRadius: 45,
+    spiderfyOnMaxZoom: true,
+    disableClusteringAtZoom: 12, // al acercarte del todo, cada pabellón se ve suelto e individual
+    iconCreateFunction: function (cluster) {
+      return L.divIcon({
+        html: `<div class="mapa-cluster-icon">${cluster.getChildCount()}</div>`,
+        className: '',
+        iconSize: [38, 38]
+      });
+    }
+  });
+  mapaLeafletMap.addLayer(mapaMarkerCluster);
+}
+
+// Cola simple: Nominatim pide máx. ~1 petición/segundo. Procesamos una a una.
+function queueGeocode(taskFn, onDone) {
+  mapaGeocodeQueue.push({ taskFn, onDone });
+  processMapaGeocodeQueue();
+}
+function processMapaGeocodeQueue() {
+  if (mapaGeocodeQueueBusy || !mapaGeocodeQueue.length) return;
+  mapaGeocodeQueueBusy = true;
+  const { taskFn, onDone } = mapaGeocodeQueue.shift();
+  Promise.resolve(taskFn()).then(res => {
+    onDone(res);
+    setTimeout(() => { mapaGeocodeQueueBusy = false; processMapaGeocodeQueue(); }, 1100);
+  });
+}
+async function geocodeQuery(query) {
+  if (mapaGeocodeCache[query] !== undefined) return mapaGeocodeCache[query];
+  try {
+    const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(query)}`);
+    const json = await res.json();
+    const result = (json && json[0]) ? { lat: parseFloat(json[0].lat), lng: parseFloat(json[0].lon) } : null;
+    mapaGeocodeCache[query] = result;
+    return result;
+  } catch (e) {
+    return null;
+  }
+}
+// Ubica el equipo por su PABELLÓN si lo tenemos (más preciso: coloca el
+// escudo justo en el pabellón), y si no se encuentra o no está indicado,
+// cae a Ciudad/País.
+async function geocodeTeamLocation(tinfo) {
+  if (tinfo.pabellon) {
+    const q1 = [tinfo.pabellon, tinfo.ciudad, tinfo.pais].filter(Boolean).join(', ');
+    const res1 = await geocodeQuery(q1);
+    if (res1) return res1;
+  }
+  const q2 = [tinfo.ciudad, tinfo.pais].filter(Boolean).join(', ');
+  return geocodeQuery(q2);
+}
+// Botón "Probar ubicación automática" dentro del modal de editar equipo
+async function testGeocodeEqModal() {
+  const ciudad = document.getElementById('eq-ciudad').value.trim();
+  const pais = document.getElementById('eq-pais').value.trim();
+  const pabellon = document.getElementById('eq-pabellon').value.trim();
+  const statusEl = document.getElementById('eq-geocode-status');
+  if (!ciudad && !pais && !pabellon) { statusEl.textContent = 'Escribe al menos el pabellón, la ciudad o el país.'; return; }
+  statusEl.textContent = 'Buscando…';
+  const res = await geocodeTeamLocation({ ciudad, pais, pabellon });
+  if (res) {
+    document.getElementById('eq-lat').value = res.lat;
+    document.getElementById('eq-lng').value = res.lng;
+    statusEl.textContent = `✓ Encontrado (${res.lat.toFixed(3)}, ${res.lng.toFixed(3)}). Puedes ajustarlo a mano si no es exacto.`;
+  } else {
+    statusEl.textContent = '✗ No se ha encontrado esa ubicación. Prueba a escribir las coordenadas a mano.';
+  }
+}
+
+function addTeamMapMarker(team, lat, lng, tinfo, comps) {
+  const escTeam = team.replace(/'/g, "\\'");
+  const logo = TEAM_LOGOS[team];
+  const iconHtml = logo
+    ? `<div class="mapa-team-icon"><img src="${logo}" alt=""></div>`
+    : `<div class="mapa-team-icon mapa-team-icon-fallback">${team.slice(0, 2).toUpperCase()}</div>`;
+  const icon = L.divIcon({ html: iconHtml, className: '', iconSize: [34, 34] });
+  const marker = L.marker([lat, lng], { icon });
+  const lugar = [tinfo.pabellon, [tinfo.ciudad, tinfo.pais].filter(Boolean).join(', ')].filter(Boolean).join(' · ');
+  const badges = (comps || []).map(c => `<span class="comp-badge">${c}</span>`).join(' ');
+  marker.bindPopup(`
+    <div class="mapa-popup">
+      ${logo ? `<img src="${logo}" class="mapa-popup-logo" alt="">` : ''}
+      <div class="mapa-popup-name">${team}</div>
+      <div class="mapa-popup-lugar">${lugar || 'Ubicación sin especificar'}</div>
+      <div class="mapa-popup-comps">${badges}</div>
+      <button class="btn-primary" style="width:100%; margin-top:8px; height:32px; font-size:12px;" onclick="showTeamPage('${escTeam}')">Ver equipo</button>
+    </div>
+  `);
+  mapaMarkerCluster.addLayer(marker);
+}
+
+function renderMapaView() {
+  if (typeof L === 'undefined') {
+    document.getElementById('mapa-status').textContent = 'No se ha podido cargar el mapa (sin conexión a internet).';
+    return;
+  }
+  ensureMapaMap();
+  mapaMarkerCluster.clearLayers();
+  // Leaflet necesita recalcular su tamaño si el contenedor estaba oculto (display:none) al crearse
+  setTimeout(() => mapaLeafletMap.invalidateSize(), 50);
+
+  const compFilter = document.getElementById('fm-comp').value;
+  const paisFilter = normText(document.getElementById('fm-pais').value.trim());
+
+  const teams = getAllTeams().filter(team => {
+    const comps = TEAM_COMPETITIONS[team] || [];
+    if (compFilter && !comps.includes(compFilter)) return false;
+    if (paisFilter) {
+      const tinfo = TEAM_INFO[team.toLowerCase()] || {};
+      if (!normText(tinfo.pais || '').includes(paisFilter)) return false;
+    }
+    return true;
+  });
+
+  let located = 0, geocoding = 0, missing = 0;
+  const missingTeams = [];
+
+  teams.forEach(team => {
+    const key = team.toLowerCase();
+    const tinfo = TEAM_INFO[key] || {};
+    const comps = TEAM_COMPETITIONS[team] || [];
+    if (tinfo.lat != null && tinfo.lng != null) {
+      addTeamMapMarker(team, tinfo.lat, tinfo.lng, tinfo, comps);
+      located++;
+    } else if (tinfo.ciudad || tinfo.pais || tinfo.pabellon) {
+      geocoding++;
+      queueGeocode(() => geocodeTeamLocation(tinfo), (res) => {
+        if (res) {
+          TEAM_INFO[key] = { ...tinfo, lat: res.lat, lng: res.lng };
+          addTeamMapMarker(team, res.lat, res.lng, tinfo, comps);
+          saveDataDebounced();
+        }
+        geocoding--;
+        located++;
+        updateMapaStatus(located, geocoding, missing, missingTeams);
+      });
+    } else {
+      missing++;
+      missingTeams.push(team);
+    }
+  });
+
+  updateMapaStatus(located, geocoding, missing, missingTeams);
+}
+
+function updateMapaStatus(located, geocoding, missing, missingTeams) {
+  const parts = [`📍 ${located} equipo${located === 1 ? '' : 's'} en el mapa`];
+  if (geocoding > 0) parts.push(`🔄 localizando ${geocoding}…`);
+  document.getElementById('mapa-status').textContent = parts.join(' · ');
+  const missingEl = document.getElementById('mapa-missing');
+  if (missing > 0) {
+    missingEl.innerHTML = `<div class="mapa-missing-box">⚠️ ${missing} equipo${missing === 1 ? '' : 's'} sin Ciudad/País configurados y por tanto sin ubicación en el mapa: ${missingTeams.map(t => `<a href="#" onclick="event.preventDefault(); openEditTeamModal('${t.replace(/'/g, "\\'")}');" style="color:var(--accent);">${t}</a>`).join(', ')}. Edítalos y añade Ciudad/País para que aparezcan.</div>`;
+  } else {
+    missingEl.innerHTML = '';
+  }
+}
+
+const debouncedRenderMapaView = debounce(() => renderMapaView());
+
 function showTeamPage(teamName) {
   if (!teamName) return;
   const overlay = document.getElementById('eq-page');
@@ -3450,7 +3716,7 @@ function renderTeamPage(team) {
   const comps = TEAM_COMPETITIONS[team] || [];
   const isHistorical = !!eqpSeasonYear;
   const rosterRaw = isHistorical ? getHistoricalRoster(team, eqpSeasonYear) : (ROSTERS[team] || []);
-  const players = rosterRaw.filter(p => !(p.c && p.c.startsWith('DT')) && !p.isCoach);
+  const players = sortPlayersByPosition(rosterRaw.filter(p => !(p.c && p.c.startsWith('DT')) && !p.isCoach));
   const coach = rosterRaw.find(p => (p.c && p.c.startsWith('DT')) || p.isCoach);
   // Si estamos viendo una temporada histórica, la edad de cada jugador se
   // calcula A FECHA DE ESA TEMPORADA (mitad de temporada, 31 de diciembre
@@ -3510,7 +3776,7 @@ function renderTeamPage(team) {
   // ── PLANTILLA (tarjetas) + selector de temporada ──
   populateEqpSeasonSelect(team);
   document.getElementById('eqp-coach').innerHTML = coach
-    ? `<div class="pj-mov-card" style="cursor:pointer; margin-bottom:14px;" onclick="closeTeamPage(); showPlayerPage('${coach.n.replace(/'/g,"\\'")}')">
+    ? `<div class="pj-mov-card" style="cursor:pointer; margin-top:14px;" onclick="closeTeamPage(); showPlayerPage('${coach.n.replace(/'/g,"\\'")}')">
         <div class="pj-mov-dot" style="background:var(--c-blue-bg); color:var(--c-blue);">🧑‍💼</div>
         <div class="pj-mov-body"><div class="pj-mov-title">${coach.n}</div><div class="pj-mov-sub">Entrenador</div></div>
       </div>` : '';
@@ -3578,7 +3844,7 @@ function renderTeamPage(team) {
       <div class="pj-trophy-icon">🏆</div>
       <div class="pj-trophy-comp">${g.comp}</div>
       <div class="pj-trophy-years">
-        ${g.years.map(y => `<span class="trophy-chip">${y}</span>`).join('')}
+        ${g.years.map(y => `<span class="trophy-chip">${seasonLabelFromEndYear(y)}</span>`).join('')}
       </div>
     </div>`).join('') : '<div class="pp-empty">Sin títulos registrados. Añádelos con el botón 🏆 desde Equipos.</div>';
 
@@ -3866,17 +4132,27 @@ function renderPlayerPage(playerName) {
   if (!stints.length) {
     careerEl.innerHTML = '<div class="pp-empty">Sin historial de carrera registrado todavía.</div>';
   } else {
-    const teamCounts = {};
-    stints.forEach(s => { teamCounts[s.team] = (teamCounts[s.team] || 0) + 1; });
-    careerEl.innerHTML = stints.slice().reverse().map(s => {
-      const isReturn = teamCounts[s.team] > 1;
+    // "Regreso" solo debe salir cuando el jugador VUELVE a un equipo en el
+    // que ya había estado antes (2ª etapa o siguientes), nunca en la
+    // primera vez que llega a ese club. Por eso recorremos las etapas en
+    // orden CRONOLÓGICO y solo marcamos regreso si ese equipo ya apareció
+    // antes en la carrera del jugador.
+    const seenTeams = new Set();
+    const stintsWithReturnFlag = stints.map(s => {
+      const isReturn = seenTeams.has(s.team);
+      seenTeams.add(s.team);
+      return { s, isReturn };
+    });
+    careerEl.innerHTML = stintsWithReturnFlag.slice().reverse().map(({ s, isReturn }) => {
       const years = `${s.from || '—'}–${s.to || 'actualidad'}`;
+      const isCoachStint = s.rol === 'Entrenador';
       return `
-      <div class="pj-tl-item">
+      <div class="pj-tl-item ${isCoachStint ? 'pj-tl-coach' : ''}">
         <div class="pj-tl-dot">${teamLogoHtml(s.team, 'sm')}</div>
         <div class="pj-tl-card">
           <div class="pj-tl-top">
             <span class="pj-tl-team" onclick="closePlayerPage(); showTeamPage('${(s.team||'').replace(/'/g,"\\'")}')">${s.team || '—'}</span>
+            ${isCoachStint ? `<span class="pj-badge" style="background:var(--c-blue-bg); color:var(--c-blue);">🧑‍💼 Entrenador${s.cargo ? ' · ' + s.cargo : ''}</span>` : ''}
             ${isReturn ? '<span class="pj-badge amber">🔁 Regreso</span>' : ''}
             <span class="pj-tl-years">${years}</span>
           </div>
@@ -3990,12 +4266,18 @@ function saveTrophyData(data) { localStorage.setItem(TROPHIES_KEY, JSON.stringif
 function renderPlayerTrophies(playerName, stints) {
   const el = document.getElementById('pj-trophies');
   const trophyData = getTrophyData();
-  // Un jugador "gana" un título de un equipo si jugó en ese equipo la temporada del título
+  // Un jugador "gana" un título de un equipo si jugó en ese equipo la
+  // temporada del título. IMPORTANTE: igual que en el resto de la app
+  // (getTeamCompsForYear, salarios por temporada, plantillas históricas...),
+  // el "año" de un título es el año en que TERMINÓ esa temporada. Por
+  // ejemplo, un título de la temporada 2023-24 se guarda como año 2024.
+  // Por eso la comparación es INCLUSIVA con el año de salida (s.to): si el
+  // jugador se fue en 2024, todavía cuenta la temporada 2023-24 (año 2024).
   const won = [];
   Object.entries(trophyData).forEach(([teamLower, comps]) => {
     Object.entries(comps).forEach(([comp, entries]) => {
       (entries || []).forEach(entry => {
-        const match = stints.find(s => (s.team || '').toLowerCase() === teamLower && s.from <= entry.year && (!s.to || s.to > entry.year));
+        const match = stints.find(s => (s.team || '').toLowerCase() === teamLower && s.from <= entry.year && (!s.to || s.to >= entry.year));
         if (match) won.push({ comp, year: entry.year, teamName: match.team });
       });
     });
@@ -4013,7 +4295,7 @@ function renderPlayerTrophies(playerName, stints) {
       <div class="pj-trophy-icon">🏆</div>
       <div class="pj-trophy-comp">${g.comp}</div>
       <div class="pj-trophy-years">
-        ${g.list.map(w => `<span class="trophy-chip">${w.year}${w.teamName ? ' · ' + w.teamName : ''}</span>`).join('')}
+        ${g.list.map(w => `<span class="trophy-chip">${seasonLabelFromEndYear(w.year)}${w.teamName ? ' · ' + w.teamName : ''}</span>`).join('')}
       </div>
     </div>`).join('') : '<div class="pp-empty">Sin títulos registrados todavía. Los títulos se añaden desde la página del equipo (Editar palmarés).</div>';
 }
@@ -4030,6 +4312,21 @@ function getTeamCompetitionOptions(team) {
   return Array.from(set);
 }
 
+// Convierte un año de FIN de temporada (ej. 2024) en su etiqueta legible
+// (ej. "2023-24"), con el mismo criterio que usa el resto de la app.
+function seasonLabelFromEndYear(year) {
+  if (!year) return '';
+  return `${year - 1}-${String(year).slice(2)}`;
+}
+
+function updateTrophySeasonPreview() {
+  const year = parseInt(document.getElementById('trophy-year-input').value, 10);
+  const el = document.getElementById('trophy-season-preview');
+  el.textContent = year
+    ? `→ Pertenecerá a la temporada ${seasonLabelFromEndYear(year)}`
+    : 'Ej: si lo ganó en la temporada 2023-24, escribe 2024';
+}
+
 function openTrophyModal(team) {
   trophyEditingTeam = team;
   document.getElementById('trophy-modal-title').textContent = '🏆 Palmarés: ' + team;
@@ -4040,6 +4337,7 @@ function openTrophyModal(team) {
     : '<option value="__otra__">Otra competición…</option>';
   document.getElementById('trophy-comp-other').style.display = comps.length ? 'none' : 'block';
   document.getElementById('trophy-year-input').value = '';
+  updateTrophySeasonPreview();
   renderTrophyModalList();
   openModal('modal-trophy');
 }
@@ -4065,7 +4363,7 @@ function renderTrophyModalList() {
     return `<div class="trophy-group">
       <div class="trophy-group-title">${comp}</div>
       <div class="trophy-group-chips">
-        ${years.map(y => `<span class="trophy-chip">🏆 ${y.year}
+        ${years.map(y => `<span class="trophy-chip">🏆 ${seasonLabelFromEndYear(y.year)}
           <button onclick="deleteTrophy('${team.replace(/'/g,"\\'")}','${comp.replace(/'/g,"\\'")}','${y.id}')" title="Eliminar">✕</button>
         </span>`).join('')}
       </div>
@@ -4109,6 +4407,58 @@ function deleteTrophy(team, comp, id) {
   if (!data[key][comp].length) delete data[key][comp];
   saveTrophyData(data);
   renderTrophyModalList();
+}
+
+// ── ADMIN: revisión centralizada de la temporada de todos los trofeos ──
+// Permite ver y corregir, en un único sitio, el año (= año de FIN de
+// temporada) de cada título de cada equipo, sin tener que entrar en la
+// ficha de cada equipo uno a uno.
+function renderAdminTrophyReview() {
+  const listEl = document.getElementById('admin-trophy-review-list');
+  if (!listEl) return;
+  const filterInput = document.getElementById('admin-trophy-filter');
+  const filter = filterInput ? normText(filterInput.value.trim()) : '';
+  const data = getTrophyData();
+  const rows = [];
+  Object.entries(data).forEach(([teamLower, comps]) => {
+    const teamName = getAllTeams().find(t => t.toLowerCase() === teamLower) || teamLower;
+    Object.entries(comps).forEach(([comp, entries]) => {
+      (entries || []).forEach(entry => {
+        rows.push({ teamLower, teamName, comp, year: entry.year, id: entry.id });
+      });
+    });
+  });
+  const filtered = filter
+    ? rows.filter(r => normText(r.teamName).includes(filter) || normText(r.comp).includes(filter))
+    : rows;
+  filtered.sort((a, b) => a.teamName.localeCompare(b.teamName) || a.comp.localeCompare(b.comp) || b.year - a.year);
+
+  if (!filtered.length) {
+    listEl.innerHTML = '<div class="pp-empty">No hay títulos registrados todavía. Se añaden desde el botón 🏆 en la pestaña Equipos.</div>';
+    return;
+  }
+  listEl.innerHTML = filtered.map(r => `
+    <div class="admin-trophy-row">
+      <div class="admin-trophy-team">${r.teamName}</div>
+      <div class="admin-trophy-comp"><span class="comp-badge">${r.comp}</span></div>
+      <input type="number" class="form-input admin-trophy-year-input" value="${r.year}" min="1900" max="2100"
+        onchange="updateAdminTrophyYear('${r.teamLower.replace(/'/g,"\\'")}','${r.comp.replace(/'/g,"\\'")}','${r.id}', this.value)">
+      <div class="admin-trophy-season">→ ${seasonLabelFromEndYear(r.year)}</div>
+      <button class="eq-action-btn" onclick="if(confirm('¿Eliminar este título?')){deleteTrophy('${r.teamName.replace(/'/g,"\\'")}','${r.comp.replace(/'/g,"\\'")}','${r.id}'); renderAdminTrophyReview();}" title="Eliminar">🗑</button>
+    </div>`).join('');
+}
+
+function updateAdminTrophyYear(teamLower, comp, id, newYearStr) {
+  const newYear = parseInt(newYearStr, 10);
+  if (!newYear || newYear < 1900 || newYear > 2100) { alert('Introduce un año válido.'); renderAdminTrophyReview(); return; }
+  const data = getTrophyData();
+  const entry = ((data[teamLower] || {})[comp] || []).find(e => e.id === id);
+  if (entry) {
+    entry.year = newYear;
+    saveTrophyData(data);
+    renderAdminTrophyReview();
+    showToast('🏆 Temporada actualizada a ' + seasonLabelFromEndYear(newYear));
+  }
 }
 
 // ── HISTORIAL DE CARRERA (ETAPAS POR CLUB) ────────────────────
@@ -4280,6 +4630,11 @@ function parseSeasonYear(label) {
   return m ? parseInt(m[0], 10) : 9999;
 }
 
+function toggleCargoField() {
+  const rol = document.getElementById('pcf-rol').value;
+  document.getElementById('pcf-cargo-wrap').style.display = rol === 'Entrenador' ? 'block' : 'none';
+}
+
 function toggleCareerForm() {
   const wrap = document.getElementById('pp-career-form-wrap');
   if (wrap.style.display === 'none') {
@@ -4314,6 +4669,17 @@ function showCareerForm(stint) {
         <input type="text" id="pcf-team" list="team-list" placeholder="Escribe o elige un equipo..." value="${stint ? stint.team || '' : ''}" style="width:100%;">
       </div>
       <div>
+        <label>Etapa como</label>
+        <select id="pcf-rol" onchange="toggleCargoField()">
+          <option value="Jugador" ${(!stint || !stint.rol || stint.rol === 'Jugador') ? 'selected' : ''}>🏀 Jugador</option>
+          <option value="Entrenador" ${stint && stint.rol === 'Entrenador' ? 'selected' : ''}>🧑‍💼 Entrenador</option>
+        </select>
+      </div>
+      <div id="pcf-cargo-wrap" style="display:${stint && stint.rol === 'Entrenador' ? 'block' : 'none'};">
+        <label>Cargo técnico</label>
+        <input type="text" id="pcf-cargo" placeholder="Ej. Primer entrenador, Asistente..." value="${stint ? stint.cargo || '' : ''}">
+      </div>
+      <div>
         <label>Desde</label>
         <input type="number" id="pcf-from" placeholder="${currentYear}" value="${stint ? stint.from || '' : ''}" min="1990" max="2099" onchange="autoFillSalaries()">
       </div>
@@ -4322,8 +4688,8 @@ function showCareerForm(stint) {
         <input type="number" id="pcf-to" placeholder="Actual" value="${stint ? stint.to || '' : ''}" min="1990" max="2099" onchange="autoFillSalaries()">
       </div>
       <div>
-        <label>Contrato/Rol</label>
-        <input type="text" id="pcf-contrato" placeholder="Ej. Cesión, DT..." value="${stint ? stint.contrato || '' : ''}">
+        <label>Contrato</label>
+        <input type="text" id="pcf-contrato" placeholder="Ej. Cesión..." value="${stint ? stint.contrato || '' : ''}">
       </div>
       <div>
         <label>Competición</label>
@@ -4400,6 +4766,8 @@ function saveCareerStint() {
   const to = document.getElementById('pcf-to').value.trim();
   const contrato = document.getElementById('pcf-contrato').value.trim();
   const comp = document.getElementById('pcf-comp').value.trim();
+  const rol = document.getElementById('pcf-rol').value;
+  const cargo = rol === 'Entrenador' ? document.getElementById('pcf-cargo').value.trim() : '';
   
   // Recogemos las filas de salario y las ordenamos por temporada (año) antes
   // de guardarlas, para que la etapa quede siempre en orden cronológico y
@@ -4422,13 +4790,13 @@ function saveCareerStint() {
     const idx = data[key].findIndex(s => s.id === editingCareerId);
     if (idx !== -1) {
       // Conservamos el id existente para no romper referencias
-      data[key][idx] = { id: editingCareerId, team, from: from ? parseInt(from) : null, to: to ? parseInt(to) : null, contrato, comp, salarios, playerName: currentPanelPlayer };
+      data[key][idx] = { id: editingCareerId, team, from: from ? parseInt(from) : null, to: to ? parseInt(to) : null, contrato, comp, salarios, rol, cargo, playerName: currentPanelPlayer };
     } else {
       // No debería pasar, pero por seguridad la añadimos como nueva en vez de perderla
-      data[key].push({ id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team, from: from ? parseInt(from) : null, to: to ? parseInt(to) : null, contrato, comp, salarios, playerName: currentPanelPlayer });
+      data[key].push({ id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team, from: from ? parseInt(from) : null, to: to ? parseInt(to) : null, contrato, comp, salarios, rol, cargo, playerName: currentPanelPlayer });
     }
   } else {
-    data[key].push({ id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team, from: from ? parseInt(from) : null, to: to ? parseInt(to) : null, contrato, comp, salarios, playerName: currentPanelPlayer });
+    data[key].push({ id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team, from: from ? parseInt(from) : null, to: to ? parseInt(to) : null, contrato, comp, salarios, rol, cargo, playerName: currentPanelPlayer });
   }
   saveCareerData(data);
 
@@ -5959,163 +6327,3 @@ init();
 // Al cargar, si la URL ya apunta a un jugador/equipo/competición (enlace
 // compartido), la abrimos directamente en cuanto los datos estén listos.
 router();
-
-// ════════════════════════════════════════════════════════════════
-// MOTOR DEL MAPA INTERACTIVO (LEAFLET + NOMINATIM GEOLOCATION)
-// ════════════════════════════════════════════════════════════════
-let miMapa = null;
-let capaMarcadores = null;
-const CACHE_COORDENADAS = 'em_team_coords';
-
-function renderMapa() {
-  // Inicializar el mapa solo la primera vez
-  if (!miMapa) {
-    miMapa = L.map('teams-map').setView([48.8566, 12.3522], 4); // Centro en Europa
-    
-    // Tema claro/oscuro del mapa basado en CARTO
-    const isDark = document.body.classList.contains('dark-theme');
-    const tileUrl = isDark 
-      ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
-      : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
-
-    L.tileLayer(tileUrl, {
-      attribution: '&copy; OpenStreetMap & CARTO',
-      maxZoom: 18
-    }).addTo(miMapa);
-    
-    capaMarcadores = L.layerGroup().addTo(miMapa);
-  }
-
-  // Limpiar marcadores antiguos por si hay equipos nuevos
-  capaMarcadores.clearLayers();
-  
-  const equipos = getAllTeams();
-  let coordsCacheadas = JSON.parse(localStorage.getItem(CACHE_COORDENADAS) || '{}');
-  let delayPeticion = 0; // Para no saturar la API gratuita de geolocalización
-
-  // Agrupamos los equipos por ciudad para poder pintar un único marcador
-  // "combinado" cuando varios equipos comparten la misma localización.
-  const grupoPorCiudad = {}; // { queryBusqueda: { info, equipos: [team, team...] } }
-
-  equipos.forEach(team => {
-    const info = TEAM_INFO[team.toLowerCase()];
-    if (!info || !info.ciudad || !info.pais) return; // Si no tiene ciudad, no se pinta
-    
-    // NUEVO: Corta el texto por la primera coma y se queda solo con el principio (ej: "Múnich")
-    const ciudadPrincipal = info.ciudad.split(',')[0].trim();
-    const queryBusqueda = `${ciudadPrincipal}, ${info.pais}`;
-    if (!grupoPorCiudad[queryBusqueda]) grupoPorCiudad[queryBusqueda] = { info, equipos: [] };
-    grupoPorCiudad[queryBusqueda].equipos.push(team);
-  });
-
-  Object.entries(grupoPorCiudad).forEach(([queryBusqueda, grupo]) => {
-    if (coordsCacheadas[queryBusqueda]) {
-      // Si ya buscamos esta ciudad antes, la pintamos al instante
-      añadirMarcadorCiudad(grupo.equipos, grupo.info, coordsCacheadas[queryBusqueda]);
-    } else {
-      // Si es nueva, le pedimos a OpenStreetMap que nos la busque (1 petición por segundo máximo)
-      delayPeticion += 1500; 
-      setTimeout(async () => {
-        try {
-          const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(queryBusqueda)}`);
-          const data = await res.json();
-          if (data && data.length > 0) {
-            const nuevasCoords = [data[0].lat, data[0].lon];
-            coordsCacheadas[queryBusqueda] = nuevasCoords;
-            localStorage.setItem(CACHE_COORDENADAS, JSON.stringify(coordsCacheadas));
-            añadirMarcadorCiudad(grupo.equipos, grupo.info, nuevasCoords);
-          }
-        } catch(e) { console.error("Error geolocalizando automáticamente:", queryBusqueda); }
-      }, delayPeticion);
-    }
-  });
-  
-  // Forzar redibujado para evitar bugs grises de Leaflet en contenedores ocultos
-  setTimeout(() => miMapa.invalidateSize(), 300);
-}
-
-// Pinta UN marcador por ciudad. Si hay varios equipos en esa ciudad, el
-// icono muestra los escudos apilados con un contador, y el popup lista
-// todos los equipos con acceso directo a cada plantilla.
-function añadirMarcadorCiudad(teams, info, coords) {
-  const isDark = document.body.classList.contains('dark-theme');
-  const bgEscudo = isDark ? '#0d1117' : '#ffffff';
-
-  const escudoHtml = (team, size) => {
-    const logo = getTeamLogo(team);
-    return logo
-      ? `<img src="${logo}" style="width:100%; height:100%; object-fit:contain;">`
-      : `<span style="font-weight:800; font-size:${Math.round(size*0.42)}px; color:white;">${team.charAt(0)}</span>`;
-  };
-
-  let iconHtml, iconSize, iconAnchor, popupAnchor;
-
-  if (teams.length === 1) {
-    // ── Ciudad con un único equipo: escudo normal ──
-    const team = teams[0];
-    const logo = getTeamLogo(team);
-    iconHtml = logo
-      ? `<div style="background:${bgEscudo}; border-radius:50%; border:2px solid var(--c-blue); padding:3px; box-shadow:0 3px 8px rgba(0,0,0,0.4); width:38px; height:38px; display:flex; align-items:center; justify-content:center; overflow:hidden;">${escudoHtml(team,38)}</div>`
-      : `<div style="background:var(--c-blue); border-radius:50%; border:2px solid white; width:38px; height:38px; display:flex; align-items:center; justify-content:center; box-shadow:0 3px 8px rgba(0,0,0,0.4);">${escudoHtml(team,38)}</div>`;
-    iconSize = [42, 42]; iconAnchor = [21, 21]; popupAnchor = [0, -22];
-  } else {
-    // ── Ciudad con varios equipos: escudos apilados + contador ──
-    const maxVisibles = 3;
-    const visibles = teams.slice(0, maxVisibles);
-    const stackHtml = visibles.map((team, i) => `
-      <div style="position:absolute; left:${i*14}px; top:0; background:${bgEscudo}; border-radius:50%; border:2px solid var(--c-blue); width:32px; height:32px; display:flex; align-items:center; justify-content:center; overflow:hidden; box-shadow:0 3px 6px rgba(0,0,0,0.4); z-index:${maxVisibles-i};">${escudoHtml(team,32)}</div>
-    `).join('');
-    const anchoTotal = 32 + (visibles.length - 1) * 14;
-    const badge = teams.length > maxVisibles
-      ? `<div style="position:absolute; right:-6px; top:-6px; background:#ef4444; color:white; font-size:10px; font-weight:800; border-radius:50%; width:18px; height:18px; display:flex; align-items:center; justify-content:center; border:2px solid white; z-index:${maxVisibles+1};">+${teams.length-maxVisibles}</div>`
-      : `<div style="position:absolute; right:-6px; top:-6px; background:var(--c-blue); color:white; font-size:10px; font-weight:800; border-radius:50%; width:18px; height:18px; display:flex; align-items:center; justify-content:center; border:2px solid white; z-index:${maxVisibles+1};">${teams.length}</div>`;
-
-    iconHtml = `<div style="position:relative; width:${anchoTotal}px; height:32px;">${stackHtml}${badge}</div>`;
-    iconSize = [anchoTotal + 12, 40]; iconAnchor = [Math.round((anchoTotal+12)/2), 20]; popupAnchor = [0, -20];
-  }
-
-  const customIcon = L.divIcon({
-    html: iconHtml,
-    className: '',
-    iconSize,
-    iconAnchor,
-    popupAnchor
-  });
-
-  // Diseño del popup: si es un único equipo, popup simple; si son varios,
-  // lista completa con escudo miniatura y botón para cada uno.
-  let popupContent;
-  if (teams.length === 1) {
-    const team = teams[0];
-    popupContent = `
-      <div style="text-align:center; min-width:160px; font-family:'Inter', sans-serif; padding:4px;">
-        <strong style="display:block; font-size:16px; margin-bottom:4px; color:#0f172a;">${team}</strong>
-        <div style="font-size:12px; color:#64748b; margin-bottom:12px;">📍 ${info.ciudad}, ${info.pais}</div>
-        <button onclick="showTeamPage('${team.replace(/'/g, "\\'")}')" style="background:#1d4ed8; color:white; border:none; padding:8px 14px; border-radius:8px; cursor:pointer; font-size:13px; width:100%; font-weight:700; transition: background 0.2s;">Ir a Plantilla</button>
-      </div>
-    `;
-  } else {
-    const filas = teams.map(team => {
-      const logo = getTeamLogo(team);
-      const mini = logo
-        ? `<img src="${logo}" style="width:24px; height:24px; object-fit:contain;">`
-        : `<div style="width:24px; height:24px; border-radius:50%; background:#1d4ed8; color:white; font-size:11px; font-weight:800; display:flex; align-items:center; justify-content:center;">${team.charAt(0)}</div>`;
-      return `
-        <div style="display:flex; align-items:center; gap:8px; padding:6px 4px; border-top:1px solid #e2e8f0;">
-          <div style="flex-shrink:0; width:24px; height:24px; display:flex; align-items:center; justify-content:center;">${mini}</div>
-          <span style="flex:1; text-align:left; font-size:13px; font-weight:600; color:#0f172a;">${team}</span>
-          <button onclick="showTeamPage('${team.replace(/'/g, "\\'")}')" style="background:#1d4ed8; color:white; border:none; padding:5px 10px; border-radius:6px; cursor:pointer; font-size:11px; font-weight:700; white-space:nowrap;">Ver</button>
-        </div>
-      `;
-    }).join('');
-    popupContent = `
-      <div style="text-align:center; min-width:220px; max-width:260px; font-family:'Inter', sans-serif; padding:4px;">
-        <strong style="display:block; font-size:15px; margin-bottom:2px; color:#0f172a;">${info.ciudad}, ${info.pais}</strong>
-        <div style="font-size:11px; color:#64748b; margin-bottom:4px;">${teams.length} equipos en esta ciudad</div>
-        <div style="max-height:220px; overflow-y:auto;">${filas}</div>
-      </div>
-    `;
-  }
-
-  L.marker(coords, {icon: customIcon}).bindPopup(popupContent).addTo(capaMarcadores);
-}

@@ -850,7 +850,7 @@ function setTab(t,el){
   currentTab=t;
   document.querySelectorAll('.tab').forEach(b=>b.classList.remove('on'));
   el.classList.add('on');
-  ['inicio','rumores','movimientos','plantillas','agentes','stats','admin'].forEach(v=>{
+  ['inicio','rumores','movimientos','plantillas','agentes','stats','mapa','admin'].forEach(v=>{
     document.getElementById('view-'+v).style.display=v===t?'block':'none';
   });
   if(t==='inicio') { renderInicio(); }
@@ -858,6 +858,7 @@ function setTab(t,el){
   if(t==='stats') { populateStatsLigaSelect(); renderStatsDashboard(); }
   if(t==='movimientos') { populateStatsLigaSelect(); renderMov(); }
   if(t==='admin') { populateAllPlayerList(); renderAdminRecentEntries(); renderQaExistingCareer(); }
+  if(t==='mapa') { renderMapa(); }
 }
 
 function getDtBadgeHtml() {
@@ -5958,3 +5959,97 @@ init();
 // Al cargar, si la URL ya apunta a un jugador/equipo/competición (enlace
 // compartido), la abrimos directamente en cuanto los datos estén listos.
 router();
+
+// ════════════════════════════════════════════════════════════════
+// MOTOR DEL MAPA INTERACTIVO (LEAFLET + NOMINATIM GEOLOCATION)
+// ════════════════════════════════════════════════════════════════
+let miMapa = null;
+let capaMarcadores = null;
+const CACHE_COORDENADAS = 'em_team_coords';
+
+function renderMapa() {
+  // Inicializar el mapa solo la primera vez
+  if (!miMapa) {
+    miMapa = L.map('teams-map').setView([48.8566, 12.3522], 4); // Centro en Europa
+    
+    // Tema claro/oscuro del mapa basado en CARTO
+    const isDark = document.body.classList.contains('dark-theme');
+    const tileUrl = isDark 
+      ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
+      : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
+
+    L.tileLayer(tileUrl, {
+      attribution: '&copy; OpenStreetMap & CARTO',
+      maxZoom: 18
+    }).addTo(miMapa);
+    
+    capaMarcadores = L.layerGroup().addTo(miMapa);
+  }
+
+  // Limpiar marcadores antiguos por si hay equipos nuevos
+  capaMarcadores.clearLayers();
+  
+  const equipos = getAllTeams();
+  let coordsCacheadas = JSON.parse(localStorage.getItem(CACHE_COORDENADAS) || '{}');
+  let delayPeticion = 0; // Para no saturar la API gratuita de geolocalización
+
+  equipos.forEach(team => {
+    const info = TEAM_INFO[team.toLowerCase()];
+    if (!info || !info.ciudad || !info.pais) return; // Si no tiene ciudad, no se pinta
+    
+    const queryBusqueda = `${info.ciudad}, ${info.pais}`;
+    
+    if (coordsCacheadas[queryBusqueda]) {
+      // Si ya buscamos esta ciudad antes, la pintamos al instante
+      añadirMarcadorEquipo(team, info, coordsCacheadas[queryBusqueda]);
+    } else {
+      // Si es nueva, le pedimos a OpenStreetMap que nos la busque (1 petición por segundo máximo)
+      delayPeticion += 1500; 
+      setTimeout(async () => {
+        try {
+          const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(queryBusqueda)}`);
+          const data = await res.json();
+          if (data && data.length > 0) {
+            const nuevasCoords = [data[0].lat, data[0].lon];
+            coordsCacheadas[queryBusqueda] = nuevasCoords;
+            localStorage.setItem(CACHE_COORDENADAS, JSON.stringify(coordsCacheadas));
+            añadirMarcadorEquipo(team, info, nuevasCoords);
+          }
+        } catch(e) { console.error("Error geolocalizando automáticamente:", queryBusqueda); }
+      }, delayPeticion);
+    }
+  });
+  
+  // Forzar redibujado para evitar bugs grises de Leaflet en contenedores ocultos
+  setTimeout(() => miMapa.invalidateSize(), 300);
+}
+
+function añadirMarcadorEquipo(team, info, coords) {
+  const logo = getTeamLogo(team);
+  const isDark = document.body.classList.contains('dark-theme');
+  const bgEscudo = isDark ? '#0d1117' : '#ffffff';
+  
+  // Diseño del icono (si tiene logo lo usa, si no, la inicial)
+  const iconHtml = logo 
+    ? `<div style="background:${bgEscudo}; border-radius:50%; border:2px solid var(--c-blue); padding:3px; box-shadow:0 3px 8px rgba(0,0,0,0.4); width:38px; height:38px; display:flex; align-items:center; justify-content:center; overflow:hidden;"><img src="${logo}" style="width:100%; height:100%; object-fit:contain;"></div>` 
+    : `<div style="background:var(--c-blue); color:white; border-radius:50%; border:2px solid white; width:38px; height:38px; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:16px; box-shadow:0 3px 8px rgba(0,0,0,0.4);">${team.charAt(0)}</div>`;
+
+  const customIcon = L.divIcon({
+    html: iconHtml,
+    className: '',
+    iconSize: [42, 42],
+    iconAnchor: [21, 21],
+    popupAnchor: [0, -22]
+  });
+
+  // Diseño del popup al hacer clic en el escudo
+  const popupContent = `
+    <div style="text-align:center; min-width:160px; font-family:'Inter', sans-serif; padding:4px;">
+      <strong style="display:block; font-size:16px; margin-bottom:4px; color:#0f172a;">${team}</strong>
+      <div style="font-size:12px; color:#64748b; margin-bottom:12px;">📍 ${info.ciudad}, ${info.pais}</div>
+      <button onclick="showTeamPage('${team.replace(/'/g, "\\'")}')" style="background:#1d4ed8; color:white; border:none; padding:8px 14px; border-radius:8px; cursor:pointer; font-size:13px; width:100%; font-weight:700; transition: background 0.2s;">Ir a Plantilla</button>
+    </div>
+  `;
+
+  L.marker(coords, {icon: customIcon}).bindPopup(popupContent).addTo(capaMarcadores);
+}

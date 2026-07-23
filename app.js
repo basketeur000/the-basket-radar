@@ -3562,8 +3562,8 @@ function ensureMapaMap() {
 function applyMapaTileTheme(isDark) {
   if (mapaTileLayer) mapaLeafletMap.removeLayer(mapaTileLayer);
   const url = isDark
-    ? 'https://{s}.basemaps.cartocdn.com/dark_matter/{z}/{x}/{y}{r}.png'
-    : 'https://{s}.basemaps.cartocdn.com/voyager_nolabels/{z}/{x}/{y}{r}.png';
+    ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
+    : 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png';
   mapaTileLayer = L.tileLayer(url, {
     maxZoom: 19,
     subdomains: 'abcd',

@@ -5993,15 +5993,22 @@ function renderMapa() {
   let coordsCacheadas = JSON.parse(localStorage.getItem(CACHE_COORDENADAS) || '{}');
   let delayPeticion = 0; // Para no saturar la API gratuita de geolocalización
 
+  // Agrupamos los equipos por ciudad para poder pintar un único marcador
+  // "combinado" cuando varios equipos comparten la misma localización.
+  const grupoPorCiudad = {}; // { queryBusqueda: { info, equipos: [team, team...] } }
+
   equipos.forEach(team => {
     const info = TEAM_INFO[team.toLowerCase()];
     if (!info || !info.ciudad || !info.pais) return; // Si no tiene ciudad, no se pinta
-    
     const queryBusqueda = `${info.ciudad}, ${info.pais}`;
-    
+    if (!grupoPorCiudad[queryBusqueda]) grupoPorCiudad[queryBusqueda] = { info, equipos: [] };
+    grupoPorCiudad[queryBusqueda].equipos.push(team);
+  });
+
+  Object.entries(grupoPorCiudad).forEach(([queryBusqueda, grupo]) => {
     if (coordsCacheadas[queryBusqueda]) {
       // Si ya buscamos esta ciudad antes, la pintamos al instante
-      añadirMarcadorEquipo(team, info, coordsCacheadas[queryBusqueda]);
+      añadirMarcadorCiudad(grupo.equipos, grupo.info, coordsCacheadas[queryBusqueda]);
     } else {
       // Si es nueva, le pedimos a OpenStreetMap que nos la busque (1 petición por segundo máximo)
       delayPeticion += 1500; 
@@ -6013,7 +6020,7 @@ function renderMapa() {
             const nuevasCoords = [data[0].lat, data[0].lon];
             coordsCacheadas[queryBusqueda] = nuevasCoords;
             localStorage.setItem(CACHE_COORDENADAS, JSON.stringify(coordsCacheadas));
-            añadirMarcadorEquipo(team, info, nuevasCoords);
+            añadirMarcadorCiudad(grupo.equipos, grupo.info, nuevasCoords);
           }
         } catch(e) { console.error("Error geolocalizando automáticamente:", queryBusqueda); }
       }, delayPeticion);
@@ -6024,32 +6031,88 @@ function renderMapa() {
   setTimeout(() => miMapa.invalidateSize(), 300);
 }
 
-function añadirMarcadorEquipo(team, info, coords) {
-  const logo = getTeamLogo(team);
+// Pinta UN marcador por ciudad. Si hay varios equipos en esa ciudad, el
+// icono muestra los escudos apilados con un contador, y el popup lista
+// todos los equipos con acceso directo a cada plantilla.
+function añadirMarcadorCiudad(teams, info, coords) {
   const isDark = document.body.classList.contains('dark-theme');
   const bgEscudo = isDark ? '#0d1117' : '#ffffff';
-  
-  // Diseño del icono (si tiene logo lo usa, si no, la inicial)
-  const iconHtml = logo 
-    ? `<div style="background:${bgEscudo}; border-radius:50%; border:2px solid var(--c-blue); padding:3px; box-shadow:0 3px 8px rgba(0,0,0,0.4); width:38px; height:38px; display:flex; align-items:center; justify-content:center; overflow:hidden;"><img src="${logo}" style="width:100%; height:100%; object-fit:contain;"></div>` 
-    : `<div style="background:var(--c-blue); color:white; border-radius:50%; border:2px solid white; width:38px; height:38px; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:16px; box-shadow:0 3px 8px rgba(0,0,0,0.4);">${team.charAt(0)}</div>`;
+
+  const escudoHtml = (team, size) => {
+    const logo = getTeamLogo(team);
+    return logo
+      ? `<img src="${logo}" style="width:100%; height:100%; object-fit:contain;">`
+      : `<span style="font-weight:800; font-size:${Math.round(size*0.42)}px; color:white;">${team.charAt(0)}</span>`;
+  };
+
+  let iconHtml, iconSize, iconAnchor, popupAnchor;
+
+  if (teams.length === 1) {
+    // ── Ciudad con un único equipo: escudo normal ──
+    const team = teams[0];
+    const logo = getTeamLogo(team);
+    iconHtml = logo
+      ? `<div style="background:${bgEscudo}; border-radius:50%; border:2px solid var(--c-blue); padding:3px; box-shadow:0 3px 8px rgba(0,0,0,0.4); width:38px; height:38px; display:flex; align-items:center; justify-content:center; overflow:hidden;">${escudoHtml(team,38)}</div>`
+      : `<div style="background:var(--c-blue); border-radius:50%; border:2px solid white; width:38px; height:38px; display:flex; align-items:center; justify-content:center; box-shadow:0 3px 8px rgba(0,0,0,0.4);">${escudoHtml(team,38)}</div>`;
+    iconSize = [42, 42]; iconAnchor = [21, 21]; popupAnchor = [0, -22];
+  } else {
+    // ── Ciudad con varios equipos: escudos apilados + contador ──
+    const maxVisibles = 3;
+    const visibles = teams.slice(0, maxVisibles);
+    const stackHtml = visibles.map((team, i) => `
+      <div style="position:absolute; left:${i*14}px; top:0; background:${bgEscudo}; border-radius:50%; border:2px solid var(--c-blue); width:32px; height:32px; display:flex; align-items:center; justify-content:center; overflow:hidden; box-shadow:0 3px 6px rgba(0,0,0,0.4); z-index:${maxVisibles-i};">${escudoHtml(team,32)}</div>
+    `).join('');
+    const anchoTotal = 32 + (visibles.length - 1) * 14;
+    const badge = teams.length > maxVisibles
+      ? `<div style="position:absolute; right:-6px; top:-6px; background:#ef4444; color:white; font-size:10px; font-weight:800; border-radius:50%; width:18px; height:18px; display:flex; align-items:center; justify-content:center; border:2px solid white; z-index:${maxVisibles+1};">+${teams.length-maxVisibles}</div>`
+      : `<div style="position:absolute; right:-6px; top:-6px; background:var(--c-blue); color:white; font-size:10px; font-weight:800; border-radius:50%; width:18px; height:18px; display:flex; align-items:center; justify-content:center; border:2px solid white; z-index:${maxVisibles+1};">${teams.length}</div>`;
+
+    iconHtml = `<div style="position:relative; width:${anchoTotal}px; height:32px;">${stackHtml}${badge}</div>`;
+    iconSize = [anchoTotal + 12, 40]; iconAnchor = [Math.round((anchoTotal+12)/2), 20]; popupAnchor = [0, -20];
+  }
 
   const customIcon = L.divIcon({
     html: iconHtml,
     className: '',
-    iconSize: [42, 42],
-    iconAnchor: [21, 21],
-    popupAnchor: [0, -22]
+    iconSize,
+    iconAnchor,
+    popupAnchor
   });
 
-  // Diseño del popup al hacer clic en el escudo
-  const popupContent = `
-    <div style="text-align:center; min-width:160px; font-family:'Inter', sans-serif; padding:4px;">
-      <strong style="display:block; font-size:16px; margin-bottom:4px; color:#0f172a;">${team}</strong>
-      <div style="font-size:12px; color:#64748b; margin-bottom:12px;">📍 ${info.ciudad}, ${info.pais}</div>
-      <button onclick="showTeamPage('${team.replace(/'/g, "\\'")}')" style="background:#1d4ed8; color:white; border:none; padding:8px 14px; border-radius:8px; cursor:pointer; font-size:13px; width:100%; font-weight:700; transition: background 0.2s;">Ir a Plantilla</button>
-    </div>
-  `;
+  // Diseño del popup: si es un único equipo, popup simple; si son varios,
+  // lista completa con escudo miniatura y botón para cada uno.
+  let popupContent;
+  if (teams.length === 1) {
+    const team = teams[0];
+    popupContent = `
+      <div style="text-align:center; min-width:160px; font-family:'Inter', sans-serif; padding:4px;">
+        <strong style="display:block; font-size:16px; margin-bottom:4px; color:#0f172a;">${team}</strong>
+        <div style="font-size:12px; color:#64748b; margin-bottom:12px;">📍 ${info.ciudad}, ${info.pais}</div>
+        <button onclick="showTeamPage('${team.replace(/'/g, "\\'")}')" style="background:#1d4ed8; color:white; border:none; padding:8px 14px; border-radius:8px; cursor:pointer; font-size:13px; width:100%; font-weight:700; transition: background 0.2s;">Ir a Plantilla</button>
+      </div>
+    `;
+  } else {
+    const filas = teams.map(team => {
+      const logo = getTeamLogo(team);
+      const mini = logo
+        ? `<img src="${logo}" style="width:24px; height:24px; object-fit:contain;">`
+        : `<div style="width:24px; height:24px; border-radius:50%; background:#1d4ed8; color:white; font-size:11px; font-weight:800; display:flex; align-items:center; justify-content:center;">${team.charAt(0)}</div>`;
+      return `
+        <div style="display:flex; align-items:center; gap:8px; padding:6px 4px; border-top:1px solid #e2e8f0;">
+          <div style="flex-shrink:0; width:24px; height:24px; display:flex; align-items:center; justify-content:center;">${mini}</div>
+          <span style="flex:1; text-align:left; font-size:13px; font-weight:600; color:#0f172a;">${team}</span>
+          <button onclick="showTeamPage('${team.replace(/'/g, "\\'")}')" style="background:#1d4ed8; color:white; border:none; padding:5px 10px; border-radius:6px; cursor:pointer; font-size:11px; font-weight:700; white-space:nowrap;">Ver</button>
+        </div>
+      `;
+    }).join('');
+    popupContent = `
+      <div style="text-align:center; min-width:220px; max-width:260px; font-family:'Inter', sans-serif; padding:4px;">
+        <strong style="display:block; font-size:15px; margin-bottom:2px; color:#0f172a;">${info.ciudad}, ${info.pais}</strong>
+        <div style="font-size:11px; color:#64748b; margin-bottom:4px;">${teams.length} equipos en esta ciudad</div>
+        <div style="max-height:220px; overflow-y:auto;">${filas}</div>
+      </div>
+    `;
+  }
 
   L.marker(coords, {icon: customIcon}).bindPopup(popupContent).addTo(capaMarcadores);
 }

@@ -983,18 +983,21 @@ body:not(.admin-mode) .player-card.has-edit {
   border: 2px solid var(--bg-card);
 }
 
-/* Popup estilo "glass" que se adapta al tema */
-.leaflet-popup-content-wrapper {
-  background: color-mix(in srgb, var(--bg-card) 92%, transparent);
-  backdrop-filter: blur(10px);
-  color: var(--text-main);
-  border-radius: 14px;
+/* Popup estilo "glass" que se adapta al tema. Se escapan bajo #mapa-map para
+   ganar en especificidad al CSS por defecto de Leaflet (que se carga después
+   que style.css) — si no, el popup se quedaba con fondo blanco fijo de Leaflet
+   mientras el texto sí cogía el color del tema, dejándolo casi invisible. */
+#mapa-map .leaflet-popup-content-wrapper {
+  background: var(--bg-card) !important;
+  color: var(--text-main) !important;
+  border-radius: 14px !important;
   border: 1px solid var(--border);
-  box-shadow: 0 10px 30px rgba(0,0,0,0.25);
+  box-shadow: 0 10px 30px rgba(0,0,0,0.35) !important;
 }
-.leaflet-popup-tip { background: var(--bg-card); box-shadow: none; }
-.leaflet-popup-content { margin: 14px 16px; }
-.leaflet-popup-close-button { color: var(--text-sub) !important; }
+#mapa-map .leaflet-popup-tip { background: var(--bg-card) !important; box-shadow: none !important; }
+#mapa-map .leaflet-popup-content { margin: 14px 16px; color: var(--text-main); }
+#mapa-map .leaflet-popup-close-button { color: var(--text-sub) !important; }
+#mapa-map .leaflet-popup-close-button:hover { color: var(--text-main) !important; }
 
 .mapa-popup { min-width: 180px; text-align: center; }
 .mapa-popup-logo { width: 48px; height: 48px; object-fit: contain; margin-bottom: 6px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.15)); }

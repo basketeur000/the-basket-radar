@@ -951,107 +951,15 @@ body:not(.admin-mode) .player-card.has-edit {
   padding: 1rem; box-shadow: var(--shadow-sm); overflow-x: auto;
 }
 
-/* ════════════════════════════════════════════════════════════════
-   MAPA INTERACTIVO — ESTILOS
-   ════════════════════════════════════════════════════════════════ */
+/* ── AJUSTES MAPA LEAFLET ── */
 .leaflet-container {
   z-index: 10 !important;
   font-family: inherit !important;
-  background: var(--bg-app) !important;
-  outline: none;
 }
-
-/* Contenedor + overlay de carga */
-.em-map-wrap { position: relative; width: 100%; height: 100%; }
-.em-map-loading {
-  position: absolute; inset: 0; z-index: 20;
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
-  background: var(--bg-card);
-  transition: opacity 0.35s ease, visibility 0.35s ease;
-}
-.em-map-loading.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
-.em-map-spinner {
-  width: 34px; height: 34px; border-radius: 50%;
-  border: 3px solid var(--border); border-top-color: var(--c-blue);
-  animation: em-spin 0.8s linear infinite;
-}
-.em-map-loading span { font-size: 13px; color: var(--text-sub); font-weight: 600; }
-@keyframes em-spin { to { transform: rotate(360deg); } }
-
-/* Contador flotante de equipos localizados */
-.em-map-counter {
-  position: absolute; top: 12px; left: 12px; z-index: 15;
-  background: var(--bg-card); border: 1px solid var(--border); border-radius: 999px;
-  padding: 6px 14px; font-size: 12px; font-weight: 700; color: var(--text-main);
-  box-shadow: var(--shadow-md); display: flex; align-items: center; gap: 6px;
-}
-.em-map-counter .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--c-blue); }
-
-/* Marcador de un solo equipo */
-.em-pin {
-  width: 40px; height: 40px; border-radius: 50% 50% 50% 4px;
-  background: var(--bg-card); border: 2.5px solid var(--c-blue);
-  display: flex; align-items: center; justify-content: center;
-  box-shadow: 0 3px 10px rgba(0,0,0,0.35);
-  transform: rotate(45deg);
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
-  animation: em-drop 0.35s ease-out;
-}
-.em-pin:hover { transform: rotate(45deg) scale(1.12); box-shadow: 0 6px 16px rgba(0,0,0,0.4); z-index: 999 !important; }
-.em-pin-inner { transform: rotate(-45deg); width: 68%; height: 68%; display: flex; align-items: center; justify-content: center; overflow: hidden; border-radius: 50%; }
-.em-pin-inner img { width: 100%; height: 100%; object-fit: contain; }
-.em-pin-letter { color: var(--c-blue); font-weight: 800; font-size: 15px; }
-
-/* Marcador de ciudad/pabellón con varios equipos (cluster) */
-.em-cluster { position: relative; animation: em-drop 0.35s ease-out; }
-.em-cluster-face {
-  width: 40px; height: 40px; border-radius: 50%;
-  background: var(--c-blue); border: 2.5px solid var(--bg-card);
-  display: flex; align-items: center; justify-content: center;
-  box-shadow: 0 3px 10px rgba(0,0,0,0.35);
-  transition: transform 0.15s ease;
-}
-.em-cluster:hover .em-cluster-face { transform: scale(1.1); }
-.em-cluster-face span { color: #fff; font-weight: 800; font-size: 14px; }
-.em-cluster-crest {
-  position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; border-radius: 50%;
-  background: var(--bg-card); border: 2px solid var(--c-blue); overflow: hidden;
-  display: flex; align-items: center; justify-content: center;
-}
-.em-cluster-crest img { width: 100%; height: 100%; object-fit: contain; }
-
-@keyframes em-drop { from { transform: translateY(-14px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
-
-/* Popups temáticos (respetan modo claro/oscuro) */
 .leaflet-popup-content-wrapper {
-  background: var(--bg-card); color: var(--text-main);
-  border: 1px solid var(--border); border-radius: var(--radius-md);
+  border-radius: 12px;
   box-shadow: var(--shadow-md);
 }
-.leaflet-popup-tip { background: var(--bg-card); border: 1px solid var(--border); }
-.leaflet-popup-content { margin: 0; width: auto !important; }
-.leaflet-popup-close-button { color: var(--text-sub) !important; }
-
-.em-popup { min-width: 170px; max-width: 250px; font-family: inherit; padding: 12px; text-align: center; }
-.em-popup-title { display: block; font-size: 15px; font-weight: 800; color: var(--text-main); margin-bottom: 2px; }
-.em-popup-sub { font-size: 12px; color: var(--text-sub); margin-bottom: 10px; }
-.em-popup-btn {
-  background: var(--c-blue); color: #fff; border: none; padding: 8px 12px; border-radius: 8px;
-  cursor: pointer; font-size: 12.5px; font-weight: 700; width: 100%; transition: filter 0.15s ease;
+.leaflet-popup-content {
+  margin: 14px;
 }
-.em-popup-btn:hover { filter: brightness(1.1); }
-
-.em-popup-list { max-height: 230px; overflow-y: auto; margin-top: 4px; }
-.em-popup-row {
-  display: flex; align-items: center; gap: 8px; padding: 7px 2px;
-  border-top: 1px solid var(--border);
-}
-.em-popup-row:first-child { border-top: none; }
-.em-popup-crest { flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%; overflow: hidden; display: flex; align-items: center; justify-content: center; background: var(--bg-app); }
-.em-popup-crest img { width: 100%; height: 100%; object-fit: contain; }
-.em-popup-name { flex: 1; text-align: left; font-size: 12.5px; font-weight: 700; color: var(--text-main); }
-.em-popup-go {
-  background: var(--c-blue-bg); color: var(--c-blue); border: none; padding: 5px 9px; border-radius: 6px;
-  cursor: pointer; font-size: 11px; font-weight: 700; white-space: nowrap; transition: background 0.15s ease;
-}
-.em-popup-go:hover { background: var(--c-blue); color: #fff; }

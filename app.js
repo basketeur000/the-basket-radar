@@ -328,6 +328,8 @@ function toggleTheme() {
   // Vuelve a pintar el gráfico activo (p.ej. el mapa de calor usa una paleta
   // distinta en modo oscuro) para que el cambio se refleje al instante.
   if (typeof renderChart === 'function') renderChart();
+  // Si el mapa de equipos ya está creado, cambia sus tiles (claro/oscuro) al instante.
+  if (mapaLeafletMap) applyMapaTileTheme(isDark);
 }
 
 // === 1. NUEVAS VARIABLES DE FIREBASE ===
@@ -3475,17 +3477,70 @@ let eqpSeasonYear = null; // null = temporada actual
 // al hacer zoom, para que nunca se solapen.
 let mapaLeafletMap = null;
 let mapaMarkerCluster = null;
+let mapaTileLayer = null;
+let mapaTileIsDark = null;
 const mapaGeocodeCache = {}; // caché en memoria de esta sesión: "ciudad, país" -> {lat,lng}|null
 let mapaGeocodeQueueBusy = false;
 const mapaGeocodeQueue = [];
 
+// Caché estática de coordenadas de las principales ciudades del baloncesto europeo
+// (EuroLeague, EuroCup, BCL, ACB, ABA, LNB Pro A, BSL, LBA, GBL, BBL, LKL, Winner League).
+// Con esto la inmensa mayoría de los equipos se ubican al instante, sin depender de la
+// cola de geocodificación de Nominatim (limitada a ~1 petición/seg), que es lo que hacía
+// que el mapa tardase mucho en cargar la primera vez.
+const CITY_COORDS = {
+  'madrid': [40.4168, -3.7038], 'barcelona': [41.3888, 2.159],
+  'vitoria-gasteiz': [42.8467, -2.6716], 'vitoria': [42.8467, -2.6716],
+  'bilbao': [43.263, -2.935], 'valencia': [39.4699, -0.3763], 'murcia': [37.9922, -1.1307],
+  'malaga': [36.7213, -4.4213], 'sevilla': [37.3891, -5.9845], 'zaragoza': [41.6488, -0.8891],
+  'las palmas de gran canaria': [28.1235, -15.4363], 'las palmas': [28.1235, -15.4363],
+  'san cristobal de la laguna': [28.4874, -16.3156], 'tenerife': [28.4636, -16.2518],
+  'girona': [41.9794, 2.8214], 'manresa': [41.7286, 1.8256], 'badalona': [41.45, 2.2474],
+  'burgos': [42.3439, -3.6969], 'andorra la vella': [42.5063, 1.5218], 'ourense': [42.3358, -7.8639],
+  'lleida': [41.6176, 0.6200], 'fuenlabrada': [40.2842, -3.7944], 'zamora': [41.5033, -5.7446],
+  'gran canaria': [28.1235, -15.4363], 'obradoiro': [42.8805, -8.5456], 'santiago de compostela': [42.8805, -8.5456],
+  'coruna': [43.3623, -8.4115], 'a coruna': [43.3623, -8.4115],
+  'belgrado': [44.7866, 20.4489], 'belgrade': [44.7866, 20.4489],
+  'atenas': [37.9838, 23.7275], 'athens': [37.9838, 23.7275], 'el pireo': [37.9475, 23.6367], 'piraeus': [37.9475, 23.6367],
+  'estambul': [41.0082, 28.9784], 'istanbul': [41.0082, 28.9784], 'ankara': [39.9334, 32.8597], 'bursa': [40.1826, 29.0665], 'izmir': [38.4237, 27.1428],
+  'milan': [45.4642, 9.19], 'milano': [45.4642, 9.19], 'bolonia': [44.4949, 11.3426], 'bologna': [44.4949, 11.3426],
+  'venecia': [45.4408, 12.3155], 'venezia': [45.4408, 12.3155], 'treviso': [45.6669, 12.2431], 'trento': [46.0679, 11.1211],
+  'trieste': [45.6495, 13.7768], 'reggio emilia': [44.6989, 10.6297], 'brescia': [45.5416, 10.2118],
+  'sassari': [40.7259, 8.5557], 'pesaro': [43.9102, 12.9132], 'cremona': [45.1327, 10.0227], 'varese': [45.8206, 8.8251], 'tortona': [44.8983, 8.8659], 'roma': [41.9028, 12.4964],
+  'munich': [48.1351, 11.582], 'munich (bayern)': [48.1351, 11.582], 'berlin': [52.52, 13.405],
+  'bamberg': [49.8988, 10.9028], 'bonn': [50.7374, 7.0982], 'ludwigsburg': [48.8974, 9.1918],
+  'frankfurt': [50.1109, 8.6821], 'hamburgo': [53.5511, 9.9937], 'hamburg': [53.5511, 9.9937],
+  'bayreuth': [49.9456, 11.5713], 'rostock': [54.0887, 12.1405], 'chemnitz': [50.8278, 12.9214],
+  'gotinga': [51.5412, 9.9158], 'gottingen': [51.5412, 9.9158], 'oldenburg': [53.1435, 8.2146], 'wurzburgo': [49.7913, 9.9534], 'ulm': [48.4011, 9.9876],
+  'kaunas': [54.8985, 23.9036], 'vilna': [54.6872, 25.2797], 'vilnius': [54.6872, 25.2797],
+  'klaipeda': [55.7033, 21.1443], 'panevezys': [55.7347, 24.3571], 'utena': [55.4986, 25.6012],
+  'tel aviv': [32.0853, 34.7818], 'jerusalen': [31.7683, 35.2137], 'jerusalem': [31.7683, 35.2137],
+  'haifa': [32.794, 34.9896], 'rishon lezion': [31.9642, 34.8044], 'holon': [32.0159, 34.7743],
+  'zagreb': [45.815, 15.9819], 'liubliana': [46.0569, 14.5058], 'ljubljana': [46.0569, 14.5058],
+  'podgorica': [42.4304, 19.2594], 'cetinje': [42.3906, 18.9227], 'split': [43.5081, 16.4402], 'novi sad': [45.2671, 19.8335],
+  'paris': [48.8566, 2.3522], 'monaco': [43.7384, 7.4246], 'montecarlo': [43.7384, 7.4246],
+  'villeurbanne': [45.7667, 4.88], 'lyon': [45.764, 4.8357], 'bourges': [47.081, 2.3987],
+  'estrasburgo': [48.5734, 7.7521], 'strasbourg': [48.5734, 7.7521], 'dijon': [47.322, 5.0415],
+  'le mans': [48.0061, 0.1996], 'pau': [43.2951, -0.3708], 'chalon-sur-saone': [46.78, 4.8536],
+  'nanterre': [48.8924, 2.2069], 'cholet': [47.0603, -0.8794], 'burdeos': [44.8378, -0.5792], 'bordeaux': [44.8378, -0.5792],
+  'roanne': [46.0356, 4.0713], 'gravelinas': [50.9868, 2.1288], 'gravelines': [50.9868, 2.1288],
+  'moscu': [55.7558, 37.6173], 'moscow': [55.7558, 37.6173], 'san petersburgo': [59.9311, 30.3609],
+  'estambul (fenerbahce)': [41.0082, 28.9784],
+};
+function lookupCityCoords(tinfo) {
+  const key = normText([tinfo.ciudad, tinfo.pais].filter(Boolean).join(', ').split(',')[0] || tinfo.ciudad || '');
+  if (key && CITY_COORDS[key]) return { lat: CITY_COORDS[key][0], lng: CITY_COORDS[key][1] };
+  return null;
+}
+
 function ensureMapaMap() {
-  if (mapaLeafletMap) return;
-  mapaLeafletMap = L.map('mapa-map', { worldCopyJump: true }).setView([48, 12], 4);
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 18,
-    attribution: '&copy; OpenStreetMap contributors'
-  }).addTo(mapaLeafletMap);
+  const isDark = document.body.classList.contains('dark-theme');
+  if (mapaLeafletMap) {
+    if (mapaTileIsDark !== isDark) applyMapaTileTheme(isDark);
+    return;
+  }
+  mapaLeafletMap = L.map('mapa-map', { worldCopyJump: true, zoomControl: true, attributionControl: true }).setView([48, 12], 4);
+  applyMapaTileTheme(isDark);
   mapaMarkerCluster = L.markerClusterGroup({
     maxClusterRadius: 45,
     spiderfyOnMaxZoom: true,
@@ -3494,11 +3549,27 @@ function ensureMapaMap() {
       return L.divIcon({
         html: `<div class="mapa-cluster-icon">${cluster.getChildCount()}</div>`,
         className: '',
-        iconSize: [38, 38]
+        iconSize: [40, 40]
       });
     }
   });
   mapaLeafletMap.addLayer(mapaMarkerCluster);
+}
+
+// Estilo de mapa moderno (CartoDB Voyager/Dark Matter) que se adapta automáticamente
+// al tema claro/oscuro de la propia web, en vez del OSM estándar (siempre claro y con
+// colores muy saturados que desentonaban con el resto de la interfaz).
+function applyMapaTileTheme(isDark) {
+  if (mapaTileLayer) mapaLeafletMap.removeLayer(mapaTileLayer);
+  const url = isDark
+    ? 'https://{s}.basemaps.cartocdn.com/dark_matter/{z}/{x}/{y}{r}.png'
+    : 'https://{s}.basemaps.cartocdn.com/voyager_nolabels/{z}/{x}/{y}{r}.png';
+  mapaTileLayer = L.tileLayer(url, {
+    maxZoom: 19,
+    subdomains: 'abcd',
+    attribution: '&copy; OpenStreetMap &copy; CARTO'
+  }).addTo(mapaLeafletMap);
+  mapaTileIsDark = isDark;
 }
 
 // Cola simple: Nominatim pide máx. ~1 petición/segundo. Procesamos una a una.
@@ -3603,16 +3674,28 @@ function renderMapaView() {
   });
 
   let located = 0, geocoding = 0, missing = 0;
-  const missingTeams = [];
 
   teams.forEach(team => {
     const key = team.toLowerCase();
     const tinfo = TEAM_INFO[key] || {};
     const comps = TEAM_COMPETITIONS[team] || [];
     if (tinfo.lat != null && tinfo.lng != null) {
+      // Ya teníamos coordenadas guardadas: instantáneo.
       addTeamMapMarker(team, tinfo.lat, tinfo.lng, tinfo, comps);
       located++;
-    } else if (tinfo.ciudad || tinfo.pais || tinfo.pabellon) {
+      return;
+    }
+    // Antes de ir a la red, probamos la caché estática de ciudades: cubre la inmensa
+    // mayoría de los equipos de las ligas soportadas y resuelve el marcador al instante.
+    const cityHit = lookupCityCoords(tinfo);
+    if (cityHit) {
+      TEAM_INFO[key] = { ...tinfo, lat: cityHit.lat, lng: cityHit.lng };
+      addTeamMapMarker(team, cityHit.lat, cityHit.lng, tinfo, comps);
+      located++;
+      saveDataDebounced();
+      return;
+    }
+    if (tinfo.ciudad || tinfo.pais || tinfo.pabellon) {
       geocoding++;
       queueGeocode(() => geocodeTeamLocation(tinfo), (res) => {
         if (res) {
@@ -3622,27 +3705,20 @@ function renderMapaView() {
         }
         geocoding--;
         located++;
-        updateMapaStatus(located, geocoding, missing, missingTeams);
+        updateMapaStatus(located, geocoding);
       });
     } else {
       missing++;
-      missingTeams.push(team);
     }
   });
 
-  updateMapaStatus(located, geocoding, missing, missingTeams);
+  updateMapaStatus(located, geocoding);
 }
 
-function updateMapaStatus(located, geocoding, missing, missingTeams) {
+function updateMapaStatus(located, geocoding) {
   const parts = [`📍 ${located} equipo${located === 1 ? '' : 's'} en el mapa`];
   if (geocoding > 0) parts.push(`🔄 localizando ${geocoding}…`);
   document.getElementById('mapa-status').textContent = parts.join(' · ');
-  const missingEl = document.getElementById('mapa-missing');
-  if (missing > 0) {
-    missingEl.innerHTML = `<div class="mapa-missing-box">⚠️ ${missing} equipo${missing === 1 ? '' : 's'} sin Ciudad/País configurados y por tanto sin ubicación en el mapa: ${missingTeams.map(t => `<a href="#" onclick="event.preventDefault(); openEditTeamModal('${t.replace(/'/g, "\\'")}');" style="color:var(--accent);">${t}</a>`).join(', ')}. Edítalos y añade Ciudad/País para que aparezcan.</div>`;
-  } else {
-    missingEl.innerHTML = '';
-  }
 }
 
 const debouncedRenderMapaView = debounce(() => renderMapaView());

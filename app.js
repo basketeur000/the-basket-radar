@@ -6000,7 +6000,10 @@ function renderMapa() {
   equipos.forEach(team => {
     const info = TEAM_INFO[team.toLowerCase()];
     if (!info || !info.ciudad || !info.pais) return; // Si no tiene ciudad, no se pinta
-    const queryBusqueda = `${info.ciudad}, ${info.pais}`;
+    
+    // NUEVO: Corta el texto por la primera coma y se queda solo con el principio (ej: "Múnich")
+    const ciudadPrincipal = info.ciudad.split(',')[0].trim();
+    const queryBusqueda = `${ciudadPrincipal}, ${info.pais}`;
     if (!grupoPorCiudad[queryBusqueda]) grupoPorCiudad[queryBusqueda] = { info, equipos: [] };
     grupoPorCiudad[queryBusqueda].equipos.push(team);
   });

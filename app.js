@@ -1247,6 +1247,12 @@ function renderPlantillas(){
             const cardOpacity = loanedOut ? '0.75' : '1';
             const extraTag = loanedOut ? `<span class="pc-type" style="color:var(--c-amber); font-weight:700;">CEDIDO A ${loanedOut.destino.toUpperCase()}</span>` : '';
 
+            // Índice real dentro de ROSTERS[t] (el array sin ordenar/filtrar). "players" es una
+            // copia reordenada (y a veces filtrada por el buscador de jugador), así que su
+            // posición (pIndex) casi nunca coincide con la posición real en ROSTERS[t]. Si se
+            // usaba pIndex directamente, al pulsar "editar" se abría el jugador equivocado.
+            const realIndex = ROSTERS[t].indexOf(p);
+
             return `
             <div class="player-card has-edit" style="opacity: ${cardOpacity};">
               <div class="pc-info" style="cursor:pointer;" onclick="showPlayerPage('${p.n.replace(/'/g,"\\'")}')">
@@ -1254,7 +1260,7 @@ function renderPlantillas(){
                 ${isCoach ? `<span class="pc-type">Entrenador</span>` : extraTag}
               </div>
               <div class="pc-cont ${exp26 ? 'expiring' : ''}">${p.c ? p.c.replace('DT ','') : '—'}</div>
-              <button class="pc-edit-btn" onclick="editPlayer('${escTeam}', ${pIndex})" title="Editar Jugador/Contrato">
+              <button class="pc-edit-btn" onclick="editPlayer('${escTeam}', ${realIndex})" title="Editar Jugador/Contrato">
                 <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
               </button>
             </div>`;

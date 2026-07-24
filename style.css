@@ -388,6 +388,12 @@ textarea.form-input { height: 90px; padding: 12px; resize: vertical; }
 .tch-row input.tch-logo { width: 150px; flex-shrink: 0; }
 .tch-row img.tch-logo-preview { width: 24px; height: 24px; border-radius: 6px; object-fit: contain; background: var(--bg-app); border: 1px solid var(--border); flex-shrink: 0; }
 
+.ta-row { display: flex; gap: 8px; margin-top: 6px; align-items: center; }
+.ta-row input { height: 32px; font-size: 12px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-main); outline:none; }
+.ta-row input.ta-nombre { flex: 1; }
+.ta-row input.ta-logo { width: 150px; flex-shrink: 0; }
+.ta-row img.ta-logo-preview { width: 24px; height: 24px; border-radius: 6px; object-fit: contain; background: var(--bg-app); border: 1px solid var(--border); flex-shrink: 0; }
+
 /* ── SORTABLE TABLE HEADERS ── */
 th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
 th.sortable:hover { background: var(--bg-app); color: var(--c-blue); }

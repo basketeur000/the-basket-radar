@@ -43,6 +43,12 @@ const EUROLEAGUE_TEAMS = [
   "Real Madrid","Valencia Basket","Virtus Bologna","Zalgiris Kaunas"
 ];
 let CUSTOM_TEAMS = [];
+// EUROLEAGUE_TEAMS es un array hardcodeado (const) que se recrea igual en cada
+// carga de página, así que nunca se puede "editar" de forma permanente. Cuando
+// un equipo de esa lista se renombra o se borra, en vez de mutar EUROLEAGUE_TEAMS
+// (que no sirve de nada, se resetea al recargar) guardamos su nombre aquí para
+// que quede oculto para siempre, incluso tras recargar o resincronizar.
+let HIDDEN_DEFAULT_TEAMS = [];
 
 const ALL_COMPETITIONS = [
   { key: "EuroLeague", label: "EuroLeague", cls: "euroleague" },
@@ -69,7 +75,7 @@ function getAllCompetitions() {
 
 // Mapeo de competiciones para los filtros
 // Puedes editar o añadir más a mano aquí según lo necesites.
-const TEAM_COMPETITIONS = {
+let TEAM_COMPETITIONS = {
   "Partizan": ["EuroLeague", "ABA League"],
   "Anadolu Efes": ["EuroLeague", "BSL"],
   "AS Monaco": ["EuroLeague", "LNB Pro A"],
@@ -93,7 +99,16 @@ const TEAM_COMPETITIONS = {
 };
 
 function getAllTeams() {
-  return [...EUROLEAGUE_TEAMS, ...CUSTOM_TEAMS];
+  const set = new Set();
+  EUROLEAGUE_TEAMS.forEach(t => { if (!HIDDEN_DEFAULT_TEAMS.includes(t)) set.add(t); });
+  CUSTOM_TEAMS.forEach(t => set.add(t));
+  // Red de seguridad: si un equipo tiene plantilla o competiciones asignadas
+  // (es decir, datos reales) pero por lo que sea no está en las listas de
+  // arriba —por ejemplo, tras un renombrado antiguo mal sincronizado—, se
+  // sigue mostrando igualmente. Así un equipo con datos nunca "desaparece".
+  Object.keys(ROSTERS).forEach(t => set.add(t));
+  Object.keys(TEAM_COMPETITIONS).forEach(t => set.add(t));
+  return Array.from(set);
 }
 
 // Orden estándar de posiciones para mostrar las plantillas: de bases a
@@ -368,12 +383,15 @@ const firebaseConfig = {
       if(data.movements) movements = data.movements;
       if(data.ROSTERS) ROSTERS = data.ROSTERS;
       if(data.CUSTOM_TEAMS) CUSTOM_TEAMS = data.CUSTOM_TEAMS;
-      if(data.TEAM_COMPETITIONS) Object.assign(TEAM_COMPETITIONS, data.TEAM_COMPETITIONS);
+      if(data.HIDDEN_DEFAULT_TEAMS) HIDDEN_DEFAULT_TEAMS = data.HIDDEN_DEFAULT_TEAMS;
+      if(data.TEAM_COMPETITIONS) TEAM_COMPETITIONS = data.TEAM_COMPETITIONS;
       if(data.CUSTOM_COMPETITIONS) CUSTOM_COMPETITIONS = data.CUSTOM_COMPETITIONS;
       if(data.TEAM_LOGOS) TEAM_LOGOS = data.TEAM_LOGOS;
       if(data.PLAYER_INFO) PLAYER_INFO = data.PLAYER_INFO;
       if(data.TEAM_COMP_HISTORY) TEAM_COMP_HISTORY = data.TEAM_COMP_HISTORY;
       if(data.TEAM_INFO) TEAM_INFO = data.TEAM_INFO;
+
+      repairGhostDefaultTeams();
 
       // Sincronizar también notas y carrera
       if(data.PLAYER_NOTES) localStorage.setItem('em_player_notes', JSON.stringify(data.PLAYER_NOTES));
@@ -407,6 +425,7 @@ function loadData() {
   const storedMovements = localStorage.getItem('em_movements');
   const storedRosters = localStorage.getItem('em_rosters');
   const storedCustomTeams = localStorage.getItem('em_custom_teams');
+  const storedHiddenDefaultTeams = localStorage.getItem('em_hidden_default_teams');
   const storedTeamComps = localStorage.getItem('em_team_comps');
   const storedCustomComps = localStorage.getItem('em_custom_comps');
   const storedTeamLogos = localStorage.getItem('em_team_logos');
@@ -428,9 +447,16 @@ function loadData() {
     cleanOldBugs();
   }
 
+  if(storedHiddenDefaultTeams) {
+    HIDDEN_DEFAULT_TEAMS = JSON.parse(storedHiddenDefaultTeams);
+  }
+
   if(storedTeamComps) {
-    const saved = JSON.parse(storedTeamComps);
-    Object.assign(TEAM_COMPETITIONS, saved);
+    // Reemplazo completo, no merge: si se hiciera Object.assign sobre el objeto
+    // hardcodeado por defecto, un equipo borrado/renombrado (que ya no está en
+    // "saved") nunca desaparecería de verdad, porque su entrada original volvería
+    // a colarse desde los valores por defecto en cada carga de página.
+    TEAM_COMPETITIONS = JSON.parse(storedTeamComps);
   }
 
   if(storedCustomComps) {
@@ -453,8 +479,33 @@ function loadData() {
     TEAM_INFO = JSON.parse(storedTeamInfo);
   }
 
+  repairGhostDefaultTeams();
+
   reconcileLoanRosters();
   sortDataByDate();
+}
+
+// Auto-reparación: un equipo "de serie" (EUROLEAGUE_TEAMS) sin plantilla
+// propia en ROSTERS solo puede significar que se renombró o se borró en el
+// pasado. Antes, por un bug de sincronización (merge en vez de reemplazo
+// completo al cargar TEAM_COMPETITIONS), esa entrada fantasma volvía a
+// aparecer vacía en cada recarga o sincronización con Firebase. Aquí la
+// ocultamos y limpiamos sus restos para que no vuelva a salir. Se llama
+// tanto tras la carga local como tras cada sincronización con la nube, por
+// si el documento en la nube todavía tiene la entrada fantasma guardada.
+function repairGhostDefaultTeams() {
+  let didAutoRepair = false;
+  EUROLEAGUE_TEAMS.forEach(t => {
+    if (HIDDEN_DEFAULT_TEAMS.includes(t)) return;
+    if (!ROSTERS[t]) {
+      HIDDEN_DEFAULT_TEAMS.push(t);
+      delete TEAM_COMPETITIONS[t];
+      delete TEAM_COMP_HISTORY[t];
+      delete TEAM_LOGOS[t];
+      didAutoRepair = true;
+    }
+  });
+  if (didAutoRepair) saveData();
 }
 
 // === 4. REESCRIBIR saveData (Sube los datos a la nube) ===
@@ -475,6 +526,7 @@ async function saveData() {
   localStorage.setItem('em_movements', JSON.stringify(movements));
   localStorage.setItem('em_rosters', JSON.stringify(ROSTERS));
   localStorage.setItem('em_custom_teams', JSON.stringify(CUSTOM_TEAMS));
+  localStorage.setItem('em_hidden_default_teams', JSON.stringify(HIDDEN_DEFAULT_TEAMS));
   localStorage.setItem('em_team_comps', JSON.stringify(TEAM_COMPETITIONS));
   localStorage.setItem('em_custom_comps', JSON.stringify(CUSTOM_COMPETITIONS));
   localStorage.setItem('em_team_logos', JSON.stringify(TEAM_LOGOS));
@@ -491,6 +543,7 @@ async function saveData() {
       movements: movements,
       ROSTERS: ROSTERS,
       CUSTOM_TEAMS: CUSTOM_TEAMS,
+      HIDDEN_DEFAULT_TEAMS: HIDDEN_DEFAULT_TEAMS,
       TEAM_COMPETITIONS: TEAM_COMPETITIONS,
       CUSTOM_COMPETITIONS: CUSTOM_COMPETITIONS,
       TEAM_LOGOS: TEAM_LOGOS,
@@ -552,7 +605,7 @@ function updateTeamLists() {
     
     let html = `<option value="">Todos los equipos</option>`;
     html += `<optgroup label="Euroliga (y principales)">`;
-    html += EUROLEAGUE_TEAMS.map(t => `<option value="${t}">${t}</option>`).join('');
+    html += EUROLEAGUE_TEAMS.filter(t => !HIDDEN_DEFAULT_TEAMS.includes(t)).map(t => `<option value="${t}">${t}</option>`).join('');
     html += `</optgroup>`;
     
     if(CUSTOM_TEAMS.length > 0) {
@@ -2120,9 +2173,16 @@ function saveTeamEdit() {
     if (TEAM_INFO[oldName.toLowerCase()]) { delete TEAM_INFO[oldName.toLowerCase()]; }
     // EUROLEAGUE_TEAMS o CUSTOM_TEAMS
     const eli = EUROLEAGUE_TEAMS.indexOf(oldName);
-    if (eli !== -1) EUROLEAGUE_TEAMS[eli] = newName;
-    const cli = CUSTOM_TEAMS.indexOf(oldName);
-    if (cli !== -1) CUSTOM_TEAMS[cli] = newName;
+    if (eli !== -1) {
+      // Antes se hacía "EUROLEAGUE_TEAMS[eli] = newName", pero esa lista es un
+      // const hardcodeado que se recrea igual en cada carga de página: el
+      // cambio se perdía al recargar y "oldName" volvía a aparecer (vacío).
+      if (!HIDDEN_DEFAULT_TEAMS.includes(oldName)) HIDDEN_DEFAULT_TEAMS.push(oldName);
+      if (!CUSTOM_TEAMS.includes(newName) && !EUROLEAGUE_TEAMS.includes(newName)) CUSTOM_TEAMS.push(newName);
+    } else {
+      const cli = CUSTOM_TEAMS.indexOf(oldName);
+      if (cli !== -1) CUSTOM_TEAMS[cli] = newName;
+    }
   }
 
   TEAM_COMPETITIONS[newName] = newComps;
@@ -2151,7 +2211,7 @@ function deleteTeamFromModal() {
   delete TEAM_COMP_HISTORY[t];
   delete TEAM_LOGOS[t];
   const eli = EUROLEAGUE_TEAMS.indexOf(t);
-  if (eli !== -1) EUROLEAGUE_TEAMS.splice(eli, 1);
+  if (eli !== -1 && !HIDDEN_DEFAULT_TEAMS.includes(t)) HIDDEN_DEFAULT_TEAMS.push(t);
   const cli = CUSTOM_TEAMS.indexOf(t);
   if (cli !== -1) CUSTOM_TEAMS.splice(cli, 1);
   editingTeamName = null;
@@ -6080,6 +6140,7 @@ function exportData() {
     movements,
     ROSTERS,
     CUSTOM_TEAMS,
+    HIDDEN_DEFAULT_TEAMS,
     TEAM_COMPETITIONS,
     CUSTOM_COMPETITIONS,
     TEAM_LOGOS,
@@ -6115,7 +6176,8 @@ function importData(event) {
       ROSTERS = data.ROSTERS;
       reconcileLoanRosters();
       if (data.CUSTOM_TEAMS) { CUSTOM_TEAMS.length = 0; data.CUSTOM_TEAMS.forEach(t => CUSTOM_TEAMS.push(t)); }
-      if (data.TEAM_COMPETITIONS) Object.assign(TEAM_COMPETITIONS, data.TEAM_COMPETITIONS);
+      if (data.HIDDEN_DEFAULT_TEAMS) { HIDDEN_DEFAULT_TEAMS.length = 0; data.HIDDEN_DEFAULT_TEAMS.forEach(t => HIDDEN_DEFAULT_TEAMS.push(t)); }
+      if (data.TEAM_COMPETITIONS) TEAM_COMPETITIONS = data.TEAM_COMPETITIONS;
       if (data.CUSTOM_COMPETITIONS) { CUSTOM_COMPETITIONS.length = 0; data.CUSTOM_COMPETITIONS.forEach(c => CUSTOM_COMPETITIONS.push(c)); }
       if (data.TEAM_LOGOS) { TEAM_LOGOS = data.TEAM_LOGOS; }
       if (data.PLAYER_INFO) { PLAYER_INFO = data.PLAYER_INFO; }

@@ -38,7 +38,7 @@ function sortDataByDate() {
 }
 const EUROLEAGUE_TEAMS = [
   "Partizan", "Anadolu Efes","AS Monaco","Crvena Zvezda","Dubai Basketball","EA7 Olimpia Milan",
-  "FC Barcelona","FC Bayern Munich","Fenerbahçe Beko","Hapoel Tel Aviv","Baskonia",
+  "FC Barcelona","FC Bayern Munich","Fenerbahçe","Hapoel Tel Aviv","Baskonia",
   "LDLC ASVEL","Maccabi Tel Aviv","Olympiacos","Panathinaikos","Paris Basketball",
   "Real Madrid","Valencia Basket","Virtus Bologna","Zalgiris Kaunas"
 ];
@@ -49,6 +49,12 @@ let CUSTOM_TEAMS = [];
 // (que no sirve de nada, se resetea al recargar) guardamos su nombre aquí para
 // que quede oculto para siempre, incluso tras recargar o resincronizar.
 let HIDDEN_DEFAULT_TEAMS = [];
+// { "Fenerbahçe": [ {nombre:"Fenerbahçe Beko", logo:"https://..."} , ... ] }
+// Nombres que un equipo ha tenido antes del actual, con su escudo de la época
+// (opcional). Sirve para que, al añadir una etapa a la carrera de un jugador
+// con el nombre antiguo, se redirija automáticamente al equipo actual (para
+// estadísticas/filtros) sin perder el nombre/escudo con el que se jugó allí.
+let TEAM_ALIASES = {};
 
 const ALL_COMPETITIONS = [
   { key: "EuroLeague", label: "EuroLeague", cls: "euroleague" },
@@ -84,7 +90,7 @@ let TEAM_COMPETITIONS = {
   "EA7 Olimpia Milan": ["EuroLeague", "LBA"],
   "FC Barcelona": ["EuroLeague", "ACB"],
   "FC Bayern Munich": ["EuroLeague", "BBL"],
-  "Fenerbahçe Beko": ["EuroLeague", "BSL"],
+  "Fenerbahçe": ["EuroLeague", "BSL"],
   "Hapoel Tel Aviv": ["EuroLeague", "Winner League"],
   "Baskonia": ["EuroLeague", "ACB"],
   "LDLC ASVEL": ["EuroLeague", "LNB Pro A"],
@@ -109,6 +115,20 @@ function getAllTeams() {
   Object.keys(ROSTERS).forEach(t => set.add(t));
   Object.keys(TEAM_COMPETITIONS).forEach(t => set.add(t));
   return Array.from(set);
+}
+
+// Si "name" coincide con un nombre antiguo registrado para algún equipo,
+// devuelve { canonical, logo } (el nombre actual del equipo y el escudo de
+// aquella época, si se guardó). Si no hay coincidencia, devuelve null.
+function resolveTeamAlias(name) {
+  if (!name) return null;
+  const norm = name.trim().toLowerCase();
+  for (const [canonical, aliases] of Object.entries(TEAM_ALIASES)) {
+    if (!aliases) continue;
+    const hit = aliases.find(a => (a.nombre || '').trim().toLowerCase() === norm);
+    if (hit) return { canonical, logo: hit.logo || '' };
+  }
+  return null;
 }
 
 // Orden estándar de posiciones para mostrar las plantillas: de bases a
@@ -185,7 +205,7 @@ const ROSTERS_INITIAL = {
     {n:"Kamar Baldwin",c:"2027+1"},{n:"Vladimir Lucic",c:"2027"},{n:"Leon Kratzer",c:"2026"},{n:"David McCormack",c:"2026"},
     {n:"Svetislav Pesic",c:"DT —"}
   ],
-  "Fenerbahçe Beko":[
+  "Fenerbahçe":[
     {n:"Wade Baldwin IV",c:"2026+1"},{n:"Brandon Boston Jr.",c:"2026"},{n:"Arturs Zagars",c:"2026"},{n:"Tarik Biberovic",c:"2028"},
     {n:"Jilson Bango",c:"2026+1"},{n:"Armando Bacot Jr.",c:"2026"},{n:"Talen Horton-Tucker",c:"—"},{n:"Nando de Colo",c:"2026"},
     {n:"Metecan Birsen",c:"2026"},{n:"Onuralp Bitim",c:"2027+1"},{n:"Khem Birch",c:"2026"},{n:"Chris Silva",c:"2026+1"},
@@ -273,7 +293,7 @@ const MOVEMENTS_INITIAL = [
 ];
 
 const RUMORS_INITIAL = [
-  {id:101, jugador: "Timothé Luwawu-Cabarrot", origen: "Baskonia", destino: "LDLC ASVEL, Partizan, Fenerbahçe Beko", fiabilidad: "Alta", desc: "Oferta de 2 años y 7M€. Partizan y Fenerbahçe también pujaron.", fuente: "Encestando", url: "", fecha: "Reciente"},
+  {id:101, jugador: "Timothé Luwawu-Cabarrot", origen: "Baskonia", destino: "LDLC ASVEL, Partizan, Fenerbahçe", fiabilidad: "Alta", desc: "Oferta de 2 años y 7M€. Partizan y Fenerbahçe también pujaron.", fuente: "Encestando", url: "", fecha: "Reciente"},
   {id:102, jugador: "Armoni Brooks", origen: "EA7 Olimpia Milan", destino: "LDLC ASVEL", fiabilidad: "Alta", desc: "Casi cerrado por 2 años y 4,6M€, superando la oferta de Partizan.", fuente: "Varios", url: "", fecha: "Reciente"},
   {id:103, jugador: "Terry Tarpey", origen: "AS Monaco", destino: "Paris Basketball", fiabilidad: "Alta", desc: "Cerca de cerrar acuerdo debido a los problemas económicos del Mónaco.", fuente: "Basket News", url: "", fecha: "Reciente"},
   {id:104, jugador: "Maozinha Pereira", origen: "Otros - NBA", destino: "Paris Basketball", fiabilidad: "Alta", desc: "Ala-pívot procedente del Manisa Basket, acuerdo muy cercano.", fuente: "Basket News", url: "", fecha: "Reciente"},
@@ -283,7 +303,7 @@ const RUMORS_INITIAL = [
   {id:108, jugador: "Marius Grigonis", origen: "Panathinaikos", destino: "Zalgiris Kaunas", fiabilidad: "Alta", desc: "Cerca de volver al equipo lituano tras su paso por Atenas.", fuente: "Basket News", url: "", fecha: "Reciente"},
   {id:109, jugador: "Marcus Bingham Jr.", origen: "Otros - NBA", destino: "Baskonia", fiabilidad: "Alta", desc: "Pívot de 25 años del UNICS Kazan, fichaje casi cerrado.", fuente: "Basket News", url: "", fecha: "Reciente"},
   {id:110, jugador: "Davide Cesarin", origen: "Otros - NBA", destino: "Virtus Bologna", fiabilidad: "Alta", desc: "Acuerdo casi hecho con el base italiano procedente del Vanoli Cremona.", fuente: "Basket News", url: "", fecha: "Reciente"},
-  {id:111, jugador: "Trey Lyles", origen: "Real Madrid", destino: "Hapoel Tel Aviv, Fenerbahçe Beko", fiabilidad: "Media", desc: "Hapoel ofrece casi 4M€ para convencerle. Termina contrato y Fenerbahçe también vigila.", fuente: "Andrea Calzoni, Encestando", url: "", fecha: "Reciente"},
+  {id:111, jugador: "Trey Lyles", origen: "Real Madrid", destino: "Hapoel Tel Aviv, Fenerbahçe", fiabilidad: "Media", desc: "Hapoel ofrece casi 4M€ para convencerle. Termina contrato y Fenerbahçe también vigila.", fuente: "Andrea Calzoni, Encestando", url: "", fecha: "Reciente"},
   {id:112, jugador: "Brancou Badio", origen: "Valencia Basket", destino: "Panathinaikos", fiabilidad: "Media", desc: "En conversaciones con los griegos, negociando su salida del Valencia.", fuente: "Andrea Calzoni", url: "", fecha: "Reciente"},
   {id:113, jugador: "Xavi Pascual", isDt: true, origen: "FC Barcelona", destino: "Dubai Basketball", fiabilidad: "Alta", desc: "Tras confirmar su salida del Barça, presumiblemente firmará con Dubai un gran contrato.", fuente: "Varios", url: "", fecha: "Reciente"},
   {id:114, jugador: "Dwayne Bacon", origen: "Dubai Basketball", destino: "Dubai Basketball", fiabilidad: "Alta", desc: "Cerca de renovar por 5M€ para dos temporadas.", fuente: "Sotiris Vetakis", url: "", fecha: "Reciente"},
@@ -384,6 +404,7 @@ const firebaseConfig = {
       if(data.ROSTERS) ROSTERS = data.ROSTERS;
       if(data.CUSTOM_TEAMS) CUSTOM_TEAMS = data.CUSTOM_TEAMS;
       if(data.HIDDEN_DEFAULT_TEAMS) HIDDEN_DEFAULT_TEAMS = data.HIDDEN_DEFAULT_TEAMS;
+      if(data.TEAM_ALIASES) TEAM_ALIASES = data.TEAM_ALIASES;
       if(data.TEAM_COMPETITIONS) TEAM_COMPETITIONS = data.TEAM_COMPETITIONS;
       if(data.CUSTOM_COMPETITIONS) CUSTOM_COMPETITIONS = data.CUSTOM_COMPETITIONS;
       if(data.TEAM_LOGOS) TEAM_LOGOS = data.TEAM_LOGOS;
@@ -432,6 +453,7 @@ function loadData() {
   const storedPlayerInfo = localStorage.getItem('em_player_info');
   const storedTeamCompHistory = localStorage.getItem('em_team_comp_history');
   const storedTeamInfo = localStorage.getItem('em_team_info');
+  const storedTeamAliases = localStorage.getItem('em_team_aliases');
 
   if(storedRumors) rumors = JSON.parse(storedRumors);
   else rumors = JSON.parse(JSON.stringify(RUMORS_INITIAL));
@@ -449,6 +471,10 @@ function loadData() {
 
   if(storedHiddenDefaultTeams) {
     HIDDEN_DEFAULT_TEAMS = JSON.parse(storedHiddenDefaultTeams);
+  }
+
+  if(storedTeamAliases) {
+    TEAM_ALIASES = JSON.parse(storedTeamAliases);
   }
 
   if(storedTeamComps) {
@@ -527,6 +553,7 @@ async function saveData() {
   localStorage.setItem('em_rosters', JSON.stringify(ROSTERS));
   localStorage.setItem('em_custom_teams', JSON.stringify(CUSTOM_TEAMS));
   localStorage.setItem('em_hidden_default_teams', JSON.stringify(HIDDEN_DEFAULT_TEAMS));
+  localStorage.setItem('em_team_aliases', JSON.stringify(TEAM_ALIASES));
   localStorage.setItem('em_team_comps', JSON.stringify(TEAM_COMPETITIONS));
   localStorage.setItem('em_custom_comps', JSON.stringify(CUSTOM_COMPETITIONS));
   localStorage.setItem('em_team_logos', JSON.stringify(TEAM_LOGOS));
@@ -544,6 +571,7 @@ async function saveData() {
       ROSTERS: ROSTERS,
       CUSTOM_TEAMS: CUSTOM_TEAMS,
       HIDDEN_DEFAULT_TEAMS: HIDDEN_DEFAULT_TEAMS,
+      TEAM_ALIASES: TEAM_ALIASES,
       TEAM_COMPETITIONS: TEAM_COMPETITIONS,
       CUSTOM_COMPETITIONS: CUSTOM_COMPETITIONS,
       TEAM_LOGOS: TEAM_LOGOS,
@@ -596,7 +624,11 @@ async function init(){
 
 function updateTeamLists() {
   const dl = document.getElementById('team-list');
-  if(dl) dl.innerHTML = getAllTeams().map(t => `<option value="${t}">`).join('');
+  if(dl) {
+    const allNames = new Set(getAllTeams());
+    Object.values(TEAM_ALIASES).forEach(aliases => (aliases || []).forEach(a => { if (a.nombre) allNames.add(a.nombre); }));
+    dl.innerHTML = Array.from(allNames).map(t => `<option value="${t}">`).join('');
+  }
   
   ['fr-equipo'].forEach(id => {
     const el = document.getElementById(id);
@@ -1934,6 +1966,11 @@ function openEditTeamModal(team) {
   historyEl.innerHTML = '';
   (TEAM_COMP_HISTORY[team] || []).forEach(entry => addTeamCompHistoryRow(entry.season, (entry.comps || []).join(', '), entry.logo || ''));
 
+  // Nombres anteriores
+  const aliasEl = document.getElementById('eq-alias-list');
+  aliasEl.innerHTML = '';
+  (TEAM_ALIASES[team] || []).forEach(a => addTeamAliasRow(a.nombre || '', a.logo || ''));
+
   // Logo
   document.getElementById('eq-logo-url').value = TEAM_LOGOS[team] || '';
   previewTeamLogo('eq');
@@ -2050,6 +2087,27 @@ function collectTeamCompHistory() {
   }).filter(e => e.season || e.comps.length || e.logo);
 }
 
+function addTeamAliasRow(nombre = '', logo = '') {
+  const container = document.getElementById('eq-alias-list');
+  const row = document.createElement('div');
+  row.className = 'ta-row';
+  row.innerHTML = `
+    <input type="text" class="ta-nombre" placeholder="Nombre anterior (ej. Fenerbahçe Beko)" value="${nombre}">
+    <input type="text" class="ta-logo" placeholder="Escudo de esa época (URL, opcional)" value="${logo}" oninput="const p=this.parentElement.querySelector('.ta-logo-preview'); p.style.display = this.value.trim() ? 'inline-block' : 'none'; p.src = this.value.trim();">
+    <img class="ta-logo-preview" src="${logo}" style="${logo ? '' : 'display:none;'}" onerror="this.style.display='none'">
+    <button type="button" class="pp-tl-action-btn del" onclick="this.parentElement.remove()" style="border:1px solid var(--border); background:var(--bg-card); flex-shrink:0;"><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"></path></svg></button>
+  `;
+  container.appendChild(row);
+}
+
+function collectTeamAliases() {
+  return Array.from(document.querySelectorAll('#eq-alias-list .ta-row')).map(row => {
+    const nombre = row.querySelector('.ta-nombre').value.trim();
+    const logo = row.querySelector('.ta-logo').value.trim();
+    return { nombre, logo };
+  }).filter(a => a.nombre);
+}
+
 // ── PERFIL DE JUGADOR (posición, altura, nacionalidad, foto) ──
 function getPlayerInfo(name) {
   return PLAYER_INFO[(name || '').toLowerCase()] || {};
@@ -2130,6 +2188,7 @@ function saveTeamEdit() {
   const newComps = getCheckedComps('eq-comp-checkboxes');
   const newLogo = document.getElementById('eq-logo-url').value.trim();
   const newCompHistory = collectTeamCompHistory();
+  let newAliases = collectTeamAliases();
   const oldName = editingTeamName;
   const prevInfo = TEAM_INFO[oldName.toLowerCase()] || {};
   const latField = document.getElementById('eq-lat').value.trim();
@@ -2168,9 +2227,17 @@ function saveTeamEdit() {
     // TEAM_COMP_HISTORY
     if (TEAM_COMP_HISTORY[oldName]) { delete TEAM_COMP_HISTORY[oldName]; }
     // TEAM_LOGOS
+    const oldLogo = TEAM_LOGOS[oldName] || '';
     if (TEAM_LOGOS[oldName]) { delete TEAM_LOGOS[oldName]; }
     // TEAM_INFO
     if (TEAM_INFO[oldName.toLowerCase()]) { delete TEAM_INFO[oldName.toLowerCase()]; }
+    // Nombres anteriores: se migran los que ya tuviera el equipo, y además se
+    // registra automáticamente el nombre viejo como "nombre anterior" (con su
+    // escudo de entonces, si tenía), para no tener que añadirlo a mano.
+    const migratedAliases = TEAM_ALIASES[oldName] || [];
+    delete TEAM_ALIASES[oldName];
+    newAliases = [...migratedAliases, { nombre: oldName, logo: oldLogo }, ...newAliases]
+      .filter((a, i, arr) => a.nombre && arr.findIndex(b => b.nombre.toLowerCase() === a.nombre.toLowerCase()) === i);
     // EUROLEAGUE_TEAMS o CUSTOM_TEAMS
     const eli = EUROLEAGUE_TEAMS.indexOf(oldName);
     if (eli !== -1) {
@@ -2191,6 +2258,9 @@ function saveTeamEdit() {
   if (newLogo) TEAM_LOGOS[newName] = newLogo;
   else delete TEAM_LOGOS[newName];
 
+  if (newAliases.length) TEAM_ALIASES[newName] = newAliases;
+  else delete TEAM_ALIASES[newName];
+
   const hasTeamInfo = Object.values(teamInfoVals).some(Boolean);
   if (hasTeamInfo) TEAM_INFO[newName.toLowerCase()] = teamInfoVals;
   else delete TEAM_INFO[newName.toLowerCase()];
@@ -2210,6 +2280,7 @@ function deleteTeamFromModal() {
   delete TEAM_COMPETITIONS[t];
   delete TEAM_COMP_HISTORY[t];
   delete TEAM_LOGOS[t];
+  delete TEAM_ALIASES[t];
   const eli = EUROLEAGUE_TEAMS.indexOf(t);
   if (eli !== -1 && !HIDDEN_DEFAULT_TEAMS.includes(t)) HIDDEN_DEFAULT_TEAMS.push(t);
   const cli = CUSTOM_TEAMS.indexOf(t);
@@ -4660,34 +4731,42 @@ function upsertCareerFromMovement(mov) {
   if (!data[key]) data[key] = [];
   const stints = data[key];
 
+  // Resolvemos alias: si el origen/destino del movimiento es un nombre
+  // anterior de algún equipo, lo tratamos como el equipo actual para agrupar
+  // bien las etapas, conservando el nombre/escudo de esa época para mostrarlo.
+  const origenAlias = mov.origen ? resolveTeamAlias(mov.origen) : null;
+  const origenTeam = origenAlias ? origenAlias.canonical : mov.origen;
+  const destinoAlias = mov.destino ? resolveTeamAlias(mov.destino) : null;
+  const destinoTeam = destinoAlias ? destinoAlias.canonical : mov.destino;
+
   // Baja / retiro: cerramos la etapa abierta en el equipo de origen (si existe)
   if (mov.tipo === 'Baja') {
-    if (mov.origen && mov.origen !== '—') {
-      const open = [...stints].reverse().find(s => s.team === mov.origen && !s.to);
+    if (origenTeam && origenTeam !== '—') {
+      const open = [...stints].reverse().find(s => s.team === origenTeam && !s.to);
       if (open) open.to = year;
     }
     saveCareerData(data);
     return;
   }
 
-  if (!mov.destino || mov.destino === '—') return; // sin equipo destino no hay etapa que crear
+  if (!destinoTeam || destinoTeam === '—') return; // sin equipo destino no hay etapa que crear
 
   // Si es traspaso/cesión, cerramos cualquier etapa abierta en otro equipo
-  if ((mov.tipo === 'Traspaso' || mov.tipo === 'Cesión' || mov.tipo === 'Alta') && mov.origen && mov.origen !== '—' && mov.origen !== mov.destino) {
-    const openElsewhere = [...stints].reverse().find(s => s.team === mov.origen && !s.to);
+  if ((mov.tipo === 'Traspaso' || mov.tipo === 'Cesión' || mov.tipo === 'Alta') && origenTeam && origenTeam !== '—' && origenTeam !== destinoTeam) {
+    const openElsewhere = [...stints].reverse().find(s => s.team === origenTeam && !s.to);
     if (openElsewhere) openElsewhere.to = year;
   }
 
   // Buscamos una etapa abierta ya existente en el equipo destino para actualizarla,
   // si no existe, creamos una nueva.
-  let stint = [...stints].reverse().find(s => s.team === mov.destino && !s.to);
+  let stint = [...stints].reverse().find(s => s.team === destinoTeam && !s.to);
   if (!stint) {
-    stint = { id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team: mov.destino, from: year, to: null, contrato: '', comp: (TEAM_COMPETITIONS[mov.destino] || [])[0] || '', salarios: {}, playerName: mov.jugador };
+    stint = { id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team: destinoTeam, aliasNombre: destinoAlias ? mov.destino : '', aliasLogo: destinoAlias ? (destinoAlias.logo || '') : '', from: year, to: null, contrato: '', comp: (TEAM_COMPETITIONS[destinoTeam] || [])[0] || '', salarios: {}, playerName: mov.jugador };
     stints.push(stint);
   }
   ensureStintId(stint);
   if (mov.contrato && mov.contrato !== '—') stint.contrato = mov.contrato;
-  if (!stint.comp) stint.comp = (TEAM_COMPETITIONS[mov.destino] || [])[0] || '';
+  if (!stint.comp) stint.comp = (TEAM_COMPETITIONS[destinoTeam] || [])[0] || '';
   if (mov.salario) {
     if (!stint.salarios) stint.salarios = {};
     // El año del movimiento (ej. 2026) marca el INICIO de la temporada de
@@ -4738,12 +4817,20 @@ function renderCareer() {
   el.innerHTML = sorted.map(c => {
     const years = c.from && c.to ? `${c.from}–${c.to}` : c.from ? `${c.from}–actualidad` : '—';
     const hasSalary = (c.salarios && Object.keys(c.salarios).length > 0) || c.salario;
+    // Si la etapa se guardó con un nombre anterior del equipo (ver alias en
+    // el editor de equipo), mostramos ese nombre/escudo de época en vez del
+    // actual, aunque por debajo cuente como el mismo club (c.team).
+    const displayName = c.aliasNombre || c.team;
+    const displayLogo = c.aliasLogo
+      ? `<img class="team-logo-sm" src="${c.aliasLogo}" alt="${displayName}" loading="lazy" decoding="async" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+         <div class="team-logo-placeholder" style="display:none; width:20px; height:20px;">${(displayName[0]||'?').toUpperCase()}</div>`
+      : teamLogoHtml(c.team, 'sm');
 
     return `<div class="pp-career-row">
       <div class="pcr-top">
         <div class="pcr-team">
-          ${teamLogoHtml(c.team, 'sm')}
-          <span title="${c.team}">${c.team}</span>
+          ${displayLogo}
+          <span title="${c.aliasNombre ? displayName + ' (hoy: ' + c.team + ')' : displayName}">${displayName}</span>
         </div>
         <div class="pp-career-actions">
           <button class="pp-tl-action-btn" onclick="editCareerStint('${c.id}')" title="Editar etapa">
@@ -4808,7 +4895,7 @@ function showCareerForm(stint) {
     <div class="pp-career-form">
       <div style="grid-column:1 / -1;">
         <label>Equipo</label>
-        <input type="text" id="pcf-team" list="team-list" placeholder="Escribe o elige un equipo..." value="${stint ? stint.team || '' : ''}" style="width:100%;">
+        <input type="text" id="pcf-team" list="team-list" placeholder="Escribe o elige un equipo..." value="${stint ? (stint.aliasNombre || stint.team || '') : ''}" style="width:100%;">
       </div>
       <div>
         <label>Etapa como</label>
@@ -4903,7 +4990,19 @@ function saveCareerStint() {
   if (!currentPanelPlayer) return;
   const team = document.getElementById('pcf-team').value.trim();
   if (!team) { alert('Escribe el nombre de un equipo.'); return; }
-  addNewTeams(team);
+
+  // Si el nombre escrito coincide con un nombre anterior registrado para
+  // algún equipo (ver "Nombres anteriores" en el editor de equipo), la etapa
+  // se asigna al equipo actual (para que las estadísticas, trofeos y filtros
+  // agrupen bien todo bajo el mismo club), pero se conserva el nombre y el
+  // escudo con los que se jugó en aquel momento para mostrarlos en la etapa.
+  const aliasHit = resolveTeamAlias(team);
+  const finalTeam = aliasHit ? aliasHit.canonical : team;
+  const aliasNombre = aliasHit ? team : '';
+  const aliasLogo = aliasHit ? (aliasHit.logo || '') : '';
+  if (aliasHit) showToast(`ℹ️ "${team}" se ha asignado a ${aliasHit.canonical}`);
+
+  addNewTeams(finalTeam);
   const from = document.getElementById('pcf-from').value.trim();
   const to = document.getElementById('pcf-to').value.trim();
   const contrato = document.getElementById('pcf-contrato').value.trim();
@@ -4932,13 +5031,13 @@ function saveCareerStint() {
     const idx = data[key].findIndex(s => s.id === editingCareerId);
     if (idx !== -1) {
       // Conservamos el id existente para no romper referencias
-      data[key][idx] = { id: editingCareerId, team, from: from ? parseInt(from) : null, to: to ? parseInt(to) : null, contrato, comp, salarios, rol, cargo, playerName: currentPanelPlayer };
+      data[key][idx] = { id: editingCareerId, team: finalTeam, aliasNombre, aliasLogo, from: from ? parseInt(from) : null, to: to ? parseInt(to) : null, contrato, comp, salarios, rol, cargo, playerName: currentPanelPlayer };
     } else {
       // No debería pasar, pero por seguridad la añadimos como nueva en vez de perderla
-      data[key].push({ id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team, from: from ? parseInt(from) : null, to: to ? parseInt(to) : null, contrato, comp, salarios, rol, cargo, playerName: currentPanelPlayer });
+      data[key].push({ id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team: finalTeam, aliasNombre, aliasLogo, from: from ? parseInt(from) : null, to: to ? parseInt(to) : null, contrato, comp, salarios, rol, cargo, playerName: currentPanelPlayer });
     }
   } else {
-    data[key].push({ id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team, from: from ? parseInt(from) : null, to: to ? parseInt(to) : null, contrato, comp, salarios, rol, cargo, playerName: currentPanelPlayer });
+    data[key].push({ id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team: finalTeam, aliasNombre, aliasLogo, from: from ? parseInt(from) : null, to: to ? parseInt(to) : null, contrato, comp, salarios, rol, cargo, playerName: currentPanelPlayer });
   }
   saveCareerData(data);
 
@@ -6141,6 +6240,7 @@ function exportData() {
     ROSTERS,
     CUSTOM_TEAMS,
     HIDDEN_DEFAULT_TEAMS,
+    TEAM_ALIASES,
     TEAM_COMPETITIONS,
     CUSTOM_COMPETITIONS,
     TEAM_LOGOS,
@@ -6177,6 +6277,7 @@ function importData(event) {
       reconcileLoanRosters();
       if (data.CUSTOM_TEAMS) { CUSTOM_TEAMS.length = 0; data.CUSTOM_TEAMS.forEach(t => CUSTOM_TEAMS.push(t)); }
       if (data.HIDDEN_DEFAULT_TEAMS) { HIDDEN_DEFAULT_TEAMS.length = 0; data.HIDDEN_DEFAULT_TEAMS.forEach(t => HIDDEN_DEFAULT_TEAMS.push(t)); }
+      if (data.TEAM_ALIASES) TEAM_ALIASES = data.TEAM_ALIASES;
       if (data.TEAM_COMPETITIONS) TEAM_COMPETITIONS = data.TEAM_COMPETITIONS;
       if (data.CUSTOM_COMPETITIONS) { CUSTOM_COMPETITIONS.length = 0; data.CUSTOM_COMPETITIONS.forEach(c => CUSTOM_COMPETITIONS.push(c)); }
       if (data.TEAM_LOGOS) { TEAM_LOGOS = data.TEAM_LOGOS; }

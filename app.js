@@ -4802,12 +4802,35 @@ function renderCareer() {
   const career = getPlayerCareerWithIds(currentPanelPlayer); // asegura que todas las etapas tengan id
   const el = document.getElementById('pp-career');
 
-  // Ordenar por temporada de inicio (y, si coincide, por temporada de fin) ascendente
-  const sorted = [...career].sort((a, b) => {
-    const fromDiff = (a.from || 9999) - (b.from || 9999);
-    if (fromDiff !== 0) return fromDiff;
-    return (a.to || a.from || 9999) - (b.to || b.from || 9999);
-  });
+  // ── ORDEN MANUAL DE LA TRAYECTORIA ──────────────────────────────
+  // Antes las etapas se reordenaban SIEMPRE por año automáticamente, lo que
+  // impedía fijar a mano la trayectoria exacta de un jugador (p.ej. cuando
+  // dos etapas comparten año, o cuando el usuario quiere reflejar un orden
+  // concreto). Ahora cada etapa guarda su propio "order": la primera vez que
+  // se ve una etapa sin order se le asigna uno siguiendo el orden cronológico
+  // habitual (para no desordenar nada de golpe la primera vez), pero a partir
+  // de ahí el usuario puede arrastrarlas libremente arriba/abajo y ese orden
+  // manual queda guardado en localStorage y ya nunca se recalcula solo.
+  let needsSave = false;
+  const withOrder = career.filter(c => typeof c.order === 'number');
+  const withoutOrder = career.filter(c => typeof c.order !== 'number');
+  if (withoutOrder.length) {
+    let nextOrder = withOrder.reduce((m, c) => Math.max(m, c.order), -1) + 1;
+    const chronological = [...withoutOrder].sort((a, b) => {
+      const fromDiff = (a.from || 9999) - (b.from || 9999);
+      if (fromDiff !== 0) return fromDiff;
+      return (a.to || a.from || 9999) - (b.to || b.from || 9999);
+    });
+    chronological.forEach(c => { c.order = nextOrder++; });
+    needsSave = true;
+  }
+  if (needsSave) {
+    const data = getCareerData();
+    data[currentPanelPlayer.toLowerCase()] = career;
+    saveCareerData(data);
+  }
+
+  const sorted = [...career].sort((a, b) => a.order - b.order);
 
   if (!sorted.length) {
     el.innerHTML = '<div class="pp-empty">Sin etapas registradas. Añade los clubes y temporadas en los que ha jugado.</div>';
@@ -4826,8 +4849,11 @@ function renderCareer() {
          <div class="team-logo-placeholder" style="display:none; width:20px; height:20px;">${(displayName[0]||'?').toUpperCase()}</div>`
       : teamLogoHtml(c.team, 'sm');
 
-    return `<div class="pp-career-row">
+    return `<div class="pp-career-row" data-id="${c.id}">
       <div class="pcr-top">
+        <div class="pcr-drag-handle" title="Arrastra para reordenar la trayectoria">
+          <svg width="14" height="14" fill="currentColor" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.6"></circle><circle cx="15" cy="6" r="1.6"></circle><circle cx="9" cy="12" r="1.6"></circle><circle cx="15" cy="12" r="1.6"></circle><circle cx="9" cy="18" r="1.6"></circle><circle cx="15" cy="18" r="1.6"></circle></svg>
+        </div>
         <div class="pcr-team">
           ${displayLogo}
           <span title="${c.aliasNombre ? displayName + ' (hoy: ' + c.team + ')' : displayName}">${displayName}</span>
@@ -4849,6 +4875,81 @@ function renderCareer() {
       </div>
     </div>`;
   }).join('');
+
+  attachCareerDragHandlers(el);
+}
+
+// ── ARRASTRAR Y SOLTAR ETAPAS (orden manual de la trayectoria) ─────────
+// Usa Pointer Events (funciona con ratón y con el dedo en móvil) para poder
+// coger una etapa por su tirador (⠿) y soltarla en cualquier posición de la
+// lista. Al soltar, se guarda el nuevo orden en localStorage para ese
+// jugador, de modo que la trayectoria quede exactamente como el usuario la
+// ha dejado y no se reordene sola nunca más.
+function attachCareerDragHandlers(container) {
+  if (!container) return;
+  container.querySelectorAll('.pp-career-row').forEach(row => {
+    const handle = row.querySelector('.pcr-drag-handle');
+    if (!handle) return;
+    handle.onpointerdown = (e) => startCareerDrag(e, row, container);
+  });
+}
+
+function startCareerDrag(e, row, container) {
+  e.preventDefault();
+  const pointerId = e.pointerId;
+  try { row.setPointerCapture(pointerId); } catch (err) {}
+  row.classList.add('dragging');
+
+  const onMove = (ev) => {
+    const afterElement = getCareerDragAfterElement(container, ev.clientY);
+    if (afterElement == null) {
+      container.appendChild(row);
+    } else if (afterElement !== row) {
+      container.insertBefore(row, afterElement);
+    }
+  };
+  const onUp = () => {
+    row.classList.remove('dragging');
+    row.removeEventListener('pointermove', onMove);
+    row.removeEventListener('pointerup', onUp);
+    row.removeEventListener('pointercancel', onUp);
+    try { row.releasePointerCapture(pointerId); } catch (err) {}
+    persistCareerOrder(container);
+  };
+  row.addEventListener('pointermove', onMove);
+  row.addEventListener('pointerup', onUp);
+  row.addEventListener('pointercancel', onUp);
+}
+
+// Calcula, según la posición vertical del puntero, delante de qué fila
+// debería insertarse la que se está arrastrando.
+function getCareerDragAfterElement(container, y) {
+  const rows = [...container.querySelectorAll('.pp-career-row:not(.dragging)')];
+  return rows.reduce((closest, child) => {
+    const box = child.getBoundingClientRect();
+    const offset = y - box.top - box.height / 2;
+    if (offset < 0 && offset > closest.offset) {
+      return { offset, element: child };
+    }
+    return closest;
+  }, { offset: Number.NEGATIVE_INFINITY, element: null }).element;
+}
+
+// Guarda en localStorage el orden visual actual de las etapas del jugador
+// abierto en el panel, para que quede fijado tal cual el usuario lo ha
+// dejado tras arrastrar.
+function persistCareerOrder(container) {
+  if (!currentPanelPlayer) return;
+  const ids = [...container.querySelectorAll('.pp-career-row')].map(r => r.dataset.id);
+  const data = getCareerData();
+  const key = currentPanelPlayer.toLowerCase();
+  const stints = data[key] || [];
+  ids.forEach((id, idx) => {
+    const stint = stints.find(s => s.id === id);
+    if (stint) stint.order = idx;
+  });
+  saveCareerData(data);
+  if (typeof showToast === 'function') showToast('↕️ Orden de la trayectoria actualizado');
 }
 
 // Extrae un año numérico de una etiqueta de temporada (ej. "2024", "2024-2025",

@@ -781,12 +781,12 @@ body:not(.admin-mode) .player-card.has-edit {
 .pj-tl-years { margin-left: auto; font-size: 12px; font-weight: 700; color: var(--text-sub); }
 .pj-tl-meta { display: flex; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--text-sub); align-items: center; }
 
-/* Etapas "Cedido": se desplazan un poco a la derecha y con una tarjeta más
-   compacta/discreta, para que visualmente cuelguen del equipo que hace la
-   cesión en vez de leerse como un fichaje más al mismo nivel. Un pequeño
-   conector horizontal une el punto de la línea de tiempo con la línea
-   vertical principal, dejando claro que sigue siendo parte de la misma
-   trayectoria. */
+/* Etapas "Cedido" o "Two-Way": se desplazan un poco a la derecha y con una
+   tarjeta más compacta/discreta, para que visualmente cuelguen del equipo
+   "principal" de esa etapa en vez de leerse como un fichaje más al mismo
+   nivel. Un pequeño conector horizontal une el punto de la línea de tiempo
+   con la línea vertical principal, dejando claro que sigue siendo parte de
+   la misma trayectoria. */
 .pj-tl-item.pj-tl-loan { margin-left: 30px; }
 .pj-tl-item.pj-tl-loan .pj-tl-card { padding: 8px 14px; background: var(--bg-app, var(--bg-card)); }
 .pj-tl-item.pj-tl-loan .pj-tl-team { font-size: 13px; }

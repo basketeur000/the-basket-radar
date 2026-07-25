@@ -3824,7 +3824,11 @@ function renderMapaView() {
     }
     // Antes de ir a la red, probamos la caché estática de ciudades: cubre la inmensa
     // mayoría de los equipos de las ligas soportadas y resuelve el marcador al instante.
-    const cityHit = lookupCityCoords(tinfo);
+    // OJO: si el equipo tiene PABELLÓN indicado, nos saltamos esta caché a propósito,
+    // porque solo conoce coordenadas de ciudad y colocaría el marcador en el centro de
+    // la ciudad ignorando el pabellón. En ese caso vamos directos a geocodeTeamLocation,
+    // que sí intenta primero con el nombre del pabellón.
+    const cityHit = !tinfo.pabellon ? lookupCityCoords(tinfo) : null;
     if (cityHit) {
       TEAM_INFO[key] = { ...tinfo, lat: cityHit.lat, lng: cityHit.lng };
       addTeamMapMarker(team, cityHit.lat, cityHit.lng, tinfo, comps);

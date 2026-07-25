@@ -4841,7 +4841,9 @@ function renderCareer() {
     return;
   }
 
-  el.innerHTML = sorted.map(c => {
+  el.innerHTML = sorted.map((c, idx) => {
+    const isFirst = idx === 0;
+    const isLast = idx === sorted.length - 1;
     const years = c.from && c.to ? `${c.from}–${c.to}` : c.from ? `${c.from}–actualidad` : '—';
     const hasSalary = (c.salarios && Object.keys(c.salarios).length > 0) || c.salario;
     // Si la etapa se guardó con un nombre anterior del equipo (ver alias en
@@ -4855,8 +4857,13 @@ function renderCareer() {
 
     return `<div class="pp-career-row" data-id="${c.id}">
       <div class="pcr-top">
-        <div class="pcr-drag-handle" title="Arrastra para reordenar la trayectoria">
-          <svg width="14" height="14" fill="currentColor" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.6"></circle><circle cx="15" cy="6" r="1.6"></circle><circle cx="9" cy="12" r="1.6"></circle><circle cx="15" cy="12" r="1.6"></circle><circle cx="9" cy="18" r="1.6"></circle><circle cx="15" cy="18" r="1.6"></circle></svg>
+        <div class="pcr-move-buttons">
+          <button class="pcr-move-btn" onclick="moveCareerStint('${c.id}','up')" title="Subir etapa" ${isFirst ? 'disabled' : ''}>
+            <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path d="M18 15l-6-6-6 6"></path></svg>
+          </button>
+          <button class="pcr-move-btn" onclick="moveCareerStint('${c.id}','down')" title="Bajar etapa" ${isLast ? 'disabled' : ''}>
+            <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"></path></svg>
+          </button>
         </div>
         <div class="pcr-team">
           ${displayLogo}
@@ -4879,81 +4886,31 @@ function renderCareer() {
       </div>
     </div>`;
   }).join('');
-
-  attachCareerDragHandlers(el);
 }
 
-// ── ARRASTRAR Y SOLTAR ETAPAS (orden manual de la trayectoria) ─────────
-// Usa Pointer Events (funciona con ratón y con el dedo en móvil) para poder
-// coger una etapa por su tirador (⠿) y soltarla en cualquier posición de la
-// lista. Al soltar, se guarda el nuevo orden en localStorage para ese
-// jugador, de modo que la trayectoria quede exactamente como el usuario la
-// ha dejado y no se reordene sola nunca más.
-function attachCareerDragHandlers(container) {
-  if (!container) return;
-  container.querySelectorAll('.pp-career-row').forEach(row => {
-    const handle = row.querySelector('.pcr-drag-handle');
-    if (!handle) return;
-    handle.onpointerdown = (e) => startCareerDrag(e, row, container);
-  });
-}
-
-function startCareerDrag(e, row, container) {
-  e.preventDefault();
-  const pointerId = e.pointerId;
-  try { row.setPointerCapture(pointerId); } catch (err) {}
-  row.classList.add('dragging');
-
-  const onMove = (ev) => {
-    const afterElement = getCareerDragAfterElement(container, ev.clientY);
-    if (afterElement == null) {
-      container.appendChild(row);
-    } else if (afterElement !== row) {
-      container.insertBefore(row, afterElement);
-    }
-  };
-  const onUp = () => {
-    row.classList.remove('dragging');
-    row.removeEventListener('pointermove', onMove);
-    row.removeEventListener('pointerup', onUp);
-    row.removeEventListener('pointercancel', onUp);
-    try { row.releasePointerCapture(pointerId); } catch (err) {}
-    persistCareerOrder(container);
-  };
-  row.addEventListener('pointermove', onMove);
-  row.addEventListener('pointerup', onUp);
-  row.addEventListener('pointercancel', onUp);
-}
-
-// Calcula, según la posición vertical del puntero, delante de qué fila
-// debería insertarse la que se está arrastrando.
-function getCareerDragAfterElement(container, y) {
-  const rows = [...container.querySelectorAll('.pp-career-row:not(.dragging)')];
-  return rows.reduce((closest, child) => {
-    const box = child.getBoundingClientRect();
-    const offset = y - box.top - box.height / 2;
-    if (offset < 0 && offset > closest.offset) {
-      return { offset, element: child };
-    }
-    return closest;
-  }, { offset: Number.NEGATIVE_INFINITY, element: null }).element;
-}
-
-// Guarda en localStorage el orden visual actual de las etapas del jugador
-// abierto en el panel, para que quede fijado tal cual el usuario lo ha
-// dejado tras arrastrar.
-function persistCareerOrder(container) {
+// ── SUBIR / BAJAR ETAPAS A MANO (orden manual de la trayectoria) ───────
+// En vez de arrastrar, cada etapa tiene dos flechitas para moverla una
+// posición arriba o abajo. El orden de partida respeta siempre los años que
+// el usuario ha escrito en cada etapa (from/to); a partir de ahí, si hace
+// falta corregir algo (dos etapas con el mismo año, un fichaje puntual fuera
+// de orden, etc.), se puede reordenar a mano con las flechas y ese orden
+// queda guardado en localStorage sin que vuelva a recalcularse solo.
+function moveCareerStint(id, direction) {
   if (!currentPanelPlayer) return;
-  const ids = [...container.querySelectorAll('.pp-career-row')].map(r => r.dataset.id);
   const data = getCareerData();
   const key = currentPanelPlayer.toLowerCase();
   const stints = data[key] || [];
-  ids.forEach((id, idx) => {
-    const stint = stints.find(s => s.id === id);
-    if (stint) stint.order = idx;
-  });
+  const sorted = [...stints].sort((a, b) => (a.order || 0) - (b.order || 0));
+  const idx = sorted.findIndex(s => s.id === id);
+  if (idx === -1) return;
+  const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
+  if (swapIdx < 0 || swapIdx >= sorted.length) return;
+  // Intercambiamos el "order" entre las dos etapas afectadas.
+  const tmp = sorted[idx].order;
+  sorted[idx].order = sorted[swapIdx].order;
+  sorted[swapIdx].order = tmp;
   saveCareerData(data);
-  if (typeof showToast === 'function') showToast('↕️ Orden de la trayectoria actualizado');
+  renderCareer();
 }
 
 // Extrae un año numérico de una etiqueta de temporada (ej. "2024", "2024-2025",

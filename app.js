@@ -741,8 +741,12 @@ function populateFpTemporadaSelect() {
 // una estuvo realmente vigente. Si una etapa no tiene "Hasta" relleno, en
 // vez de considerarla abierta para siempre (lo cual la hacía aparecer a la
 // vez en su equipo viejo y en el nuevo), la cerramos justo donde empieza
-// la siguiente etapa cronológica del mismo jugador. Así cada temporada solo
-// puede pertenecer a UN equipo.
+// la siguiente etapa cronológica del mismo jugador.
+// OJO: esto NO impide que un jugador tenga varias etapas que se solapen a
+// propósito en el mismo año (p.ej. un contrato "two-way" NBA/G-League, en
+// dos o tres equipos la misma temporada). Eso es intencional: getHistoricalRoster
+// usa este resultado para mostrar al jugador en la plantilla histórica de
+// CADA equipo en el que de verdad jugó ese año, no solo en uno.
 function resolveStintTimeline(stints) {
   const withTeam = (stints || []).filter(s => s.team);
   const sorted = [...withTeam].sort((a, b) => (a.from || 0) - (b.from || 0));
@@ -765,14 +769,29 @@ function getHistoricalRoster(team, year) {
     if (!stints || !stints.length) return;
     const timeline = resolveStintTimeline(stints);
 
-    // De todas las etapas del jugador que cubren esta temporada, nos
-    // quedamos solo con UNA: la más reciente (por si hay datos solapados
-    // metidos a mano). Así el jugador nunca sale duplicado en dos equipos
-    // a la vez para la misma temporada.
     const covering = timeline.filter(s => year >= s.effectiveFrom && year <= s.effectiveTo);
     if (!covering.length) return;
-    const active = covering.sort((a, b) => b.effectiveFrom - a.effectiveFrom)[0];
-    if (active.team !== team) return;
+
+    // Antes, si un jugador tenía varias etapas solapadas en el mismo año
+    // (p.ej. un contrato "two-way" NBA/G-League, donde estuvo en dos o tres
+    // equipos a la vez esa misma temporada), solo se quedaba con UNA etapa
+    // "ganadora" y desaparecía del resto de plantillas de ese año. Ahora
+    // filtramos primero por el equipo que se está consultando: si el
+    // jugador tiene AL MENOS una etapa que cubre este año en ESTE equipo,
+    // cuenta — sin importar que ese mismo año también contara para otro
+    // equipo. Así aparece en la plantilla histórica de cada equipo en el
+    // que realmente jugó esa temporada.
+    // Comparación tolerante (mayúsculas, acentos, espacios de más): antes una
+    // diferencia mínima entre el nombre del equipo escrito en la etapa y el
+    // nombre real del equipo (p.ej. un espacio de más al pegar el texto)
+    // hacía que el jugador desapareciera en silencio de la plantilla
+    // histórica, sin ningún aviso de que el nombre no coincidía exactamente.
+    const matches = covering.filter(s => normText(s.team).trim() === normText(team).trim());
+    if (!matches.length) return;
+    // Si por lo que sea hay más de una etapa para ESTE MISMO equipo que
+    // cubre el año (duplicados, correcciones a medias...), nos quedamos con
+    // la más reciente para no duplicar al jugador en la misma plantilla.
+    const active = matches.sort((a, b) => b.effectiveFrom - a.effectiveFrom)[0];
 
     let salario = null;
     if (active.salarios) {

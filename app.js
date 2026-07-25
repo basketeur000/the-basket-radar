@@ -49,6 +49,21 @@ let CUSTOM_TEAMS = [];
 // (que no sirve de nada, se resetea al recargar) guardamos su nombre aquí para
 // que quede oculto para siempre, incluso tras recargar o resincronizar.
 let HIDDEN_DEFAULT_TEAMS = [];
+// { "EA7 Olimpia Milan": "Olimpia Milano" } — cuando un equipo de
+// EUROLEAGUE_TEAMS se renombra, en vez de "ocultar" el nombre viejo y meter
+// el nuevo al final de CUSTOM_TEAMS (que era lo que hacía que el equipo se
+// "perdiera" al fondo de la lista), guardamos aquí qué nombre nuevo le
+// corresponde a esa plaza fija. Así el equipo se sigue mostrando exactamente
+// en su misma posición dentro del bloque de los 20 de Euroliga, solo que con
+// el nombre actualizado.
+let EUROLEAGUE_RENAMES = {};
+// Comprueba si "name" es un equipo de Euroliga, tanto si conserva su nombre
+// original de EUROLEAGUE_TEAMS como si se ha renombrado (en cuyo caso
+// EUROLEAGUE_TEAMS ya no lo reconocería por su nombre nuevo).
+function isEuroleagueTeam(name) {
+  if (EUROLEAGUE_TEAMS.includes(name)) return true;
+  return Object.values(EUROLEAGUE_RENAMES).includes(name);
+}
 // { "Fenerbahçe": [ {nombre:"Fenerbahçe Beko", logo:"https://..."} , ... ] }
 // Nombres que un equipo ha tenido antes del actual, con su escudo de la época
 // (opcional). Sirve para que, al añadir una etapa a la carrera de un jugador
@@ -106,7 +121,13 @@ let TEAM_COMPETITIONS = {
 
 function getAllTeams() {
   const set = new Set();
-  EUROLEAGUE_TEAMS.forEach(t => { if (!HIDDEN_DEFAULT_TEAMS.includes(t)) set.add(t); });
+  EUROLEAGUE_TEAMS.forEach(t => {
+    // Si este equipo se renombró, mostramos el nombre nuevo pero SIN mover su
+    // posición: sigue contando como uno de los 20 equipos fijos de Euroliga.
+    const renamed = EUROLEAGUE_RENAMES[t];
+    if (renamed) { set.add(renamed); return; }
+    if (!HIDDEN_DEFAULT_TEAMS.includes(t)) set.add(t);
+  });
   CUSTOM_TEAMS.forEach(t => set.add(t));
   // Red de seguridad: si un equipo tiene plantilla o competiciones asignadas
   // (es decir, datos reales) pero por lo que sea no está en las listas de
@@ -411,7 +432,9 @@ const firebaseConfig = {
       if(data.PLAYER_INFO) PLAYER_INFO = data.PLAYER_INFO;
       if(data.TEAM_COMP_HISTORY) TEAM_COMP_HISTORY = data.TEAM_COMP_HISTORY;
       if(data.TEAM_INFO) TEAM_INFO = data.TEAM_INFO;
+      if(data.EUROLEAGUE_RENAMES) EUROLEAGUE_RENAMES = data.EUROLEAGUE_RENAMES;
 
+      repairEuroleagueRenamePositions();
       repairGhostDefaultTeams();
 
       // Sincronizar también notas y carrera
@@ -454,6 +477,7 @@ function loadData() {
   const storedTeamCompHistory = localStorage.getItem('em_team_comp_history');
   const storedTeamInfo = localStorage.getItem('em_team_info');
   const storedTeamAliases = localStorage.getItem('em_team_aliases');
+  const storedEuroleagueRenames = localStorage.getItem('em_euroleague_renames');
 
   if(storedRumors) rumors = JSON.parse(storedRumors);
   else rumors = JSON.parse(JSON.stringify(RUMORS_INITIAL));
@@ -475,6 +499,10 @@ function loadData() {
 
   if(storedTeamAliases) {
     TEAM_ALIASES = JSON.parse(storedTeamAliases);
+  }
+
+  if(storedEuroleagueRenames) {
+    EUROLEAGUE_RENAMES = JSON.parse(storedEuroleagueRenames);
   }
 
   if(storedTeamComps) {
@@ -505,6 +533,7 @@ function loadData() {
     TEAM_INFO = JSON.parse(storedTeamInfo);
   }
 
+  repairEuroleagueRenamePositions();
   repairGhostDefaultTeams();
 
   reconcileLoanRosters();
@@ -519,9 +548,33 @@ function loadData() {
 // ocultamos y limpiamos sus restos para que no vuelva a salir. Se llama
 // tanto tras la carga local como tras cada sincronización con la nube, por
 // si el documento en la nube todavía tiene la entrada fantasma guardada.
+function repairEuroleagueRenamePositions() {
+  let changed = false;
+  HIDDEN_DEFAULT_TEAMS.slice().forEach(hiddenOld => {
+    if (!EUROLEAGUE_TEAMS.includes(hiddenOld)) return;
+    if (EUROLEAGUE_RENAMES[hiddenOld]) return; // ya migrado
+    // Al renombrar, el nombre anterior se guardaba automáticamente como
+    // "alias" del equipo nuevo (ver saveTeamEdit). Lo usamos para saber a
+    // qué nombre actual corresponde esta plaza fija de Euroliga.
+    const match = Object.keys(TEAM_ALIASES).find(canonical =>
+      (TEAM_ALIASES[canonical] || []).some(a => (a.nombre || '').toLowerCase() === hiddenOld.toLowerCase())
+    );
+    if (match) {
+      EUROLEAGUE_RENAMES[hiddenOld] = match;
+      const idx = HIDDEN_DEFAULT_TEAMS.indexOf(hiddenOld);
+      if (idx !== -1) HIDDEN_DEFAULT_TEAMS.splice(idx, 1);
+      const cidx = CUSTOM_TEAMS.indexOf(match);
+      if (cidx !== -1) CUSTOM_TEAMS.splice(cidx, 1);
+      changed = true;
+    }
+  });
+  if (changed) saveData();
+}
+
 function repairGhostDefaultTeams() {
   let didAutoRepair = false;
   EUROLEAGUE_TEAMS.forEach(t => {
+    if (EUROLEAGUE_RENAMES[t]) return; // no es un fantasma: se renombró a mano y sigue teniendo plantilla bajo el nombre nuevo
     if (HIDDEN_DEFAULT_TEAMS.includes(t)) return;
     if (!ROSTERS[t]) {
       HIDDEN_DEFAULT_TEAMS.push(t);
@@ -554,6 +607,7 @@ async function saveData() {
   localStorage.setItem('em_custom_teams', JSON.stringify(CUSTOM_TEAMS));
   localStorage.setItem('em_hidden_default_teams', JSON.stringify(HIDDEN_DEFAULT_TEAMS));
   localStorage.setItem('em_team_aliases', JSON.stringify(TEAM_ALIASES));
+  localStorage.setItem('em_euroleague_renames', JSON.stringify(EUROLEAGUE_RENAMES));
   localStorage.setItem('em_team_comps', JSON.stringify(TEAM_COMPETITIONS));
   localStorage.setItem('em_custom_comps', JSON.stringify(CUSTOM_COMPETITIONS));
   localStorage.setItem('em_team_logos', JSON.stringify(TEAM_LOGOS));
@@ -572,6 +626,7 @@ async function saveData() {
       CUSTOM_TEAMS: CUSTOM_TEAMS,
       HIDDEN_DEFAULT_TEAMS: HIDDEN_DEFAULT_TEAMS,
       TEAM_ALIASES: TEAM_ALIASES,
+      EUROLEAGUE_RENAMES: EUROLEAGUE_RENAMES,
       TEAM_COMPETITIONS: TEAM_COMPETITIONS,
       CUSTOM_COMPETITIONS: CUSTOM_COMPETITIONS,
       TEAM_LOGOS: TEAM_LOGOS,
@@ -637,7 +692,7 @@ function updateTeamLists() {
     
     let html = `<option value="">Todos los equipos</option>`;
     html += `<optgroup label="Euroliga (y principales)">`;
-    html += EUROLEAGUE_TEAMS.filter(t => !HIDDEN_DEFAULT_TEAMS.includes(t)).map(t => `<option value="${t}">${t}</option>`).join('');
+    html += EUROLEAGUE_TEAMS.filter(t => !HIDDEN_DEFAULT_TEAMS.includes(t)).map(t => EUROLEAGUE_RENAMES[t] || t).map(t => `<option value="${t}">${t}</option>`).join('');
     html += `</optgroup>`;
     
     if(CUSTOM_TEAMS.length > 0) {
@@ -745,7 +800,7 @@ function addNewTeams(inputStr) {
   const parts = inputStr.split(',').map(t => t.trim()).filter(t => t);
   let added = false;
   parts.forEach(p => {
-    if(p && !EUROLEAGUE_TEAMS.includes(p) && !CUSTOM_TEAMS.includes(p)) {
+    if(p && !isEuroleagueTeam(p) && !CUSTOM_TEAMS.includes(p)) {
       CUSTOM_TEAMS.push(p);
       added = true;
     }
@@ -841,8 +896,8 @@ function getStarMovements() {
     const destinos = m.destino.split(',').map(x=>x.trim());
     const origenes = (m.origen || '').split(',').map(x=>x.trim());
 
-    const destIsEL = destinos.some(d => EUROLEAGUE_TEAMS.includes(d));
-    const origIsEL = origenes.some(o => EUROLEAGUE_TEAMS.includes(o) || o.includes('NBA'));
+    const destIsEL = destinos.some(d => isEuroleagueTeam(d));
+    const origIsEL = origenes.some(o => isEuroleagueTeam(o) || o.includes('NBA'));
 
     // Es estrella si viene de Euroliga/NBA y va a Euroliga
     return destIsEL && origIsEL;
@@ -2239,13 +2294,21 @@ function saveTeamEdit() {
     newAliases = [...migratedAliases, { nombre: oldName, logo: oldLogo }, ...newAliases]
       .filter((a, i, arr) => a.nombre && arr.findIndex(b => b.nombre.toLowerCase() === a.nombre.toLowerCase()) === i);
     // EUROLEAGUE_TEAMS o CUSTOM_TEAMS
-    const eli = EUROLEAGUE_TEAMS.indexOf(oldName);
-    if (eli !== -1) {
-      // Antes se hacía "EUROLEAGUE_TEAMS[eli] = newName", pero esa lista es un
-      // const hardcodeado que se recrea igual en cada carga de página: el
-      // cambio se perdía al recargar y "oldName" volvía a aparecer (vacío).
-      if (!HIDDEN_DEFAULT_TEAMS.includes(oldName)) HIDDEN_DEFAULT_TEAMS.push(oldName);
-      if (!CUSTOM_TEAMS.includes(newName) && !EUROLEAGUE_TEAMS.includes(newName)) CUSTOM_TEAMS.push(newName);
+    // Si "oldName" ocupa (directamente, o porque ya se había renombrado antes)
+    // una plaza fija de EUROLEAGUE_TEAMS, la conservamos: el equipo sigue
+    // contando como uno de los 20 de Euroliga y mantiene su misma posición,
+    // solo que mostrando el nombre nuevo (en vez de "perderse" al fondo de
+    // CUSTOM_TEAMS, que es lo que pasaba antes).
+    const euroSlot = EUROLEAGUE_TEAMS.includes(oldName)
+      ? oldName
+      : Object.keys(EUROLEAGUE_RENAMES).find(k => EUROLEAGUE_RENAMES[k] === oldName);
+    if (euroSlot) {
+      EUROLEAGUE_RENAMES[euroSlot] = newName;
+      // Por si quedó algo colgado de una edición anterior (con el sistema viejo).
+      const cli2 = CUSTOM_TEAMS.indexOf(newName);
+      if (cli2 !== -1) CUSTOM_TEAMS.splice(cli2, 1);
+      const hdi2 = HIDDEN_DEFAULT_TEAMS.indexOf(euroSlot);
+      if (hdi2 !== -1) HIDDEN_DEFAULT_TEAMS.splice(hdi2, 1);
     } else {
       const cli = CUSTOM_TEAMS.indexOf(oldName);
       if (cli !== -1) CUSTOM_TEAMS[cli] = newName;
@@ -2281,8 +2344,17 @@ function deleteTeamFromModal() {
   delete TEAM_COMP_HISTORY[t];
   delete TEAM_LOGOS[t];
   delete TEAM_ALIASES[t];
-  const eli = EUROLEAGUE_TEAMS.indexOf(t);
-  if (eli !== -1 && !HIDDEN_DEFAULT_TEAMS.includes(t)) HIDDEN_DEFAULT_TEAMS.push(t);
+  // "t" puede ser directamente un nombre de EUROLEAGUE_TEAMS, o el nombre
+  // ACTUAL de un equipo que ocupa una de esas plazas fijas tras renombrarse.
+  // En ambos casos hay que liberar/ocultar esa plaza para que desaparezca
+  // del todo (si no, al estar en EUROLEAGUE_RENAMES, seguiría reapareciendo).
+  const euroSlot = EUROLEAGUE_TEAMS.includes(t)
+    ? t
+    : Object.keys(EUROLEAGUE_RENAMES).find(k => EUROLEAGUE_RENAMES[k] === t);
+  if (euroSlot) {
+    delete EUROLEAGUE_RENAMES[euroSlot];
+    if (!HIDDEN_DEFAULT_TEAMS.includes(euroSlot)) HIDDEN_DEFAULT_TEAMS.push(euroSlot);
+  }
   const cli = CUSTOM_TEAMS.indexOf(t);
   if (cli !== -1) CUSTOM_TEAMS.splice(cli, 1);
   editingTeamName = null;
@@ -6286,7 +6358,7 @@ function openAddTeamModal() {
 function saveNewTeam() {
   const name = document.getElementById('neweq-name').value.trim();
   if (!name) { alert('El nombre del equipo es obligatorio.'); return; }
-  if (EUROLEAGUE_TEAMS.includes(name) || CUSTOM_TEAMS.includes(name)) {
+  if (isEuroleagueTeam(name) || CUSTOM_TEAMS.includes(name)) {
     alert('Ya existe un equipo con ese nombre.'); return;
   }
   const comps = getCheckedComps('neweq-comp-checkboxes');
@@ -6313,6 +6385,7 @@ function exportData() {
     CUSTOM_TEAMS,
     HIDDEN_DEFAULT_TEAMS,
     TEAM_ALIASES,
+    EUROLEAGUE_RENAMES,
     TEAM_COMPETITIONS,
     CUSTOM_COMPETITIONS,
     TEAM_LOGOS,
@@ -6350,6 +6423,7 @@ function importData(event) {
       if (data.CUSTOM_TEAMS) { CUSTOM_TEAMS.length = 0; data.CUSTOM_TEAMS.forEach(t => CUSTOM_TEAMS.push(t)); }
       if (data.HIDDEN_DEFAULT_TEAMS) { HIDDEN_DEFAULT_TEAMS.length = 0; data.HIDDEN_DEFAULT_TEAMS.forEach(t => HIDDEN_DEFAULT_TEAMS.push(t)); }
       if (data.TEAM_ALIASES) TEAM_ALIASES = data.TEAM_ALIASES;
+      if (data.EUROLEAGUE_RENAMES) EUROLEAGUE_RENAMES = data.EUROLEAGUE_RENAMES;
       if (data.TEAM_COMPETITIONS) TEAM_COMPETITIONS = data.TEAM_COMPETITIONS;
       if (data.CUSTOM_COMPETITIONS) { CUSTOM_COMPETITIONS.length = 0; data.CUSTOM_COMPETITIONS.forEach(c => CUSTOM_COMPETITIONS.push(c)); }
       if (data.TEAM_LOGOS) { TEAM_LOGOS = data.TEAM_LOGOS; }

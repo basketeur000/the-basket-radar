@@ -761,6 +761,21 @@ function resolveStintTimeline(stints) {
   });
 }
 
+// Traduce el rango "effectiveFrom–effectiveTo" (años de fichaje/salida) de una
+// etapa al rango de TEMPORADAS (año de fin de temporada) que realmente cubre.
+// effectiveFrom es el verano en el que el jugador FICHA por el equipo, así que
+// su primera temporada completa ahí es la que TERMINA al año siguiente (p.ej.
+// llega en 2019 → su primera temporada es la 2019-20, año de fin 2020), no la
+// que ya estaba en marcha cuando fichó. Por eso el rango de temporadas empieza
+// en effectiveFrom + 1, no en effectiveFrom.
+// Excepción: etapas de un único año suelto (effectiveFrom === effectiveTo, p.ej.
+// pegar solo el año de una etapa muy breve sin más detalle) siguen contando
+// para esa única temporada, para no hacer desaparecer esos casos.
+function stintSeasonRange(effectiveFrom, effectiveTo) {
+  const start = effectiveTo > effectiveFrom ? effectiveFrom + 1 : effectiveFrom;
+  return { start, end: effectiveTo };
+}
+
 function getHistoricalRoster(team, year) {
   const careerData = getCareerData();
   const result = [];
@@ -769,7 +784,10 @@ function getHistoricalRoster(team, year) {
     if (!stints || !stints.length) return;
     const timeline = resolveStintTimeline(stints);
 
-    const covering = timeline.filter(s => year >= s.effectiveFrom && year <= s.effectiveTo);
+    const covering = timeline.filter(s => {
+      const { start, end } = stintSeasonRange(s.effectiveFrom, s.effectiveTo);
+      return year >= start && year <= end;
+    });
     if (!covering.length) return;
 
     // Antes, si un jugador tenía varias etapas solapadas en el mismo año
@@ -828,8 +846,13 @@ function removePlayerFromSeasonRoster(playerName, team, year) {
   if (!stints || !stints.length) { showToast('No se ha encontrado el historial de este jugador.'); return; }
 
   const timeline = resolveStintTimeline(stints);
-  // Etapas de ESTE jugador que, para ESTE equipo, cubren el año que se quiere quitar.
-  const matches = timeline.filter(s => normText(s.team).trim() === normText(team).trim() && year >= s.effectiveFrom && year <= s.effectiveTo);
+  // Etapas de ESTE jugador que, para ESTE equipo, cubren la TEMPORADA (no el
+  // año de fichaje) que se quiere quitar — misma lógica que getHistoricalRoster.
+  const matches = timeline.filter(s => {
+    if (normText(s.team).trim() !== normText(team).trim()) return false;
+    const { start, end } = stintSeasonRange(s.effectiveFrom, s.effectiveTo);
+    return year >= start && year <= end;
+  });
   if (!matches.length) { showToast('No se ha encontrado esa etapa para esa temporada.'); return; }
 
   let changed = false;
@@ -837,22 +860,22 @@ function removePlayerFromSeasonRoster(playerName, team, year) {
     const idx = stints.findIndex(s => s.id === m.id);
     if (idx === -1) return;
     const stint = stints[idx];
-    const effFrom = m.effectiveFrom;
-    const effTo = m.effectiveTo;
+    const { start, end } = stintSeasonRange(m.effectiveFrom, m.effectiveTo);
 
-    if (effFrom === year && effTo === year) {
+    if (start === end) {
       // La etapa cubre solo esta temporada: se elimina entera.
       stints.splice(idx, 1);
-    } else if (effFrom === year) {
-      // Es la primera temporada del rango: recortamos el inicio un año.
-      stint.from = year + 1;
-    } else if (effTo === year) {
+    } else if (year === start) {
+      // Es la primera temporada del rango: recortamos el inicio (el jugador
+      // pasa a "fichar" el año en que empieza la siguiente temporada).
+      stint.from = year;
+    } else if (year === end) {
       // Es la última temporada del rango: recortamos el final un año.
       stint.to = year - 1;
-    } else if (effFrom < year && year < effTo) {
+    } else if (start < year && year < end) {
       // La temporada está en MITAD del rango: hay que partir la etapa en
       // dos, conservando el mismo equipo/contrato/situación a ambos lados.
-      const newStint = { ...stint, id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), from: year + 1, to: stint.to, order: nextCareerOrder(stints) };
+      const newStint = { ...stint, id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), from: year, to: stint.to, order: nextCareerOrder(stints) };
       stint.to = year - 1;
       stints.push(newStint);
     } else {
@@ -4694,7 +4717,11 @@ function renderPlayerTrophies(playerName, stints) {
   Object.entries(trophyData).forEach(([teamLower, comps]) => {
     Object.entries(comps).forEach(([comp, entries]) => {
       (entries || []).forEach(entry => {
-        const match = stints.find(s => (s.team || '').toLowerCase() === teamLower && s.from <= entry.year && (!s.to || s.to >= entry.year));
+        const match = stints.find(s => {
+          if ((s.team || '').toLowerCase() !== teamLower || !s.from) return false;
+          const { start, end } = stintSeasonRange(s.from, s.to || 9999);
+          return entry.year >= start && entry.year <= end;
+        });
         if (match) won.push({ comp, year: entry.year, teamName: match.team });
       });
     });

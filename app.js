@@ -2194,6 +2194,43 @@ function teamLogoHtml(team, size, year) {
   return `<div class="team-logo-placeholder" style="width:${sz}; height:${sz};">${(team[0]||'?').toUpperCase()}</div>`;
 }
 
+// Devuelve el escudo más adecuado para UNA ETAPA de carrera (stint), con esta
+// prioridad, tal y como se pide en el editor de "Nombres anteriores":
+//   1) El escudo de la temporada concreta (histórico por temporada del
+//      equipo, TEAM_COMP_HISTORY) si hay alguna temporada con escudo propio
+//      dentro del rango de años de la etapa.
+//   2) Si no hay escudo de temporada, el escudo guardado para el nombre
+//      antiguo con el que se jugó esa etapa (alias / "Nombres anteriores").
+//   3) Si tampoco hay, el escudo actual del equipo.
+//   4) Si no hay ningún escudo, un placeholder con la inicial.
+function getStintLogoHtml(stint, size) {
+  let cls = 'team-logo';
+  let sz = '28px';
+  if (size === 'sm') { cls = 'team-logo-sm'; sz = '20px'; }
+  if (size === 'lg') { cls = 'team-logo-lg'; sz = '40px'; }
+
+  const displayName = stint.aliasNombre || stint.team;
+  let logo = null;
+
+  const hist = TEAM_COMP_HISTORY[stint.team];
+  if (hist && hist.length) {
+    const from = stint.from || 0;
+    const to = stint.to || (new Date().getFullYear() + 1);
+    const match = hist.find(e => {
+      if (!e.logo) return false;
+      const y = parseSeasonEndYear(e.season);
+      return y != null && y >= from && y <= to;
+    });
+    if (match) logo = match.logo;
+  }
+  if (!logo && stint.aliasLogo) logo = stint.aliasLogo;
+  if (!logo) logo = getTeamLogo(stint.team);
+
+  if (logo) return `<img class="${cls}" src="${logo}" alt="${displayName}" loading="lazy" decoding="async" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+    <div class="team-logo-placeholder" style="display:none; width:${sz}; height:${sz};">${(displayName[0]||'?').toUpperCase()}</div>`;
+  return `<div class="team-logo-placeholder" style="width:${sz}; height:${sz};">${(displayName[0]||'?').toUpperCase()}</div>`;
+}
+
 // Renderiza uno o varios escudos cuando el campo tiene varios equipos separados por coma (ej. "Real Madrid, Barça")
 function teamLogosMultiHtml(str, size) {
   if (!str || str === '—') return teamLogoHtml(str || '', size);
@@ -4519,12 +4556,19 @@ function renderPlayerPage(playerName) {
     careerEl.innerHTML = stintsWithReturnFlag.slice().reverse().map(({ s, isReturn }) => {
       const years = `${s.from || '—'}–${s.to || 'actualidad'}`;
       const isCoachStint = s.rol === 'Entrenador';
+      // Nombre y escudo a mostrar: si la etapa se guardó con un nombre
+      // anterior del equipo (alias, ver "Nombres anteriores" en el editor de
+      // equipo), mostramos ese nombre/escudo de época en vez del actual,
+      // aunque por debajo cuente como el mismo club (s.team) a efectos de
+      // estadísticas y del enlace al equipo.
+      const displayName = s.aliasNombre || s.team || '—';
+      const displayLogo = getStintLogoHtml(s, 'sm');
       return `
       <div class="pj-tl-item ${isCoachStint ? 'pj-tl-coach' : ''}">
-        <div class="pj-tl-dot">${teamLogoHtml(s.team, 'sm')}</div>
+        <div class="pj-tl-dot">${displayLogo}</div>
         <div class="pj-tl-card">
           <div class="pj-tl-top">
-            <span class="pj-tl-team" onclick="closePlayerPage(); showTeamPage('${(s.team||'').replace(/'/g,"\\'")}')">${s.team || '—'}</span>
+            <span class="pj-tl-team" onclick="closePlayerPage(); showTeamPage('${(s.team||'').replace(/'/g,"\\'")}')" title="${s.aliasNombre ? displayName + ' (hoy: ' + s.team + ')' : displayName}">${displayName}</span>
             ${isCoachStint ? `<span class="pj-badge" style="background:var(--c-blue-bg); color:var(--c-blue);">🧑‍💼 Entrenador${s.cargo ? ' · ' + s.cargo : ''}</span>` : ''}
             ${isReturn ? '<span class="pj-badge amber">🔁 Regreso</span>' : ''}
             <span class="pj-tl-years">${years}</span>
@@ -5014,10 +5058,7 @@ function renderCareer() {
     // el editor de equipo), mostramos ese nombre/escudo de época en vez del
     // actual, aunque por debajo cuente como el mismo club (c.team).
     const displayName = c.aliasNombre || c.team;
-    const displayLogo = c.aliasLogo
-      ? `<img class="team-logo-sm" src="${c.aliasLogo}" alt="${displayName}" loading="lazy" decoding="async" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
-         <div class="team-logo-placeholder" style="display:none; width:20px; height:20px;">${(displayName[0]||'?').toUpperCase()}</div>`
-      : teamLogoHtml(c.team, 'sm');
+    const displayLogo = getStintLogoHtml(c, 'sm');
 
     return `<div class="pp-career-row" data-id="${c.id}">
       <div class="pcr-top">

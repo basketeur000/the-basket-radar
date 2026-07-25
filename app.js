@@ -814,6 +814,61 @@ function getHistoricalRoster(team, year) {
   return result;
 }
 
+// Quita a un jugador de la plantilla histórica de UN equipo en UNA temporada
+// concreta, editando (recortando o partiendo en dos) la etapa de su carrera
+// que le hace aparecer ahí, sin tocar el resto de su trayectoria. Se llama
+// desde el botón 🗑 de cada jugador en la vista histórica de Plantillas.
+function removePlayerFromSeasonRoster(playerName, team, year) {
+  const seasonLabel = `${year - 1}-${String(year).slice(2)}`;
+  if (!confirm(`¿Quitar a ${playerName} de la plantilla de ${team} en la temporada ${seasonLabel}?\n\nSe ajustará automáticamente su etapa de carrera correspondiente (recortándola o partiéndola en dos si hace falta), sin tocar el resto de su trayectoria.`)) return;
+
+  const data = getCareerData();
+  const key = playerName.toLowerCase();
+  const stints = data[key];
+  if (!stints || !stints.length) { showToast('No se ha encontrado el historial de este jugador.'); return; }
+
+  const timeline = resolveStintTimeline(stints);
+  // Etapas de ESTE jugador que, para ESTE equipo, cubren el año que se quiere quitar.
+  const matches = timeline.filter(s => normText(s.team).trim() === normText(team).trim() && year >= s.effectiveFrom && year <= s.effectiveTo);
+  if (!matches.length) { showToast('No se ha encontrado esa etapa para esa temporada.'); return; }
+
+  let changed = false;
+  matches.forEach(m => {
+    const idx = stints.findIndex(s => s.id === m.id);
+    if (idx === -1) return;
+    const stint = stints[idx];
+    const effFrom = m.effectiveFrom;
+    const effTo = m.effectiveTo;
+
+    if (effFrom === year && effTo === year) {
+      // La etapa cubre solo esta temporada: se elimina entera.
+      stints.splice(idx, 1);
+    } else if (effFrom === year) {
+      // Es la primera temporada del rango: recortamos el inicio un año.
+      stint.from = year + 1;
+    } else if (effTo === year) {
+      // Es la última temporada del rango: recortamos el final un año.
+      stint.to = year - 1;
+    } else if (effFrom < year && year < effTo) {
+      // La temporada está en MITAD del rango: hay que partir la etapa en
+      // dos, conservando el mismo equipo/contrato/situación a ambos lados.
+      const newStint = { ...stint, id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), from: year + 1, to: stint.to, order: nextCareerOrder(stints) };
+      stint.to = year - 1;
+      stints.push(newStint);
+    } else {
+      return; // no debería pasar
+    }
+    changed = true;
+  });
+
+  if (!changed) { showToast('No se ha podido ajustar esa etapa.'); return; }
+
+  saveCareerData(data);
+  saveData();
+  renderPlantillas();
+  showToast(`✅ ${playerName} ya no aparece en ${team} en la temporada ${seasonLabel}`);
+}
+
 function addNewTeams(inputStr) {
   if(!inputStr || inputStr === '—') return;
   // AHORA SOLO SEPARAMOS POR COMA, para evitar que parta cosas como NBA/Otro
@@ -1396,13 +1451,17 @@ function renderPlantillas(){
                 : p.vinculo === 'two_way'
                   ? `<span class="pc-type" style="color:var(--c-blue); font-weight:700;">⇄ TWO-WAY</span>`
                   : '';
+              const safeName = p.n.replace(/'/g,"\\'");
               return `
-              <div class="player-card">
-                <div class="pc-info" style="cursor:pointer;" onclick="showPlayerPage('${p.n.replace(/'/g,"\\'")}')">
+              <div class="player-card has-edit">
+                <div class="pc-info" style="cursor:pointer;" onclick="showPlayerPage('${safeName}')">
                   <span class="pc-name" style="color:var(--c-blue)">${p.n}</span>
                   ${p.isCoach ? `<span class="pc-type">Entrenador</span>` : (vinculoTag || (p.comp ? `<span class="pc-type">${p.comp}</span>` : ''))}
                 </div>
                 <div class="pc-cont">${p.salario || (p.c ? p.c.replace('DT ','') : '—')}</div>
+                <button class="pc-edit-btn" onclick="removePlayerFromSeasonRoster('${safeName}', '${escTeam}', ${seasonYear})" title="Quitar de esta temporada">
+                  <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"></path></svg>
+                </button>
               </div>`;
             }
             

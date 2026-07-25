@@ -4688,6 +4688,14 @@ function getCareerData() {
 function saveCareerData(data) {
   localStorage.setItem(CAREER_KEY, JSON.stringify(data));
 }
+// Calcula el siguiente "order" libre para una lista de etapas, para que
+// cualquier etapa NUEVA (venga de un Alta automático, del alta rápida o del
+// formulario manual) nazca ya colocada al final de la trayectoria (abajo del
+// todo) en vez de quedar "sin orden" y tener que recalcularse/reordenarse
+// sola cada vez que se abre el panel del jugador.
+function nextCareerOrder(stints) {
+  return (stints || []).reduce((m, s) => typeof s.order === 'number' ? Math.max(m, s.order) : m, -1) + 1;
+}
 function getPlayerCareer(playerName) {
   const data = getCareerData();
   return data[playerName.toLowerCase()] || [];
@@ -4765,7 +4773,7 @@ function upsertCareerFromMovement(mov) {
   // si no existe, creamos una nueva.
   let stint = [...stints].reverse().find(s => s.team === destinoTeam && !s.to);
   if (!stint) {
-    stint = { id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team: destinoTeam, aliasNombre: destinoAlias ? mov.destino : '', aliasLogo: destinoAlias ? (destinoAlias.logo || '') : '', from: year, to: null, contrato: '', comp: (TEAM_COMPETITIONS[destinoTeam] || [])[0] || '', salarios: {}, playerName: mov.jugador };
+    stint = { id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team: destinoTeam, aliasNombre: destinoAlias ? mov.destino : '', aliasLogo: destinoAlias ? (destinoAlias.logo || '') : '', from: year, to: null, contrato: '', comp: (TEAM_COMPETITIONS[destinoTeam] || [])[0] || '', salarios: {}, playerName: mov.jugador, order: nextCareerOrder(stints) };
     stints.push(stint);
   }
   ensureStintId(stint);
@@ -5092,14 +5100,16 @@ function saveCareerStint() {
   if (editingCareerId !== null) {
     const idx = data[key].findIndex(s => s.id === editingCareerId);
     if (idx !== -1) {
-      // Conservamos el id existente para no romper referencias
-      data[key][idx] = { id: editingCareerId, team: finalTeam, aliasNombre, aliasLogo, from: from ? parseInt(from) : null, to: to ? parseInt(to) : null, contrato, comp, salarios, rol, cargo, playerName: currentPanelPlayer };
+      // Conservamos el id Y el order existentes para no romper referencias
+      // ni perder la posición manual que el usuario le había dado con las flechas.
+      const prevOrder = data[key][idx].order;
+      data[key][idx] = { id: editingCareerId, team: finalTeam, aliasNombre, aliasLogo, from: from ? parseInt(from) : null, to: to ? parseInt(to) : null, contrato, comp, salarios, rol, cargo, playerName: currentPanelPlayer, order: typeof prevOrder === 'number' ? prevOrder : nextCareerOrder(data[key]) };
     } else {
       // No debería pasar, pero por seguridad la añadimos como nueva en vez de perderla
-      data[key].push({ id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team: finalTeam, aliasNombre, aliasLogo, from: from ? parseInt(from) : null, to: to ? parseInt(to) : null, contrato, comp, salarios, rol, cargo, playerName: currentPanelPlayer });
+      data[key].push({ id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team: finalTeam, aliasNombre, aliasLogo, from: from ? parseInt(from) : null, to: to ? parseInt(to) : null, contrato, comp, salarios, rol, cargo, playerName: currentPanelPlayer, order: nextCareerOrder(data[key]) });
     }
   } else {
-    data[key].push({ id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team: finalTeam, aliasNombre, aliasLogo, from: from ? parseInt(from) : null, to: to ? parseInt(to) : null, contrato, comp, salarios, rol, cargo, playerName: currentPanelPlayer });
+    data[key].push({ id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team: finalTeam, aliasNombre, aliasLogo, from: from ? parseInt(from) : null, to: to ? parseInt(to) : null, contrato, comp, salarios, rol, cargo, playerName: currentPanelPlayer, order: nextCareerOrder(data[key]) });
   }
   saveCareerData(data);
 
@@ -5342,7 +5352,7 @@ function saveQuickAdminEntry() {
     stint.playerName = jugador;
     ensureStintId(stint);
   } else {
-    stint = { id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team, from: fromNum, to: toNum, contrato, comp, salarios, playerName: jugador };
+    stint = { id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team, from: fromNum, to: toNum, contrato, comp, salarios, playerName: jugador, order: nextCareerOrder(data[key]) };
     data[key].push(stint);
   }
   saveCareerData(data);

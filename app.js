@@ -4586,13 +4586,19 @@ function renderPlayerPage(playerName) {
       // estadísticas y del enlace al equipo.
       const displayName = s.aliasNombre || s.team || '—';
       const displayLogo = getStintLogoHtml(s, 'sm');
+      // Las etapas "Cedido" se muestran ligeramente desplazadas hacia la
+      // derecha en la línea de tiempo, como si colgaran del equipo de
+      // origen (el que hace la cesión), para que se note de un vistazo que
+      // no es un fichaje normal sino un préstamo dentro de esa etapa.
+      const isLoan = s.vinculo === 'cedido';
       return `
-      <div class="pj-tl-item ${isCoachStint ? 'pj-tl-coach' : ''}">
+      <div class="pj-tl-item ${isCoachStint ? 'pj-tl-coach' : ''} ${isLoan ? 'pj-tl-loan' : ''}">
         <div class="pj-tl-dot">${displayLogo}</div>
         <div class="pj-tl-card">
           <div class="pj-tl-top">
             <span class="pj-tl-team" onclick="closePlayerPage(); showTeamPage('${(s.team||'').replace(/'/g,"\\'")}')" title="${s.aliasNombre ? displayName + ' (hoy: ' + s.team + ')' : displayName}">${displayName}</span>
             ${isCoachStint ? `<span class="pj-badge" style="background:var(--c-blue-bg); color:var(--c-blue);">🧑‍💼 Entrenador${s.cargo ? ' · ' + s.cargo : ''}</span>` : ''}
+            ${isLoan ? '<span class="pj-badge amber">🔄 Cedido</span>' : ''}
             ${isReturn ? '<span class="pj-badge amber">🔁 Regreso</span>' : ''}
             <span class="pj-tl-years">${years}</span>
           </div>

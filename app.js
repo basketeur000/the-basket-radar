@@ -804,6 +804,7 @@ function getHistoricalRoster(team, year) {
       n: active.playerName || key,
       c: active.contrato || '—',
       comp: active.comp || '',
+      vinculo: active.vinculo || '',
       salario,
       isCoach: active.contrato && active.contrato.startsWith('DT')
     });
@@ -1390,11 +1391,16 @@ function renderPlantillas(){
             const exp26=p.c&&p.c.includes('2026') && !isCoach;
 
             if (isHistorical) {
+              const vinculoTag = p.vinculo === 'cedido'
+                ? `<span class="pc-type" style="color:var(--c-amber); font-weight:700;">🔄 CEDIDO</span>`
+                : p.vinculo === 'two_way'
+                  ? `<span class="pc-type" style="color:var(--c-blue); font-weight:700;">⇄ TWO-WAY</span>`
+                  : '';
               return `
               <div class="player-card">
                 <div class="pc-info" style="cursor:pointer;" onclick="showPlayerPage('${p.n.replace(/'/g,"\\'")}')">
                   <span class="pc-name" style="color:var(--c-blue)">${p.n}</span>
-                  ${p.isCoach ? `<span class="pc-type">Entrenador</span>` : (p.comp ? `<span class="pc-type">${p.comp}</span>` : '')}
+                  ${p.isCoach ? `<span class="pc-type">Entrenador</span>` : (vinculoTag || (p.comp ? `<span class="pc-type">${p.comp}</span>` : ''))}
                 </div>
                 <div class="pc-cont">${p.salario || (p.c ? p.c.replace('DT ','') : '—')}</div>
               </div>`;
@@ -4979,6 +4985,8 @@ function renderCareer() {
       </div>
       <div class="pcr-bottom">
         <div class="pcr-years">${years}</div>
+        ${c.vinculo === 'cedido' ? `<span class="comp-badge" style="font-size:10px; background:var(--c-amber-bg); color:var(--c-amber);">🔄 Cedido</span>` : ''}
+        ${c.vinculo === 'two_way' ? `<span class="comp-badge" style="font-size:10px; background:var(--c-blue-bg); color:var(--c-blue);">⇄ Two-Way</span>` : ''}
         ${c.comp ? `<span class="comp-badge" style="font-size:10px;">${c.comp}</span>` : ''}
         ${c.contrato ? `<div class="pcr-cont">${c.contrato}</div>` : ''}
         ${hasSalary ? `<div title="Salario registrado" style="font-size:13px; cursor:help;">💰</div>` : ''}
@@ -5082,6 +5090,14 @@ function showCareerForm(stint) {
         <input type="text" id="pcf-contrato" placeholder="Ej. Cesión..." value="${stint ? stint.contrato || '' : ''}">
       </div>
       <div>
+        <label>Situación</label>
+        <select id="pcf-vinculo">
+          <option value="" ${(!stint || !stint.vinculo) ? 'selected' : ''}>Plantilla (normal)</option>
+          <option value="cedido" ${stint && stint.vinculo === 'cedido' ? 'selected' : ''}>🔄 Cedido (préstamo)</option>
+          <option value="two_way" ${stint && stint.vinculo === 'two_way' ? 'selected' : ''}>⇄ Two-Way (NBA/G-League)</option>
+        </select>
+      </div>
+      <div>
         <label>Competición</label>
         <input type="text" id="pcf-comp" placeholder="Ej. EuroLeague..." list="pcf-comp-list" value="${stint ? stint.comp || '' : ''}">
         <datalist id="pcf-comp-list">${getAllCompetitions().map(c=>`<option value="${c.label}">`).join('')}</datalist>
@@ -5167,6 +5183,7 @@ function saveCareerStint() {
   const from = document.getElementById('pcf-from').value.trim();
   const to = document.getElementById('pcf-to').value.trim();
   const contrato = document.getElementById('pcf-contrato').value.trim();
+  const vinculo = document.getElementById('pcf-vinculo').value;
   const comp = document.getElementById('pcf-comp').value.trim();
   const rol = document.getElementById('pcf-rol').value;
   const cargo = rol === 'Entrenador' ? document.getElementById('pcf-cargo').value.trim() : '';
@@ -5194,13 +5211,13 @@ function saveCareerStint() {
       // Conservamos el id Y el order existentes para no romper referencias
       // ni perder la posición manual que el usuario le había dado con las flechas.
       const prevOrder = data[key][idx].order;
-      data[key][idx] = { id: editingCareerId, team: finalTeam, aliasNombre, aliasLogo, from: from ? parseInt(from) : null, to: to ? parseInt(to) : null, contrato, comp, salarios, rol, cargo, playerName: currentPanelPlayer, order: typeof prevOrder === 'number' ? prevOrder : nextCareerOrder(data[key]) };
+      data[key][idx] = { id: editingCareerId, team: finalTeam, aliasNombre, aliasLogo, from: from ? parseInt(from) : null, to: to ? parseInt(to) : null, contrato, vinculo, comp, salarios, rol, cargo, playerName: currentPanelPlayer, order: typeof prevOrder === 'number' ? prevOrder : nextCareerOrder(data[key]) };
     } else {
       // No debería pasar, pero por seguridad la añadimos como nueva en vez de perderla
-      data[key].push({ id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team: finalTeam, aliasNombre, aliasLogo, from: from ? parseInt(from) : null, to: to ? parseInt(to) : null, contrato, comp, salarios, rol, cargo, playerName: currentPanelPlayer, order: nextCareerOrder(data[key]) });
+      data[key].push({ id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team: finalTeam, aliasNombre, aliasLogo, from: from ? parseInt(from) : null, to: to ? parseInt(to) : null, contrato, vinculo, comp, salarios, rol, cargo, playerName: currentPanelPlayer, order: nextCareerOrder(data[key]) });
     }
   } else {
-    data[key].push({ id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team: finalTeam, aliasNombre, aliasLogo, from: from ? parseInt(from) : null, to: to ? parseInt(to) : null, contrato, comp, salarios, rol, cargo, playerName: currentPanelPlayer, order: nextCareerOrder(data[key]) });
+    data[key].push({ id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team: finalTeam, aliasNombre, aliasLogo, from: from ? parseInt(from) : null, to: to ? parseInt(to) : null, contrato, vinculo, comp, salarios, rol, cargo, playerName: currentPanelPlayer, order: nextCareerOrder(data[key]) });
   }
   saveCareerData(data);
 

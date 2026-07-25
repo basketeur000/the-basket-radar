@@ -355,12 +355,12 @@ textarea.form-input { height: 90px; padding: 12px; resize: vertical; }
 
 /* ── HISTORIAL DE CARRERA (ETAPAS POR CLUB) ── */
 /* ── HISTORIAL DE CARRERA (ETAPAS POR CLUB) ── */
-.pp-career-row { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; background: var(--bg-app); border: 1px solid var(--border); border-radius: 10px; transition: background 0.15s, box-shadow 0.15s, opacity 0.15s; }
-.pp-career-row.dragging { opacity: 0.45; box-shadow: 0 6px 16px rgba(0,0,0,0.18); background: var(--bg-card); }
+.pp-career-row { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; background: var(--bg-app); border: 1px solid var(--border); border-radius: 10px; }
 .pcr-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.pcr-drag-handle { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 20px; height: 28px; margin-left: -6px; color: var(--text-sub); cursor: grab; touch-action: none; border-radius: 6px; }
-.pcr-drag-handle:hover { color: var(--text-main); background: var(--bg-card); }
-.pcr-drag-handle:active { cursor: grabbing; }
+.pcr-move-buttons { display: flex; flex-direction: column; gap: 2px; flex-shrink: 0; margin-left: -4px; }
+.pcr-move-btn { display: flex; align-items: center; justify-content: center; width: 20px; height: 15px; padding: 0; border: none; background: var(--bg-card); color: var(--text-sub); border-radius: 4px; cursor: pointer; }
+.pcr-move-btn:hover:not(:disabled) { color: var(--text-main); background: var(--border); }
+.pcr-move-btn:disabled { opacity: 0.3; cursor: default; }
 .pp-career-row .pcr-team { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; font-weight: 600; font-size: 14px; }
 .pp-career-row .pcr-team span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-main); }
 .pp-career-actions { display: flex; gap: 4px; flex-shrink: 0; }

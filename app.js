@@ -2227,30 +2227,42 @@ function teamLogoHtml(team, size, year) {
 //   3) Si tampoco hay, el escudo actual del equipo.
 //   4) Si no hay ningún escudo, un placeholder con la inicial.
 // Un contrato "Two-Way" es siempre de un equipo NBA hacia su afiliado de
-// G-League, nunca al revés. Como no guardamos qué equipo es el "principal"
-// de cada two-way, esta función corrige el orden de forma genérica: si una
-// etapa marcada "two_way" queda, en el orden guardado, por delante de otra
-// etapa (no two-way) con la que se solapa en años, las intercambia — así el
-// two-way siempre termina renderizándose justo DEBAJO del otro equipo en la
-// línea de tiempo pública (nunca por encima), sea cual sea el orden manual
-// que tuviera guardado. Recibe y devuelve el array en orden ASCENDENTE
-// (más antiguo primero); el llamador se encarga de invertirlo para mostrar.
+// G-League, nunca al revés; y una "Cedido" es siempre una etapa que cuelga
+// del equipo que hace la cesión (dueño del jugador), no al contrario. Como
+// no guardamos qué equipo es el "principal" en cada caso, esta función
+// corrige el orden de forma genérica: si una etapa marcada "two_way" o
+// "cedido" queda, en el orden guardado, por delante de otra etapa normal
+// (sin vínculo especial) con la que se solapa en años, las intercambia —
+// así la etapa especial siempre termina renderizándose justo DEBAJO del
+// otro equipo en la línea de tiempo pública (nunca por encima), sea cual
+// sea el orden manual que tuviera guardado. Recibe y devuelve el array en
+// orden ASCENDENTE (más antiguo primero); el llamador se encarga de
+// invertirlo para mostrar.
+// OJO: el solape hay que medirlo en TEMPORADAS reales (con el mismo ajuste
+// de stintSeasonRange que usan las plantillas históricas), no con el año de
+// "Desde/Hasta" en bruto. Si no, dos etapas normales y consecutivas (p.ej.
+// Equipo A hasta 2010 y Equipo B desde 2010, una sucesión normal de club) 
+// comparten ese año-frontera en el dato y parecerían "solapadas" sin serlo,
+// haciendo saltar la regla donde no toca.
 function stintsOverlapYears(a, b) {
-  const aFrom = a.from || 0, aTo = a.to || a.from || 9999;
-  const bFrom = b.from || 0, bTo = b.to || b.from || 9999;
-  return aFrom <= bTo && bFrom <= aTo;
+  const aRange = stintSeasonRange(a.from || 0, a.to || a.from || 9999);
+  const bRange = stintSeasonRange(b.from || 0, b.to || b.from || 9999);
+  return aRange.start <= bRange.end && bRange.start <= aRange.end;
 }
-function enforceTwoWayBelowParent(list) {
+function isNestedVinculo(v) {
+  return v === 'two_way' || v === 'cedido';
+}
+function enforceNestedStintsBelowParent(list) {
   const arr = list.slice();
   // Un solo pase comprobando parejas ADYACENTES: si arreglásemos también
-  // solapes con etapas más lejanas, un two-way podría acabar "empujado"
-  // más allá de su pareja real (p.ej. saltando por encima de otro equipo
-  // distinto que ese mismo año, sin relación con el two-way). Con un solo
+  // solapes con etapas más lejanas, una etapa especial podría acabar
+  // "empujada" más allá de su pareja real (p.ej. saltando por encima de
+  // otro equipo distinto ese mismo año, sin relación con ella). Con un solo
   // paso de intercambio local basta para corregir justo la inversión
-  // (equipo normal ↔ two-way) que puede darse al lado.
+  // (equipo normal ↔ etapa especial) que puede darse al lado.
   for (let i = 0; i < arr.length - 1; i++) {
     const a = arr[i], b = arr[i + 1];
-    if (a.vinculo !== 'two_way' && b.vinculo === 'two_way' && stintsOverlapYears(a, b)) {
+    if (!isNestedVinculo(a.vinculo) && isNestedVinculo(b.vinculo) && stintsOverlapYears(a, b)) {
       arr[i] = b;
       arr[i + 1] = a;
     }
@@ -4537,7 +4549,7 @@ function renderPlayerPage(playerName) {
   // año de fichaje. Antes esta vista ordenaba solo por "from", así que dos
   // etapas con el mismo año (p.ej. una etapa nueva colocada a mano al final)
   // podían salir en un orden distinto al del editor.
-  const stints = enforceTwoWayBelowParent(
+  const stints = enforceNestedStintsBelowParent(
     getPlayerCareerWithIds(playerName).slice().sort((a, b) => (a.order || 0) - (b.order || 0))
   );
   const playerMovs = movements.filter(m => m.jugador.toLowerCase() === playerName.toLowerCase() && !m.cancelado)

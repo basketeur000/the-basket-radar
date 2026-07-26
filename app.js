@@ -4981,8 +4981,18 @@ function saveCareerData(data) {
 // formulario manual) nazca ya colocada al final de la trayectoria (abajo del
 // todo) en vez de quedar "sin orden" y tener que recalcularse/reordenarse
 // sola cada vez que se abre el panel del jugador.
+// OJO: si TODAVÍA hay etapas antiguas sin "order" (p.ej. la primera vez que
+// se toca la carrera de este jugador desde que existe este campo), el
+// máximo numérico existente puede ser muy bajo (o no haber ninguno), así
+// que además nos aseguramos de dejar sitio de sobra usando también el
+// número total de etapas — si no, la etapa nueva podía nacer con un "order"
+// bajísimo (p.ej. 0) y quedar por delante de etapas antiguas que se
+// rellenan justo después, haciendo que una etapa vieja "se suba arriba" en
+// vez de la que se acaba de añadir.
 function nextCareerOrder(stints) {
-  return (stints || []).reduce((m, s) => typeof s.order === 'number' ? Math.max(m, s.order) : m, -1) + 1;
+  const list = stints || [];
+  const maxNumeric = list.reduce((m, s) => typeof s.order === 'number' ? Math.max(m, s.order) : m, -1);
+  return Math.max(maxNumeric + 1, list.length);
 }
 function getPlayerCareer(playerName) {
   const data = getCareerData();
@@ -4999,6 +5009,43 @@ function ensureStintId(stint) {
   return stint.id;
 }
 
+// Rellena el "order" que falte, para las etapas que TODAVÍA no lo tengan
+// (etapas antiguas guardadas antes de este campo, o casos límite). A
+// diferencia de un simple "añadir al final", cada etapa sin order se
+// INSERTA en su hueco cronológico correcto respecto a TODAS las demás
+// (tengan o no order ya asignado), y solo entonces se renumera el conjunto
+// entero de forma consecutiva (0,1,2...). Esto evita que una etapa recién
+// creada (que ya trae su propio "order") se quede mal colocada porque el
+// resto de etapas antiguas se rellenan después con números más altos.
+// Si TODAS las etapas ya tienen order, no toca nada (para no deshacer
+// nunca una reordenación manual del usuario).
+function ensureCareerOrder(stints) {
+  const list = stints || [];
+  const withoutOrder = list.filter(s => typeof s.order !== 'number');
+  if (!withoutOrder.length) return false;
+
+  const chronoKey = s => [s.from || 9999, s.to || s.from || 9999];
+  const merged = list.filter(s => typeof s.order === 'number').sort((a, b) => a.order - b.order);
+
+  withoutOrder
+    .slice()
+    .sort((a, b) => {
+      const [af, at] = chronoKey(a), [bf, bt] = chronoKey(b);
+      return af - bf || at - bt;
+    })
+    .forEach(s => {
+      const [f] = chronoKey(s);
+      let insertAt = merged.length;
+      for (let i = 0; i < merged.length; i++) {
+        if (f < chronoKey(merged[i])[0]) { insertAt = i; break; }
+      }
+      merged.splice(insertAt, 0, s);
+    });
+
+  merged.forEach((s, i) => { s.order = i; });
+  return true;
+}
+
 // Migración: a las etapas antiguas (guardadas antes de este cambio) que no
 // tengan id, les asigna uno la primera vez que se leen, y lo persiste.
 // También rellena el "order" que falte (ver comentario en renderCareer):
@@ -5013,17 +5060,7 @@ function getPlayerCareerWithIds(playerName) {
   let changed = false;
   stints.forEach(s => { if (!s.id) { ensureStintId(s); changed = true; } });
 
-  const withoutOrder = stints.filter(s => typeof s.order !== 'number');
-  if (withoutOrder.length) {
-    let nextOrder = stints.reduce((m, s) => typeof s.order === 'number' ? Math.max(m, s.order) : m, -1) + 1;
-    const chronological = [...withoutOrder].sort((a, b) => {
-      const fromDiff = (a.from || 9999) - (b.from || 9999);
-      if (fromDiff !== 0) return fromDiff;
-      return (a.to || a.from || 9999) - (b.to || b.from || 9999);
-    });
-    chronological.forEach(s => { s.order = nextOrder++; });
-    changed = true;
-  }
+  if (ensureCareerOrder(stints)) changed = true;
 
   if (changed) saveCareerData(data);
   return stints;
@@ -5117,36 +5154,10 @@ function backfillCareerFromMovements() {
 
 function renderCareer() {
   if (!currentPanelPlayer) return;
-  const career = getPlayerCareerWithIds(currentPanelPlayer); // asegura que todas las etapas tengan id
+  // getPlayerCareerWithIds ya garantiza que todas las etapas tengan id Y
+  // "order" (ver ensureCareerOrder), así que aquí solo hace falta ordenar.
+  const career = getPlayerCareerWithIds(currentPanelPlayer);
   const el = document.getElementById('pp-career');
-
-  // ── ORDEN MANUAL DE LA TRAYECTORIA ──────────────────────────────
-  // Antes las etapas se reordenaban SIEMPRE por año automáticamente, lo que
-  // impedía fijar a mano la trayectoria exacta de un jugador (p.ej. cuando
-  // dos etapas comparten año, o cuando el usuario quiere reflejar un orden
-  // concreto). Ahora cada etapa guarda su propio "order": la primera vez que
-  // se ve una etapa sin order se le asigna uno siguiendo el orden cronológico
-  // habitual (para no desordenar nada de golpe la primera vez), pero a partir
-  // de ahí el usuario puede arrastrarlas libremente arriba/abajo y ese orden
-  // manual queda guardado en localStorage y ya nunca se recalcula solo.
-  let needsSave = false;
-  const withOrder = career.filter(c => typeof c.order === 'number');
-  const withoutOrder = career.filter(c => typeof c.order !== 'number');
-  if (withoutOrder.length) {
-    let nextOrder = withOrder.reduce((m, c) => Math.max(m, c.order), -1) + 1;
-    const chronological = [...withoutOrder].sort((a, b) => {
-      const fromDiff = (a.from || 9999) - (b.from || 9999);
-      if (fromDiff !== 0) return fromDiff;
-      return (a.to || a.from || 9999) - (b.to || b.from || 9999);
-    });
-    chronological.forEach(c => { c.order = nextOrder++; });
-    needsSave = true;
-  }
-  if (needsSave) {
-    const data = getCareerData();
-    data[currentPanelPlayer.toLowerCase()] = career;
-    saveCareerData(data);
-  }
 
   const sorted = [...career].sort((a, b) => a.order - b.order);
 

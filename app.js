@@ -2226,6 +2226,38 @@ function teamLogoHtml(team, size, year) {
 //      antiguo con el que se jugó esa etapa (alias / "Nombres anteriores").
 //   3) Si tampoco hay, el escudo actual del equipo.
 //   4) Si no hay ningún escudo, un placeholder con la inicial.
+// Un contrato "Two-Way" es siempre de un equipo NBA hacia su afiliado de
+// G-League, nunca al revés. Como no guardamos qué equipo es el "principal"
+// de cada two-way, esta función corrige el orden de forma genérica: si una
+// etapa marcada "two_way" queda, en el orden guardado, por delante de otra
+// etapa (no two-way) con la que se solapa en años, las intercambia — así el
+// two-way siempre termina renderizándose justo DEBAJO del otro equipo en la
+// línea de tiempo pública (nunca por encima), sea cual sea el orden manual
+// que tuviera guardado. Recibe y devuelve el array en orden ASCENDENTE
+// (más antiguo primero); el llamador se encarga de invertirlo para mostrar.
+function stintsOverlapYears(a, b) {
+  const aFrom = a.from || 0, aTo = a.to || a.from || 9999;
+  const bFrom = b.from || 0, bTo = b.to || b.from || 9999;
+  return aFrom <= bTo && bFrom <= aTo;
+}
+function enforceTwoWayBelowParent(list) {
+  const arr = list.slice();
+  // Un solo pase comprobando parejas ADYACENTES: si arreglásemos también
+  // solapes con etapas más lejanas, un two-way podría acabar "empujado"
+  // más allá de su pareja real (p.ej. saltando por encima de otro equipo
+  // distinto que ese mismo año, sin relación con el two-way). Con un solo
+  // paso de intercambio local basta para corregir justo la inversión
+  // (equipo normal ↔ two-way) que puede darse al lado.
+  for (let i = 0; i < arr.length - 1; i++) {
+    const a = arr[i], b = arr[i + 1];
+    if (a.vinculo !== 'two_way' && b.vinculo === 'two_way' && stintsOverlapYears(a, b)) {
+      arr[i] = b;
+      arr[i + 1] = a;
+    }
+  }
+  return arr;
+}
+
 function getStintLogoHtml(stint, size) {
   let cls = 'team-logo';
   let sz = '28px';
@@ -4500,7 +4532,14 @@ function renderPlayerPage(playerName) {
   const pinfo = getPlayerInfo(playerName);
   const { team, contrato, isCoach } = getPlayerCurrentTeam(playerName);
   const ini = s => s.split(' ').slice(0, 2).map(w => w[0] || '').join('').toUpperCase();
-  const stints = getPlayerCareerWithIds(playerName).slice().sort((a, b) => (a.from || 0) - (b.from || 0));
+  // Orden: se respeta el orden MANUAL que el usuario fija en el editor de
+  // carrera (campo "order", el mismo que usa el panel de admin), no solo el
+  // año de fichaje. Antes esta vista ordenaba solo por "from", así que dos
+  // etapas con el mismo año (p.ej. una etapa nueva colocada a mano al final)
+  // podían salir en un orden distinto al del editor.
+  const stints = enforceTwoWayBelowParent(
+    getPlayerCareerWithIds(playerName).slice().sort((a, b) => (a.order || 0) - (b.order || 0))
+  );
   const playerMovs = movements.filter(m => m.jugador.toLowerCase() === playerName.toLowerCase() && !m.cancelado)
     .sort((a, b) => new Date(b.fecha || 0) - new Date(a.fecha || 0));
   const playerRumors = rumors.filter(r => r.jugador.toLowerCase() === playerName.toLowerCase());
@@ -4950,12 +4989,30 @@ function ensureStintId(stint) {
 
 // Migración: a las etapas antiguas (guardadas antes de este cambio) que no
 // tengan id, les asigna uno la primera vez que se leen, y lo persiste.
+// También rellena el "order" que falte (ver comentario en renderCareer):
+// antes solo se rellenaba al abrir el panel de admin de ese jugador, así que
+// la vista pública podía usar un orden distinto (solo por "from") y no
+// respetar lo que el usuario había colocado a mano en el editor. Ahora se
+// rellena aquí, que es el punto de entrada común para admin y vista pública.
 function getPlayerCareerWithIds(playerName) {
   const data = getCareerData();
   const key = playerName.toLowerCase();
   const stints = data[key] || [];
   let changed = false;
   stints.forEach(s => { if (!s.id) { ensureStintId(s); changed = true; } });
+
+  const withoutOrder = stints.filter(s => typeof s.order !== 'number');
+  if (withoutOrder.length) {
+    let nextOrder = stints.reduce((m, s) => typeof s.order === 'number' ? Math.max(m, s.order) : m, -1) + 1;
+    const chronological = [...withoutOrder].sort((a, b) => {
+      const fromDiff = (a.from || 9999) - (b.from || 9999);
+      if (fromDiff !== 0) return fromDiff;
+      return (a.to || a.from || 9999) - (b.to || b.from || 9999);
+    });
+    chronological.forEach(s => { s.order = nextOrder++; });
+    changed = true;
+  }
+
   if (changed) saveCareerData(data);
   return stints;
 }

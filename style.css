@@ -54,6 +54,22 @@ body { font-family: 'Inter', system-ui, sans-serif; background: var(--bg-app); c
 
 .theme-toggle { background: var(--bg-card); border: 1px solid var(--border); color: var(--text-main); width: 34px; height: 34px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease; }
 .theme-toggle:hover { background: var(--bg-app); border-color: var(--border-hover); }
+
+.premium-toggle { background: var(--bg-card); border: 1px solid var(--border); color: var(--text-sub); height: 34px; padding: 0 12px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; white-space: nowrap; transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease; }
+.premium-toggle:hover { background: var(--bg-app); border-color: var(--border-hover); }
+.premium-toggle.is-premium { background: var(--c-amber-bg); border-color: transparent; color: var(--c-amber); }
+
+/* Placeholder que sustituye a un dato de salario cuando el usuario no tiene
+   acceso premium. Se usa en línea (dentro de tablas, tarjetas, gráficos...)
+   en vez de mostrar la cifra real. */
+.salary-locked { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 700; color: var(--text-sub); background: var(--bg-app); border: 1px dashed var(--border); border-radius: 6px; padding: 2px 8px; cursor: pointer; white-space: nowrap; }
+.salary-locked:hover { border-color: var(--border-hover); color: var(--text-main); }
+
+/* Bloque grande que sustituye a un gráfico/sección entera de salarios. */
+.salary-gate { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; padding: 40px 20px; border: 1px dashed var(--border); border-radius: var(--radius-md); background: var(--bg-app); color: var(--text-sub); }
+.salary-gate .salary-gate-icon { font-size: 28px; }
+.salary-gate .salary-gate-title { font-size: 14px; font-weight: 700; color: var(--text-main); }
+.salary-gate .salary-gate-btn { margin-top: 4px; background: var(--c-amber-bg); color: var(--c-amber); border: none; border-radius: 8px; padding: 8px 16px; font-size: 13px; font-weight: 700; cursor: pointer; }
 body.dark-theme .icon-moon { display: none; }
 body.dark-theme .icon-sun { display: block !important; }
 
@@ -508,17 +524,6 @@ th.sortable:not(.asc):not(.desc) .sort-icon::after { content: '⇅'; }
 .stat-toggle-btn { padding: 6px 16px; border-radius: 8px; font-size: 13px; font-weight: 600; border: 1px solid transparent; background: transparent; color: var(--text-sub); cursor: pointer; transition: background-color 0.2s, border-color 0.2s, color 0.2s, transform 0.2s, box-shadow 0.2s, opacity 0.2s; white-space: nowrap; }
 .stat-toggle-btn:hover { color: var(--text-main); }
 .stat-toggle-btn.on { background: var(--bg-card); color: var(--text-main); box-shadow: var(--shadow-sm); border-color: var(--border); }
-
-/* ── HEATMAP ── */
-.heatmap-wrap { overflow-x: auto; }
-.heatmap-table { border-collapse: separate; border-spacing: 3px; font-size: 11px; table-layout: fixed; width: 490px; }
-.heatmap-table th { font-size: 10px; font-weight: 700; color: var(--text-sub); text-align: center; padding: 2px 3px; white-space: normal; word-break: keep-all; line-height: 1.15; width: 46px; }
-.heatmap-table td { position: relative; width: 46px; height: 30px; border-radius: 6px; text-align: center; font-weight: 700; font-size: 11px; cursor: default; transition: transform 0.15s; }
-.heatmap-table td:hover { transform: scale(1.1); z-index: 2; }
-.hm-team, .heatmap-table th.hm-team { text-align: left !important; font-weight: 600; color: var(--text-main); padding-right: 8px; white-space: nowrap; width: 190px !important; }
-.hm-clickable { transition: transform 0.15s, box-shadow 0.15s !important; }
-.hm-clickable:hover { transform: scale(1.1) !important; box-shadow: 0 2px 8px rgba(0,0,0,0.2); }
-.hm-selected { outline: 2px solid var(--text-main) !important; outline-offset: -2px; transform: scale(1.06) !important; z-index: 3 !important; position: relative !important; }
 
 @media (max-width: 768px) {
   .dash-widgets-grid { grid-template-columns: 1fr; }

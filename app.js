@@ -4261,7 +4261,7 @@ function renderTeamPage(team) {
       <div class="eqp-player-meta">${pinfo.posicion || '—'}${age ? ' · ' + age + ' años' : ''}</div>
       <div class="eqp-player-meta">${pinfo.nacionalidad ? flagEmoji(pinfo.nacionalidad) + ' ' + pinfo.nacionalidad : ''}</div>
       <div class="eqp-player-contract">${p.c && p.c !== '—' ? p.c : ''}</div>
-      ${sal ? `<div class="eqp-player-salary">${sal}</div>` : ''}
+      ${sal ? `<div class="eqp-player-salary">${maskSalary(sal)}</div>` : ''}
     </div>`;
   }).join('') : '<div class="pp-empty">Sin jugadores registrados en esta temporada.</div>';
 

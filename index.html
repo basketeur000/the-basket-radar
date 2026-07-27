@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Mega Tabla Mercado Baloncesto Europeo</title>
+<title>BasketBase — Mercado de Baloncesto Europeo</title>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
 <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
@@ -23,12 +23,20 @@
 <div class="nav">
   <div class="nav-header-group">
     <div class="nav-title-row">
-      <h1 class="nav-title">Tracker Mercado</h1>
+      <h1 class="nav-title">BasketBase</h1>
       <button class="theme-toggle" onclick="toggleTheme()" title="Cambiar tema (Claro/Oscuro)">
         <svg class="icon-moon" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
         <svg class="icon-sun" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" style="display:none;"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
       </button>
-      <button class="premium-toggle" id="premium-btn" onclick="handlePremiumButtonClick()" title="Acceso premium a salarios">🔒 Premium</button>
+      <button class="account-chip" id="premium-btn" onclick="handlePremiumButtonClick()" title="Iniciar sesión">
+        <span class="account-chip-avatar" id="premium-btn-avatar">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+        </span>
+        <span class="account-chip-text">
+          <span class="account-chip-title" id="premium-btn-title">Iniciar sesión</span>
+          <span class="account-chip-sub" id="premium-btn-sub">Salarios premium</span>
+        </span>
+      </button>
     </div>
     <div class="nav-sub">Seguimiento de plantillas y movimientos 2025–26</div>
   </div>

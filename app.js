@@ -381,8 +381,8 @@ function toggleTheme() {
   body.classList.toggle('dark-theme');
   const isDark = body.classList.contains('dark-theme');
   localStorage.setItem('theme', isDark ? 'dark' : 'light');
-  // Vuelve a pintar el gráfico activo (p.ej. el mapa de calor usa una paleta
-  // distinta en modo oscuro) para que el cambio se refleje al instante.
+  // Vuelve a pintar el gráfico activo (algunos usan una paleta distinta en
+  // modo oscuro) para que el cambio se refleje al instante.
   if (typeof renderChart === 'function') renderChart();
   // Si el mapa de equipos ya está creado, cambia sus tiles (claro/oscuro) al instante.
   if (mapaLeafletMap) applyMapaTileTheme(isDark);
@@ -390,6 +390,7 @@ function toggleTheme() {
 
 // === 1. NUEVAS VARIABLES DE FIREBASE ===
 let db;
+let firebaseApp;
 let isFirebaseInitialized = false;
 let _writingOwnData = false; // evita repintar toda la app cuando el "eco" de nuestro propio guardado vuelve desde Firebase
 
@@ -413,8 +414,10 @@ const firebaseConfig = {
 };
 
   const app = initializeApp(firebaseConfig);
+  firebaseApp = app;
   db = getFirestore(app);
   isFirebaseInitialized = true;
+  initPremiumAuth(); // arranca en paralelo, no bloquea el resto de la carga
 
   // Escuchar la base de datos en tiempo real
   onSnapshot(doc(db, "mercado", "datos_globales"), (snapshot) => {
@@ -461,6 +464,141 @@ const firebaseConfig = {
       if (currentTab === 'stats') renderStatsDashboard();
     }
   });
+}
+
+// ═══════════════════════════════════════════════════════════════
+// ── ACCESO PREMIUM (salarios) ────────────────────────────────────
+// Los salarios son de pago. El control de acceso funciona así:
+//   1) El usuario inicia sesión con su cuenta de Google (Firebase Auth).
+//   2) Comprobamos si su email está en la colección "premiumUsers" de
+//      Firestore (un documento por email, con { activo: true }).
+//   3) Tú añades el email a esa colección A MANO (o con un pequeño script)
+//      cuando la persona te paga (Bizum, PayPal, Stripe Payment Link... lo
+//      que prefieras) — no hace falta programar ningún cobro automático
+//      para empezar. Puedes automatizarlo más adelante si hace falta.
+// El admin (?admin=admin1) ve siempre los salarios, sin necesidad de
+// iniciar sesión, porque los necesita para poder editarlos.
+// ═══════════════════════════════════════════════════════════════
+let firebaseAuth = null;
+let currentAuthUser = null;
+let isPremiumFlag = false;
+let premiumCheckDone = false;
+
+function isAdmin() {
+  return document.body.classList.contains('admin-mode');
+}
+
+// Fuente de verdad única para saber si hay que mostrar el salario real.
+function isPremiumUser() {
+  return isAdmin() || isPremiumFlag;
+}
+
+async function initPremiumAuth() {
+  if (!firebaseApp) return;
+  try {
+    const { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } =
+      await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js");
+    const { getFirestore, doc, getDoc } =
+      await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+
+    firebaseAuth = getAuth(firebaseApp);
+    window._premiumGoogleProvider = new GoogleAuthProvider();
+    window._premiumSignIn = () => signInWithPopup(firebaseAuth, window._premiumGoogleProvider);
+    window._premiumSignOut = () => signOut(firebaseAuth);
+
+    onAuthStateChanged(firebaseAuth, async (user) => {
+      currentAuthUser = user || null;
+      isPremiumFlag = false;
+      if (user && user.email) {
+        try {
+          const snap = await getDoc(doc(getFirestore(firebaseApp), 'premiumUsers', user.email.toLowerCase()));
+          isPremiumFlag = !!(snap.exists() && snap.data().activo);
+        } catch (e) {
+          console.error('No se pudo comprobar el acceso premium:', e);
+        }
+      }
+      premiumCheckDone = true;
+      updatePremiumButton();
+      refreshSalaryViews();
+    });
+  } catch (e) {
+    console.error('No se pudo inicializar el login premium:', e);
+  }
+}
+
+function updatePremiumButton() {
+  const btn = document.getElementById('premium-btn');
+  if (!btn) return;
+  if (isAdmin()) {
+    btn.style.display = 'none'; // el admin no necesita el botón, ya ve todo
+    return;
+  }
+  btn.style.display = 'flex';
+  if (currentAuthUser && isPremiumFlag) {
+    btn.classList.add('is-premium');
+    btn.innerHTML = '✓ Premium';
+    btn.title = `Sesión iniciada como ${currentAuthUser.email}`;
+  } else if (currentAuthUser) {
+    btn.classList.remove('is-premium');
+    btn.innerHTML = '🔒 Sin acceso';
+    btn.title = `${currentAuthUser.email} no tiene acceso premium todavía`;
+  } else {
+    btn.classList.remove('is-premium');
+    btn.innerHTML = '🔒 Premium';
+    btn.title = 'Inicia sesión para desbloquear los salarios';
+  }
+}
+
+async function handlePremiumButtonClick() {
+  if (!firebaseAuth) { showToast('Cargando el acceso premium, prueba en un segundo…'); return; }
+  if (currentAuthUser) {
+    if (isPremiumFlag) {
+      if (!confirm(`Sesión iniciada como ${currentAuthUser.email} (premium). ¿Cerrar sesión?`)) return;
+      await window._premiumSignOut();
+      showToast('Sesión cerrada');
+    } else {
+      alert(`Has iniciado sesión como ${currentAuthUser.email}, pero esa cuenta todavía no tiene acceso premium.\n\nContacta con el admin para activarlo.`);
+    }
+    return;
+  }
+  try {
+    await window._premiumSignIn();
+    showToast('✓ Sesión iniciada');
+  } catch (e) {
+    console.error(e);
+    showToast('No se pudo iniciar sesión');
+  }
+}
+
+// Vuelve a pintar las vistas que puedan tener salarios visibles ahora mismo,
+// para que el desbloqueo/bloqueo se note al instante sin recargar la página.
+function refreshSalaryViews() {
+  renderInicio();
+  renderMov();
+  if (currentTab === 'plantillas') renderPlantillas();
+  if (currentTab === 'stats' && typeof renderChart === 'function') renderChart();
+  if (currentPanelPlayer && document.getElementById('pj-page')?.classList.contains('open')) {
+    renderPlayerPage(currentPanelPlayer);
+  }
+}
+
+// Sustituye un valor de salario por un aviso de "premium" cuando el usuario
+// no tiene acceso. Para usar EN LÍNEA (dentro de tablas, tarjetas, chips...).
+function maskSalary(rawValue) {
+  if (!rawValue) return rawValue;
+  if (isPremiumUser()) return rawValue;
+  return `<span class="salary-locked" onclick="handlePremiumButtonClick()" title="Solo para usuarios premium — clic para desbloquear">🔒 Premium</span>`;
+}
+
+// Bloque grande para sustituir una sección/gráfico ENTERO dedicado a
+// salarios (p.ej. la pestaña "Inversión salarial" en Datos).
+function salaryGateHtml(mensaje) {
+  return `<div class="salary-gate">
+    <div class="salary-gate-icon">🔒</div>
+    <div class="salary-gate-title">${mensaje || 'Esta sección es solo para usuarios premium'}</div>
+    <div style="font-size:12px;">Los datos de salarios son de pago. Inicia sesión para comprobar tu acceso.</div>
+    <button class="salary-gate-btn" onclick="handlePremiumButtonClick()">🔓 Desbloquear salarios</button>
+  </div>`;
 }
 
 // === 3. REESCRIBIR loadData (Carga inicial offline rápida) ===
@@ -662,6 +800,7 @@ async function init(){
   if(params.get('admin') === 'admin1') {
       document.body.classList.add('admin-mode');
   }
+  updatePremiumButton();
   loadData(); // Carga rápida local primero
   reconcileMovements();
   initTheme();
@@ -1030,7 +1169,7 @@ function renderInicio() {
                ${teamLogosMultiHtml(m.destino, 'sm')} <span style="font-weight:700; color:var(--text-main);">${m.destino}</span>
              </div>
           </div>
-          ${m.salario ? `<div style="font-size:15px; font-weight:800; color:var(--c-green); background:var(--bg-card); padding:6px 12px; border-radius:8px; box-shadow:var(--shadow-sm);">${m.salario}</div>` : ''}
+          ${m.salario ? `<div style="font-size:15px; font-weight:800; color:var(--c-green); background:var(--bg-card); padding:6px 12px; border-radius:8px; box-shadow:var(--shadow-sm);">${maskSalary(m.salario)}</div>` : ''}
         </div>
       `).join('');
 
@@ -1089,6 +1228,10 @@ function renderInicio() {
   document.getElementById('inicio-movimientos').innerHTML = mHtml || '<div class="empty" style="padding: 1rem;">Sin movimientos recientes</div>';
 
   // 3. Salarios más recientes
+  if (!isPremiumUser()) {
+    document.getElementById('inicio-salarios').innerHTML = '<div class="empty" style="padding: 1rem;">🔒 Los salarios son premium — <span style="text-decoration:underline; cursor:pointer;" onclick="handlePremiumButtonClick()">desbloquear</span></div>';
+    return;
+  }
   const recSals = activeMovs.filter(m => m.salario && m.salario.trim() !== '').slice(0, limit);
   const sHtml = recSals.map(m => {
     const safeName = m.jugador.replace(/'/g, "\\'");
@@ -1220,7 +1363,7 @@ function renderMov(){
     <td data-label="De" style="color:var(--text-sub); font-weight:500;"><div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">${teamLogosMultiHtml(m.origen, 'sm')}<span>${m.origen}</span></div></td>
     <td data-label="A" style="color:var(--text-sub); font-weight:500;"><div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">${teamLogosMultiHtml(m.destino, 'sm')}<span>${m.destino}</span></div></td>
     <td data-label="Contrato"><span style="background:var(--c-gray-bg); padding:4px 8px; border-radius:6px; font-size:12px; font-weight:500;">${m.contrato||'—'}</span></td>
-    <td data-label="Salario" style="font-size:12px; font-weight:600; color:var(--c-green);">${m.salario ? m.salario : '<span style="color:var(--text-sub);font-weight:400">—</span>'}</td>
+    <td data-label="Salario" style="font-size:12px; font-weight:600; color:var(--c-green);">${m.salario ? maskSalary(m.salario) : '<span style="color:var(--text-sub);font-weight:400">—</span>'}</td>
     <td data-label="Fecha" style="color:var(--text-sub); font-size:12px;">${formatDisplayDate(m.fecha)}</td>
     <td data-label="Acciones">
       <div class="td-actions">
@@ -1481,7 +1624,7 @@ function renderPlantillas(){
                   <span class="pc-name" style="color:var(--c-blue)">${p.n}</span>
                   ${p.isCoach ? `<span class="pc-type">Entrenador</span>` : (vinculoTag || (p.comp ? `<span class="pc-type">${p.comp}</span>` : ''))}
                 </div>
-                <div class="pc-cont">${p.salario || (p.c ? p.c.replace('DT ','') : '—')}</div>
+                <div class="pc-cont">${p.salario ? maskSalary(p.salario) : (p.c ? p.c.replace('DT ','') : '—')}</div>
                 <button class="pc-edit-btn" onclick="removePlayerFromSeasonRoster('${safeName}', '${escTeam}', ${seasonYear})" title="Quitar de esta temporada">
                   <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"></path></svg>
                 </button>
@@ -3237,6 +3380,10 @@ function renderWidgetPodio() {
   const medals = ['🥇','🥈','🥉'];
 
   let data = [];
+  if (currentPodio === 'gasto' && !isPremiumUser()) {
+    el.innerHTML = `<div style="padding:0.75rem;">${salaryGateHtml('El ranking de gasto salarial es solo para usuarios premium')}</div>`;
+    return;
+  }
   if (currentPodio === 'gasto') {
     const teamGasto = {};
     activeMovements().forEach(m => {
@@ -3331,7 +3478,7 @@ function renderQuickComp() {
     { label: 'Rumores', va: a.rums, vb: b.rums, fmt: v => v },
     { label: 'Plantilla', va: a.roster, vb: b.roster, fmt: v => v + ' jugs' },
     { label: 'Expiran 2026', va: a.exp2026, vb: b.exp2026, fmt: v => v, invertWin: true },
-    { label: 'Inversión', va: a.gasto, vb: b.gasto, fmt: v => v > 0 ? _formatSalary(v) + '€' : '—' },
+    { label: 'Inversión', va: a.gasto, vb: b.gasto, fmt: v => v > 0 ? maskSalary(_formatSalary(v) + '€') : '—' },
   ];
 
   el.innerHTML = `<div class="quick-comp-stats" style="gap:10px;">
@@ -3341,9 +3488,10 @@ function renderQuickComp() {
       <div style="font-size:14px; font-weight:800; display:flex; align-items:center; gap:8px;">${teamLogoHtml(tb,'sm')} <span style="color:var(--text-main)">${tb}</span></div>
     </div>
     ${rows.map(r => {
-      const aWins = r.invertWin ? r.va < r.vb : r.va > r.vb;
-      const bWins = r.invertWin ? r.vb < r.va : r.vb > r.va;
-      const tie = r.va === r.vb;
+      const isInversion = r.label === 'Inversión' && !isPremiumUser();
+      const aWins = !isInversion && (r.invertWin ? r.va < r.vb : r.va > r.vb);
+      const bWins = !isInversion && (r.invertWin ? r.vb < r.va : r.vb > r.va);
+      const tie = isInversion || r.va === r.vb;
       return `<div class="qcs-row" style="font-size: 15px; background: var(--bg-app); padding: 8px 12px; border-radius: 8px;">
         <div class="qcs-val-a ${tie?'':aWins?'win':'lose'}">${r.fmt(r.va)}</div>
         <div class="qcs-label" style="font-size: 12px; font-weight: 700;">${r.label}</div>
@@ -3365,179 +3513,6 @@ function toggleQuickComp() {
   }
 }
 
-// ── GRÁFICO: Mapa de calor equipo × tipo ──
-function renderChartHeatmap(el) {
-  const filteredTeams = getChartFilteredTeams();
-  const tipos = ['Alta','Baja','Renovación','Traspaso','Cesión'];
-
-  // Construir índice equipo × tipo → jugadores (con lógica de sentido por tipo)
-  const teamPlayers = {};
-  const teamCounts = {};
-  
-  activeMovements().forEach(m => {
-    const slots = [];
-    if (m.tipo === 'Baja') {
-        slots.push({ team: m.origen, tipo: m.tipo });
-    } else if (m.tipo === 'Alta') {
-        slots.push({ team: m.destino, tipo: m.tipo });
-        // NUEVA REGLA: Si el Alta tiene un origen, y NO registraste una Baja manual, sumamos una Baja extra al equipo origen para el Heatmap
-        if (m.origen && m.origen !== '—' && !m.emparejada) {
-            slots.push({ team: m.origen, tipo: 'Baja' });
-        }
-    } else { 
-        [m.origen, m.destino].forEach(t => { if (t && t !== '—') slots.push({ team: t, tipo: m.tipo }); }); 
-    }
-
-    slots.forEach(({ team, tipo }) => {
-      if (!team || team === '—') return;
-      if (filteredTeams && !filteredTeams.has(team)) return;
-      if (!teamCounts[team]) teamCounts[team] = {};
-      teamCounts[team][tipo] = (teamCounts[team][tipo] || 0) + 1;
-      if (!teamPlayers[team]) teamPlayers[team] = {};
-      if (!teamPlayers[team][tipo]) teamPlayers[team][tipo] = [];
-      if (!teamPlayers[team][tipo].find(x => x.id === m.id)) teamPlayers[team][tipo].push(m);
-    });
-  });
-
-  const teams = Object.keys(teamCounts).sort();
-  if (!teams.length) { el.innerHTML = '<div class="empty">Sin datos de movimientos</div>'; return; }
-
-  const allVals = teams.flatMap(t => tipos.map(tp => teamCounts[t][tp] || 0));
-  const maxVal = Math.max(...allVals, 1);
-
-  const TIPO_COLS_LIGHT = {
-    Alta:       ['#bbf7d0','#86efac','#4ade80','#16a34a'],
-    Baja:       ['#fee2e2','#fca5a5','#f87171','#dc2626'],
-    Renovación: ['#dbeafe','#93c5fd','#60a5fa','#2563eb'],
-    Traspaso:   ['#ede9fe','#c4b5fd','#a78bfa','#7c3aed'],
-    Cesión:     ['#fef3c7','#fcd34d','#fbbf24','#d97706'],
-  };
-  // Paleta específica para modo oscuro: en vez de pasteles casi blancos (que se ven
-  // "lavados"/transparentes sobre fondo oscuro), usamos el mismo color base con
-  // opacidad creciente, así hasta los valores bajos quedan visibles y con contraste.
-  const TIPO_COLS_DARK = {
-    Alta:       ['rgba(74,222,128,0.22)','rgba(74,222,128,0.40)','rgba(74,222,128,0.62)','#16a34a'],
-    Baja:       ['rgba(248,113,113,0.22)','rgba(248,113,113,0.40)','rgba(248,113,113,0.62)','#dc2626'],
-    Renovación: ['rgba(96,165,250,0.22)','rgba(96,165,250,0.40)','rgba(96,165,250,0.62)','#2563eb'],
-    Traspaso:   ['rgba(167,139,250,0.22)','rgba(167,139,250,0.40)','rgba(167,139,250,0.62)','#7c3aed'],
-    Cesión:     ['rgba(251,191,36,0.22)','rgba(251,191,36,0.40)','rgba(251,191,36,0.62)','#d97706'],
-  };
-  const isDark = document.body.classList.contains('dark-theme');
-  const TIPO_COLS = isDark ? TIPO_COLS_DARK : TIPO_COLS_LIGHT;
-
-  const getColor = (tipo, val) => {
-    const cols = TIPO_COLS[tipo] || (isDark ? ['rgba(148,163,184,0.22)','rgba(148,163,184,0.40)','rgba(148,163,184,0.62)','#475569'] : ['#f1f5f9','#94a3b8','#64748b','#1e293b']);
-    if (!val) return 'var(--bg-app)';
-    return cols[Math.min(3, Math.floor((val / maxVal) * 4))];
-  };
-  
-  const textColor = (tipo, val) => {
-    if (!val) return 'var(--text-sub)';
-    const level = Math.min(3, Math.floor((val / maxVal) * 4));
-    // En modo oscuro los fondos son overlays translúcidos sobre --bg-card oscuro,
-    // así que el texto claro es el que mejor contrasta en todos los niveles.
-    if (isDark) return level >= 1 ? '#ffffff' : '#e2e8f0';
-    // Forzamos un color oscuro (#0f172a) para los fondos pastel (índices 0 y 1),
-    // y texto blanco (#fff) para los fondos oscuros (índices 2 y 3).
-    return level >= 2 ? '#ffffff' : '#0f172a';
-  };
-
-  const thead = `<tr><th class="hm-team">Equipo</th>${tipos.map(t => `<th>${t}</th>`).join('')}<th>Total</th></tr>`;
-  const tbody = teams.map(team => {
-    const safeTeam = team.replace(/\\/g,'\\\\').replace(/'/g,"\\'");
-    const total = tipos.reduce((s, tp) => s + (teamCounts[team][tp] || 0), 0);
-    return `<tr>
-      <td class="hm-team" style="font-size:12px;"><div style="display:flex; align-items:center; gap:8px; min-width:0;">${teamLogoHtml(team)}<span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${team}</span></div></td>
-      ${tipos.map(tp => {
-        const v = teamCounts[team][tp] || 0;
-        const safeTipo = tp.replace(/'/g,"\\'");
-        const clickable = v > 0
-          ? `class="hm-clickable" onclick="showHeatmapDrill(this,'${safeTeam}','${safeTipo}')" style="background:${getColor(tp,v)}; color:${textColor(tp,v)}; cursor:pointer;" title="${team} · ${tp}: ${v} — clic para ver jugadores"`
-          : `style="background:${getColor(tp,v)}; color:${textColor(tp,v)};"`;
-        return `<td ${clickable}>${v||''}</td>`;
-      }).join('')}
-      <td style="background:var(--bg-app); color:var(--text-main); font-weight:700;">${total}</td>
-    </tr>`;
-  }).join('');
-
-  el.innerHTML = `<div class="chart-card">
-    <h4 style="margin-bottom:1rem;">Mapa de calor — Equipos × Tipos de movimiento${getChartLigaLabel()}</h4>
-    <p style="font-size:12px; color:var(--text-sub); margin:-4px 0 12px;">Clic en cualquier celda coloreada para ver los jugadores</p>
-    <div class="heatmap-wrap">
-      <table class="heatmap-table" id="hm-table">
-        <thead>${thead}</thead>
-        <tbody>${tbody}</tbody>
-      </table>
-    </div>
-    <div id="hm-drill" style="display:none; margin-top:1rem; border-top:1px solid var(--border); padding-top:1rem;"></div>
-  </div>`;
-
-  // Guardar índice en variable global para acceso desde showHeatmapDrill
-  window._hmPlayers = teamPlayers;
-}
-
-function showHeatmapDrill(cell, team, tipo) {
-  const drillEl = document.getElementById('hm-drill');
-  if (!drillEl) return;
-
-  // Toggle: cerrar si ya estaba abierto para esta celda
-  document.querySelectorAll('.hm-clickable.hm-selected').forEach(td => td.classList.remove('hm-selected'));
-  if (drillEl.dataset.team === team && drillEl.dataset.tipo === tipo && drillEl.style.display !== 'none') {
-    drillEl.style.display = 'none';
-    drillEl.dataset.team = '';
-    drillEl.dataset.tipo = '';
-    return;
-  }
-
-  cell.classList.add('hm-selected');
-  drillEl.dataset.team = team;
-  drillEl.dataset.tipo = tipo;
-
-  const players = ((window._hmPlayers || {})[team] || {})[tipo] || [];
-
-  const TIPO_ACCENT = { Alta:'#16a34a', Baja:'#dc2626', Renovación:'#2563eb', Traspaso:'#7c3aed', Cesión:'#d97706' };
-  const TIPO_BG    = { Alta:'var(--c-green-bg)', Baja:'var(--c-red-bg)', Renovación:'var(--c-blue-bg)', Traspaso:'var(--c-purple-bg)', Cesión:'var(--c-amber-bg)' };
-  const TIPO_ICON  = { Alta:'⬆️', Baja:'⬇️', Renovación:'🔄', Traspaso:'↔️', Cesión:'📤' };
-
-  const accent = TIPO_ACCENT[tipo] || 'var(--text-main)';
-  const bg     = TIPO_BG[tipo]    || 'var(--bg-app)';
-  const icon   = TIPO_ICON[tipo]  || '';
-  const ini    = n => n.split(' ').slice(0,2).map(w=>w[0]||'').join('').toUpperCase();
-
-  const cards = players.map(m => {
-    const otroEquipo = tipo === 'Baja' ? m.destino : tipo === 'Alta' ? m.origen : (m.destino !== team ? m.destino : m.origen);
-    const contraLabel = m.contrato && m.contrato !== '—' ? m.contrato : '';
-    const safeN = m.jugador.replace(/'/g,"\'");
-    return `<div onclick="showPlayerPage('${safeN}')" style="display:flex; align-items:center; gap:10px; padding:10px 12px; border-radius:10px; border:1px solid var(--border); background:var(--bg-app); cursor:pointer; transition:background 0.15s;" onmouseover="this.style.background='var(--bg-card)'" onmouseout="this.style.background='var(--bg-app)'">
-      <div style="width:34px; height:34px; border-radius:8px; background:${bg}; color:${accent}; display:flex; align-items:center; justify-content:center; font-size:11px; font-weight:700; flex-shrink:0;">${ini(m.jugador)}</div>
-      <div style="flex:1; min-width:0;">
-        <div style="font-weight:700; font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${m.jugador}${m.isDt ? ' <span style="font-size:10px;padding:1px 5px;border-radius:4px;background:var(--c-purple-bg);color:var(--c-purple);">DT</span>' : ''}</div>
-        <div style="font-size:11px; color:var(--text-sub); margin-top:2px; display:flex; gap:10px; flex-wrap:wrap;">
-          ${otroEquipo && otroEquipo !== '—' ? `<span>${tipo === 'Baja' ? '→' : '←'} ${otroEquipo}</span>` : ''}
-          ${contraLabel ? `<span>📋 ${contraLabel}</span>` : ''}
-          ${m.salario ? `<span>💶 ${m.salario}</span>` : ''}
-          ${m.fecha ? `<span>🗓 ${m.fecha}</span>` : ''}
-        </div>
-      </div>
-      <span style="font-size:11px; font-weight:700; padding:3px 8px; border-radius:6px; background:${bg}; color:${accent}; white-space:nowrap; flex-shrink:0;">${icon} ${tipo}</span>
-    </div>`;
-  }).join('');
-
-  drillEl.innerHTML = `
-    <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
-      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-        ${teamLogoHtml(team,'sm')}
-        <span style="font-weight:700; font-size:14px;">${team}</span>
-        <span style="font-size:12px; font-weight:700; padding:3px 10px; border-radius:7px; background:${bg}; color:${accent};">${icon} ${tipo}s · ${players.length} jugador${players.length !== 1 ? 'es' : ''}</span>
-      </div>
-      <button onclick="document.getElementById('hm-drill').style.display='none'; document.querySelectorAll('.hm-selected').forEach(c=>c.classList.remove('hm-selected'));" style="border:1px solid var(--border); background:var(--bg-app); color:var(--text-sub); border-radius:7px; padding:3px 10px; cursor:pointer; font-size:16px; line-height:1.4;">×</button>
-    </div>
-    <div style="display:flex; flex-direction:column; gap:6px;">${cards}</div>`;
-
-  drillEl.style.display = 'block';
-  drillEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-}
-
 function renderChart() {
   const el = document.getElementById('chart-container');
   if (currentChart === 'actividad') renderChartActividad(el);
@@ -3546,7 +3521,6 @@ function renderChart() {
   else if (currentChart === 'expirantes') renderChartExpirantes(el);
   else if (currentChart === 'salarios') renderChartSalarios(el);
   else if (currentChart === 'top_jugadores') renderChartTopJugadores(el);
-  else if (currentChart === 'heatmap') renderChartHeatmap(el);
 }
 
 function buildBarChart(data, colorFn) {
@@ -4244,7 +4218,7 @@ function renderTeamPage(team) {
     <div class="pj-qs-card"><div class="pj-qs-n">${players.length}</div><div class="pj-qs-l">Plantilla</div></div>
     <div class="pj-qs-card"><div class="pj-qs-n">${ages.length ? (ages.reduce((a,b)=>a+b,0)/ages.length).toFixed(1) : '—'}</div><div class="pj-qs-l">Edad media</div></div>
     <div class="pj-qs-card"><div class="pj-qs-n">${heights.length ? Math.round(heights.reduce((a,b)=>a+b,0)/heights.length) : '—'}</div><div class="pj-qs-l">Altura media (cm)</div></div>
-    <div class="pj-qs-card"><div class="pj-qs-n" style="color:var(--c-green)">${totalSalary ? _formatSalary(totalSalary) : '—'}</div><div class="pj-qs-l">Salario total</div></div>
+    <div class="pj-qs-card"><div class="pj-qs-n" style="color:var(--c-green)">${totalSalary ? maskSalary(_formatSalary(totalSalary)) : '—'}</div><div class="pj-qs-l">Salario total</div></div>
     <div class="pj-qs-card"><div class="pj-qs-n" style="color:var(--c-amber)">${expiring}</div><div class="pj-qs-l">Contratos expiran 2026</div></div>
     <div class="pj-qs-card"><div class="pj-qs-n" style="color:var(--c-amber)">${teamRumorsCount}</div><div class="pj-qs-l">Rumores activos</div></div>
     <div class="pj-qs-card"><div class="pj-qs-n">${teamMovsCount}</div><div class="pj-qs-l">Movimientos</div></div>
@@ -4346,6 +4320,7 @@ function renderTeamPage(team) {
 function renderTeamSalaryTracker(players, team, totalSalary, salaries) {
   const el = document.getElementById('eqp-salary');
   if (!players.length) { el.innerHTML = '<div class="pp-empty">Sin datos salariales.</div>'; return; }
+  if (!isPremiumUser()) { el.innerHTML = salaryGateHtml('El desglose salarial del equipo es solo para usuarios premium'); return; }
   // Reparto por posiciones
   const byPos = {};
   players.forEach(p => {
@@ -4591,7 +4566,7 @@ function renderPlayerPage(playerName) {
         <div class="pj-hero-team">${teamBlockHtml} ${teamComps.map(c => `<span class="comp-badge">${c}</span>`).join('')}</div>
         <div class="pj-hero-contract">
           ${contrato ? `<span class="pj-badge">📄 ${contrato}</span>` : ''}
-          ${lastSalary ? `<span class="pj-badge green">💰 ${lastSalary}</span>` : ''}
+          ${lastSalary ? `<span class="pj-badge green">💰 ${maskSalary(lastSalary)}</span>` : ''}
         </div>
       </div>
       <div class="pj-hero-actions">
@@ -4606,7 +4581,7 @@ function renderPlayerPage(playerName) {
     <div class="pj-qs-card"><div class="pj-qs-n">${stints.length || '—'}</div><div class="pj-qs-l">Etapas / Equipos</div></div>
     <div class="pj-qs-card"><div class="pj-qs-n">${new Set(stints.map(s => s.team)).size || '—'}</div><div class="pj-qs-l">Equipos distintos</div></div>
     <div class="pj-qs-card"><div class="pj-qs-n" style="color:var(--c-amber)">${playerRumors.length}</div><div class="pj-qs-l">Rumores activos</div></div>
-    <div class="pj-qs-card"><div class="pj-qs-n" style="color:var(--c-green)">${lastSalary || '—'}</div><div class="pj-qs-l">Salario actual</div></div>
+    <div class="pj-qs-card"><div class="pj-qs-n" style="color:var(--c-green)">${lastSalary ? maskSalary(lastSalary) : '—'}</div><div class="pj-qs-l">Salario actual</div></div>
     <div class="pj-qs-card"><div class="pj-qs-n">${playerMovs.length}</div><div class="pj-qs-l">Movimientos oficiales</div></div>
     <div class="pj-qs-card"><div class="pj-qs-n">${titulos || 0}</div><div class="pj-qs-l">Títulos registrados</div></div>
   `;
@@ -4678,7 +4653,7 @@ function renderPlayerPage(playerName) {
       <div class="pj-mov-dot" style="background:${bcBg[m.tipo]||'var(--c-gray-bg)'}; color:${bcColors[m.tipo]||'var(--c-gray)'};">${m.tipo === 'Alta' ? '⬆' : m.tipo === 'Baja' ? '⬇' : m.tipo === 'Traspaso' ? '↔' : '🔄'}</div>
       <div class="pj-mov-body">
         <div class="pj-mov-title">${m.tipo}: ${m.origen || '—'} → ${m.destino || '—'}</div>
-        <div class="pj-mov-sub">${formatDisplayDate(m.fecha)}${m.contrato && m.contrato !== '—' ? ' · ' + m.contrato : ''}${m.salario ? ' · ' + m.salario : ''}</div>
+        <div class="pj-mov-sub">${formatDisplayDate(m.fecha)}${m.contrato && m.contrato !== '—' ? ' · ' + m.contrato : ''}${m.salario ? ' · ' + maskSalary(m.salario) : ''}</div>
       </div>
       <span class="pj-badge ${m.estado === 'Oficial' ? 'green' : ''}">${m.estado || 'Oficial'}</span>
     </div>`).join('') : '<div class="pp-empty">Sin movimientos oficiales registrados.</div>';
@@ -4699,6 +4674,7 @@ function renderPlayerPage(playerName) {
 
 function renderPlayerSalaryChart(stints) {
   const el = document.getElementById('pj-salary-chart');
+  if (!isPremiumUser()) { el.innerHTML = salaryGateHtml('La evolución salarial por temporada es solo para usuarios premium'); return; }
   // Reunimos salario por temporada desde los desgloses de cada etapa. Las
   // claves de "salarios" son el texto tal cual lo escribió el admin (p.ej.
   // "2024-25", "2024", "General"), así que las recorremos directamente en
@@ -6282,6 +6258,7 @@ function collectSalaryEntries(selectedYears, liga) {
 
 function renderChartSalarios(el) {
   if (!el) return;
+  if (!isPremiumUser()) { el.innerHTML = salaryGateHtml('El gráfico de inversión salarial es solo para usuarios premium'); return; }
   const liga = document.getElementById('chart-liga') ? document.getElementById('chart-liga').value : '';
   // Parsear salario (acepta "1.5M", "800k", etc.)
   const parseSalary = s => {
@@ -6428,6 +6405,7 @@ function toggleTopSalarySeasonDropdown(ev) {
 }
 
 function renderChartTopJugadores(el) {
+  if (!isPremiumUser()) { el.innerHTML = salaryGateHtml('El ranking de Top Jugadores por salario es solo para usuarios premium'); return; }
   const liga = document.getElementById('chart-liga') ? document.getElementById('chart-liga').value : '';
   const selectedYears = (window.currentTopSalaryYears && window.currentTopSalaryYears.length) ? window.currentTopSalaryYears : ['movimientos'];
   const isMovimientosMode = selectedYears.includes('movimientos');
@@ -6530,7 +6508,7 @@ function openTeamMovsDetail(team) {
         <div style="width:26px; height:26px; border-radius:7px; display:flex; align-items:center; justify-content:center; flex-shrink:0; background:${bcBg[m.tipo]||'var(--c-gray-bg)'}; color:${bcColors[m.tipo]||'var(--c-gray)'};">${bcEmoji[m.tipo]||'•'}</div>
         <div style="flex:1; cursor:pointer;" onclick="closeModal('modal-team-movs-detail'); showPlayerPage('${m.jugador.replace(/'/g,"\\'")}')">
           <div style="font-weight:700; font-size:15px; color:var(--text-main);">${m.jugador}</div>
-          <div style="font-size:11px; color:var(--text-sub);">${m.tipo}: ${m.origen} → ${m.destino} · ${m.fecha||'—'}${m.contrato && m.contrato!=='—' ? ' · '+m.contrato : ''}${m.salario ? ' · '+m.salario : ''}</div>
+          <div style="font-size:11px; color:var(--text-sub);">${m.tipo}: ${m.origen} → ${m.destino} · ${m.fecha||'—'}${m.contrato && m.contrato!=='—' ? ' · '+m.contrato : ''}${m.salario ? ' · '+maskSalary(m.salario) : ''}</div>
         </div>
       </div>
     `).join('');

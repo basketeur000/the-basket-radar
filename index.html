@@ -28,8 +28,9 @@
         <svg class="icon-moon" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
         <svg class="icon-sun" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" style="display:none;"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
       </button>
+      <button class="premium-toggle" id="premium-btn" onclick="handlePremiumButtonClick()" title="Acceso premium a salarios">🔒 Premium</button>
     </div>
-    <div class="nav-sub">Creado por Bask3t Europe</div>
+    <div class="nav-sub">Seguimiento de plantillas y movimientos 2025–26</div>
   </div>
   <div class="tabs">
     <button class="tab on" onclick="setTab('inicio',this)">
@@ -348,7 +349,6 @@
     <button class="stat-toggle-btn" data-chart="expirantes" onclick="selectChart(this)">Contratos expirantes</button>
     <button class="stat-toggle-btn" data-chart="salarios" onclick="selectChart(this)">Inversión salarial</button>
     <button class="stat-toggle-btn" data-chart="top_jugadores" onclick="selectChart(this)">Top Jugadores</button>
-    <button class="stat-toggle-btn" data-chart="heatmap" onclick="selectChart(this)">Mapa de calor</button>
   </div>
   <div id="chart-container"></div>
 

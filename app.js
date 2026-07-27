@@ -534,17 +534,33 @@ function updatePremiumButton() {
     return;
   }
   btn.style.display = 'flex';
+
+  const avatar = document.getElementById('premium-btn-avatar');
+  const titleEl = document.getElementById('premium-btn-title');
+  const subEl = document.getElementById('premium-btn-sub');
+
+  const personIcon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>';
+  const checkIcon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+
+  btn.classList.remove('is-premium', 'is-noaccess');
+
   if (currentAuthUser && isPremiumFlag) {
     btn.classList.add('is-premium');
-    btn.innerHTML = '✓ Premium';
+    avatar.innerHTML = checkIcon;
+    titleEl.textContent = 'Premium activo';
+    subEl.textContent = currentAuthUser.email;
     btn.title = `Sesión iniciada como ${currentAuthUser.email}`;
   } else if (currentAuthUser) {
-    btn.classList.remove('is-premium');
-    btn.innerHTML = '🔒 Sin acceso';
+    btn.classList.add('is-noaccess');
+    const initial = (currentAuthUser.email || '?').charAt(0).toUpperCase();
+    avatar.innerHTML = initial;
+    titleEl.textContent = 'Sin acceso premium';
+    subEl.textContent = currentAuthUser.email;
     btn.title = `${currentAuthUser.email} no tiene acceso premium todavía`;
   } else {
-    btn.classList.remove('is-premium');
-    btn.innerHTML = '🔒 Premium';
+    avatar.innerHTML = personIcon;
+    titleEl.textContent = 'Iniciar sesión';
+    subEl.textContent = 'Salarios premium';
     btn.title = 'Inicia sesión para desbloquear los salarios';
   }
 }

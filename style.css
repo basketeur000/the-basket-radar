@@ -55,9 +55,25 @@ body { font-family: 'Inter', system-ui, sans-serif; background: var(--bg-app); c
 .theme-toggle { background: var(--bg-card); border: 1px solid var(--border); color: var(--text-main); width: 34px; height: 34px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease; }
 .theme-toggle:hover { background: var(--bg-app); border-color: var(--border-hover); }
 
-.premium-toggle { background: var(--bg-card); border: 1px solid var(--border); color: var(--text-sub); height: 34px; padding: 0 12px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; white-space: nowrap; transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease; }
-.premium-toggle:hover { background: var(--bg-app); border-color: var(--border-hover); }
-.premium-toggle.is-premium { background: var(--c-amber-bg); border-color: transparent; color: var(--c-amber); }
+/* Chip de cuenta / inicio de sesión, en la cabecera. Sustituye al antiguo
+   botón de texto "Premium" por algo con más pinta de login real. */
+.account-chip { background: var(--bg-card); border: 1px solid var(--border); color: var(--text-main); height: 34px; padding: 0 12px 0 4px; border-radius: 999px; cursor: pointer; display: flex; align-items: center; gap: 8px; font-size: 12px; white-space: nowrap; transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease; }
+.account-chip:hover { background: var(--bg-app); border-color: var(--border-hover); box-shadow: var(--shadow-sm); }
+
+.account-chip-avatar { flex-shrink: 0; width: 26px; height: 26px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--c-gray-bg); color: var(--text-sub); font-size: 12px; font-weight: 700; transition: background-color 0.2s ease, color 0.2s ease; }
+
+.account-chip-text { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.25; }
+.account-chip-title { font-weight: 700; font-size: 12px; color: var(--text-main); }
+.account-chip-sub { font-size: 10px; color: var(--text-sub); }
+
+/* Estado: sesión iniciada y con acceso premium */
+.account-chip.is-premium { border-color: transparent; background: var(--c-amber-bg); }
+.account-chip.is-premium .account-chip-avatar { background: var(--c-amber); color: var(--bg-card); }
+.account-chip.is-premium .account-chip-title { color: var(--c-amber); }
+
+/* Estado: sesión iniciada pero sin acceso premium activado */
+.account-chip.is-noaccess .account-chip-avatar { background: var(--c-gray-bg); color: var(--text-sub); }
+.account-chip.is-noaccess .account-chip-title { color: var(--text-main); }
 
 /* Placeholder que sustituye a un dato de salario cuando el usuario no tiene
    acceso premium. Se usa en línea (dentro de tablas, tarjetas, gráficos...)

@@ -511,7 +511,7 @@ async function initPremiumAuth() {
       isPremiumFlag = false;
       if (user && user.email) {
         try {
-          const snap = await getDoc(doc(getFirestore(firebaseApp), 'premiumUsers', user.email.toLowerCase()));
+          const snap = await getDoc(doc(getFirestore(firebaseApp), 'apremiumUsers', user.email.toLowerCase()));
           isPremiumFlag = !!(snap.exists() && snap.data().activo);
         } catch (e) {
           console.error('No se pudo comprobar el acceso premium:', e);

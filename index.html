@@ -957,6 +957,14 @@
   <div class="form-row full">
     <div><label>Contrato (Años)</label><input class="form-input" id="p-contrato" placeholder="Ej. 2026 o 2027+1"></div>
   </div>
+  <div class="form-row full" id="p-dual-row" style="display:none; margin-top:-4px;">
+    <div>
+      <label>Doble ficha con <span style="font-weight:400; color:var(--text-sub); font-size:11px;">(también aparecerá en la plantilla de ese equipo asociado)</span></label>
+      <select class="form-input" id="p-dual-team">
+        <option value="">No, solo en esta plantilla</option>
+      </select>
+    </div>
+  </div>
   <div class="modal-actions">
     <button class="btn-cancel" onclick="closeModal('modal-p')">Cancelar</button>
     <button class="btn-save" onclick="savePlayer()">Guardar Cambios</button>
@@ -1073,6 +1081,12 @@
     <div class="add-comp-row">
       <button type="button" onclick="addTeamAliasRow()" style="width:100%;">+ Añadir nombre anterior</button>
     </div>
+  </div>
+
+  <div style="margin-bottom:1.25rem;">
+    <label>Equipos asociados <span style="font-weight:400; color:var(--text-sub); font-size:11px;">(equipo B, filiales, categorías de formación... Márcalos aquí para que este equipo actúe como su "equipo padre". Al fichar a un jugador podrás indicar que tenga doble ficha entre ambos, y su ascenso al primer equipo se marcará automáticamente en su trayectoria)</span></label>
+    <div id="eq-parent-note" style="display:none; font-size:12px; color:var(--text-sub); background:var(--bg-app); border:1px solid var(--border); border-radius:8px; padding:8px 10px; margin-bottom:8px;"></div>
+    <div class="comp-checkboxes" id="eq-associates-checkboxes"></div>
   </div>
 
   <div>

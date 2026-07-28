@@ -138,6 +138,40 @@ function getAllTeams() {
   return Array.from(set);
 }
 
+// ── EQUIPOS ASOCIADOS (filiales / cantera) ──────────────────────────────
+// Devuelve los equipos asociados (filiales, equipo B, categorías de
+// formación...) de "team", si "team" actúa como equipo padre.
+function getAssociatedTeams(team) {
+  return TEAM_ASSOCIATES[team] || [];
+}
+
+// Devuelve el nombre del equipo "padre" de "team", si "team" es un asociado
+// de alguno. Si "team" no es filial de nadie, devuelve null.
+function getParentTeam(team) {
+  return Object.keys(TEAM_ASSOCIATES).find(parent => (TEAM_ASSOCIATES[parent] || []).includes(team)) || null;
+}
+
+// true si "a" y "b" están relacionados directamente como padre-filial (en
+// cualquiera de los dos sentidos).
+function areAssociatedTeams(a, b) {
+  if (!a || !b || a === b) return false;
+  if ((TEAM_ASSOCIATES[a] || []).includes(b)) return true;
+  if ((TEAM_ASSOCIATES[b] || []).includes(a)) return true;
+  return false;
+}
+
+// Para un equipo dado, devuelve la lista de equipos con los que puede
+// compartir "doble ficha" de jugador: su equipo padre (si "team" es un
+// filial) y sus propios equipos asociados (si "team" es el padre). Se usa
+// para rellenar el desplegable de "doble ficha" al añadir/editar un jugador.
+function getRelatedTeamsForDualRoster(team) {
+  const set = new Set();
+  const parent = getParentTeam(team);
+  if (parent) set.add(parent);
+  getAssociatedTeams(team).forEach(t => set.add(t));
+  return Array.from(set);
+}
+
 // Si "name" coincide con un nombre antiguo registrado para algún equipo,
 // devuelve { canonical, logo } (el nombre actual del equipo y el escudo de
 // aquella época, si se guardó). Si no hay coincidencia, devuelve null.
@@ -337,6 +371,10 @@ let movements = [];
 let PLAYER_INFO = {}; // { [nombreLower]: { posicion, altura, nacionalidad, foto } }
 let TEAM_COMP_HISTORY = {}; // { equipo: [ {season:"2024-25", comps:["EuroLeague","ACB"]} ] }
 let TEAM_INFO = {}; // { [equipoLower]: { ciudad, pais, pabellon, capacidad, presidente, fundacion, colores, web, lat, lng } }
+// TEAM_ASSOCIATES: { "Equipo Padre": ["Equipo Filial 1", "Equipo B", "Cadete", ...] }
+// La relación se define siempre desde el equipo "padre": al editarlo, se eligen
+// qué equipos son sus asociados (equipo B, categorías de formación, etc.).
+let TEAM_ASSOCIATES = {};
 let currentTab = 'inicio';
 let editingMovId = null;
 let editingRumorId = null;
@@ -435,6 +473,7 @@ const firebaseConfig = {
       if(data.PLAYER_INFO) PLAYER_INFO = data.PLAYER_INFO;
       if(data.TEAM_COMP_HISTORY) TEAM_COMP_HISTORY = data.TEAM_COMP_HISTORY;
       if(data.TEAM_INFO) TEAM_INFO = data.TEAM_INFO;
+      if(data.TEAM_ASSOCIATES) TEAM_ASSOCIATES = data.TEAM_ASSOCIATES;
       if(data.EUROLEAGUE_RENAMES) EUROLEAGUE_RENAMES = data.EUROLEAGUE_RENAMES;
 
       repairEuroleagueRenamePositions();
@@ -632,6 +671,7 @@ function loadData() {
   const storedTeamInfo = localStorage.getItem('em_team_info');
   const storedTeamAliases = localStorage.getItem('em_team_aliases');
   const storedEuroleagueRenames = localStorage.getItem('em_euroleague_renames');
+  const storedTeamAssociates = localStorage.getItem('em_team_associates');
 
   if(storedRumors) rumors = JSON.parse(storedRumors);
   else rumors = JSON.parse(JSON.stringify(RUMORS_INITIAL));
@@ -657,6 +697,10 @@ function loadData() {
 
   if(storedEuroleagueRenames) {
     EUROLEAGUE_RENAMES = JSON.parse(storedEuroleagueRenames);
+  }
+
+  if(storedTeamAssociates) {
+    TEAM_ASSOCIATES = JSON.parse(storedTeamAssociates);
   }
 
   if(storedTeamComps) {
@@ -768,6 +812,7 @@ async function saveData() {
   localStorage.setItem('em_player_info', JSON.stringify(PLAYER_INFO));
   localStorage.setItem('em_team_comp_history', JSON.stringify(TEAM_COMP_HISTORY));
   localStorage.setItem('em_team_info', JSON.stringify(TEAM_INFO));
+  localStorage.setItem('em_team_associates', JSON.stringify(TEAM_ASSOCIATES));
 
   // 2. Subir a Firebase si está inicializado
   if (isFirebaseInitialized && db) {
@@ -787,6 +832,7 @@ async function saveData() {
       PLAYER_INFO: PLAYER_INFO,
       TEAM_COMP_HISTORY: TEAM_COMP_HISTORY,
       TEAM_INFO: TEAM_INFO,
+      TEAM_ASSOCIATES: TEAM_ASSOCIATES,
       PLAYER_NOTES: JSON.parse(localStorage.getItem('em_player_notes') || '{}'),
       PLAYER_CAREER: JSON.parse(localStorage.getItem('em_player_career') || '{}'),
       TROPHIES: JSON.parse(localStorage.getItem('em_trophies') || '{}')
@@ -1405,11 +1451,31 @@ function openAddPlayerModal(team) {
   document.getElementById('p-jugador').value = '';
   document.getElementById('p-contrato').value = '';
   document.getElementById('p-is-dt').checked = false;
+  populateDualTeamSelect(team, '');
   
   document.getElementById('modal-p-title').textContent = 'Añadir a ' + team;
   document.getElementById('modal-p-hint').style.display = 'none'; 
   
   openModal('modal-p');
+}
+
+// Rellena el desplegable de "doble ficha" del modal de jugador con los
+// equipos relacionados (padre/asociados) de "team". Si no hay ninguno, oculta
+// el campo entero para no ensuciar el formulario en equipos sin relación.
+function populateDualTeamSelect(team, currentValue) {
+  const row = document.getElementById('p-dual-row');
+  const sel = document.getElementById('p-dual-team');
+  const related = getRelatedTeamsForDualRoster(team);
+  if (!related.length) {
+    row.style.display = 'none';
+    sel.innerHTML = '<option value="">No, solo en esta plantilla</option>';
+    sel.value = '';
+    return;
+  }
+  row.style.display = 'block';
+  sel.innerHTML = '<option value="">No, solo en esta plantilla</option>' +
+    related.map(t => `<option value="${t}">${t}</option>`).join('');
+  sel.value = currentValue || '';
 }
 
 function editPlayer(team, index) {
@@ -1425,6 +1491,7 @@ function editPlayer(team, index) {
   
   document.getElementById('p-contrato').value = c;
   document.getElementById('p-is-dt').checked = isDt;
+  populateDualTeamSelect(team, p.dualTeam || '');
   
   document.getElementById('modal-p-title').textContent = 'Editar Jugador/Entrenador';
   document.getElementById('modal-p-hint').style.display = 'block';
@@ -1473,6 +1540,8 @@ function savePlayer() {
   const j = document.getElementById('p-jugador').value.trim();
   let c = document.getElementById('p-contrato').value.trim();
   const isDt = document.getElementById('p-is-dt').checked;
+  const dualTeamEl = document.getElementById('p-dual-team');
+  const dualTeam = dualTeamEl ? dualTeamEl.value.trim() : '';
   
   if (isDt) {
     if(c !== '—' && c !== '') c = 'DT ' + c;
@@ -1484,7 +1553,9 @@ function savePlayer() {
   if (editingPlayerInfo.index === -1) {
     if (!j) { alert('El nombre del jugador es obligatorio'); return; }
     if (!ROSTERS[editingPlayerInfo.team]) ROSTERS[editingPlayerInfo.team] = [];
-    ROSTERS[editingPlayerInfo.team].push({ n: j, c: c });
+    const newEntry = { n: j, c: c };
+    if (dualTeam) newEntry.dualTeam = dualTeam;
+    ROSTERS[editingPlayerInfo.team].push(newEntry);
   } else {
     if (!j) { 
       ROSTERS[editingPlayerInfo.team].splice(editingPlayerInfo.index, 1);
@@ -1495,6 +1566,8 @@ function savePlayer() {
       }
       ROSTERS[editingPlayerInfo.team][editingPlayerInfo.index].n = j;
       ROSTERS[editingPlayerInfo.team][editingPlayerInfo.index].c = c;
+      if (dualTeam) ROSTERS[editingPlayerInfo.team][editingPlayerInfo.index].dualTeam = dualTeam;
+      else delete ROSTERS[editingPlayerInfo.team][editingPlayerInfo.index].dualTeam;
     }
   }
   
@@ -1547,6 +1620,18 @@ function renderPlantillas(){
     }
 
     let players = sortRosterList(isHistorical ? getHistoricalRoster(t, seasonYear) : (ROSTERS[t] || []));
+    // "Doble ficha": jugadores fichados en un equipo asociado (padre o
+    // filial de "t") que se hayan marcado manualmente para aparecer TAMBIÉN
+    // aquí. Se añaden como entradas "espejo", identificables por _mirrorFrom.
+    if (!isHistorical) {
+      const mirrored = [];
+      getRelatedTeamsForDualRoster(t).forEach(relatedTeam => {
+        (ROSTERS[relatedTeam] || []).forEach(p => {
+          if (p.dualTeam === t) mirrored.push(Object.assign({}, p, { _mirrorFrom: relatedTeam }));
+        });
+      });
+      if (mirrored.length) players = [...players, ...mirrored];
+    }
     let teamRumors = isHistorical ? [] : rumors.filter(r => r.destino.includes(t) || r.origen.includes(t));
     // Bajas reales del equipo: excluir canceladas y compensadas sin destinoReal.
     // Las compensadas CON destinoReal son bajas enriquecidas (par Baja+Alta fusionado).
@@ -1650,23 +1735,29 @@ function renderPlantillas(){
             // Lógica de cesión (usa el mapa precalculado, no recorre movements aquí)
             const playerLoans = loanMovementsByPlayer[p.n.toLowerCase()];
             const loanedOut = playerLoans ? playerLoans.find(l => l.origens.includes(t)) : null;
-            const cardOpacity = loanedOut ? '0.75' : '1';
+            const isMirror = !!p._mirrorFrom;
+            const cardOpacity = (loanedOut || isMirror) ? '0.75' : '1';
+            const dualTag = isMirror ? `<span class="pc-type" style="color:var(--c-purple); font-weight:700;">🔗 DOBLE FICHA (${p._mirrorFrom.toUpperCase()})</span>` : '';
             const extraTag = loanedOut ? `<span class="pc-type" style="color:var(--c-amber); font-weight:700;">CEDIDO A ${loanedOut.destino.toUpperCase()}</span>` : '';
 
             // Índice real dentro de ROSTERS[t] (el array sin ordenar/filtrar). "players" es una
             // copia reordenada (y a veces filtrada por el buscador de jugador), así que su
             // posición (pIndex) casi nunca coincide con la posición real en ROSTERS[t]. Si se
             // usaba pIndex directamente, al pulsar "editar" se abría el jugador equivocado.
-            const realIndex = ROSTERS[t].indexOf(p);
+            // Si es una entrada "espejo" (doble ficha), su ficha real vive en el ROSTERS del
+            // equipo de origen, así que apuntamos ahí en vez de a "t".
+            const editTeam = isMirror ? p._mirrorFrom : t;
+            const realIndex = isMirror ? ROSTERS[p._mirrorFrom].findIndex(x => x.n === p.n) : ROSTERS[t].indexOf(p);
+            const escEditTeam = editTeam.replace(/'/g, "\\'");
 
             return `
-            <div class="player-card has-edit" style="opacity: ${cardOpacity};">
+            <div class="player-card has-edit" style="opacity: ${cardOpacity}; ${isMirror ? 'border-style:dashed;' : ''}">
               <div class="pc-info" style="cursor:pointer;" onclick="showPlayerPage('${p.n.replace(/'/g,"\\'")}')">
                 <span class="pc-name" style="color:var(--c-blue)">${p.n}</span>
-                ${isCoach ? `<span class="pc-type">Entrenador</span>` : extraTag}
+                ${isCoach ? `<span class="pc-type">Entrenador</span>` : (dualTag || extraTag)}
               </div>
               <div class="pc-cont ${exp26 ? 'expiring' : ''}">${p.c ? p.c.replace('DT ','') : '—'}</div>
-              <button class="pc-edit-btn" onclick="editPlayer('${escTeam}', ${realIndex})" title="Editar Jugador/Contrato">
+              <button class="pc-edit-btn" onclick="editPlayer('${escEditTeam}', ${realIndex})" title="${isMirror ? 'Editar ficha real en ' + p._mirrorFrom : 'Editar Jugador/Contrato'}">
                 <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
               </button>
             </div>`;
@@ -2260,6 +2351,42 @@ function getCheckedComps(containerId) {
   return Array.from(document.querySelectorAll(`#${containerId} input[type=checkbox]:checked`)).map(cb => cb.value);
 }
 
+// Construye la lista de checkboxes de "equipos asociados" para el modal de
+// edición de equipo: todos los equipos existentes salvo el que se está
+// editando, marcando los que ya sean asociados suyos. Si "team" es a su vez
+// asociado de otro equipo, ese equipo no se ofrece aquí (la relación se
+// gestiona siempre desde el padre) y se avisa con una nota informativa.
+function buildAssociateCheckboxes(team) {
+  const el = document.getElementById('eq-associates-checkboxes');
+  const noteEl = document.getElementById('eq-parent-note');
+  const parent = getParentTeam(team);
+  if (parent) {
+    noteEl.style.display = 'block';
+    noteEl.innerHTML = `ℹ️ Este equipo ya está marcado como asociado (filial) de <strong>${parent}</strong>. Gestiona esa relación editando <strong>${parent}</strong>.`;
+  } else {
+    noteEl.style.display = 'none';
+    noteEl.innerHTML = '';
+  }
+  const selected = getAssociatedTeams(team);
+  const otherTeams = getAllTeams().filter(t => t !== team && t !== parent);
+  if (!otherTeams.length) {
+    el.innerHTML = '<div style="grid-column:1/-1; font-size:12px; color:var(--text-sub);">No hay más equipos creados todavía.</div>';
+    return;
+  }
+  el.innerHTML = otherTeams.map(t => {
+    const checked = selected.includes(t) ? 'checked' : '';
+    const checkedClass = selected.includes(t) ? 'checked' : '';
+    const safe = t.replace(/'/g, "\\'");
+    return `<label class="comp-check-label ${checkedClass}" id="lbl-eq-assoc-${t.replace(/\s/g,'_')}">
+      <input type="checkbox" value="${safe}" ${checked} onchange="toggleCompLabel(this)"> ${t}
+    </label>`;
+  }).join('');
+}
+
+function getCheckedAssociates() {
+  return Array.from(document.querySelectorAll('#eq-associates-checkboxes input[type=checkbox]:checked')).map(cb => cb.value);
+}
+
 function openEditTeamModal(team) {
   editingTeamName = team;
   document.getElementById('modal-eq-title').textContent = 'Editar: ' + team;
@@ -2295,6 +2422,9 @@ function openEditTeamModal(team) {
   // Logo
   document.getElementById('eq-logo-url').value = TEAM_LOGOS[team] || '';
   previewTeamLogo('eq');
+
+  // Equipos asociados (filiales/cantera)
+  buildAssociateCheckboxes(team);
 
   // Renderizar lista de jugadores con botón eliminar
   const players = ROSTERS[team] || [];
@@ -2582,6 +2712,20 @@ function renameTeamEverywhere(oldName, newName) {
     delete trophyData[oldKey];
     saveTrophyData(trophyData);
   }
+  // Equipos asociados (filiales/cantera): si "oldName" era un equipo padre,
+  // movemos su lista de asociados al nuevo nombre; si "oldName" aparecía
+  // como asociado de algún otro equipo, actualizamos esa referencia también.
+  if (TEAM_ASSOCIATES[oldName]) {
+    TEAM_ASSOCIATES[newName] = TEAM_ASSOCIATES[oldName];
+    delete TEAM_ASSOCIATES[oldName];
+  }
+  Object.keys(TEAM_ASSOCIATES).forEach(parent => {
+    TEAM_ASSOCIATES[parent] = TEAM_ASSOCIATES[parent].map(t => t === oldName ? newName : t);
+  });
+  // Fichas con "doble ficha" (dualTeam) que apuntaran al nombre viejo
+  Object.keys(ROSTERS).forEach(team => {
+    (ROSTERS[team] || []).forEach(p => { if (p.dualTeam === oldName) p.dualTeam = newName; });
+  });
 }
 
 function saveTeamEdit() {
@@ -2591,6 +2735,7 @@ function saveTeamEdit() {
   const newLogo = document.getElementById('eq-logo-url').value.trim();
   const newCompHistory = collectTeamCompHistory();
   let newAliases = collectTeamAliases();
+  const newAssociates = getCheckedAssociates();
   const oldName = editingTeamName;
   const prevInfo = TEAM_INFO[oldName.toLowerCase()] || {};
   const latField = document.getElementById('eq-lat').value.trim();
@@ -2675,6 +2820,12 @@ function saveTeamEdit() {
   if (hasTeamInfo) TEAM_INFO[newName.toLowerCase()] = teamInfoVals;
   else delete TEAM_INFO[newName.toLowerCase()];
 
+  // Equipos asociados (filiales/cantera): se guardan tal cual se han dejado
+  // marcados en el modal. Si "newName" es a su vez filial de otro equipo, no
+  // debería tener sus propios asociados (la relación se define desde arriba).
+  if (newAssociates.length) TEAM_ASSOCIATES[newName] = newAssociates;
+  else delete TEAM_ASSOCIATES[newName];
+
   editingTeamName = null;
   closeModal('modal-eq');
   updateTeamLists();
@@ -2691,6 +2842,16 @@ function deleteTeamFromModal() {
   delete TEAM_COMP_HISTORY[t];
   delete TEAM_LOGOS[t];
   delete TEAM_ALIASES[t];
+  // Equipos asociados: si "t" era un equipo padre, se pierde esa lista; si
+  // era asociado de otro equipo, lo quitamos de esa lista. Y si algún
+  // jugador tenía "doble ficha" apuntando a "t", se limpia esa referencia.
+  delete TEAM_ASSOCIATES[t];
+  Object.keys(TEAM_ASSOCIATES).forEach(parent => {
+    TEAM_ASSOCIATES[parent] = TEAM_ASSOCIATES[parent].filter(x => x !== t);
+  });
+  Object.keys(ROSTERS).forEach(team => {
+    (ROSTERS[team] || []).forEach(p => { if (p.dualTeam === t) delete p.dualTeam; });
+  });
   // "t" puede ser directamente un nombre de EUROLEAGUE_TEAMS, o el nombre
   // ACTUAL de un equipo que ocupa una de esas plazas fijas tras renombrarse.
   // En ambos casos hay que liberar/ocultar esa plaza para que desaparezca
@@ -4613,12 +4774,19 @@ function renderPlayerPage(playerName) {
     // orden CRONOLÓGICO y solo marcamos regreso si ese equipo ya apareció
     // antes en la carrera del jugador.
     const seenTeams = new Set();
+    let prevTeam = null;
     const stintsWithReturnFlag = stints.map(s => {
       const isReturn = seenTeams.has(s.team);
       seenTeams.add(s.team);
-      return { s, isReturn };
+      // "Promoción" al primer equipo: la etapa anterior era en un equipo
+      // filial/asociado, y esta nueva etapa es justo en su equipo padre.
+      // No hace falta marcarlo a mano al fichar: se detecta solo a partir
+      // de los "Equipos asociados" configurados en la ficha de cada equipo.
+      const isPromotion = !!(prevTeam && prevTeam !== s.team && getParentTeam(prevTeam) === s.team);
+      prevTeam = s.team;
+      return { s, isReturn, isPromotion };
     });
-    careerEl.innerHTML = stintsWithReturnFlag.slice().reverse().map(({ s, isReturn }) => {
+    careerEl.innerHTML = stintsWithReturnFlag.slice().reverse().map(({ s, isReturn, isPromotion }) => {
       const years = `${s.from || '—'}–${s.to || 'actualidad'}`;
       const isCoachStint = s.rol === 'Entrenador';
       // Nombre y escudo a mostrar: si la etapa se guardó con un nombre
@@ -4646,6 +4814,7 @@ function renderPlayerPage(playerName) {
             ${isLoan ? '<span class="pj-badge amber">🔄 Cedido</span>' : ''}
             ${isTwoWay ? '<span class="pj-badge" style="background:var(--c-blue-bg); color:var(--c-blue);">⇄ Two-Way</span>' : ''}
             ${isReturn ? '<span class="pj-badge amber">🔁 Regreso</span>' : ''}
+            ${isPromotion ? `<span class="pj-badge" style="background:var(--c-green-bg); color:var(--c-green);">⬆️ Ascenso al primer equipo</span>` : ''}
             <span class="pj-tl-years">${years}</span>
           </div>
           <div class="pj-tl-meta">
@@ -6639,6 +6808,7 @@ function exportData() {
     PLAYER_INFO,
     TEAM_COMP_HISTORY,
     TEAM_INFO,
+    TEAM_ASSOCIATES,
     PLAYER_NOTES: JSON.parse(localStorage.getItem('em_player_notes') || '{}'),
     PLAYER_CAREER: JSON.parse(localStorage.getItem(CAREER_KEY) || '{}'),
     TROPHIES: JSON.parse(localStorage.getItem(TROPHIES_KEY) || '{}')
@@ -6677,6 +6847,7 @@ function importData(event) {
       if (data.PLAYER_INFO) { PLAYER_INFO = data.PLAYER_INFO; }
       if (data.TEAM_COMP_HISTORY) { TEAM_COMP_HISTORY = data.TEAM_COMP_HISTORY; }
       if (data.TEAM_INFO) { TEAM_INFO = data.TEAM_INFO; }
+      if (data.TEAM_ASSOCIATES) { TEAM_ASSOCIATES = data.TEAM_ASSOCIATES; }
       if (data.PLAYER_NOTES) localStorage.setItem('em_player_notes', JSON.stringify(data.PLAYER_NOTES));
       if (data.PLAYER_CAREER) localStorage.setItem(CAREER_KEY, JSON.stringify(data.PLAYER_CAREER));
       if (data.TROPHIES) localStorage.setItem(TROPHIES_KEY, JSON.stringify(data.TROPHIES));

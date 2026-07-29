@@ -515,13 +515,42 @@ const firebaseConfig = {
 //      cuando la persona te paga (Bizum, PayPal, Stripe Payment Link... lo
 //      que prefieras) — no hace falta programar ningún cobro automático
 //      para empezar. Puedes automatizarlo más adelante si hace falta.
-// El admin (?admin=admin1) ve siempre los salarios, sin necesidad de
-// iniciar sesión, porque los necesita para poder editarlos.
+// El admin ve siempre los salarios, sin necesidad de tener "premium",
+// porque los necesita para poder editarlos.
 // ═══════════════════════════════════════════════════════════════
 let firebaseAuth = null;
 let currentAuthUser = null;
 let isPremiumFlag = false;
 let premiumCheckDone = false;
+
+// ═══════════════════════════════════════════════════════════════
+// ── ACCESO ADMIN ──────────────────────────────────────────────
+// Antes el admin se activaba con una URL "secreta" (?admin=admin1).
+// Eso NO era seguro: esa contraseña estaba escrita en texto plano en
+// este mismo archivo, público para cualquiera que abriera "Ver código
+// fuente". Ahora el admin se identifica con su cuenta de Google real,
+// con el MISMO botón de "Iniciar sesión" que ya usabas para el acceso
+// premium: si el email con el que entra está en ADMIN_EMAILS, es admin.
+//
+// ⚠️ MUY IMPORTANTE — esto por sí solo NO es suficiente:
+// Cualquier comprobación hecha aquí, en el navegador, se puede saltar
+// (basta con abrir las DevTools y ejecutar cualquier función a mano).
+// Esta lista solo decide qué ve la INTERFAZ (qué botones aparecen).
+// La protección de verdad tiene que estar en las REGLAS DE SEGURIDAD
+// de Firestore (Firebase Console → Firestore Database → Rules), que son
+// las que de verdad deciden quién puede ESCRIBIR en la base de datos,
+// pase lo que pase en esta página. Sin esas reglas, aunque esta lista
+// esté bien puesta, cualquiera podría seguir escribiendo directamente
+// desde la consola del navegador saltándose la interfaz por completo.
+// ═══════════════════════════════════════════════════════════════
+const ADMIN_EMAILS = [
+  "basketeur000@gmail.com",
+  "victoryebra2006@gmail.com"
+];
+
+function isAdminEmail(email) {
+  return !!email && ADMIN_EMAILS.map(e => e.toLowerCase()).includes(email.toLowerCase());
+}
 
 function isAdmin() {
   return document.body.classList.contains('admin-mode');
@@ -548,6 +577,15 @@ async function initPremiumAuth() {
     onAuthStateChanged(firebaseAuth, async (user) => {
       currentAuthUser = user || null;
       isPremiumFlag = false;
+
+      // Admin: se decide por el email real de la cuenta de Google con la
+      // que se ha iniciado sesión, no por una URL. Guardamos si ya estaba
+      // en modo admin para saber si hay que refrescar la interfaz entera
+      // (aparecen/desaparecen botones de editar, pestaña Admin, etc.).
+      const wasAdmin = isAdmin();
+      const nowAdmin = isAdminEmail(user && user.email);
+      document.body.classList.toggle('admin-mode', nowAdmin);
+
       if (user && user.email) {
         try {
           const snap = await getDoc(doc(getFirestore(firebaseApp), 'apremiumUsers', user.email.toLowerCase()));
@@ -559,6 +597,20 @@ async function initPremiumAuth() {
       premiumCheckDone = true;
       updatePremiumButton();
       refreshSalaryViews();
+
+      // Si el estado de admin acaba de cambiar (se ha identificado como
+      // admin, o ha cerrado sesión), repintamos las vistas principales para
+      // que los botones de edición aparezcan/desaparezcan sin recargar.
+      if (wasAdmin !== nowAdmin) {
+        renderInicio();
+        renderRumores();
+        renderMov();
+        renderPlantillas();
+        if (typeof updateTeamLists === 'function') updateTeamLists();
+        if (currentTab === 'agentes' && typeof renderAgentes === 'function') renderAgentes();
+        if (currentTab === 'stats' && typeof renderStatsDashboard === 'function') renderStatsDashboard();
+        showToast(nowAdmin ? '✓ Sesión de admin activada' : 'Sesión de admin cerrada');
+      }
     });
   } catch (e) {
     console.error('No se pudo inicializar el login premium:', e);
@@ -568,10 +620,6 @@ async function initPremiumAuth() {
 function updatePremiumButton() {
   const btn = document.getElementById('premium-btn');
   if (!btn) return;
-  if (isAdmin()) {
-    btn.style.display = 'none'; // el admin no necesita el botón, ya ve todo
-    return;
-  }
   btn.style.display = 'flex';
 
   const avatar = document.getElementById('premium-btn-avatar');
@@ -583,7 +631,13 @@ function updatePremiumButton() {
 
   btn.classList.remove('is-premium', 'is-noaccess');
 
-  if (currentAuthUser && isPremiumFlag) {
+  if (isAdmin()) {
+    btn.classList.add('is-premium');
+    avatar.innerHTML = '⚙️';
+    titleEl.textContent = 'Admin';
+    subEl.textContent = currentAuthUser ? currentAuthUser.email : '';
+    btn.title = `Sesión de admin iniciada como ${currentAuthUser ? currentAuthUser.email : ''}. Pulsa para cerrar sesión.`;
+  } else if (currentAuthUser && isPremiumFlag) {
     btn.classList.add('is-premium');
     avatar.innerHTML = checkIcon;
     titleEl.textContent = 'Premium activo';
@@ -607,7 +661,11 @@ function updatePremiumButton() {
 async function handlePremiumButtonClick() {
   if (!firebaseAuth) { showToast('Cargando el acceso premium, prueba en un segundo…'); return; }
   if (currentAuthUser) {
-    if (isPremiumFlag) {
+    if (isAdmin()) {
+      if (!confirm(`Sesión de admin iniciada como ${currentAuthUser.email}. ¿Cerrar sesión?`)) return;
+      await window._premiumSignOut();
+      showToast('Sesión cerrada');
+    } else if (isPremiumFlag) {
       if (!confirm(`Sesión iniciada como ${currentAuthUser.email} (premium). ¿Cerrar sesión?`)) return;
       await window._premiumSignOut();
       showToast('Sesión cerrada');
@@ -857,11 +915,10 @@ const debouncedRenderAgentes = debounce(() => renderAgentes());
 
 // === 5. ACTUALIZAR init ===
 async function init(){
-  // Tu llave secreta: Si la URL tiene "?admin=jefazo", activamos la edición
-  const params = new URLSearchParams(window.location.search);
-  if(params.get('admin') === 'admin1') {
-      document.body.classList.add('admin-mode');
-  }
+  // El admin ya NO se activa por URL (era inseguro: la "contraseña" estaba
+  // escrita en el código público). Ahora se activa solo al iniciar sesión
+  // con una cuenta de Google incluida en ADMIN_EMAILS (ver más arriba,
+  // junto a initPremiumAuth), con el botón de "Iniciar sesión" de arriba.
   updatePremiumButton();
   loadData(); // Carga rápida local primero
   reconcileMovements();

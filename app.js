@@ -544,7 +544,8 @@ let premiumCheckDone = false;
 // desde la consola del navegador saltándose la interfaz por completo.
 // ═══════════════════════════════════════════════════════════════
 const ADMIN_EMAILS = [
-  "tu-email@gmail.com" // 👈 CAMBIA ESTO por tu email real de Google. Puedes añadir más admins con otra línea: "otro@gmail.com",
+  "victoryebra2006@gmail.com",
+  "basketeur000@gmail.com"
 ];
 
 function isAdminEmail(email) {
@@ -1287,7 +1288,7 @@ function renderInicio() {
                </div>
                <div style="display:flex; align-items:center; gap:6px; font-size:13px; color:var(--text-sub); margin-top:4px; flex-wrap:wrap;">
                  ${teamLogosMultiHtml(m.origen, 'sm')} <span>${m.origen}</span>
-                 <span style="color:var(--c-blue); font-weight:700;">➔</span>
+                 <span style="color:var(--brand-purple); font-weight:700;">➔</span>
                  ${teamLogosMultiHtml(m.destino, 'sm')} <span style="font-weight:700; color:var(--text-main);">${m.destino}</span>
                </div>
             </div>
@@ -1358,7 +1359,7 @@ function renderInicio() {
 
   // 3. Salarios más recientes
   if (!isPremiumUser()) {
-    document.getElementById('inicio-salarios').innerHTML = '<div class="empty" style="padding: 1rem;">🔒 Los salarios son premium — <span style="text-decoration:underline; cursor:pointer;" onclick="handlePremiumButtonClick()">desbloquear</span></div>';
+    document.getElementById('inicio-salarios').innerHTML = '<div class="empty" style="padding: 1rem;">🔒 Los salarios son premium — <span style="text-decoration:underline; cursor:pointer; color:var(--brand-orange); font-weight:600;" onclick="handlePremiumButtonClick()">desbloquear</span></div>';
     return;
   }
   const recSals = activeMovs.filter(m => m.salario && m.salario.trim() !== '').slice(0, limit);

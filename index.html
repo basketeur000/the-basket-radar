@@ -1084,9 +1084,13 @@
   </div>
 
   <div style="margin-bottom:1.25rem;">
-    <label>Equipos asociados <span style="font-weight:400; color:var(--text-sub); font-size:11px;">(equipo B, filiales, categorías de formación... Márcalos aquí para que este equipo actúe como su "equipo padre". Al fichar a un jugador podrás indicar que tenga doble ficha entre ambos, y su ascenso al primer equipo se marcará automáticamente en su trayectoria)</span></label>
+    <label>Equipos asociados <span style="font-weight:400; color:var(--text-sub); font-size:11px;">(equipo B, filiales, categorías de formación... Al fichar a un jugador podrás indicar que tenga doble ficha entre ambos, y su ascenso al primer equipo se marcará automáticamente en su trayectoria)</span></label>
     <div id="eq-parent-note" style="display:none; font-size:12px; color:var(--text-sub); background:var(--bg-app); border:1px solid var(--border); border-radius:8px; padding:8px 10px; margin-bottom:8px;"></div>
-    <div class="comp-checkboxes" id="eq-associates-checkboxes"></div>
+    <div id="eq-associates-list" style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px;"></div>
+    <div style="display:flex; gap:8px;">
+      <input type="text" class="form-input" id="eq-associate-search" list="team-list" placeholder="🔍 Buscar equipo para añadir..." style="flex:1;" onkeydown="if(event.key==='Enter'){event.preventDefault(); addTeamAssociate();}">
+      <button type="button" onclick="addTeamAssociate()">+ Añadir</button>
+    </div>
   </div>
 
   <div>

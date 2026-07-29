@@ -1225,9 +1225,9 @@ function renderInicio() {
                ${playerAvatarHtml(m.jugador, ini(m.jugador))}
             </div>
             <div style="flex:1; min-width:0;">
-               <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-                 <div style="font-size:18px; font-weight:800; color:var(--text-main); line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${m.jugador}</div>
-                 ${m.fecha ? `<span style="font-size:11px; font-weight:600; color:var(--text-sub); white-space:nowrap;">📅 ${formatDisplayDate(m.fecha)}</span>` : ''}
+               <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:8px;">
+                 <div style="font-size:18px; font-weight:800; color:var(--text-main); line-height:1.2;">${m.jugador}</div>
+                 ${m.fecha ? `<span style="font-size:11px; font-weight:600; color:var(--text-sub); white-space:nowrap; flex-shrink:0; margin-top:3px;">📅 ${formatDisplayDate(m.fecha)}</span>` : ''}
                </div>
                <div style="display:flex; align-items:center; gap:6px; font-size:13px; color:var(--text-sub); margin-top:4px; flex-wrap:wrap;">
                  ${teamLogosMultiHtml(m.origen, 'sm')} <span>${m.origen}</span>

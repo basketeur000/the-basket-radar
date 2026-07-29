@@ -544,8 +544,7 @@ let premiumCheckDone = false;
 // desde la consola del navegador saltándose la interfaz por completo.
 // ═══════════════════════════════════════════════════════════════
 const ADMIN_EMAILS = [
-  "basketeur000@gmail.com",
-  "victoryebra2006@gmail.com"
+  "tu-email@gmail.com" // 👈 CAMBIA ESTO por tu email real de Google. Puedes añadir más admins con otra línea: "otro@gmail.com",
 ];
 
 function isAdminEmail(email) {
@@ -3527,12 +3526,12 @@ function renderKPIs() {
       trend: null
     },
     {
-      accent: 'var(--c-blue)', accentBg: 'var(--c-blue-bg)',
+      accent: 'var(--brand-orange)', accentBg: 'var(--brand-orange-bg)',
       icon: `<svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg>`,
       title: 'Movimientos Oficiales',
       value: totalMovs,
       valueColor: 'var(--text-main)',
-      sparkline: miniSparkline(Object.values(movsPerDay).slice(-8), 'var(--c-blue)'),
+      sparkline: miniSparkline(Object.values(movsPerDay).slice(-8), 'var(--brand-orange)'),
       sub: 'Altas, Bajas, Renovaciones…',
       trend: null
     },
@@ -3547,11 +3546,11 @@ function renderKPIs() {
       trend: pctExp > 30 ? {cls:'down', label:'⚠ Alto'} : pctExp > 15 ? {cls:'neutral', label:'~ Medio'} : {cls:'up', label:'✓ Bajo'}
     },
     {
-      accent: 'var(--c-purple)', accentBg: 'var(--c-purple-bg)',
+      accent: 'var(--brand-purple)', accentBg: 'var(--brand-purple-bg)',
       icon: `<svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg>`,
       title: 'Contrato Más Alto Registrado',
       value: topJugador.name === '—' ? '—' : topJugador.name,
-      valueColor: 'var(--c-purple)',
+      valueColor: 'var(--brand-purple)',
       valueFontSize: topJugador.name.length > 14 ? '16px' : '22px',
       sparkline: '',
       sub: topJugador.sal > 0 ? _formatSalary(topJugador.sal) + ' € · ' + topJugador.team : 'Ninguno registrado',

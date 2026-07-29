@@ -1120,12 +1120,12 @@ body:not(.admin-mode) .player-card.has-edit {
   overflow: hidden;
   cursor: pointer;
   transition: transform 0.2s;
-  width: 340px;
+  width: 380px;
   flex-shrink: 0;
 }
 .estrella-card:hover { transform: translateY(-2px); }
 @media (max-width: 640px) {
-  .estrella-card { width: 280px; }
+  .estrella-card { width: 300px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .estrella-ticker-track { animation: none; }

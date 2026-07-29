@@ -1200,7 +1200,7 @@ function getStarMovements() {
 
     // Es estrella si viene de Euroliga/NBA y va a Euroliga
     return destIsEL && origIsEL;
-  }).slice(0, 3); // Mostramos solo los 3 más recientes para no saturar
+  }).slice(0, 8); // Hasta 8 fichajes estrella en el carrusel
 }
 
 // ── RENDER PESTAÑA INICIO ─────────────────────────────────────
@@ -1217,31 +1217,42 @@ function renderInicio() {
   const starContainer = document.getElementById('inicio-estrella');
   if(starContainer) {
     if(starMovs.length > 0) {
-      const starHtml = starMovs.map(m => `
-        <div style="display:flex; align-items:center; gap:16px; background:linear-gradient(135deg, var(--bg-card), var(--c-blue-bg)); border:1px solid rgba(29, 78, 216, 0.2); border-radius:var(--radius-md); padding:16px; box-shadow:var(--shadow-md); position:relative; overflow:hidden; cursor:pointer; transition:transform 0.2s;" onclick="showPlayerPage('${m.jugador.replace(/'/g, "\\'")}')" onmouseover="this.style.transform='translateY(-2px)'" onmouseout="this.style.transform='translateY(0)'">
+      const buildStarCard = m => `
+        <div class="estrella-card" onclick="showPlayerPage('${m.jugador.replace(/'/g, "\\'")}')">
           <div style="position:absolute; right:-15px; top:-15px; font-size:80px; opacity:0.05; pointer-events:none;">⭐</div>
-          <div style="transform: scale(1.4); margin-left: 6px; margin-right: 6px;">
-             ${playerAvatarHtml(m.jugador, ini(m.jugador))}
+          <div style="display:flex; align-items:center; gap:16px; flex:1; min-width:0;">
+            <div style="transform: scale(1.4); margin-left: 6px; margin-right: 6px;">
+               ${playerAvatarHtml(m.jugador, ini(m.jugador))}
+            </div>
+            <div style="flex:1; min-width:0;">
+               <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                 <div style="font-size:18px; font-weight:800; color:var(--text-main); line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${m.jugador}</div>
+                 ${m.fecha ? `<span style="font-size:11px; font-weight:600; color:var(--text-sub); white-space:nowrap;">📅 ${formatDisplayDate(m.fecha)}</span>` : ''}
+               </div>
+               <div style="display:flex; align-items:center; gap:6px; font-size:13px; color:var(--text-sub); margin-top:4px; flex-wrap:wrap;">
+                 ${teamLogosMultiHtml(m.origen, 'sm')} <span>${m.origen}</span>
+                 <span style="color:var(--c-blue); font-weight:700;">➔</span>
+                 ${teamLogosMultiHtml(m.destino, 'sm')} <span style="font-weight:700; color:var(--text-main);">${m.destino}</span>
+               </div>
+            </div>
           </div>
-          <div style="flex:1;">
-             <div style="font-size:18px; font-weight:800; color:var(--text-main); line-height:1.2;">${m.jugador}</div>
-             <div style="display:flex; align-items:center; gap:6px; font-size:13px; color:var(--text-sub); margin-top:4px; flex-wrap:wrap;">
-               ${teamLogosMultiHtml(m.origen, 'sm')} <span>${m.origen}</span>
-               <span style="color:var(--c-blue); font-weight:700;">➔</span>
-               ${teamLogosMultiHtml(m.destino, 'sm')} <span style="font-weight:700; color:var(--text-main);">${m.destino}</span>
-             </div>
-          </div>
-          ${m.salario ? `<div style="font-size:15px; font-weight:800; color:var(--c-green); background:var(--bg-card); padding:6px 12px; border-radius:8px; box-shadow:var(--shadow-sm);">${maskSalary(m.salario)}</div>` : ''}
+          ${m.salario ? `<div style="font-size:15px; font-weight:800; color:var(--c-green); background:var(--bg-card); padding:6px 12px; border-radius:8px; box-shadow:var(--shadow-sm); align-self:center; white-space:nowrap;">${maskSalary(m.salario)}</div>` : ''}
         </div>
-      `).join('');
+      `;
+      // Para que el carrusel se desplace en bucle sin cortes, duplicamos las
+      // tarjetas: cuando la animación llega a la mitad del recorrido (donde
+      // empieza la copia), se reinicia de forma invisible al usuario.
+      const starHtml = starMovs.map(buildStarCard).join('') + starMovs.map(buildStarCard).join('');
 
       starContainer.innerHTML = `
         <div class="dash-widget-title" style="font-size:13px; color:var(--c-amber); display:flex; align-items:center; gap:6px; margin-bottom:10px;">
           <svg width="16" height="16" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"></path></svg>
           ÚLTIMA HORA EUROLIGA
         </div>
-        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:14px;">
-          ${starHtml}
+        <div class="estrella-ticker-wrap">
+          <div class="estrella-ticker-track" style="--estrella-count:${starMovs.length};">
+            ${starHtml}
+          </div>
         </div>
       `;
     } else {
@@ -2351,13 +2362,15 @@ function getCheckedComps(containerId) {
   return Array.from(document.querySelectorAll(`#${containerId} input[type=checkbox]:checked`)).map(cb => cb.value);
 }
 
-// Construye la lista de checkboxes de "equipos asociados" para el modal de
-// edición de equipo: todos los equipos existentes salvo el que se está
-// editando, marcando los que ya sean asociados suyos. Si "team" es a su vez
-// asociado de otro equipo, ese equipo no se ofrece aquí (la relación se
-// gestiona siempre desde el padre) y se avisa con una nota informativa.
-function buildAssociateCheckboxes(team) {
-  const el = document.getElementById('eq-associates-checkboxes');
+// Lista de equipos asociados que se está editando en el modal actual (se
+// guarda aquí, en memoria, mientras el modal está abierto; se vuelca a
+// TEAM_ASSOCIATES al pulsar "Guardar Cambios").
+let editingTeamAssociates = [];
+
+// Prepara el picker de "equipos asociados" del modal de edición de equipo:
+// carga los asociados ya guardados de "team" y muestra un aviso si "team" es
+// a su vez filial de otro equipo (esa relación se gestiona desde el padre).
+function initAssociatesPicker(team) {
   const noteEl = document.getElementById('eq-parent-note');
   const parent = getParentTeam(team);
   if (parent) {
@@ -2367,24 +2380,49 @@ function buildAssociateCheckboxes(team) {
     noteEl.style.display = 'none';
     noteEl.innerHTML = '';
   }
-  const selected = getAssociatedTeams(team);
-  const otherTeams = getAllTeams().filter(t => t !== team && t !== parent);
-  if (!otherTeams.length) {
-    el.innerHTML = '<div style="grid-column:1/-1; font-size:12px; color:var(--text-sub);">No hay más equipos creados todavía.</div>';
+  editingTeamAssociates = getAssociatedTeams(team).slice();
+  document.getElementById('eq-associate-search').value = '';
+  renderAssociatesChips();
+}
+
+function renderAssociatesChips() {
+  const el = document.getElementById('eq-associates-list');
+  if (!editingTeamAssociates.length) {
+    el.innerHTML = '<div style="font-size:12px; color:var(--text-sub);">Ningún equipo asociado todavía.</div>';
     return;
   }
-  el.innerHTML = otherTeams.map(t => {
-    const checked = selected.includes(t) ? 'checked' : '';
-    const checkedClass = selected.includes(t) ? 'checked' : '';
+  el.innerHTML = editingTeamAssociates.map(t => {
     const safe = t.replace(/'/g, "\\'");
-    return `<label class="comp-check-label ${checkedClass}" id="lbl-eq-assoc-${t.replace(/\s/g,'_')}">
-      <input type="checkbox" value="${safe}" ${checked} onchange="toggleCompLabel(this)"> ${t}
-    </label>`;
+    return `<span class="comp-check-label checked" style="cursor:default;">
+      ${t}
+      <button type="button" onclick="removeTeamAssociate('${safe}')" title="Quitar" style="background:none; border:none; cursor:pointer; color:inherit; margin-left:6px; padding:0; font-size:13px; line-height:1;">✕</button>
+    </span>`;
   }).join('');
 }
 
-function getCheckedAssociates() {
-  return Array.from(document.querySelectorAll('#eq-associates-checkboxes input[type=checkbox]:checked')).map(cb => cb.value);
+// Añade a la lista el equipo escrito/elegido en el buscador. Debe ser un
+// equipo existente (se compara contra la lista real de equipos, ignorando
+// mayúsculas/acentos), distinto del que se está editando, distinto de su
+// propio padre (si lo tiene) y no repetido.
+function addTeamAssociate() {
+  const input = document.getElementById('eq-associate-search');
+  const typed = input.value.trim();
+  if (!typed) return;
+  const allTeams = getAllTeams();
+  const match = allTeams.find(t => t.toLowerCase() === typed.toLowerCase()) ||
+    allTeams.find(t => normText(t) === normText(typed));
+  if (!match) { alert(`No se encuentra ningún equipo llamado "${typed}". Elige uno de la lista sugerida.`); return; }
+  if (match === editingTeamName) { alert('Un equipo no puede ser asociado de sí mismo.'); return; }
+  if (getParentTeam(editingTeamName) === match) { alert(`"${match}" ya es el equipo padre de este equipo.`); return; }
+  if (editingTeamAssociates.includes(match)) { input.value = ''; return; }
+  editingTeamAssociates.push(match);
+  input.value = '';
+  renderAssociatesChips();
+}
+
+function removeTeamAssociate(team) {
+  editingTeamAssociates = editingTeamAssociates.filter(t => t !== team);
+  renderAssociatesChips();
 }
 
 function openEditTeamModal(team) {
@@ -2424,7 +2462,7 @@ function openEditTeamModal(team) {
   previewTeamLogo('eq');
 
   // Equipos asociados (filiales/cantera)
-  buildAssociateCheckboxes(team);
+  initAssociatesPicker(team);
 
   // Renderizar lista de jugadores con botón eliminar
   const players = ROSTERS[team] || [];
@@ -2735,7 +2773,7 @@ function saveTeamEdit() {
   const newLogo = document.getElementById('eq-logo-url').value.trim();
   const newCompHistory = collectTeamCompHistory();
   let newAliases = collectTeamAliases();
-  const newAssociates = getCheckedAssociates();
+  const newAssociates = editingTeamAssociates.slice();
   const oldName = editingTeamName;
   const prevInfo = TEAM_INFO[oldName.toLowerCase()] || {};
   const latField = document.getElementById('eq-lat').value.trim();

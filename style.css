@@ -1090,3 +1090,43 @@ body:not(.admin-mode) .player-card.has-edit {
 .admin-trophy-team { font-weight: 600; color: var(--text-main); }
 .admin-trophy-year-input { height: 32px; padding: 0 8px; font-size: 13px; }
 .admin-trophy-season { color: var(--c-amber); font-weight: 600; font-size: 12px; white-space: nowrap; }
+
+/* ── FICHAJES ESTRELLA: carrusel animado en Inicio ── */
+.estrella-ticker-wrap {
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 24px, #000 calc(100% - 24px), transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 24px, #000 calc(100% - 24px), transparent 100%);
+}
+.estrella-ticker-track {
+  display: flex;
+  gap: 14px;
+  width: max-content;
+  animation: estrella-scroll linear infinite;
+  animation-duration: calc(var(--estrella-count, 3) * 6.5s);
+}
+.estrella-ticker-track:hover { animation-play-state: paused; }
+@keyframes estrella-scroll {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+.estrella-card {
+  display: flex; align-items: center; gap: 14px;
+  background: linear-gradient(135deg, var(--bg-card), var(--c-blue-bg));
+  border: 1px solid rgba(29, 78, 216, 0.2);
+  border-radius: var(--radius-md);
+  padding: 16px;
+  box-shadow: var(--shadow-md);
+  position: relative;
+  overflow: hidden;
+  cursor: pointer;
+  transition: transform 0.2s;
+  width: 340px;
+  flex-shrink: 0;
+}
+.estrella-card:hover { transform: translateY(-2px); }
+@media (max-width: 640px) {
+  .estrella-card { width: 280px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .estrella-ticker-track { animation: none; }
+}

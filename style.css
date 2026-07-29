@@ -1127,8 +1127,8 @@ body:not(.admin-mode) .player-card.has-edit {
 }
 .estrella-card {
   display: flex; align-items: center; gap: 14px;
-  background: linear-gradient(135deg, var(--bg-card), var(--c-blue-bg));
-  border: 1px solid rgba(29, 78, 216, 0.2);
+  background: linear-gradient(135deg, var(--bg-card), var(--brand-purple-bg));
+  border: 1px solid rgba(124, 44, 214, 0.22);
   border-radius: var(--radius-md);
   padding: 16px;
   box-shadow: var(--shadow-md);

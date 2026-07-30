@@ -710,11 +710,18 @@ body.dark-theme .stat-toggle-btn.on { color: #fff; }
   .stats-row::-webkit-scrollbar { display: none; }
   .sc { min-width: 140px; scroll-snap-align: start; flex-shrink: 0; padding: 1rem; }
 
-  /* Filtros horizontales deslizables */
-  .filters { flex-wrap: nowrap; overflow-x: auto; padding: 8px 4px; gap: 8px; }
-  .filters::-webkit-scrollbar { display: none; }
-  .filters input, .filters select { flex-shrink: 0; min-width: 140px; width: auto; }
-  .filters input { flex: 1; min-width: 180px; }
+  /* Filtros: en vez de una fila con scroll horizontal (donde el filtro de
+     liga/temporada quedaba oculto hasta deslizar), se organizan en
+     cuadrícula para verse todos de un vistazo, sin tener que buscarlos. */
+  .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); flex-wrap: wrap; overflow: visible; padding: 12px; gap: 8px; }
+  .filters input, .filters select { flex-shrink: initial; width: 100%; min-width: 0; height: 44px; font-size: 16px; }
+
+  /* Igual para los filtros de la pestaña "Jugadores" (fa-filter-row), que
+     tenía el mismo problema de filtros difíciles de encontrar en móvil. */
+  .fa-filter-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; padding: 12px; }
+  .fa-filter-row input, .fa-filter-row select { width: 100%; min-width: 0; height: 44px; font-size: 16px; }
+  .fa-year-toggle { grid-column: 1 / -1; justify-content: space-between; }
+  .fa-year-btn { flex: 1; text-align: center; }
 
   /* Modales 100% optimizados al dedo */
   .modal { padding: 1.25rem; margin: 10px; max-height: 85vh; width: calc(100% - 20px); }

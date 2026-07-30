@@ -9,6 +9,11 @@
   --c-amber: #b45309; --c-amber-bg: #fef3c7;
   --c-purple: #6d28d9; --c-purple-bg: #ede9fe;
   --c-gray: #475569; --c-gray-bg: #f1f5f9;
+  /* Tonos extra para diferenciar competiciones con colores de marca reales
+     muy parecidos entre sí (varias ligas usan azul o naranja/dorado). */
+  --c-navy: #1e3a8a; --c-navy-bg: #e0e7ff;
+  --c-cyan: #0e7490; --c-cyan-bg: #cffafe;
+  --c-gold: #a16207; --c-gold-bg: #fef9c3;
 
   /* ── Identidad de marca ──────────────────────────────────────
      Inspirada en las competiciones: naranja (EuroLeague), morado
@@ -48,6 +53,9 @@ body.dark-theme {
   --c-amber: #fbbf24; --c-amber-bg: rgba(251, 191, 36, 0.12);
   --c-purple: #a78bfa; --c-purple-bg: rgba(167, 139, 250, 0.12);
   --c-gray: #94a3b8; --c-gray-bg: rgba(148, 163, 184, 0.12);
+  --c-navy: #818cf8; --c-navy-bg: rgba(129, 140, 248, 0.14);
+  --c-cyan: #22d3ee; --c-cyan-bg: rgba(34, 211, 238, 0.14);
+  --c-gold: #eab308; --c-gold-bg: rgba(234, 179, 8, 0.14);
 
   --brand-orange: #FF7A24; --brand-orange-bg: rgba(255, 122, 36, 0.14);
   --brand-purple: #A855F7; --brand-purple-bg: rgba(168, 85, 247, 0.14);
@@ -294,11 +302,16 @@ body.dark-theme .team-link:hover { color: #bfdbfe; }
 
 /* Competición badges en cabecera equipo */
 .comp-badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 10px; font-size: 10px; font-weight: 700; white-space: nowrap; background: var(--c-blue-bg); color: var(--c-blue); border: 1px solid rgba(96,165,250,0.3); }
-.comp-badge.euroleague { background: var(--c-purple-bg); color: var(--c-purple); border-color: rgba(167,139,250,0.3); }
+.comp-badge.euroleague { background: var(--brand-orange-bg); color: var(--brand-orange); border-color: rgba(242,96,12,0.3); }
 .comp-badge.eurocup { background: var(--c-blue-bg); color: var(--c-blue); }
-.comp-badge.bcl { background: var(--c-green-bg); color: var(--c-green); border-color: rgba(74,222,128,0.3); }
-.comp-badge.acb { background: var(--brand-orange-bg); color: var(--brand-orange); border-color: rgba(242,96,12,0.3); }
-.comp-badge.bsl { background: var(--c-amber-bg); color: var(--c-amber); border-color: rgba(180,83,9,0.25); }
+.comp-badge.bcl { background: var(--c-navy-bg); color: var(--c-navy); border-color: rgba(30,58,138,0.3); }
+.comp-badge.acb { background: var(--c-amber-bg); color: var(--c-amber); border-color: rgba(180,83,9,0.3); }
+.comp-badge.aba { background: var(--brand-blue-bg); color: var(--brand-blue); border-color: rgba(0,87,184,0.3); }
+.comp-badge.lnb { background: var(--c-cyan-bg); color: var(--c-cyan); border-color: rgba(14,116,144,0.3); }
+.comp-badge.lba { background: var(--c-gold-bg); color: var(--c-gold); border-color: rgba(161,98,7,0.3); }
+.comp-badge.gbl { background: var(--c-purple-bg); color: var(--c-purple); border-color: rgba(109,40,217,0.3); }
+.comp-badge.lkl { background: var(--c-red-bg); color: var(--c-red); border-color: rgba(185,28,28,0.25); }
+.comp-badge.winner { background: var(--c-green-bg); color: var(--c-green); border-color: rgba(21,128,61,0.3); }
 .comp-badge.domestic { background: var(--c-gray-bg); color: var(--c-gray); border-color: rgba(71,85,105,0.25); }
 .comp-badges-row { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
 .comp-badge-logo { width: 12px; height: 12px; border-radius: 3px; object-fit: contain; flex-shrink: 0; }

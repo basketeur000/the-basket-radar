@@ -670,7 +670,7 @@ async function handlePremiumButtonClick() {
       await window._premiumSignOut();
       showToast('Sesión cerrada');
     } else {
-      alert(`Has iniciado sesión como ${currentAuthUser.email}, pero esa cuenta todavía no tiene acceso premium.\n\nContacta con el admin para activarlo.`);
+      await requestPremiumAccess();
     }
     return;
   }
@@ -680,6 +680,40 @@ async function handlePremiumButtonClick() {
   } catch (e) {
     console.error(e);
     showToast('No se pudo iniciar sesión');
+  }
+}
+
+// Registra una solicitud de acceso premium cuando alguien inicia sesión sin
+// tenerlo todavía, y avisa al admin por email (a través de la colección
+// "mail" que usa la extensión de Firebase "Trigger Email"; ver notas de
+// configuración más abajo). Evita mandar varias solicitudes seguidas del
+// mismo email el mismo día.
+async function requestPremiumAccess() {
+  if (!currentAuthUser || !currentAuthUser.email) return;
+  const email = currentAuthUser.email.toLowerCase();
+  try {
+    const { getFirestore, doc, getDoc, setDoc, collection, addDoc, Timestamp } =
+      await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+    const fs = getFirestore(firebaseApp);
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const reqRef = doc(fs, 'premiumRequests', `${email}_${todayKey}`);
+    const existing = await getDoc(reqRef);
+    if (existing.exists()) {
+      alert(`Ya has solicitado acceso premium hoy con ${email}.\n\nEn cuanto el admin lo active podrás ver los salarios.`);
+      return;
+    }
+    await setDoc(reqRef, { email, fecha: todayKey, creado: Timestamp.now() });
+    await addDoc(collection(fs, 'mail'), {
+      to: ['basketeur000@gmail.com'],
+      message: {
+        subject: 'Basket Radar — Nueva solicitud de acceso premium',
+        text: `El usuario ${email} ha solicitado acceso premium a los salarios en Basket Radar.\n\nActívalo creando/editando el documento "${email}" en la colección "apremiumUsers" con el campo activo: true.`
+      }
+    });
+    alert(`Solicitud enviada. Te avisaremos en cuanto tengas acceso premium a los salarios (${email}).`);
+  } catch (e) {
+    console.error('No se pudo registrar la solicitud de premium:', e);
+    alert(`Has iniciado sesión como ${email}, pero esa cuenta todavía no tiene acceso premium.\n\nEscríbenos a basketeur000@gmail.com para activarlo.`);
   }
 }
 
@@ -2594,6 +2628,7 @@ function teamLogoHtml(team, size, year) {
   let sz = '28px';
   if (size === 'sm') { cls = 'team-logo-sm'; sz = '20px'; }
   if (size === 'lg') { cls = 'team-logo-lg'; sz = '40px'; }
+  if (size === 'xl') { cls = 'team-logo-xl'; sz = '104px'; }
 
   const logo = year ? getTeamLogoForYear(team, year) : getTeamLogo(team);
   if (logo) return `<img class="${cls}" src="${logo}" alt="${team}" loading="lazy" decoding="async" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
@@ -4452,7 +4487,7 @@ function renderTeamPage(team) {
   document.getElementById('eqp-header').innerHTML = `
     <button class="pj-back" onclick="closeTeamPage()">← Volver</button>
     <div class="pj-hero">
-      <div class="pj-hero-photo" style="border-radius:50%; background:var(--bg-card); padding:8px;">${teamLogoHtml(team, 'lg')}</div>
+      <div class="pj-hero-photo" style="border-radius:50%; background:var(--bg-card); padding:8px;">${teamLogoHtml(team, 'xl', eqpSeasonYear || undefined)}</div>
       <div class="pj-hero-info">
         <div class="pj-hero-flags">${tinfo.pais ? `<span class="pj-flag">${flagEmoji(tinfo.pais)} ${tinfo.pais}</span>` : ''}${tinfo.ciudad ? `<span class="pj-flag">📍 ${tinfo.ciudad}</span>` : ''}</div>
         <h1 class="pj-hero-name">${team}</h1>

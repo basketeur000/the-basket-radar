@@ -293,11 +293,17 @@ details[open] .chevron { transform: rotate(180deg); }
 body.dark-theme .team-link:hover { color: #bfdbfe; }
 
 /* Competición badges en cabecera equipo */
-.comp-badge { display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 10px; font-size: 10px; font-weight: 700; white-space: nowrap; background: var(--c-blue-bg); color: var(--c-blue); border: 1px solid rgba(96,165,250,0.3); }
+.comp-badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 10px; font-size: 10px; font-weight: 700; white-space: nowrap; background: var(--c-blue-bg); color: var(--c-blue); border: 1px solid rgba(96,165,250,0.3); }
 .comp-badge.euroleague { background: var(--c-purple-bg); color: var(--c-purple); border-color: rgba(167,139,250,0.3); }
 .comp-badge.eurocup { background: var(--c-blue-bg); color: var(--c-blue); }
 .comp-badge.bcl { background: var(--c-green-bg); color: var(--c-green); border-color: rgba(74,222,128,0.3); }
 .comp-badges-row { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
+.comp-badge-logo { width: 12px; height: 12px; border-radius: 3px; object-fit: contain; flex-shrink: 0; }
+.comp-logo, .comp-logo-sm, .comp-logo-lg { object-fit: contain; background: var(--bg-app); border: 1px solid var(--border); border-radius: 6px; flex-shrink: 0; vertical-align: middle; }
+.comp-logo { width: 18px; height: 18px; }
+.comp-logo-sm { width: 14px; height: 14px; border-radius: 4px; }
+.comp-logo-lg { width: 32px; height: 32px; border-radius: 8px; }
+.comp-logo-placeholder { display: flex; align-items: center; justify-content: center; background: var(--bg-app); border: 1px solid var(--border); border-radius: 8px; color: var(--text-sub); font-size: 12px; font-weight: 700; flex-shrink: 0; }
 
 /* Botones de acción en cabecera equipo */
 .eq-header-actions { display: flex; gap: 6px; align-items: center; flex-shrink: 0; }
@@ -432,12 +438,20 @@ textarea.form-input { height: 90px; padding: 12px; resize: vertical; }
 .pcf-salary-row input { height: 32px; font-size: 12px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-main); outline:none; }
 .pcf-btn-add-salary { background: var(--c-blue-bg); color: var(--c-blue); border: none; padding: 6px 12px; border-radius: 6px; font-size: 11px; cursor: pointer; font-weight: 600; margin-top: 8px; display:inline-block; transition:opacity 0.2s; }
 .pcf-btn-add-salary:hover { opacity: 0.8; }
-.tch-row { display: flex; gap: 8px; margin-top: 6px; align-items: center; }
+.tch-row { display: flex; gap: 8px; margin-top: 6px; align-items: center; flex-wrap: wrap; }
 .tch-row input { height: 32px; font-size: 12px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-main); outline:none; }
-.tch-row input.tch-season { width: 110px; flex-shrink: 0; }
-.tch-row input.tch-comps { flex: 1; }
+.tch-row input.tch-season { width: 100px; flex-shrink: 0; }
+.tch-row input.tch-name { width: 150px; flex-shrink: 0; }
+.tch-row input.tch-comps { flex: 1; min-width: 140px; }
 .tch-row input.tch-logo { width: 150px; flex-shrink: 0; }
 .tch-row img.tch-logo-preview { width: 24px; height: 24px; border-radius: 6px; object-fit: contain; background: var(--bg-app); border: 1px solid var(--border); flex-shrink: 0; }
+
+/* ── Gestión de competiciones (Admin) ── */
+.admin-comp-row { margin-bottom: 10px; }
+.admin-comp-body { padding: 14px 18px 18px; }
+.acl-hist-row input.acl-season { width: 130px; flex-shrink: 0; }
+.acl-hist-row input.acl-name { width: 190px; flex-shrink: 0; }
+.acl-hist-row input.acl-logo { flex: 1; min-width: 140px; }
 
 .ta-row { display: flex; gap: 8px; margin-top: 6px; align-items: center; }
 .ta-row input { height: 32px; font-size: 12px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-main); outline:none; }
@@ -860,6 +874,7 @@ body:not(.admin-mode) .player-card.has-edit {
 .pj-trophy-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px; text-align: center; box-shadow: var(--shadow-sm); transition: transform 0.15s; }
 .pj-trophy-card:hover { transform: translateY(-3px); }
 .pj-trophy-icon { font-size: 26px; margin-bottom: 6px; }
+.pj-trophy-icon .comp-logo-lg { margin: 0 auto; }
 .pj-trophy-comp { font-weight: 800; font-size: 13px; }
 .pj-trophy-year { font-size: 20px; font-weight: 800; color: var(--c-amber); margin: 2px 0; }
 .pj-trophy-team { font-size: 11px; color: var(--text-sub); font-weight: 600; }

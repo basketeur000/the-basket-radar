@@ -1185,9 +1185,10 @@ function removePlayerFromSeasonRoster(playerName, team, year) {
     } else if (start < year && year < end) {
       // La temporada está en MITAD del rango: hay que partir la etapa en
       // dos, conservando el mismo equipo/contrato/situación a ambos lados.
-      const newStint = { ...stint, id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), from: year, to: stint.to, order: nextCareerOrder(stints) };
+      const newStint = { ...stint, id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), from: year, to: stint.to };
       stint.to = year - 1;
       stints.push(newStint);
+      insertStintChronologically(stints, newStint);
     } else {
       return; // no debería pasar
     }
@@ -5555,6 +5556,36 @@ function nextCareerOrder(stints) {
   const maxNumeric = list.reduce((m, s) => typeof s.order === 'number' ? Math.max(m, s.order) : m, -1);
   return Math.max(maxNumeric + 1, list.length);
 }
+
+// Coloca una etapa NUEVA en su hueco cronológico correcto (según su año
+// "from") entre las demás etapas YA guardadas de ese jugador, en vez de
+// mandarla siempre al final con nextCareerOrder().
+// ANTES: cualquier etapa nueva (desde el panel, desde un Alta automática o
+// desde la Carga Rápida) nacía con el "order" más alto de todos, así que si
+// añadías a posteriori un equipo antiguo (p.ej. el primer club de la
+// carrera, o una etapa olvidada de hace años), aparecía DEBAJO de etapas
+// mucho más recientes en vez de arriba — descuadrando el orden cronológico
+// de toda la trayectoria y dando la sensación de que las etapas "cambiaban
+// de sitio" o "desaparecían" de donde se esperaban.
+// AHORA: se inserta justo antes de la primera etapa existente cuyo "from"
+// sea posterior al de la nueva, y se renumeran todas de forma consecutiva
+// (0,1,2...) para que el orden quede siempre limpio y coherente con los años.
+// El orden manual (flechas subir/bajar) de las etapas YA existentes entre sí
+// se respeta: solo se decide dónde encaja la pieza nueva, no se reordenan
+// las demás entre ellas.
+function insertStintChronologically(stints, newStint) {
+  const list = stints || [];
+  const withOrder = list.filter(s => s !== newStint && typeof s.order === 'number').sort((a, b) => a.order - b.order);
+  const newFrom = typeof newStint.from === 'number' ? newStint.from : 9999;
+  let insertAt = withOrder.length;
+  for (let i = 0; i < withOrder.length; i++) {
+    const f = typeof withOrder[i].from === 'number' ? withOrder[i].from : 9999;
+    if (newFrom < f) { insertAt = i; break; }
+  }
+  withOrder.splice(insertAt, 0, newStint);
+  withOrder.forEach((s, i) => { s.order = i; });
+  return newStint.order;
+}
 function getPlayerCareer(playerName) {
   const data = getCareerData();
   return data[playerName.toLowerCase()] || [];
@@ -5677,8 +5708,9 @@ function upsertCareerFromMovement(mov) {
   // si no existe, creamos una nueva.
   let stint = [...stints].reverse().find(s => s.team === destinoTeam && !s.to);
   if (!stint) {
-    stint = { id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team: destinoTeam, aliasNombre: destinoAlias ? mov.destino : '', aliasLogo: destinoAlias ? (destinoAlias.logo || '') : '', from: year, to: null, contrato: '', comp: (TEAM_COMPETITIONS[destinoTeam] || [])[0] || '', salarios: {}, playerName: mov.jugador, order: nextCareerOrder(stints) };
+    stint = { id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team: destinoTeam, aliasNombre: destinoAlias ? mov.destino : '', aliasLogo: destinoAlias ? (destinoAlias.logo || '') : '', from: year, to: null, contrato: '', comp: (TEAM_COMPETITIONS[destinoTeam] || [])[0] || '', salarios: {}, playerName: mov.jugador };
     stints.push(stint);
+    insertStintChronologically(stints, stint);
   }
   ensureStintId(stint);
   if (mov.contrato && mov.contrato !== '—') stint.contrato = mov.contrato;
@@ -5992,10 +6024,18 @@ function saveCareerStint() {
       data[key][idx] = { id: editingCareerId, team: finalTeam, aliasNombre, aliasLogo, from: from ? parseInt(from) : null, to: to ? parseInt(to) : null, contrato, vinculo, comp, salarios, rol, cargo, playerName: currentPanelPlayer, order: typeof prevOrder === 'number' ? prevOrder : nextCareerOrder(data[key]) };
     } else {
       // No debería pasar, pero por seguridad la añadimos como nueva en vez de perderla
-      data[key].push({ id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team: finalTeam, aliasNombre, aliasLogo, from: from ? parseInt(from) : null, to: to ? parseInt(to) : null, contrato, vinculo, comp, salarios, rol, cargo, playerName: currentPanelPlayer, order: nextCareerOrder(data[key]) });
+      const newStint = { id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team: finalTeam, aliasNombre, aliasLogo, from: from ? parseInt(from) : null, to: to ? parseInt(to) : null, contrato, vinculo, comp, salarios, rol, cargo, playerName: currentPanelPlayer };
+      data[key].push(newStint);
+      insertStintChronologically(data[key], newStint);
     }
   } else {
-    data[key].push({ id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team: finalTeam, aliasNombre, aliasLogo, from: from ? parseInt(from) : null, to: to ? parseInt(to) : null, contrato, vinculo, comp, salarios, rol, cargo, playerName: currentPanelPlayer, order: nextCareerOrder(data[key]) });
+    // Etapa nueva: la colocamos en su hueco cronológico correcto (según el
+    // año "Desde") en vez de mandarla siempre al final de la lista, para que
+    // añadir un equipo antiguo a posteriori no descuadre el orden de toda la
+    // trayectoria ni "desplace" las etapas que ya estaban bien colocadas.
+    const newStint = { id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team: finalTeam, aliasNombre, aliasLogo, from: from ? parseInt(from) : null, to: to ? parseInt(to) : null, contrato, vinculo, comp, salarios, rol, cargo, playerName: currentPanelPlayer };
+    data[key].push(newStint);
+    insertStintChronologically(data[key], newStint);
   }
   saveCareerData(data);
 
@@ -6238,8 +6278,9 @@ function saveQuickAdminEntry() {
     stint.playerName = jugador;
     ensureStintId(stint);
   } else {
-    stint = { id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team, from: fromNum, to: toNum, contrato, comp, salarios, playerName: jugador, order: nextCareerOrder(data[key]) };
+    stint = { id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team, from: fromNum, to: toNum, contrato, comp, salarios, playerName: jugador };
     data[key].push(stint);
+    insertStintChronologically(data[key], stint);
   }
   saveCareerData(data);
   populateFpTemporadaSelect();

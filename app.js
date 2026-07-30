@@ -89,6 +89,7 @@ const ALL_COMPETITIONS = [
 let editingTeamName = null; // nombre original del equipo que se está editando
 let CUSTOM_COMPETITIONS = []; // competiciones añadidas por el usuario: [{key,label}]
 let TEAM_LOGOS = {}; // { "Real Madrid": "https://..." }
+let COMPETITION_LOGOS = {}; // { "EuroLeague": "https://..." } - logo ACTUAL de cada competición
 
 function getAllCompetitions() {
   return [...ALL_COMPETITIONS, ...CUSTOM_COMPETITIONS];
@@ -370,6 +371,7 @@ let rumors = [];
 let movements = [];
 let PLAYER_INFO = {}; // { [nombreLower]: { posicion, altura, nacionalidad, foto } }
 let TEAM_COMP_HISTORY = {}; // { equipo: [ {season:"2024-25", comps:["EuroLeague","ACB"]} ] }
+let COMPETITION_LOGO_HISTORY = {}; // { "ACB": [ {season:"2015-16", logo:"https://..."} ] } - logo por temporada (rebrandings)
 let TEAM_INFO = {}; // { [equipoLower]: { ciudad, pais, pabellon, capacidad, presidente, fundacion, colores, web, lat, lng } }
 // TEAM_ASSOCIATES: { "Equipo Padre": ["Equipo Filial 1", "Equipo B", "Cadete", ...] }
 // La relación se define siempre desde el equipo "padre": al editarlo, se eligen
@@ -470,6 +472,8 @@ const firebaseConfig = {
       if(data.TEAM_COMPETITIONS) TEAM_COMPETITIONS = data.TEAM_COMPETITIONS;
       if(data.CUSTOM_COMPETITIONS) CUSTOM_COMPETITIONS = data.CUSTOM_COMPETITIONS;
       if(data.TEAM_LOGOS) TEAM_LOGOS = data.TEAM_LOGOS;
+      if(data.COMPETITION_LOGOS) COMPETITION_LOGOS = data.COMPETITION_LOGOS;
+      if(data.COMPETITION_LOGO_HISTORY) COMPETITION_LOGO_HISTORY = data.COMPETITION_LOGO_HISTORY;
       if(data.PLAYER_INFO) PLAYER_INFO = data.PLAYER_INFO;
       if(data.TEAM_COMP_HISTORY) TEAM_COMP_HISTORY = data.TEAM_COMP_HISTORY;
       if(data.TEAM_INFO) TEAM_INFO = data.TEAM_INFO;
@@ -758,6 +762,8 @@ function loadData() {
   const storedTeamComps = localStorage.getItem('em_team_comps');
   const storedCustomComps = localStorage.getItem('em_custom_comps');
   const storedTeamLogos = localStorage.getItem('em_team_logos');
+  const storedCompLogos = localStorage.getItem('em_comp_logos');
+  const storedCompLogoHistory = localStorage.getItem('em_comp_logo_history');
   const storedPlayerInfo = localStorage.getItem('em_player_info');
   const storedTeamCompHistory = localStorage.getItem('em_team_comp_history');
   const storedTeamInfo = localStorage.getItem('em_team_info');
@@ -809,6 +815,14 @@ function loadData() {
 
   if(storedTeamLogos) {
     TEAM_LOGOS = JSON.parse(storedTeamLogos);
+  }
+
+  if(storedCompLogos) {
+    COMPETITION_LOGOS = JSON.parse(storedCompLogos);
+  }
+
+  if(storedCompLogoHistory) {
+    COMPETITION_LOGO_HISTORY = JSON.parse(storedCompLogoHistory);
   }
 
   if(storedPlayerInfo) {
@@ -901,6 +915,8 @@ async function saveData() {
   localStorage.setItem('em_team_comps', JSON.stringify(TEAM_COMPETITIONS));
   localStorage.setItem('em_custom_comps', JSON.stringify(CUSTOM_COMPETITIONS));
   localStorage.setItem('em_team_logos', JSON.stringify(TEAM_LOGOS));
+  localStorage.setItem('em_comp_logos', JSON.stringify(COMPETITION_LOGOS));
+  localStorage.setItem('em_comp_logo_history', JSON.stringify(COMPETITION_LOGO_HISTORY));
   localStorage.setItem('em_player_info', JSON.stringify(PLAYER_INFO));
   localStorage.setItem('em_team_comp_history', JSON.stringify(TEAM_COMP_HISTORY));
   localStorage.setItem('em_team_info', JSON.stringify(TEAM_INFO));
@@ -921,6 +937,8 @@ async function saveData() {
       TEAM_COMPETITIONS: TEAM_COMPETITIONS,
       CUSTOM_COMPETITIONS: CUSTOM_COMPETITIONS,
       TEAM_LOGOS: TEAM_LOGOS,
+      COMPETITION_LOGOS: COMPETITION_LOGOS,
+      COMPETITION_LOGO_HISTORY: COMPETITION_LOGO_HISTORY,
       PLAYER_INFO: PLAYER_INFO,
       TEAM_COMP_HISTORY: TEAM_COMP_HISTORY,
       TEAM_INFO: TEAM_INFO,
@@ -1427,7 +1445,7 @@ function setTab(t,el){
   if(t==='stats') { populateStatsLigaSelect(); renderStatsDashboard(); }
   if(t==='movimientos') { populateStatsLigaSelect(); renderMov(); }
   if(t==='mapa') { renderMapaView(); }
-  if(t==='admin') { populateAllPlayerList(); renderAdminRecentEntries(); renderQaExistingCareer(); renderAdminTrophyReview(); }
+  if(t==='admin') { populateAllPlayerList(); renderAdminRecentEntries(); renderQaExistingCareer(); renderAdminTrophyReview(); renderAdminCompetitions(); }
 }
 
 function getDtBadgeHtml() {
@@ -1772,11 +1790,7 @@ function renderPlantillas(){
     
     const escTeam = t.replace(/'/g, "\\'");
     const teamComps = isHistorical ? getTeamCompsForYear(t, seasonYear) : (TEAM_COMPETITIONS[t] || []);
-    const compBadgesHtml = teamComps.map(c => {
-      const cfg = getAllCompetitions().find(x => x.key === c);
-      const cls = cfg && cfg.cls ? cfg.cls : '';
-      return `<span class="comp-badge ${cls}">${c}</span>`;
-    }).join('');
+    const compBadgesHtml = teamComps.map(c => compBadgeHtml(c, isHistorical ? seasonYear : null)).join('');
 
     html+=`
     <details class="eq-section" ${isOpen}>
@@ -2541,7 +2555,7 @@ function openEditTeamModal(team) {
   document.getElementById('eq-comp-datalist').innerHTML = getAllCompetitions().map(c => `<option value="${c.label}">`).join('');
   const historyEl = document.getElementById('eq-comp-history-list');
   historyEl.innerHTML = '';
-  (TEAM_COMP_HISTORY[team] || []).forEach(entry => addTeamCompHistoryRow(entry.season, (entry.comps || []).join(', '), entry.logo || ''));
+  (TEAM_COMP_HISTORY[team] || []).forEach(entry => addTeamCompHistoryRow(entry.season, (entry.comps || []).join(', '), entry.logo || '', entry.name || ''));
 
   // Nombres anteriores
   const aliasEl = document.getElementById('eq-alias-list');
@@ -2636,6 +2650,60 @@ function teamLogoHtml(team, size, year) {
   return `<div class="team-logo-placeholder" style="width:${sz}; height:${sz};">${(team[0]||'?').toUpperCase()}</div>`;
 }
 
+// ── LOGOS DE COMPETICIÓN ───────────────────────────────────────
+function getCompetitionLogo(compKey) {
+  return COMPETITION_LOGOS[compKey] || null;
+}
+
+// Igual que getTeamLogoForYear pero para competiciones: si esa temporada
+// tiene un logo propio guardado en el histórico (rebrandings tipo ACB →
+// Liga Endesa), se usa ese; si no, se mantiene el logo ACTUAL de la
+// competición.
+function getCompetitionLogoForYear(compKey, year) {
+  const hist = COMPETITION_LOGO_HISTORY[compKey];
+  if (hist && hist.length && year) {
+    const match = hist.find(e => parseSeasonEndYear(e.season) === year);
+    if (match && match.logo) return match.logo;
+  }
+  return getCompetitionLogo(compKey);
+}
+
+// Nombre a mostrar de una competición en una temporada concreta: si esa
+// temporada tiene un nombre propio guardado en el histórico (ej. "Liga
+// Endesa" para ACB en cierta época), se usa ese; si no, el nombre/clave
+// habitual de la competición.
+function getCompetitionNameForYear(compKey, year) {
+  const hist = COMPETITION_LOGO_HISTORY[compKey];
+  if (hist && hist.length && year) {
+    const match = hist.find(e => parseSeasonEndYear(e.season) === year);
+    if (match && match.name) return match.name;
+  }
+  return compKey;
+}
+
+function compLogoHtml(compKey, size) {
+  let cls = 'comp-logo';
+  if (size === 'sm') cls = 'comp-logo-sm';
+  if (size === 'lg') cls = 'comp-logo-lg';
+  const logo = getCompetitionLogo(compKey);
+  if (!logo) return '';
+  return `<img class="${cls}" src="${logo}" alt="${compKey}" loading="lazy" decoding="async" onerror="this.style.display='none';">`;
+}
+
+// Badge de competición: igual que el <span class="comp-badge"> de siempre,
+// pero con el mini-logo de la competición integrado si existe (actual, o el
+// de esa temporada concreta si se pasa "year", p.ej. una etapa histórica).
+function compBadgeHtml(compKey, year, extraStyle) {
+  if (!compKey) return '';
+  const cfg = getAllCompetitions().find(x => x.key === compKey);
+  const cls = cfg && cfg.cls ? ' ' + cfg.cls : '';
+  const logo = year ? getCompetitionLogoForYear(compKey, year) : getCompetitionLogo(compKey);
+  const displayName = year ? getCompetitionNameForYear(compKey, year) : compKey;
+  const logoHtml = logo ? `<img class="comp-badge-logo" src="${logo}" alt="" loading="lazy" decoding="async" onerror="this.style.display='none';">` : '';
+  const style = extraStyle ? ` style="${extraStyle}"` : '';
+  return `<span class="comp-badge${cls}"${style}>${logoHtml}${displayName}</span>`;
+}
+
 // Devuelve el escudo más adecuado para UNA ETAPA de carrera (stint), con esta
 // prioridad, tal y como se pide en el editor de "Nombres anteriores":
 //   1) El escudo de la temporada concreta (histórico por temporada del
@@ -2726,12 +2794,13 @@ function teamLogosMultiHtml(str, size) {
 }
 
 // ── COMPETICIONES POR TEMPORADA (histórico por equipo) ─────────
-function addTeamCompHistoryRow(season = '', comps = '', logo = '') {
+function addTeamCompHistoryRow(season = '', comps = '', logo = '', name = '') {
   const container = document.getElementById('eq-comp-history-list');
   const row = document.createElement('div');
   row.className = 'tch-row';
   row.innerHTML = `
     <input type="text" class="tch-season" placeholder="Temporada (ej. 2024-25)" value="${season}">
+    <input type="text" class="tch-name" placeholder="Nombre del equipo esa temporada (opcional)" value="${name}">
     <input type="text" class="tch-comps" placeholder="Competiciones (ej. EuroCup, ACB)" list="eq-comp-datalist" value="${comps}">
     <input type="text" class="tch-logo" placeholder="Logo de esa temporada (URL, opcional)" value="${logo}" oninput="const p=this.parentElement.querySelector('.tch-logo-preview'); p.style.display = this.value.trim() ? 'inline-block' : 'none'; p.src = this.value.trim();">
     <img class="tch-logo-preview" src="${logo}" style="${logo ? '' : 'display:none;'}" onerror="this.style.display='none'">
@@ -2740,13 +2809,37 @@ function addTeamCompHistoryRow(season = '', comps = '', logo = '') {
   container.appendChild(row);
 }
 
+// Añade una fila de historial ya rellenada con la temporada ANTERIOR a la
+// última fila existente (ej. si la última es "2023-24", añade "2022-23"),
+// para no tener que teclearla a mano al ir hacia atrás en el tiempo. Si
+// todavía no hay ninguna fila, añade una vacía.
+function addTeamCompHistoryRowAuto() {
+  const container = document.getElementById('eq-comp-history-list');
+  const rows = container ? container.querySelectorAll('.tch-row') : [];
+  const lastSeason = rows.length ? rows[rows.length - 1].querySelector('.tch-season').value.trim() : '';
+  addTeamCompHistoryRow(prevSeasonLabel(lastSeason));
+}
+
+// Calcula la temporada anterior a una dada, conservando el formato
+// (2 o 4 dígitos en el año final). Ej: "2023-24" -> "2022-23",
+// "2023-2024" -> "2022-2023". Si no reconoce el formato, devuelve ''.
+function prevSeasonLabel(season) {
+  const m = (season || '').trim().match(/^(\d{4})\s*-\s*(\d{2,4})$/);
+  if (!m) return '';
+  const startYear = parseInt(m[1], 10);
+  const prevStart = startYear - 1;
+  const prevEndStr = m[2].length === 4 ? String(startYear) : String(startYear).slice(-2);
+  return `${prevStart}-${prevEndStr}`;
+}
+
 function collectTeamCompHistory() {
   return Array.from(document.querySelectorAll('#eq-comp-history-list .tch-row')).map(row => {
     const season = row.querySelector('.tch-season').value.trim();
     const comps = row.querySelector('.tch-comps').value.trim().split(',').map(s => s.trim()).filter(Boolean);
     const logo = row.querySelector('.tch-logo').value.trim();
-    return { season, comps, logo };
-  }).filter(e => e.season || e.comps.length || e.logo);
+    const name = row.querySelector('.tch-name').value.trim();
+    return { season, comps, logo, name };
+  }).filter(e => e.season || e.comps.length || e.logo || e.name);
 }
 
 function addTeamAliasRow(nombre = '', logo = '') {
@@ -2865,6 +2958,17 @@ function saveTeamEdit() {
   const newLogo = document.getElementById('eq-logo-url').value.trim();
   const newCompHistory = collectTeamCompHistory();
   let newAliases = collectTeamAliases();
+  // Nombres por temporada: si en el historial por temporada se ha indicado
+  // un nombre de equipo distinto del actual (porque el club se llamaba de
+  // otra forma en esa época), se añade automáticamente a "Nombres
+  // anteriores" para no tener que duplicarlo a mano en las dos secciones.
+  newCompHistory.forEach(entry => {
+    const histName = (entry.name || '').trim();
+    if (!histName || histName.toLowerCase() === newName.toLowerCase()) return;
+    if (!newAliases.some(a => a.nombre.toLowerCase() === histName.toLowerCase())) {
+      newAliases.push({ nombre: histName, logo: entry.logo || '' });
+    }
+  });
   const newAssociates = editingTeamAssociates.slice();
   const oldName = editingTeamName;
   const prevInfo = TEAM_INFO[oldName.toLowerCase()] || {};
@@ -4315,7 +4419,7 @@ function addTeamMapMarker(team, lat, lng, tinfo, comps) {
   const icon = L.divIcon({ html: iconHtml, className: '', iconSize: [34, 34] });
   const marker = L.marker([lat, lng], { icon });
   const lugar = [tinfo.pabellon, [tinfo.ciudad, tinfo.pais].filter(Boolean).join(', ')].filter(Boolean).join(' · ');
-  const badges = (comps || []).map(c => `<span class="comp-badge">${c}</span>`).join(' ');
+  const badges = (comps || []).map(c => compBadgeHtml(c)).join(' ');
   marker.bindPopup(`
     <div class="mapa-popup">
       ${logo ? `<img src="${logo}" class="mapa-popup-logo" alt="">` : ''}
@@ -4502,7 +4606,7 @@ function renderTeamPage(team) {
           ${tinfo.presidente ? `<span style="margin-left:10px;">🎖 Presidente: <strong>${tinfo.presidente}</strong></span>` : ''}
         </div>
         <div class="pj-hero-contract">
-          ${comps.map(c => `<span class="comp-badge">${c}</span>`).join('')}
+          ${comps.map(c => compBadgeHtml(c, eqpSeasonYear || null)).join('')}
           ${tinfo.web ? `<a class="pj-badge" href="${tinfo.web}" target="_blank" rel="noopener">🌐 Web oficial</a>` : ''}
         </div>
       </div>
@@ -4599,7 +4703,7 @@ function renderTeamPage(team) {
     .sort((a, b) => b.years.length - a.years.length || a.comp.localeCompare(b.comp));
   document.getElementById('eqp-trophies').innerHTML = grouped.length ? grouped.map(g => `
     <div class="pj-trophy-card">
-      <div class="pj-trophy-icon">🏆</div>
+      <div class="pj-trophy-icon">${getCompetitionLogo(g.comp) ? compLogoHtml(g.comp, 'lg') : '🏆'}</div>
       <div class="pj-trophy-comp">${g.comp}</div>
       <div class="pj-trophy-years">
         ${g.years.map(y => `<span class="trophy-chip">${seasonLabelFromEndYear(y)}</span>`).join('')}
@@ -4870,7 +4974,7 @@ function renderPlayerPage(playerName) {
           ${pinfo.mano ? `<span>Mano ${pinfo.mano}</span>` : ''}
           ${pinfo.dorsal ? `<span>Dorsal #${pinfo.dorsal}</span>` : ''}
         </div>
-        <div class="pj-hero-team">${teamBlockHtml} ${teamComps.map(c => `<span class="comp-badge">${c}</span>`).join('')}</div>
+        <div class="pj-hero-team">${teamBlockHtml} ${teamComps.map(c => compBadgeHtml(c)).join('')}</div>
         <div class="pj-hero-contract">
           ${contrato ? `<span class="pj-badge">📄 ${contrato}</span>` : ''}
           ${lastSalary ? `<span class="pj-badge green">💰 ${maskSalary(lastSalary)}</span>` : ''}
@@ -4948,7 +5052,7 @@ function renderPlayerPage(playerName) {
             <span class="pj-tl-years">${years}</span>
           </div>
           <div class="pj-tl-meta">
-            ${s.comp ? `<span class="comp-badge">${s.comp}</span>` : ''}
+            ${s.comp ? compBadgeHtml(s.comp, s.to || s.from) : ''}
             ${s.contrato ? `<span>${s.contrato}</span>` : ''}
           </div>
         </div>
@@ -5088,7 +5192,7 @@ function renderPlayerTrophies(playerName, stints) {
     .sort((a, b) => b.list.length - a.list.length || a.comp.localeCompare(b.comp));
   el.innerHTML = wonGrouped.length ? wonGrouped.map(g => `
     <div class="pj-trophy-card">
-      <div class="pj-trophy-icon">🏆</div>
+      <div class="pj-trophy-icon">${getCompetitionLogo(g.comp) ? compLogoHtml(g.comp, 'lg') : '🏆'}</div>
       <div class="pj-trophy-comp">${g.comp}</div>
       <div class="pj-trophy-years">
         ${g.list.map(w => `<span class="trophy-chip">${seasonLabelFromEndYear(w.year)}${w.teamName ? ' · ' + w.teamName : ''}</span>`).join('')}
@@ -5236,7 +5340,7 @@ function renderAdminTrophyReview() {
   listEl.innerHTML = filtered.map(r => `
     <div class="admin-trophy-row">
       <div class="admin-trophy-team">${r.teamName}</div>
-      <div class="admin-trophy-comp"><span class="comp-badge">${r.comp}</span></div>
+      <div class="admin-trophy-comp">${compBadgeHtml(r.comp, r.year)}</div>
       <input type="number" class="form-input admin-trophy-year-input" value="${r.year}" min="1900" max="2100"
         onchange="updateAdminTrophyYear('${r.teamLower.replace(/'/g,"\\'")}','${r.comp.replace(/'/g,"\\'")}','${r.id}', this.value)">
       <div class="admin-trophy-season">→ ${seasonLabelFromEndYear(r.year)}</div>
@@ -5255,6 +5359,163 @@ function updateAdminTrophyYear(teamLower, comp, id, newYearStr) {
     renderAdminTrophyReview();
     showToast('🏆 Temporada actualizada a ' + seasonLabelFromEndYear(newYear));
   }
+}
+
+// ── ADMIN: GESTIÓN DE COMPETICIONES (logo actual + por temporada) ──────
+// Convierte una clave de competición (puede llevar espacios, ej. "ABA
+// League") en un id de DOM seguro, para poder generar los ids únicos de
+// cada fila del panel sin colisiones.
+function slugifyCompKey(key) {
+  return (key || '').replace(/[^a-zA-Z0-9]+/g, '_');
+}
+
+function renderAdminCompetitions() {
+  const listEl = document.getElementById('admin-comp-list');
+  if (!listEl) return;
+  const filterInput = document.getElementById('admin-comp-filter');
+  const filter = filterInput ? normText(filterInput.value.trim()) : '';
+  const comps = getAllCompetitions().filter(c => !filter || normText(c.label).includes(filter));
+
+  if (!comps.length) {
+    listEl.innerHTML = '<div class="pp-empty">No se encuentra ninguna competición con ese filtro.</div>';
+    return;
+  }
+
+  listEl.innerHTML = comps.map(c => {
+    const slug = slugifyCompKey(c.key);
+    const logo = COMPETITION_LOGOS[c.key] || '';
+    return `
+    <details class="eq-section admin-comp-row">
+      <summary class="eq-header">
+        <div class="eq-title-group">
+          <svg class="chevron" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" onclick="event.preventDefault(); event.stopPropagation(); this.closest('details').open = !this.closest('details').open;" style="cursor:pointer;"><path d="M19 9l-7 7-7-7"></path></svg>
+          ${logo ? `<img class="comp-logo" src="${logo}" alt="${c.key}" onerror="this.style.display='none';">` : `<div class="comp-logo-placeholder" style="width:18px; height:18px; font-size:9px;">${(c.key[0]||'?').toUpperCase()}</div>`}
+          <div><span class="eq-name">${c.key}</span></div>
+        </div>
+      </summary>
+      <div class="admin-comp-body">
+        <div class="eq-logo-edit">
+          <img id="acl-modal-preview-${slug}" class="eq-logo-preview" style="${logo ? '' : 'display:none;'}" src="${logo}">
+          <div id="acl-modal-placeholder-${slug}" class="eq-logo-placeholder" style="${logo ? 'display:none;' : ''}">Sin<br>logo</div>
+          <div style="flex:1;">
+            <label>URL del logo actual</label>
+            <div style="display:flex; gap:8px;">
+              <input class="form-input" id="acl-url-${slug}" value="${logo}" placeholder="https://...logo.png" oninput="previewCompLogo('${slug}')" style="flex:1;">
+              <button type="button" class="btn-secondary" onclick="document.getElementById('acl-file-${slug}').click()" title="Subir imagen" style="height:40px;">📁</button>
+              <input type="file" id="acl-file-${slug}" accept="image/*" style="display:none" onchange="handleCompLogoFileUpload(event,'${slug}')">
+            </div>
+          </div>
+        </div>
+        <div style="margin-bottom:1rem;">
+          <label>Nombre y logo por temporada <span style="font-weight:400; color:var(--text-sub); font-size:11px;">(ej. rebrandings tipo ACB → Liga Endesa, en nombre y/o logo; si una temporada no tiene datos propios, se usa el nombre/logo actual)</span></label>
+          <div id="acl-history-${slug}"></div>
+          <div class="add-comp-row">
+            <button type="button" onclick="addCompLogoHistoryRowAuto('${slug}')" style="width:100%;">+ Añadir temporada</button>
+          </div>
+        </div>
+        <button class="btn-primary" onclick="saveCompetitionLogo('${c.key.replace(/'/g,"\\'")}','${slug}')" style="width:100%;">💾 Guardar logo de ${c.key}</button>
+      </div>
+    </details>`;
+  }).join('');
+
+  // Rellenar el historial por temporada de cada competición (igual patrón
+  // que en "Editar Equipo": limpiar el contenedor y añadir una fila por
+  // cada entrada guardada).
+  comps.forEach(c => {
+    const slug = slugifyCompKey(c.key);
+    const container = document.getElementById(`acl-history-${slug}`);
+    if (!container) return;
+    container.innerHTML = '';
+    (COMPETITION_LOGO_HISTORY[c.key] || []).forEach(entry => addCompLogoHistoryRow(slug, entry.season, entry.logo || '', entry.name || ''));
+  });
+}
+
+function previewCompLogo(slug) {
+  const urlInput = document.getElementById(`acl-url-${slug}`);
+  const img = document.getElementById(`acl-modal-preview-${slug}`);
+  const placeholder = document.getElementById(`acl-modal-placeholder-${slug}`);
+  if (!urlInput || !img || !placeholder) return;
+  const url = urlInput.value.trim();
+  if (url) {
+    img.src = url;
+    img.style.display = 'block';
+    img.onerror = () => { img.style.display = 'none'; placeholder.style.display = 'flex'; };
+    img.onload = () => { placeholder.style.display = 'none'; };
+    placeholder.style.display = 'none';
+  } else {
+    img.style.display = 'none';
+    placeholder.style.display = 'flex';
+  }
+}
+
+function handleCompLogoFileUpload(event, slug) {
+  const file = event.target.files[0];
+  if (!file) return;
+  if (file.size > 1.5 * 1024 * 1024) {
+    alert('La imagen es demasiado grande. Usa un archivo de menos de 1.5MB, o mejor, una URL.');
+    event.target.value = '';
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    document.getElementById(`acl-url-${slug}`).value = e.target.result;
+    previewCompLogo(slug);
+  };
+  reader.readAsDataURL(file);
+  event.target.value = '';
+}
+
+function addCompLogoHistoryRow(slug, season = '', logo = '', name = '') {
+  const container = document.getElementById(`acl-history-${slug}`);
+  if (!container) return;
+  const row = document.createElement('div');
+  row.className = 'tch-row acl-hist-row';
+  row.innerHTML = `
+    <input type="text" class="acl-season" placeholder="Temporada (ej. 2015-16)" value="${season}">
+    <input type="text" class="acl-name" placeholder="Nombre esa temporada (opcional, ej. Liga Endesa)" value="${name}">
+    <input type="text" class="acl-logo" placeholder="Logo de esa temporada (URL, opcional)" value="${logo}" oninput="const p=this.parentElement.querySelector('.acl-logo-preview'); p.style.display = this.value.trim() ? 'inline-block' : 'none'; p.src = this.value.trim();">
+    <img class="acl-logo-preview tch-logo-preview" src="${logo}" style="${logo ? '' : 'display:none;'}" onerror="this.style.display='none'">
+    <button type="button" class="pp-tl-action-btn del" onclick="this.parentElement.remove()" style="border:1px solid var(--border); background:var(--bg-card); flex-shrink:0;"><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"></path></svg></button>
+  `;
+  container.appendChild(row);
+}
+
+// Añade una fila de historial de competición ya rellenada con la temporada
+// ANTERIOR a la última fila existente (mismo comportamiento que en el
+// historial de equipos).
+function addCompLogoHistoryRowAuto(slug) {
+  const container = document.getElementById(`acl-history-${slug}`);
+  const rows = container ? container.querySelectorAll('.acl-hist-row') : [];
+  const lastSeason = rows.length ? rows[rows.length - 1].querySelector('.acl-season').value.trim() : '';
+  addCompLogoHistoryRow(slug, prevSeasonLabel(lastSeason));
+}
+
+function collectCompLogoHistory(slug) {
+  const container = document.getElementById(`acl-history-${slug}`);
+  if (!container) return [];
+  return Array.from(container.querySelectorAll('.acl-hist-row')).map(row => {
+    const season = row.querySelector('.acl-season').value.trim();
+    const logo = row.querySelector('.acl-logo').value.trim();
+    const name = row.querySelector('.acl-name').value.trim();
+    return { season, logo, name };
+  }).filter(e => e.season || e.logo || e.name);
+}
+
+function saveCompetitionLogo(compKey, slug) {
+  const urlInput = document.getElementById(`acl-url-${slug}`);
+  const url = urlInput ? urlInput.value.trim() : '';
+  if (url) COMPETITION_LOGOS[compKey] = url; else delete COMPETITION_LOGOS[compKey];
+
+  const history = collectCompLogoHistory(slug);
+  if (history.length) COMPETITION_LOGO_HISTORY[compKey] = history; else delete COMPETITION_LOGO_HISTORY[compKey];
+
+  saveData();
+  renderAdminCompetitions();
+  // Refrescar cualquier vista visible que pueda mostrar badges/logos de
+  // esta competición, para que el cambio se note al momento sin recargar.
+  if (typeof renderPlantillas === 'function') renderPlantillas();
+  if (typeof renderAdminTrophyReview === 'function') renderAdminTrophyReview();
+  showToast(`🏅 Logo de ${compKey} guardado`);
 }
 
 // ── HISTORIAL DE CARRERA (ETAPAS POR CLUB) ────────────────────
@@ -5495,7 +5756,7 @@ function renderCareer() {
         <div class="pcr-years">${years}</div>
         ${c.vinculo === 'cedido' ? `<span class="comp-badge" style="font-size:10px; background:var(--c-amber-bg); color:var(--c-amber);">🔄 Cedido</span>` : ''}
         ${c.vinculo === 'two_way' ? `<span class="comp-badge" style="font-size:10px; background:var(--c-blue-bg); color:var(--c-blue);">⇄ Two-Way</span>` : ''}
-        ${c.comp ? `<span class="comp-badge" style="font-size:10px;">${c.comp}</span>` : ''}
+        ${c.comp ? compBadgeHtml(c.comp, c.to || c.from, 'font-size:10px;') : ''}
         ${c.contrato ? `<div class="pcr-cont">${c.contrato}</div>` : ''}
         ${hasSalary ? `<div title="Salario registrado" style="font-size:13px; cursor:help;">💰</div>` : ''}
       </div>
@@ -6935,6 +7196,8 @@ function exportData() {
     TEAM_COMPETITIONS,
     CUSTOM_COMPETITIONS,
     TEAM_LOGOS,
+    COMPETITION_LOGOS,
+    COMPETITION_LOGO_HISTORY,
     PLAYER_INFO,
     TEAM_COMP_HISTORY,
     TEAM_INFO,
@@ -6974,6 +7237,8 @@ function importData(event) {
       if (data.TEAM_COMPETITIONS) TEAM_COMPETITIONS = data.TEAM_COMPETITIONS;
       if (data.CUSTOM_COMPETITIONS) { CUSTOM_COMPETITIONS.length = 0; data.CUSTOM_COMPETITIONS.forEach(c => CUSTOM_COMPETITIONS.push(c)); }
       if (data.TEAM_LOGOS) { TEAM_LOGOS = data.TEAM_LOGOS; }
+      if (data.COMPETITION_LOGOS) { COMPETITION_LOGOS = data.COMPETITION_LOGOS; }
+      if (data.COMPETITION_LOGO_HISTORY) { COMPETITION_LOGO_HISTORY = data.COMPETITION_LOGO_HISTORY; }
       if (data.PLAYER_INFO) { PLAYER_INFO = data.PLAYER_INFO; }
       if (data.TEAM_COMP_HISTORY) { TEAM_COMP_HISTORY = data.TEAM_COMP_HISTORY; }
       if (data.TEAM_INFO) { TEAM_INFO = data.TEAM_INFO; }

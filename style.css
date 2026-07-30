@@ -623,8 +623,15 @@ body.dark-theme .stat-toggle-btn.on { color: #fff; }
 
 /* ── 3. ADAPTACIÓN A MÓVILES (TABLAS A TARJETAS) ── */
 @media (max-width: 768px) {
+  body { padding: 1rem; }
   .nav { flex-direction: column; align-items: flex-start; }
-  
+
+  /* Cabeceras de sección (título + botón "Añadir..."): en pantallas
+     estrechas, si no caben en la misma línea, que bajen de línea en vez
+     de desbordar la página hacia los lados. */
+  .section-head { flex-wrap: wrap; row-gap: 10px; }
+  .chart-card { padding: 1.1rem; }
+
   /* Conversión de Tablas a Tarjetas */
   .tbl-wrap { border: none; background: transparent; box-shadow: none; overflow: visible; }
   table, thead, tbody, th, td, tr { display: block; }
@@ -738,6 +745,11 @@ body.dark-theme .stat-toggle-btn.on { color: #fff; }
   .player-panel { width: 100%; border-left: none; }
   .pp-header { padding: 1rem; }
   .pp-body { padding: 1rem; }
+
+  /* Filas de "logo actual" (Editar Equipo / Gestión de competiciones): en
+     móviles muy estrechos, que el campo baje debajo del logo en vez de
+     apretarse todos en la misma línea. */
+  .eq-logo-edit { flex-wrap: wrap; }
 }
   /* ── MODO LECTURA (Ocultar edición a visitantes por defecto) ── */
 body:not(.admin-mode) .add-btn,

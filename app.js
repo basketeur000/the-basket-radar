@@ -76,14 +76,14 @@ const ALL_COMPETITIONS = [
   { key: "EuroCup",    label: "EuroCup",    cls: "eurocup" },
   { key: "BCL",        label: "BCL",        cls: "bcl" },
   { key: "ACB",        label: "ACB",        cls: "acb" },
-  { key: "ABA League", label: "ABA League", cls: "domestic" },
-  { key: "LNB Pro A",  label: "LNB Pro A",  cls: "domestic" },
-  { key: "BSL",        label: "BSL",        cls: "bsl" },
-  { key: "LBA",        label: "LBA",        cls: "domestic" },
-  { key: "GBL",        label: "GBL",        cls: "domestic" },
+  { key: "ABA League", label: "ABA League", cls: "aba" },
+  { key: "LNB Pro A",  label: "LNB Pro A",  cls: "lnb" },
+  { key: "BSL",        label: "BSL",        cls: "domestic" },
+  { key: "LBA",        label: "LBA",        cls: "lba" },
+  { key: "GBL",        label: "GBL",        cls: "gbl" },
   { key: "BBL",        label: "BBL",        cls: "domestic" },
-  { key: "LKL",        label: "LKL",        cls: "domestic" },
-  { key: "Winner League", label: "Winner League", cls: "domestic" },
+  { key: "LKL",        label: "LKL",        cls: "lkl" },
+  { key: "Winner League", label: "Winner League", cls: "winner" },
 ];
 
 let editingTeamName = null; // nombre original del equipo que se está editando

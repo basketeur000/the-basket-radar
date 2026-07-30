@@ -198,7 +198,12 @@ body.dark-theme .tab.on svg { filter: drop-shadow(0 2px 4px rgba(168, 85, 247, 0
 
 /* Estadísticas */
 .stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1.1rem; margin-bottom: 2.5rem; }
-.sc { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 1.4rem 1.3rem; text-align: center; box-shadow: var(--shadow-sm); transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease; }
+.sc { position: relative; overflow: hidden; background-color: var(--bg-card); background-image: linear-gradient(150deg, var(--sc-accent-bg, transparent) 0%, transparent 60%); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 1.4rem 1.3rem; text-align: center; box-shadow: var(--shadow-sm); transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease; }
+.sc::before { content:''; position:absolute; top:0; left:0; right:0; height:3px; background: var(--sc-accent, transparent); }
+.sc-accent-green { --sc-accent: var(--c-green); --sc-accent-bg: var(--c-green-bg); }
+.sc-accent-red { --sc-accent: var(--c-red); --sc-accent-bg: var(--c-red-bg); }
+.sc-accent-blue { --sc-accent: var(--c-blue); --sc-accent-bg: var(--c-blue-bg); }
+.sc-accent-amber { --sc-accent: var(--c-amber); --sc-accent-bg: var(--c-amber-bg); }
 .sc:hover { transform: translateY(-3px); box-shadow: var(--shadow-md); border-color: var(--border-hover); }
 .sc-n { font-size: 29px; font-weight: 800; line-height: 1; margin-bottom: 5px; }
 .sc-l { font-size: 13px; color: var(--text-sub); font-weight: 500; letter-spacing: 0.1px; }
@@ -542,7 +547,7 @@ th.sortable:not(.asc):not(.desc) .sort-icon::after { content: '⇅'; }
 .dash-widget-title { font-size: 12px; font-weight: 700; color: var(--text-sub); text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 1.15rem; display:flex; align-items:center; gap:6px; }
 
 /* Widgets con estilo de las tarjetas KPI (barra de acento + icono en caja de color) */
-.dash-widget.kpi-style-widget { position: relative; overflow: hidden; transition: transform 0.2s, box-shadow 0.2s; }
+.dash-widget.kpi-style-widget { position: relative; overflow: hidden; background-color: var(--bg-card); background-image: linear-gradient(150deg, var(--kpi-accent-bg, transparent) 0%, transparent 55%); transition: transform 0.2s, box-shadow 0.2s; }
 .dash-widget.kpi-style-widget:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); border-color: var(--border-hover); }
 .dash-widget.kpi-style-widget::before { content:''; position:absolute; top:0; left:0; right:0; height:3px; background: var(--kpi-accent, var(--brand-gradient)); border-radius: var(--radius-md) var(--radius-md) 0 0; }
 .dash-widget.kpi-style-widget .dash-widget-title { text-transform: uppercase; letter-spacing: 0.5px; }

@@ -297,6 +297,9 @@ body.dark-theme .team-link:hover { color: #bfdbfe; }
 .comp-badge.euroleague { background: var(--c-purple-bg); color: var(--c-purple); border-color: rgba(167,139,250,0.3); }
 .comp-badge.eurocup { background: var(--c-blue-bg); color: var(--c-blue); }
 .comp-badge.bcl { background: var(--c-green-bg); color: var(--c-green); border-color: rgba(74,222,128,0.3); }
+.comp-badge.acb { background: var(--brand-orange-bg); color: var(--brand-orange); border-color: rgba(242,96,12,0.3); }
+.comp-badge.bsl { background: var(--c-amber-bg); color: var(--c-amber); border-color: rgba(180,83,9,0.25); }
+.comp-badge.domestic { background: var(--c-gray-bg); color: var(--c-gray); border-color: rgba(71,85,105,0.25); }
 .comp-badges-row { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
 .comp-badge-logo { width: 12px; height: 12px; border-radius: 3px; object-fit: contain; flex-shrink: 0; }
 .comp-logo, .comp-logo-sm, .comp-logo-lg { object-fit: contain; background: var(--bg-app); border: 1px solid var(--border); border-radius: 6px; flex-shrink: 0; vertical-align: middle; }

@@ -3878,7 +3878,10 @@ function renderQuickComp() {
     const rums = rumors.filter(r => r.origen.split(',').map(x=>x.trim()).includes(team) || r.destino.split(',').map(x=>x.trim()).includes(team));
     const roster = (ROSTERS[team] || []);
     const exp2026 = roster.filter(p => p.c && p.c.includes('2026') && !p.c.startsWith('DT')).length;
-    const gasto = movs.reduce((s, m) => s + _parseSalary(m.salario||''), 0);
+    // El salario de un movimiento es el nuevo contrato en el equipo DESTINO,
+    // no en el origen (ver getPlayerSalaryAtTeam), así que solo contamos aquí
+    // los movimientos donde "team" es el destino.
+    const gasto = movs.reduce((s, m) => s + (m.destino === team ? _parseSalary(m.salario||'') : 0), 0);
     return { movs: movs.length, rums: rums.length, roster: roster.length, exp2026, gasto };
   };
 
@@ -4535,8 +4538,14 @@ function closeTeamPage() {
 // RENDER COMPLETO DE LA PÁGINA DE EQUIPO
 // ════════════════════════════════════════════════════════════════
 function getPlayerSalaryAtTeam(playerName, team) {
+  // El salario que se escribe en un movimiento (Alta/Traspaso/Cesión/Renovación)
+  // es SIEMPRE el nuevo contrato en el equipo DESTINO, nunca lo que cobraba en
+  // el equipo de origen. Antes se aceptaba también m.origen === team, lo que
+  // hacía que, p.ej., un Alta "Gonzaga → Valencia Basket" con salario 1.5M
+  // apareciera como si esos 1.5M los hubiera cobrado en Gonzaga, cuando en
+  // realidad son el salario pactado en Valencia para la temporada siguiente.
   const relevant = movements
-    .filter(m => !m.cancelado && m.jugador.toLowerCase() === playerName.toLowerCase() && m.salario && (m.destino === team || m.origen === team))
+    .filter(m => !m.cancelado && m.jugador.toLowerCase() === playerName.toLowerCase() && m.salario && m.destino === team)
     .sort((a, b) => new Date(b.fecha || 0) - new Date(a.fecha || 0));
   if (relevant.length) return relevant[0].salario;
   const stints = getPlayerCareerWithIds(playerName);

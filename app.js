@@ -3581,11 +3581,11 @@ function renderWidgetDonut() {
   if (!el) return;
   const filteredTeams = getFilteredTeams();
   const TIPOS = [
-    { key:'Alta',      color:'#15803d', label:'Altas' },
-    { key:'Baja',      color:'#b91c1c', label:'Bajas' },
-    { key:'Renovación',color:'#1d4ed8', label:'Renovaciones' },
-    { key:'Traspaso',  color:'#6d28d9', label:'Traspasos' },
-    { key:'Cesión',    color:'#b45309', label:'Cesiones' },
+    { key:'Alta',      color:'var(--c-green)', label:'Altas' },
+    { key:'Baja',      color:'var(--c-red)', label:'Bajas' },
+    { key:'Renovación',color:'var(--c-blue)', label:'Renovaciones' },
+    { key:'Traspaso',  color:'var(--brand-purple)', label:'Traspasos' },
+    { key:'Cesión',    color:'var(--c-amber)', label:'Cesiones' },
   ];
   const counts = TIPOS.map(t => ({
     ...t,
@@ -3879,7 +3879,7 @@ function renderChartActividad(el) {
 function renderChartTipos(el) {
   const filteredTeams = getChartFilteredTeams();
   const tipos = ['Alta', 'Baja', 'Renovación', 'Cesión'];
-  const cols = { Alta: '#15803d', Baja: '#b91c1c', Renovación: '#1d4ed8', Cesión: '#b45309' };
+  const cols = { Alta: 'var(--c-green)', Baja: 'var(--c-red)', Renovación: 'var(--c-blue)', Cesión: 'var(--c-amber)' };
   const colsLight = { Alta: 'var(--c-green-bg)', Baja: 'var(--c-red-bg)', Renovación: 'var(--c-blue-bg)', Cesión: 'var(--c-amber-bg)' };
   const data = tipos.map(t => ({
     label: t,
@@ -3890,7 +3890,7 @@ function renderChartTipos(el) {
     }).length
   }));
   const chartHtml = buildVerticalBarChart(data, {
-    fillColor: d => `linear-gradient(0deg, ${cols[d.label]} 0%, ${cols[d.label]}cc 100%)`,
+    fillColor: d => `linear-gradient(0deg, ${cols[d.label]} 0%, color-mix(in srgb, ${cols[d.label]} 80%, var(--bg-card)) 100%)`,
     valColor: d => cols[d.label],
     valBg: d => colsLight[d.label],
     logo: () => '',

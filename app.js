@@ -1285,10 +1285,10 @@ function updateStats(){
   const bajas=active.filter(m=>m.tipo==='Baja').length;
   const renov=active.filter(m=>m.tipo==='Renovación'||m.tipo==='Traspaso'||m.tipo==='Cesión').length;
   s.innerHTML=`
-    <div class="sc"><div class="sc-n" style="color:var(--c-green)">${altas}</div><div class="sc-l">Altas Oficiales</div></div>
-    <div class="sc"><div class="sc-n" style="color:var(--c-red)">${bajas}</div><div class="sc-l">Bajas Oficiales</div></div>
-    <div class="sc"><div class="sc-n" style="color:var(--c-blue)">${renov}</div><div class="sc-l">Renov. / Traspasos</div></div>
-    <div class="sc"><div class="sc-n" style="color:var(--c-amber)">${rumors.length}</div><div class="sc-l">Rumores Activos</div></div>
+    <div class="sc sc-accent-green"><div class="sc-n" style="color:var(--c-green)">${altas}</div><div class="sc-l">Altas Oficiales</div></div>
+    <div class="sc sc-accent-red"><div class="sc-n" style="color:var(--c-red)">${bajas}</div><div class="sc-l">Bajas Oficiales</div></div>
+    <div class="sc sc-accent-blue"><div class="sc-n" style="color:var(--c-blue)">${renov}</div><div class="sc-l">Renov. / Traspasos</div></div>
+    <div class="sc sc-accent-amber"><div class="sc-n" style="color:var(--c-amber)">${rumors.length}</div><div class="sc-l">Rumores Activos</div></div>
   `;
 }
 

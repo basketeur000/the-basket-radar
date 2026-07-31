@@ -285,9 +285,9 @@ details[open] .chevron { transform: rotate(180deg); }
 
 .roster-wrapper { padding: 16px; background: var(--bg-card); }
 .roster-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
-.player-card { background: var(--bg-app); border: 1px solid var(--border); border-radius: 9px; padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease; position: relative; }
+.player-card { background: linear-gradient(135deg, var(--bg-card), var(--brand-purple-bg)); border: 1px solid var(--border); border-radius: 9px; padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; transition: border-color 0.2s ease, color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease; position: relative; }
 .player-card.has-edit { padding-right: 36px; }
-.player-card:hover { transform: translateY(-2px); border-color: var(--border-hover); box-shadow: var(--shadow-sm); background: var(--bg-card); }
+.player-card:hover { transform: translateY(-2px); border-color: var(--border-hover); box-shadow: var(--shadow-sm); }
 .pc-info { display: flex; flex-direction: column; gap: 2px; }
 .pc-name { font-size: 14px; font-weight: 600; color: var(--text-main); display:flex; align-items:center; gap:4px; }
 .pc-type { font-size: 11px; color: var(--text-sub); text-transform: uppercase; letter-spacing: 0.5px; }
@@ -528,20 +528,7 @@ th.sortable:not(.asc):not(.desc) .sort-icon::after { content: '⇅'; }
 
 /* ── DASHBOARD KPIs (v2) ── */
 .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 1.5rem; }
-.kpi-card { 
-  /* Aquí aplicamos el degradado dinámico según el color de cada tarjeta */
-  background: linear-gradient(135deg, var(--bg-card) 40%, var(--kpi-accent-bg, var(--brand-purple-bg))); 
-  border: 1px solid var(--border); 
-  border-radius: var(--radius-md); 
-  padding: 1.3rem 1.4rem 1.05rem; 
-  box-shadow: var(--shadow-sm); 
-  display: flex; 
-  flex-direction: column; 
-  gap: 3px; 
-  transition: transform 0.2s, box-shadow 0.2s; 
-  position: relative; 
-  overflow: hidden; 
-}
+.kpi-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 1.3rem 1.4rem 1.05rem; box-shadow: var(--shadow-sm); display: flex; flex-direction: column; gap: 3px; transition: transform 0.2s, box-shadow 0.2s; position: relative; overflow: hidden; }
 .kpi-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); border-color: var(--border-hover); }
 .kpi-card::before { content:''; position:absolute; top:0; left:0; right:0; height:3px; background: var(--kpi-accent, var(--brand-gradient)); border-radius: var(--radius-md) var(--radius-md) 0 0; }
 .kpi-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
@@ -900,7 +887,7 @@ body:not(.admin-mode) .player-card.has-edit {
    con la línea vertical principal, dejando claro que sigue siendo parte de
    la misma trayectoria. */
 .pj-tl-item.pj-tl-loan { margin-left: 30px; }
-.pj-tl-item.pj-tl-loan .pj-tl-card { padding: 8px 14px; background: var(--bg-app, var(--bg-card)); }
+.pj-tl-item.pj-tl-loan .pj-tl-card { padding: 8px 14px; background: linear-gradient(135deg, var(--bg-app), var(--bg-card)); }
 .pj-tl-item.pj-tl-loan .pj-tl-team { font-size: 13px; }
 .pj-tl-item.pj-tl-loan .pj-tl-dot::before {
   content: '';

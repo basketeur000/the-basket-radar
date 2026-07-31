@@ -528,7 +528,20 @@ th.sortable:not(.asc):not(.desc) .sort-icon::after { content: '⇅'; }
 
 /* ── DASHBOARD KPIs (v2) ── */
 .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 1.5rem; }
-.kpi-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 1.3rem 1.4rem 1.05rem; box-shadow: var(--shadow-sm); display: flex; flex-direction: column; gap: 3px; transition: transform 0.2s, box-shadow 0.2s; position: relative; overflow: hidden; }
+.kpi-card { 
+  /* Aquí aplicamos el degradado dinámico según el color de cada tarjeta */
+  background: linear-gradient(135deg, var(--bg-card) 40%, var(--kpi-accent-bg, var(--brand-purple-bg))); 
+  border: 1px solid var(--border); 
+  border-radius: var(--radius-md); 
+  padding: 1.3rem 1.4rem 1.05rem; 
+  box-shadow: var(--shadow-sm); 
+  display: flex; 
+  flex-direction: column; 
+  gap: 3px; 
+  transition: transform 0.2s, box-shadow 0.2s; 
+  position: relative; 
+  overflow: hidden; 
+}
 .kpi-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); border-color: var(--border-hover); }
 .kpi-card::before { content:''; position:absolute; top:0; left:0; right:0; height:3px; background: var(--kpi-accent, var(--brand-gradient)); border-radius: var(--radius-md) var(--radius-md) 0 0; }
 .kpi-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }

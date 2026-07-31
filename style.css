@@ -1019,7 +1019,8 @@ body:not(.admin-mode) .player-card.has-edit {
 }
 .pj-section-title::before {
   content: ''; position: absolute; left: 0; top: 2px; bottom: 2px; width: 4px;
-  background: var(--c-blue); border-radius: 4px;
+  background: var(--brand-gradient); /* Cambiamos el azul por el degradado corporativo */
+  border-radius: 4px;
 }
 
 /* Entrada suave de la cabecera y de cada sección al abrir la página */

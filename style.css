@@ -873,7 +873,7 @@ body:not(.admin-mode) .player-card.has-edit {
   background: var(--bg-card); border: 2px solid var(--border); display: flex; align-items: center; justify-content: center;
   overflow: hidden; box-shadow: var(--shadow-sm);
 }
-.pj-tl-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 12px 16px; box-shadow: var(--shadow-sm); transition: border-color 0.15s; }
+.pj-tl-card { background: linear-gradient(135deg, var(--bg-card), var(--brand-purple-bg)); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 12px 16px; box-shadow: var(--shadow-sm); transition: border-color 0.15s; }
 .pj-tl-card:hover { border-color: var(--border-hover); }
 .pj-tl-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
 .pj-tl-team { font-weight: 700; font-size: 15px; color: var(--c-blue); cursor: pointer; }
@@ -1019,8 +1019,7 @@ body:not(.admin-mode) .player-card.has-edit {
 }
 .pj-section-title::before {
   content: ''; position: absolute; left: 0; top: 2px; bottom: 2px; width: 4px;
-  background: var(--brand-gradient); /* Cambiamos el azul por el degradado corporativo */
-  border-radius: 4px;
+  background: var(--c-blue); border-radius: 4px;
 }
 
 /* Entrada suave de la cabecera y de cada sección al abrir la página */
@@ -1078,7 +1077,7 @@ body:not(.admin-mode) .player-card.has-edit {
 
 /* Contenedor del gráfico de evolución salarial (SVG: barras + línea) */
 .pj-salary-chart-scroll {
-  background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md);
+  background: linear-gradient(135deg, var(--bg-card), var(--brand-purple-bg)); border: 1px solid var(--border); border-radius: var(--radius-md);
   padding: 1rem; box-shadow: var(--shadow-sm); overflow-x: auto;
 }
 

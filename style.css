@@ -306,18 +306,18 @@ details[open] .chevron { transform: rotate(180deg); }
 body.dark-theme .team-link:hover { color: #bfdbfe; }
 
 /* Competición badges en cabecera equipo */
-.comp-badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 10px; font-size: 10px; font-weight: 700; white-space: nowrap; background: var(--c-blue-bg); color: var(--c-blue); border: 1px solid rgba(96,165,250,0.3); }
-.comp-badge.euroleague { background: var(--brand-orange-bg); color: var(--brand-orange); border-color: rgba(242,96,12,0.3); }
-.comp-badge.eurocup { background: var(--c-blue-bg); color: var(--c-blue); }
-.comp-badge.bcl { background: var(--c-navy-bg); color: var(--c-navy); border-color: rgba(30,58,138,0.3); }
-.comp-badge.acb { background: var(--c-amber-bg); color: var(--c-amber); border-color: rgba(180,83,9,0.3); }
-.comp-badge.aba { background: var(--brand-blue-bg); color: var(--brand-blue); border-color: rgba(0,87,184,0.3); }
-.comp-badge.lnb { background: var(--c-cyan-bg); color: var(--c-cyan); border-color: rgba(14,116,144,0.3); }
-.comp-badge.lba { background: var(--c-gold-bg); color: var(--c-gold); border-color: rgba(161,98,7,0.3); }
-.comp-badge.gbl { background: var(--c-purple-bg); color: var(--c-purple); border-color: rgba(109,40,217,0.3); }
-.comp-badge.lkl { background: var(--c-red-bg); color: var(--c-red); border-color: rgba(185,28,28,0.25); }
-.comp-badge.winner { background: var(--c-green-bg); color: var(--c-green); border-color: rgba(21,128,61,0.3); }
-.comp-badge.domestic { background: var(--c-gray-bg); color: var(--c-gray); border-color: rgba(71,85,105,0.25); }
+.comp-badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 10px; font-size: 10px; font-weight: 700; white-space: nowrap; background: var(--brand-purple-bg); color: var(--brand-purple); border: 1px solid transparent; }
+.comp-badge.euroleague { background: var(--brand-orange-bg); color: var(--brand-orange); }
+.comp-badge.eurocup { background: var(--brand-purple-bg); color: var(--brand-purple); }
+.comp-badge.bcl { background: var(--brand-purple-bg); color: var(--brand-purple); }
+.comp-badge.acb { background: var(--brand-orange-bg); color: var(--brand-orange); }
+.comp-badge.aba { background: var(--brand-purple-bg); color: var(--brand-purple); }
+.comp-badge.lnb { background: var(--brand-purple-bg); color: var(--brand-purple); }
+.comp-badge.lba { background: var(--brand-orange-bg); color: var(--brand-orange); }
+.comp-badge.gbl { background: var(--brand-purple-bg); color: var(--brand-purple); }
+.comp-badge.lkl { background: var(--brand-purple-bg); color: var(--brand-purple); }
+.comp-badge.winner { background: var(--brand-orange-bg); color: var(--brand-orange); }
+.comp-badge.domestic { background: var(--brand-purple-bg); color: var(--brand-purple); }
 .comp-badges-row { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
 .comp-badge-logo { width: 12px; height: 12px; border-radius: 3px; object-fit: contain; flex-shrink: 0; }
 .comp-logo, .comp-logo-sm, .comp-logo-lg { object-fit: contain; background: var(--bg-app); border: 1px solid var(--border); border-radius: 6px; flex-shrink: 0; vertical-align: middle; }
@@ -851,9 +851,9 @@ body:not(.admin-mode) .player-card.has-edit {
   display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700;
   padding: 5px 10px; border-radius: 8px; background: var(--bg-card); border: 1px solid var(--border); color: var(--text-main);
 }
-.pj-badge.green { background: var(--c-green-bg); color: var(--c-green); border-color: transparent; }
-.pj-badge.amber { background: var(--c-amber-bg); color: var(--c-amber); border-color: transparent; }
-.pj-badge.free { background: var(--c-gray-bg); color: var(--c-gray); }
+.pj-badge.green { background: var(--brand-orange-bg); color: var(--brand-orange); border-color: transparent; }
+.pj-badge.amber { background: var(--brand-purple-bg); color: var(--brand-purple); border-color: transparent; }
+.pj-badge.free { background: var(--brand-purple-bg); color: var(--brand-purple); }
 
 .pj-section { margin-bottom: 2.25rem; }
 .pj-section-title { font-size: 18px; font-weight: 800; margin-bottom: 1rem; letter-spacing: -0.3px; }

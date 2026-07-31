@@ -917,16 +917,76 @@ body:not(.admin-mode) .player-card.has-edit {
 .pj-mov-sub { font-size: 12px; color: var(--text-sub); margin-top: 2px; }
 
 /* Palmarés */
-.pj-trophies { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
-.pj-trophy-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px; text-align: center; box-shadow: var(--shadow-sm); transition: transform 0.15s; }
-.pj-trophy-card:hover { transform: translateY(-3px); }
-.pj-trophy-icon { font-size: 26px; margin-bottom: 6px; }
-.pj-trophy-icon .comp-logo-lg { margin: 0 auto; }
-.pj-trophy-comp { font-weight: 800; font-size: 13px; }
-.pj-trophy-year { font-size: 20px; font-weight: 800; color: var(--c-amber); margin: 2px 0; }
-.pj-trophy-team { font-size: 11px; color: var(--text-sub); font-weight: 600; }
-.pj-trophy-years { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 8px; }
-.pj-trophy-years .trophy-chip { background: var(--c-amber-bg); color: var(--c-amber); }
+/* Palmarés */
+.pj-trophies { 
+  display: flex; 
+  flex-direction: column; 
+  gap: 12px; 
+}
+
+.pj-trophy-card { 
+  background: linear-gradient(135deg, var(--bg-card), var(--brand-purple-bg)); 
+  border: 1px solid var(--border); 
+  border-radius: var(--radius-md); 
+  padding: 16px; 
+  text-align: left; 
+  box-shadow: var(--shadow-sm); 
+  transition: transform 0.15s; 
+  display: flex; 
+  align-items: center; 
+  gap: 16px; 
+  flex-wrap: wrap; 
+}
+
+.pj-trophy-card:hover { 
+  transform: translateY(-3px); 
+}
+
+.pj-trophy-icon { 
+  font-size: 26px; 
+  margin-bottom: 0; 
+  flex-shrink: 0; 
+  display: flex; 
+  align-items: center; 
+}
+
+.pj-trophy-icon .comp-logo-lg { 
+  margin: 0; 
+}
+
+.pj-trophy-comp { 
+  font-weight: 800; 
+  font-size: 14px; 
+  min-width: 130px; 
+  flex-shrink: 0; 
+}
+
+.pj-trophy-year { 
+  font-size: 20px; 
+  font-weight: 800; 
+  color: var(--c-amber); 
+  margin: 2px 0; 
+}
+
+.pj-trophy-team { 
+  font-size: 11px; 
+  color: var(--text-sub); 
+  font-weight: 600; 
+}
+
+.pj-trophy-years { 
+  display: flex; 
+  flex-wrap: wrap; 
+  justify-content: flex-start; 
+  gap: 6px; 
+  margin-top: 0; 
+  flex: 1; 
+}
+
+.pj-trophy-years .trophy-chip { 
+  background: var(--c-amber-bg); 
+  color: var(--c-amber); 
+}
 
 /* Jugadores relacionados */
 .pj-related { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }

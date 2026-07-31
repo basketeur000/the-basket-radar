@@ -4540,11 +4540,15 @@ function renderLigas() {
 
   el.innerHTML = comps.map(c => {
     const teamCount = getTeamsForComp(c.key).length;
-    const logo = compLogoHtml(c.key, 'lg');
+    const compLogo = getCompetitionLogo(c.key);
+    const logoHtml = compLogo
+      ? `<img class="liga-grid-logo" src="${compLogo}" alt="${c.label || c.key}" loading="lazy" decoding="async" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+         <div class="comp-logo-placeholder liga-grid-logo-placeholder" style="display:none;">${(c.label || c.key)[0]}</div>`
+      : `<div class="comp-logo-placeholder liga-grid-logo-placeholder">${(c.label || c.key)[0]}</div>`;
     const escKey = c.key.replace(/'/g, "\\'");
     return `
     <div class="liga-card" onclick="openLigaPage('${escKey}')">
-      <div class="liga-card-logo-wrap">${logo || `<div class="comp-logo-placeholder" style="width:32px; height:32px;">${(c.label || c.key)[0]}</div>`}</div>
+      <div class="liga-card-logo-wrap">${logoHtml}</div>
       <div class="liga-card-name">${c.label || c.key}</div>
       <div class="liga-card-sub">${teamCount} equipo${teamCount === 1 ? '' : 's'}</div>
     </div>`;
@@ -4600,13 +4604,73 @@ function onLgpSeasonChange() {
   renderLigaPage(currentLgpComp);
 }
 
+// Quita una competición del histórico de UN equipo para UNA temporada
+// concreta (o de sus competiciones "actuales" si no se pasa temporada),
+// sin tocar el resto de temporadas ni el resto de competiciones del equipo.
+// Si esa temporada aún no tenía una entrada propia en TEAM_COMP_HISTORY (se
+// estaba resolviendo por el "reserva" de competiciones actuales), se crea
+// una entrada explícita para esa temporada ya sin esta competición, así no
+// se ve afectada ninguna otra temporada ni la ficha "actual" del equipo.
+function removeTeamFromSeasonComp(team, compKey, seasonYear) {
+  if (!team || !compKey) return;
+  if (!seasonYear) {
+    TEAM_COMPETITIONS[team] = (TEAM_COMPETITIONS[team] || []).filter(c => c !== compKey);
+    return;
+  }
+  TEAM_COMP_HISTORY[team] = TEAM_COMP_HISTORY[team] || [];
+  const entry = TEAM_COMP_HISTORY[team].find(e => parseSeasonEndYear(e.season) === seasonYear);
+  if (entry) {
+    entry.comps = (entry.comps || []).filter(c => c !== compKey);
+  } else {
+    const fallbackComps = TEAM_COMPETITIONS[team] || [];
+    const seasonStr = `${seasonYear - 1}-${String(seasonYear).slice(2)}`;
+    TEAM_COMP_HISTORY[team].push({ season: seasonStr, comps: fallbackComps.filter(c => c !== compKey), logo: '', name: '' });
+  }
+}
+
+function removeTeamFromLigaSeason(team) {
+  if (!isAdmin() || !currentLgpComp) return;
+  const seasonYear = lgpSeasonYear;
+  const seasonLabel = seasonYear ? `la temporada ${seasonYear - 1}-${String(seasonYear).slice(2)}` : 'la temporada actual';
+  if (!confirm(`¿Quitar a ${team} de ${seasonLabel} en esta liga?\n\nEsto no elimina al equipo de la base de datos, solo su relación con esta competición en esa temporada concreta.`)) return;
+  removeTeamFromSeasonComp(team, currentLgpComp, seasonYear);
+  saveData();
+  renderLigaPage(currentLgpComp);
+  renderLigas();
+}
+
+// Año de fundación (numérico) de un equipo, o null si no está registrado.
+function getTeamFoundationYear(team) {
+  const f = (TEAM_INFO[team.toLowerCase()] || {}).fundacion;
+  const n = f ? parseInt(f, 10) : NaN;
+  return isNaN(n) ? null : n;
+}
+
 function renderLigaPage(compKey) {
   if (!compKey) return;
   const isHistorical = !!lgpSeasonYear;
   const cfg = getAllCompetitions().find(c => c.key === compKey);
   const displayName = isHistorical ? getCompetitionNameForYear(compKey, lgpSeasonYear) : (cfg ? (cfg.label || cfg.key) : compKey);
   const logo = isHistorical ? getCompetitionLogoForYear(compKey, lgpSeasonYear) : getCompetitionLogo(compKey);
-  const teams = getTeamsForComp(compKey, isHistorical ? lgpSeasonYear : null);
+  const rawTeams = getTeamsForComp(compKey, isHistorical ? lgpSeasonYear : null);
+
+  // ── RELACIÓN FUNDACIÓN ↔ TEMPORADA ──
+  // Si el equipo tiene año de fundación registrado y esa temporada es
+  // ANTERIOR a su fundación, no puede haber jugado ahí realmente: se separa
+  // de la lista/mapa principal y se avisa, en vez de mostrarlo mezclado
+  // como si fuera un dato válido más (fuente habitual de confusiones al
+  // consultar temporadas antiguas).
+  const teams = [];
+  const excludedByFoundation = [];
+  rawTeams.forEach(t => {
+    const foundation = getTeamFoundationYear(t);
+    if (isHistorical && foundation && lgpSeasonYear < foundation) {
+      excludedByFoundation.push({ team: t, foundation });
+    } else {
+      teams.push(t);
+    }
+  });
+
   const countries = new Set(teams.map(t => (TEAM_INFO[t.toLowerCase()] || {}).pais).filter(Boolean));
 
   // ── CABECERA ──
@@ -4614,7 +4678,7 @@ function renderLigaPage(compKey) {
     <button class="pj-back" onclick="closeLigaPage()">← Volver</button>
     <div class="pj-hero">
       <div class="pj-hero-photo" style="border-radius:50%; background:var(--bg-card); padding:8px;">
-        ${logo ? `<img class="comp-logo-xl" src="${logo}" alt="${displayName}">` : `<div class="comp-logo-placeholder" style="width:88px; height:88px; font-size:28px;">${displayName[0]}</div>`}
+        ${logo ? `<img class="comp-logo-xl" src="${logo}" alt="${displayName}">` : `<div class="comp-logo-placeholder" style="width:108px; height:108px; font-size:32px;">${displayName[0]}</div>`}
       </div>
       <div class="pj-hero-info">
         <div class="pj-hero-flags">${isHistorical ? `<span class="pj-flag">📅 Temporada ${lgpSeasonYear - 1}-${String(lgpSeasonYear).slice(2)}</span>` : `<span class="pj-flag">📅 Temporada actual</span>`}</div>
@@ -4631,6 +4695,22 @@ function renderLigaPage(compKey) {
 
   populateLgpSeasonSelect(compKey);
 
+  // ── AVISO DE FUNDACIÓN ──
+  const warningEl = document.getElementById('lgp-foundation-warning');
+  if (warningEl) {
+    warningEl.innerHTML = excludedByFoundation.length ? `
+      <div class="lgp-foundation-warning">
+        <strong>⚠ ${excludedByFoundation.length} equipo${excludedByFoundation.length === 1 ? '' : 's'} ocultado${excludedByFoundation.length === 1 ? '' : 's'} del mapa y del listado</strong>: según su fundación registrada, todavía no existía${excludedByFoundation.length === 1 ? '' : 'n'} en esta temporada.
+        <div style="margin-top:6px;">
+          ${excludedByFoundation.map(e => `
+            <span class="lgp-foundation-chip">
+              ${e.team} · fundado en ${e.foundation}
+              <button class="card-action-btn edit" onclick="closeLigaPage(); openEditTeamModal('${e.team.replace(/'/g, "\\'")}')" title="Corregir año de fundación o competiciones de ${e.team}">✏️</button>
+            </span>`).join('')}
+        </div>
+      </div>` : '';
+  }
+
   // ── MAPA ──
   renderLigaMap(teams);
 
@@ -4639,8 +4719,16 @@ function renderLigaPage(compKey) {
   teamsEl.innerHTML = teams.length ? teams.map(t => {
     const escTeam = t.replace(/'/g, "\\'");
     return `
-    <div class="pj-related-card" onclick="closeLigaPage(); showTeamPage('${escTeam}')">
-      <div style="display:flex; justify-content:center; margin-bottom:8px;">${teamLogoHtml(t, 'sm', isHistorical ? lgpSeasonYear : undefined)}</div>
+    <div class="pj-related-card lgp-team-card" onclick="closeLigaPage(); showTeamPage('${escTeam}')">
+      <div class="card-actions">
+        <button class="card-action-btn edit" onclick="event.stopPropagation(); closeLigaPage(); openEditTeamModal('${escTeam}')" title="Editar equipo">
+          <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+        </button>
+        <button class="card-action-btn del" onclick="event.stopPropagation(); removeTeamFromLigaSeason('${escTeam}')" title="Quitar equipo de esta temporada">
+          <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M6 18L18 6M6 6l12 12"></path></svg>
+        </button>
+      </div>
+      <div style="display:flex; justify-content:center; margin-bottom:8px;">${teamLogoHtml(t, 'lg', isHistorical ? lgpSeasonYear : undefined)}</div>
       <div class="pj-related-name">${t}</div>
       <div class="pj-related-sub">${((TEAM_INFO[t.toLowerCase()] || {}).pais) || ''}</div>
     </div>`;
@@ -4686,9 +4774,9 @@ function addLigaMapMarker(team, lat, lng, tinfo, comps) {
   const escTeam = team.replace(/'/g, "\\'");
   const logo = TEAM_LOGOS[team];
   const iconHtml = logo
-    ? `<div class="mapa-team-icon"><img src="${logo}" alt=""></div>`
-    : `<div class="mapa-team-icon mapa-team-icon-fallback">${team.slice(0, 2).toUpperCase()}</div>`;
-  const icon = L.divIcon({ html: iconHtml, className: '', iconSize: [34, 34] });
+    ? `<div class="liga-map-team-icon"><img src="${logo}" alt=""></div>`
+    : `<div class="liga-map-team-icon liga-map-team-icon-fallback">${team.slice(0, 2).toUpperCase()}</div>`;
+  const icon = L.divIcon({ html: iconHtml, className: '', iconSize: [46, 46] });
   const marker = L.marker([lat, lng], { icon });
   const lugar = [tinfo.pabellon, [tinfo.ciudad, tinfo.pais].filter(Boolean).join(', ')].filter(Boolean).join(' · ');
   const badges = (comps || []).map(c => compBadgeHtml(c)).join(' ');

@@ -1343,14 +1343,37 @@ body:not(.admin-mode) .player-card.has-edit {
 }
 
 /* ── LIGAS ── */
-.comp-logo-xl { width: 88px; height: 88px; border-radius: 16px; }
-.ligas-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 14px; }
+.comp-logo-xl { width: 108px; height: 108px; border-radius: 18px; }
+.ligas-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 16px; }
 .liga-card {
   background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md);
-  padding: 18px 14px; text-align: center; cursor: pointer; box-shadow: var(--shadow-sm);
+  padding: 22px 16px; text-align: center; cursor: pointer; box-shadow: var(--shadow-sm);
   transition: transform 0.15s, border-color 0.15s;
 }
 .liga-card:hover { transform: translateY(-3px); border-color: var(--border-hover); }
-.liga-card-logo-wrap { display: flex; justify-content: center; margin-bottom: 10px; }
-.liga-card-name { font-weight: 800; font-size: 14px; }
+.liga-card-logo-wrap { display: flex; justify-content: center; margin-bottom: 12px; }
+.liga-grid-logo { width: 64px; height: 64px; border-radius: 14px; object-fit: contain; background: var(--bg-app); border: 1px solid var(--border); flex-shrink: 0; }
+.liga-grid-logo-placeholder { width: 64px; height: 64px; border-radius: 14px; font-size: 22px; }
+.liga-card-name { font-weight: 800; font-size: 15px; }
 .liga-card-sub { font-size: 11px; color: var(--text-sub); margin-top: 3px; }
+.liga-map-team-icon {
+  width: 46px; height: 46px; border-radius: 50%;
+  background: var(--bg-card);
+  border: 2px solid var(--bg-card);
+  box-shadow: 0 2px 6px rgba(0,0,0,0.25), 0 0 0 2px var(--accent);
+  display: flex; align-items: center; justify-content: center; overflow: hidden;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.liga-map-team-icon:hover { transform: scale(1.14); box-shadow: 0 4px 10px rgba(0,0,0,0.3), 0 0 0 2px var(--accent); z-index: 500; }
+.liga-map-team-icon img { width: 100%; height: 100%; object-fit: contain; padding: 5px; }
+.liga-map-team-icon-fallback { font-size: 13px; font-weight: 700; color: var(--accent); }
+
+/* ── LIGAS: fundación por temporada + edición/eliminación por temporada ── */
+.lgp-team-card { position: relative; }
+.lgp-foundation-warning {
+  background: var(--c-red-bg); border: 1px solid var(--c-red); color: var(--c-red);
+  border-radius: var(--radius-md); padding: 12px 14px; font-size: 12.5px; margin-bottom: 14px; line-height: 1.6;
+}
+.lgp-foundation-warning strong { font-weight: 800; }
+.lgp-foundation-chip { display: inline-flex; align-items: center; gap: 4px; background: var(--bg-card); border: 1px solid var(--c-red); border-radius: 20px; padding: 3px 8px 3px 10px; margin: 3px 4px 0 0; font-weight: 700; }
+.lgp-foundation-chip .card-action-btn { width: 22px; height: 22px; border-radius: 50%; }

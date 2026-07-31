@@ -824,7 +824,7 @@ body:not(.admin-mode) .player-card.has-edit {
 .pj-hero {
   position: relative;
   display: grid; grid-template-columns: auto 1fr auto; gap: 1.75rem; align-items: center;
-  background: linear-gradient(135deg, var(--bg-card), var(--c-blue-bg));
+  background: var(--bg-card);
   border: 1px solid var(--border); border-radius: var(--radius-lg);
   padding: 1.75rem; box-shadow: var(--shadow-md); margin-bottom: 1.75rem;
 }
@@ -834,8 +834,8 @@ body:not(.admin-mode) .player-card.has-edit {
 }
 .pj-hero-photo {
   width: 128px; height: 128px; border-radius: 20px; overflow: hidden;
-  background: var(--c-blue); color: #fff; display: flex; align-items: center; justify-content: center;
-  font-size: 36px; font-weight: 800; box-shadow: var(--shadow-md); flex-shrink: 0;
+  background: var(--bg-app); color: var(--brand-orange); display: flex; align-items: center; justify-content: center;
+  font-size: 36px; font-weight: 800; box-shadow: var(--shadow-md); flex-shrink: 0; border: 1px solid var(--border);
 }
 .pj-hero-info { min-width: 0; }
 .pj-hero-flags { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
@@ -991,7 +991,7 @@ body:not(.admin-mode) .player-card.has-edit {
 .pj-related { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
 .pj-related-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px; text-align: center; cursor: pointer; box-shadow: var(--shadow-sm); transition: transform 0.15s, border-color 0.15s; }
 .pj-related-card:hover { transform: translateY(-3px); border-color: var(--border-hover); }
-.pj-related-avatar { width: 44px; height: 44px; margin: 0 auto 8px; border-radius: 50%; background: var(--c-blue-bg); color: var(--c-blue); display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; }
+.pj-related-avatar { width: 44px; height: 44px; margin: 0 auto 8px; border-radius: 50%; background: var(--bg-app); color: var(--brand-orange); display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; border: 1px solid var(--border); }
 .pj-related-name { font-weight: 700; font-size: 13px; }
 .pj-related-sub { font-size: 11px; color: var(--text-sub); margin-top: 2px; }
 
@@ -1038,13 +1038,13 @@ body:not(.admin-mode) .player-card.has-edit {
 .eqp-player-card:hover { transform: translateY(-3px); border-color: var(--border-hover); }
 .eqp-player-photo {
   width: 56px; height: 56px; margin: 0 auto 8px; border-radius: 50%; overflow: hidden;
-  background: var(--c-blue-bg); color: var(--c-blue); display: flex; align-items: center; justify-content: center;
-  font-weight: 800; font-size: 16px;
+  background: var(--bg-app); color: var(--brand-orange); display: flex; align-items: center; justify-content: center;
+  font-weight: 800; font-size: 16px; border: 1px solid var(--border);
 }
 .eqp-player-name { font-weight: 700; font-size: 13px; }
 .eqp-player-meta { font-size: 11px; color: var(--text-sub); margin-top: 2px; }
 .eqp-player-contract { font-size: 11px; font-weight: 600; margin-top: 6px; color: var(--text-main); }
-.eqp-player-salary { font-size: 12px; font-weight: 800; color: var(--c-green); margin-top: 2px; }
+.eqp-player-salary { font-size: 12px; font-weight: 800; color: var(--brand-orange); margin-top: 2px; }
 
 .eqp-salary-wrap { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 1.25rem; box-shadow: var(--shadow-sm); }
 .eqp-salary-grid { display: grid; grid-template-columns: 1fr 1.3fr; gap: 1.5rem; align-items: center; }

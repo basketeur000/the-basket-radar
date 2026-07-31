@@ -7011,21 +7011,21 @@ function renderChartSalarios(el) {
     return;
   }
 
- const max = Math.max(...data.map(d=>d.val), 1);
-  const barsHtml = data.map(d => {
-    const pct = Math.round((d.val/max)*100);
-    const escLabel = d.label.replace(/'/g,"\\'");
-    return `<div class="v-bar-col" onclick="openSalaryDetail('${escLabel}')" style="cursor:pointer;" title="Ver desglose de ${d.label}">
-      <div class="v-bar-val">${d.display}</div>
-      <div class="v-bar-track" style="height: 140px;">
-        <div class="v-bar-fill" style="height:${pct}%;"></div>
-      </div>
-      <div class="v-bar-label">
-        ${teamLogoHtml(d.label, 'lg')}
-        <span class="v-bar-team-name">${d.label}</span>
-      </div>
-    </div>`;
-  }).join('');
+ const escFor = s => s.replace(/'/g,"\\'");
+  const chartHtml = buildVerticalBarChart(data, {
+    // Mismo estilo de degradado que el resto de gráficos de "Análisis
+    // detallado" (verde, a juego con el color que ya usa esta pestaña en el
+    // resto de sus elementos — valor, total, Top Jugadores...). Antes esta
+    // pestaña construía las barras a mano y no fijaba ningún degradado
+    // propio, así que dependía de lo que hubiera por defecto en el CSS en
+    // vez de tenerlo definido explícitamente aquí como las demás.
+    fillColor: () => `linear-gradient(0deg, var(--c-green) 0%, #4ade80 100%)`,
+    valColor: 'var(--c-green)',
+    valBg: 'var(--c-green-bg)',
+    display: d => d.display,
+    onClick: d => `openSalaryDetail('${escFor(d.label)}')`,
+    title: d => `Ver desglose de ${d.label}`
+  });
 
   const totalSalary = data.reduce((s,d)=>s+d.val,0);
   el.innerHTML = `<div class="chart-card">
@@ -7033,9 +7033,7 @@ function renderChartSalarios(el) {
       <h4 style="margin:0; width:100%;">Inversión salarial${getChartLigaLabel()} <span style="font-size:13px;font-weight:400;color:var(--text-sub);margin-left:8px;">Total: ${formatSalary(totalSalary)}</span></h4>
       ${selectHtml}
     </div>
-    <div class="vertical-chart-wrap">
-      <div class="vertical-bar-chart">${barsHtml}</div>
-    </div>
+    ${chartHtml}
   </div>`;
 }
 

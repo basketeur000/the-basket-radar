@@ -859,7 +859,7 @@ body:not(.admin-mode) .player-card.has-edit {
 .pj-section-title { font-size: 18px; font-weight: 800; margin-bottom: 1rem; letter-spacing: -0.3px; }
 
 .pj-quickstats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; }
-.pj-qs-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px; text-align: center; box-shadow: var(--shadow-sm); transition: transform 0.15s; }
+.pj-qs-card { background: linear-gradient(135deg, var(--bg-card), var(--brand-purple-bg)); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px; text-align: center; box-shadow: var(--shadow-sm); transition: transform 0.15s; }
 .pj-qs-card:hover { transform: translateY(-2px); }
 .pj-qs-n { font-size: 22px; font-weight: 800; }
 .pj-qs-l { font-size: 11px; color: var(--text-sub); font-weight: 600; margin-top: 2px; text-transform: uppercase; letter-spacing: 0.3px; }
@@ -972,7 +972,7 @@ body:not(.admin-mode) .player-card.has-edit {
    ════════════════════════════════════════════════════════════════ */
 .eqp-roster-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; margin-top: 12px; }
 .eqp-player-card {
-  background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md);
+  background: linear-gradient(135deg, var(--bg-card), var(--brand-purple-bg)); border: 1px solid var(--border); border-radius: var(--radius-md);
   padding: 14px; text-align: center; cursor: pointer; box-shadow: var(--shadow-sm);
   transition: transform 0.15s, border-color 0.15s;
 }

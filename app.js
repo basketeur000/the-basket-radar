@@ -1134,7 +1134,7 @@ function getHistoricalRoster(team, year) {
       comp: active.comp || '',
       vinculo: active.vinculo || '',
       salario,
-      isCoach: active.contrato && active.contrato.startsWith('DT')
+      isCoach: (active.contrato && active.contrato.startsWith('DT')) || active.rol === 'Entrenador'
     });
   });
 
@@ -5870,6 +5870,7 @@ function moveCareerStint(id, direction) {
   sorted[idx].order = sorted[swapIdx].order;
   sorted[swapIdx].order = tmp;
   saveCareerData(data);
+  saveData();
   renderCareer();
 }
 

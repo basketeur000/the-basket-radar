@@ -1438,10 +1438,11 @@ function setTab(t,el){
   currentTab=t;
   document.querySelectorAll('.tab').forEach(b=>b.classList.remove('on'));
   el.classList.add('on');
-  ['inicio','rumores','movimientos','plantillas','agentes','stats','mapa','admin'].forEach(v=>{
+  ['inicio','rumores','movimientos','plantillas','ligas','agentes','stats','mapa','admin'].forEach(v=>{
     document.getElementById('view-'+v).style.display=v===t?'block':'none';
   });
   if(t==='inicio') { renderInicio(); }
+  if(t==='ligas') { renderLigas(); }
   if(t==='agentes') { populateFaNacionalidadSelect(); renderAgentes(); }
   if(t==='stats') { populateStatsLigaSelect(); renderStatsDashboard(); }
   if(t==='movimientos') { populateStatsLigaSelect(); renderMov(); }
@@ -4250,6 +4251,8 @@ function copyPlayerLink(playerName) {
 // ════════════════════════════════════════════════════════════════
 let currentEqpTeam = null;
 let eqpSeasonYear = null; // null = temporada actual
+let currentLgpComp = null; // clave de la liga abierta en la página dedicada
+let lgpSeasonYear = null; // null = temporada actual, en la página de liga
 
 // NOTA: función legacy que empuja a la pestaña "Equipos" con el filtro
 // puesto en el equipo indicado. Se mantiene para el flujo de administración
@@ -4512,6 +4515,253 @@ function updateMapaStatus(located, geocoding) {
 }
 
 const debouncedRenderMapaView = debounce(() => renderMapaView());
+
+// ════════════════════════════════════════════════════════════════
+// LIGAS — grid de competiciones + página dedicada (mapa de equipos
+// filtrable por temporada), calcada del patrón de Equipos/eq-page.
+// ════════════════════════════════════════════════════════════════
+
+// Nº de equipos que tiene actualmente cada competición (temporada actual).
+function getTeamsForComp(compKey, seasonYear) {
+  const isHistorical = typeof seasonYear === 'number';
+  return getAllTeams().filter(t => {
+    const comps = isHistorical ? getTeamCompsForYear(t, seasonYear) : (TEAM_COMPETITIONS[t] || []);
+    return comps.includes(compKey);
+  });
+}
+
+function renderLigas() {
+  const el = document.getElementById('ligas-list');
+  if (!el) return;
+  const q = normText(document.getElementById('lg-search') ? document.getElementById('lg-search').value : '').trim();
+  const comps = getAllCompetitions().filter(c => !q || normText(c.label || c.key).includes(q));
+
+  if (!comps.length) { el.innerHTML = '<div class="empty">No hay ligas que coincidan con la búsqueda</div>'; return; }
+
+  el.innerHTML = comps.map(c => {
+    const teamCount = getTeamsForComp(c.key).length;
+    const logo = compLogoHtml(c.key, 'lg');
+    const escKey = c.key.replace(/'/g, "\\'");
+    return `
+    <div class="liga-card" onclick="openLigaPage('${escKey}')">
+      <div class="liga-card-logo-wrap">${logo || `<div class="comp-logo-placeholder" style="width:32px; height:32px;">${(c.label || c.key)[0]}</div>`}</div>
+      <div class="liga-card-name">${c.label || c.key}</div>
+      <div class="liga-card-sub">${teamCount} equipo${teamCount === 1 ? '' : 's'}</div>
+    </div>`;
+  }).join('');
+}
+
+function openLigaPage(compKey) {
+  if (!compKey) return;
+  const overlay = document.getElementById('liga-page');
+  if (!overlay) return;
+  currentLgpComp = compKey;
+  lgpSeasonYear = null;
+  renderLigaPage(compKey);
+  overlay.classList.add('open');
+  document.body.style.overflow = 'hidden';
+  if (!isRouting) {
+    history.pushState({ route: 'liga', id: compKey }, '', '#/liga/' + encodeURIComponent(compKey));
+  }
+}
+
+function closeLigaPage() {
+  const overlay = document.getElementById('liga-page');
+  if (overlay) overlay.classList.remove('open');
+  document.body.style.overflow = '';
+  if (/^#\/liga\//.test(location.hash)) {
+    history.pushState(null, '', location.pathname + location.search);
+  }
+}
+
+// Temporadas disponibles para esta liga: años en los que, según el
+// histórico de algún equipo (TEAM_COMP_HISTORY), esa liga aparece entre
+// sus competiciones de ese año.
+function populateLgpSeasonSelect(compKey) {
+  const sel = document.getElementById('lgp-season-select');
+  if (!sel) return;
+  const years = new Set();
+  Object.values(TEAM_COMP_HISTORY).forEach(hist => (hist || []).forEach(entry => {
+    if ((entry.comps || []).includes(compKey)) {
+      const y = parseSeasonEndYear(entry.season);
+      if (y) years.add(y);
+    }
+  }));
+  const sorted = Array.from(years).sort((a, b) => b - a);
+  let opts = '<option value="">Temporada actual</option>';
+  sorted.forEach(y => { opts += `<option value="${y}">${y - 1}-${String(y).slice(2)}</option>`; });
+  sel.innerHTML = opts;
+  sel.value = lgpSeasonYear || '';
+}
+
+function onLgpSeasonChange() {
+  const sel = document.getElementById('lgp-season-select');
+  lgpSeasonYear = sel.value ? parseInt(sel.value, 10) : null;
+  renderLigaPage(currentLgpComp);
+}
+
+function renderLigaPage(compKey) {
+  if (!compKey) return;
+  const isHistorical = !!lgpSeasonYear;
+  const cfg = getAllCompetitions().find(c => c.key === compKey);
+  const displayName = isHistorical ? getCompetitionNameForYear(compKey, lgpSeasonYear) : (cfg ? (cfg.label || cfg.key) : compKey);
+  const logo = isHistorical ? getCompetitionLogoForYear(compKey, lgpSeasonYear) : getCompetitionLogo(compKey);
+  const teams = getTeamsForComp(compKey, isHistorical ? lgpSeasonYear : null);
+  const countries = new Set(teams.map(t => (TEAM_INFO[t.toLowerCase()] || {}).pais).filter(Boolean));
+
+  // ── CABECERA ──
+  document.getElementById('lgp-header').innerHTML = `
+    <button class="pj-back" onclick="closeLigaPage()">← Volver</button>
+    <div class="pj-hero">
+      <div class="pj-hero-photo" style="border-radius:50%; background:var(--bg-card); padding:8px;">
+        ${logo ? `<img class="comp-logo-xl" src="${logo}" alt="${displayName}">` : `<div class="comp-logo-placeholder" style="width:88px; height:88px; font-size:28px;">${displayName[0]}</div>`}
+      </div>
+      <div class="pj-hero-info">
+        <div class="pj-hero-flags">${isHistorical ? `<span class="pj-flag">📅 Temporada ${lgpSeasonYear - 1}-${String(lgpSeasonYear).slice(2)}</span>` : `<span class="pj-flag">📅 Temporada actual</span>`}</div>
+        <h1 class="pj-hero-name">${displayName}</h1>
+        <div class="pj-hero-sub">${teams.length} equipo${teams.length === 1 ? '' : 's'}${countries.size ? ` · ${countries.size} país${countries.size === 1 ? '' : 'es'}` : ''}</div>
+      </div>
+    </div>`;
+
+  // ── RESUMEN ──
+  document.getElementById('lgp-quickstats').innerHTML = `
+    <div class="pj-qs-card"><div class="pj-qs-n">${teams.length}</div><div class="pj-qs-l">Equipos</div></div>
+    <div class="pj-qs-card"><div class="pj-qs-n">${countries.size}</div><div class="pj-qs-l">Países</div></div>
+    <div class="pj-qs-card"><div class="pj-qs-n" style="font-size:15px;">${isHistorical ? `${lgpSeasonYear - 1}-${String(lgpSeasonYear).slice(2)}` : 'Actual'}</div><div class="pj-qs-l">Temporada</div></div>`;
+
+  populateLgpSeasonSelect(compKey);
+
+  // ── MAPA ──
+  renderLigaMap(teams);
+
+  // ── LISTADO DE EQUIPOS ──
+  const teamsEl = document.getElementById('lgp-teams');
+  teamsEl.innerHTML = teams.length ? teams.map(t => {
+    const escTeam = t.replace(/'/g, "\\'");
+    return `
+    <div class="pj-related-card" onclick="closeLigaPage(); showTeamPage('${escTeam}')">
+      <div style="display:flex; justify-content:center; margin-bottom:8px;">${teamLogoHtml(t, 'sm', isHistorical ? lgpSeasonYear : undefined)}</div>
+      <div class="pj-related-name">${t}</div>
+      <div class="pj-related-sub">${((TEAM_INFO[t.toLowerCase()] || {}).pais) || ''}</div>
+    </div>`;
+  }).join('') : '<div class="pp-empty">No se han encontrado equipos para esta liga en esta temporada.</div>';
+}
+
+// ── MAPA DE LA PÁGINA DE LIGA (misma lógica que el mapa general, pero en
+// su propia instancia de Leaflet para no interferir con la pestaña "Mapa") ──
+let ligaLeafletMap = null;
+let ligaMarkerCluster = null;
+let ligaTileLayer = null;
+let ligaTileIsDark = null;
+
+function ensureLigaMap() {
+  const isDark = document.body.classList.contains('dark-theme');
+  if (ligaLeafletMap) {
+    if (ligaTileIsDark !== isDark) applyLigaTileTheme(isDark);
+    return;
+  }
+  ligaLeafletMap = L.map('lgp-map', { worldCopyJump: true, zoomControl: true, attributionControl: true }).setView([48, 12], 4);
+  applyLigaTileTheme(isDark);
+  ligaMarkerCluster = L.markerClusterGroup({
+    maxClusterRadius: 45,
+    spiderfyOnMaxZoom: true,
+    disableClusteringAtZoom: 12,
+    iconCreateFunction: function (cluster) {
+      return L.divIcon({ html: `<div class="mapa-cluster-icon">${cluster.getChildCount()}</div>`, className: '', iconSize: [40, 40] });
+    }
+  });
+  ligaLeafletMap.addLayer(ligaMarkerCluster);
+}
+
+function applyLigaTileTheme(isDark) {
+  if (ligaTileLayer) ligaLeafletMap.removeLayer(ligaTileLayer);
+  const url = isDark
+    ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
+    : 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png';
+  ligaTileLayer = L.tileLayer(url, { maxZoom: 19, subdomains: 'abcd', attribution: '&copy; OpenStreetMap &copy; CARTO' }).addTo(ligaLeafletMap);
+  ligaTileIsDark = isDark;
+}
+
+function addLigaMapMarker(team, lat, lng, tinfo, comps) {
+  const escTeam = team.replace(/'/g, "\\'");
+  const logo = TEAM_LOGOS[team];
+  const iconHtml = logo
+    ? `<div class="mapa-team-icon"><img src="${logo}" alt=""></div>`
+    : `<div class="mapa-team-icon mapa-team-icon-fallback">${team.slice(0, 2).toUpperCase()}</div>`;
+  const icon = L.divIcon({ html: iconHtml, className: '', iconSize: [34, 34] });
+  const marker = L.marker([lat, lng], { icon });
+  const lugar = [tinfo.pabellon, [tinfo.ciudad, tinfo.pais].filter(Boolean).join(', ')].filter(Boolean).join(' · ');
+  const badges = (comps || []).map(c => compBadgeHtml(c)).join(' ');
+  marker.bindPopup(`
+    <div class="mapa-popup">
+      ${logo ? `<img src="${logo}" class="mapa-popup-logo" alt="">` : ''}
+      <div class="mapa-popup-name">${team}</div>
+      <div class="mapa-popup-lugar">${lugar || 'Ubicación sin especificar'}</div>
+      <div class="mapa-popup-comps">${badges}</div>
+      <button class="btn-primary" style="width:100%; margin-top:8px; height:32px; font-size:12px;" onclick="closeLigaPage(); showTeamPage('${escTeam}')">Ver equipo</button>
+    </div>
+  `);
+  ligaMarkerCluster.addLayer(marker);
+}
+
+function updateLgpStatus(located, geocoding, total) {
+  const el = document.getElementById('lgp-status');
+  if (!el) return;
+  const parts = [`📍 ${located} de ${total} equipo${total === 1 ? '' : 's'} en el mapa`];
+  if (geocoding > 0) parts.push(`🔄 localizando ${geocoding}…`);
+  el.textContent = parts.join(' · ');
+}
+
+function renderLigaMap(teams) {
+  if (typeof L === 'undefined') {
+    const el = document.getElementById('lgp-status');
+    if (el) el.textContent = 'No se ha podido cargar el mapa (sin conexión a internet).';
+    return;
+  }
+  ensureLigaMap();
+  ligaMarkerCluster.clearLayers();
+  setTimeout(() => ligaLeafletMap.invalidateSize(), 50);
+
+  let located = 0, geocoding = 0;
+  const total = teams.length;
+
+  teams.forEach(team => {
+    const key = team.toLowerCase();
+    const tinfo = TEAM_INFO[key] || {};
+    const comps = TEAM_COMPETITIONS[team] || [];
+    if (tinfo.lat != null && tinfo.lng != null) {
+      addLigaMapMarker(team, tinfo.lat, tinfo.lng, tinfo, comps);
+      located++;
+      updateLgpStatus(located, geocoding, total);
+      return;
+    }
+    const cityHit = !tinfo.pabellon ? lookupCityCoords(tinfo) : null;
+    if (cityHit) {
+      TEAM_INFO[key] = { ...tinfo, lat: cityHit.lat, lng: cityHit.lng };
+      addLigaMapMarker(team, cityHit.lat, cityHit.lng, tinfo, comps);
+      located++;
+      saveDataDebounced();
+      updateLgpStatus(located, geocoding, total);
+      return;
+    }
+    if (tinfo.ciudad || tinfo.pais || tinfo.pabellon) {
+      geocoding++;
+      updateLgpStatus(located, geocoding, total);
+      queueGeocode(() => geocodeTeamLocation(tinfo), (res) => {
+        if (res) {
+          TEAM_INFO[key] = { ...tinfo, lat: res.lat, lng: res.lng };
+          addLigaMapMarker(team, res.lat, res.lng, tinfo, comps);
+          saveDataDebounced();
+        }
+        geocoding--;
+        located++;
+        updateLgpStatus(located, geocoding, total);
+      });
+    }
+  });
+
+  updateLgpStatus(located, geocoding, total);
+}
 
 function showTeamPage(teamName) {
   if (!teamName) return;
@@ -7583,6 +7833,8 @@ function router() {
     if (pj && pj.classList.contains('open')) { pj.classList.remove('open'); document.body.style.overflow = ''; }
     const eqp = document.getElementById('eq-page');
     if (eqp && eqp.classList.contains('open')) { eqp.classList.remove('open'); document.body.style.overflow = ''; }
+    const lgp = document.getElementById('liga-page');
+    if (lgp && lgp.classList.contains('open')) { lgp.classList.remove('open'); document.body.style.overflow = ''; }
     return;
   }
 
@@ -7596,12 +7848,20 @@ function router() {
       const eqp = document.getElementById('eq-page');
       if (eqp && eqp.classList.contains('open')) { eqp.classList.remove('open'); document.body.style.overflow = ''; }
     }
+    if (route.type !== 'liga') {
+      const lgp = document.getElementById('liga-page');
+      if (lgp && lgp.classList.contains('open')) { lgp.classList.remove('open'); document.body.style.overflow = ''; }
+    }
     if (route.type === 'jugador') {
       if (typeof getPlayerInfo === 'function') {
         showPlayerPage(route.id);
       }
     } else if (route.type === 'equipo') {
       showTeamPage(route.id);
+    } else if (route.type === 'liga') {
+      const btn = findTabButton('ligas');
+      if (btn) setTab('ligas', btn);
+      openLigaPage(route.id);
     } else if (route.type === 'competicion') {
       const btn = findTabButton('equipos') || findTabButton('plantillas');
       if (btn) setTab('plantillas', btn);

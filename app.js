@@ -5097,11 +5097,11 @@ function renderPlayerPage(playerName) {
         <div class="pj-tl-card">
           <div class="pj-tl-top">
             <span class="pj-tl-team" onclick="closePlayerPage(); showTeamPage('${(s.team||'').replace(/'/g,"\\'")}')" title="${s.aliasNombre ? displayName + ' (hoy: ' + s.team + ')' : displayName}">${displayName}</span>
-            ${isCoachStint ? `<span class="pj-badge" style="background:var(--c-blue-bg); color:var(--c-blue);">🧑‍💼 Entrenador${s.cargo ? ' · ' + s.cargo : ''}</span>` : ''}
+            ${isCoachStint ? `<span class="pj-badge" style="background:var(--brand-orange-bg); color:var(--brand-orange);">🧑‍💼 Entrenador${s.cargo ? ' · ' + s.cargo : ''}</span>` : ''}
             ${isLoan ? '<span class="pj-badge amber">🔄 Cedido</span>' : ''}
-            ${isTwoWay ? '<span class="pj-badge" style="background:var(--c-blue-bg); color:var(--c-blue);">⇄ Two-Way</span>' : ''}
+            ${isTwoWay ? '<span class="pj-badge" style="background:var(--brand-purple-bg); color:var(--brand-purple);">⇄ Two-Way</span>' : ''}
             ${isReturn ? '<span class="pj-badge amber">🔁 Regreso</span>' : ''}
-            ${isPromotion ? `<span class="pj-badge" style="background:var(--c-green-bg); color:var(--c-green);">⬆️ Ascenso al primer equipo</span>` : ''}
+            ${isPromotion ? `<span class="pj-badge" style="background:var(--brand-orange-bg); color:var(--brand-orange);">⬆️ Ascenso al primer equipo</span>` : ''}
             <span class="pj-tl-years">${years}</span>
           </div>
           <div class="pj-tl-meta">
@@ -5838,8 +5838,8 @@ function renderCareer() {
       </div>
       <div class="pcr-bottom">
         <div class="pcr-years">${years}</div>
-        ${c.vinculo === 'cedido' ? `<span class="comp-badge" style="font-size:10px; background:var(--c-amber-bg); color:var(--c-amber);">🔄 Cedido</span>` : ''}
-        ${c.vinculo === 'two_way' ? `<span class="comp-badge" style="font-size:10px; background:var(--c-blue-bg); color:var(--c-blue);">⇄ Two-Way</span>` : ''}
+        ${c.vinculo === 'cedido' ? `<span class="comp-badge" style="font-size:10px; background:var(--brand-orange-bg); color:var(--brand-orange);">🔄 Cedido</span>` : ''}
+        ${c.vinculo === 'two_way' ? `<span class="comp-badge" style="font-size:10px; background:var(--brand-purple-bg); color:var(--brand-purple);">⇄ Two-Way</span>` : ''}
         ${c.comp ? compBadgeHtml(c.comp, c.to || c.from, 'font-size:10px;') : ''}
         ${c.contrato ? `<div class="pcr-cont">${c.contrato}</div>` : ''}
         ${hasSalary ? `<div title="Salario registrado" style="font-size:13px; cursor:help;">💰</div>` : ''}

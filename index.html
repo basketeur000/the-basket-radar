@@ -47,6 +47,10 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
       <span>Equipos</span>
     </button>
+    <button class="tab" onclick="setTab('ligas',this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
+      <span>Ligas</span>
+    </button>
     <button class="tab" onclick="setTab('agentes',this)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="5"/><path d="M3 21v-2a7 7 0 0 1 14 0v2M21 15l-3-3m0 0l-3 3"/></svg>
       <span>Jugadores</span>
@@ -257,6 +261,18 @@
     </div>
   </div>
   <div id="plantillas-list"></div>
+</div>
+
+<!-- ── LIGAS ── -->
+<div id="view-ligas" class="view-section" style="display:none">
+  <div class="section-head">
+    <span>Ligas</span>
+    <span style="font-size:13px; font-weight:400; color:var(--text-sub); flex:1;">Pincha en una liga para ver sus equipos en el mapa, filtrando por temporada</span>
+  </div>
+  <div class="filters">
+    <input type="text" id="lg-search" placeholder="🔍 Buscar liga..." oninput="renderLigas()">
+  </div>
+  <div class="ligas-grid" id="ligas-list"></div>
 </div>
 
 <!-- ── AGENTES LIBRES ── -->
@@ -635,6 +651,32 @@
     <div class="pj-section">
       <h2 class="pj-section-title">Equipos relacionados</h2>
       <div class="pj-related" id="eqp-related"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ── PÁGINA DEDICADA DE LIGA (mapa + filtro de temporada) ── -->
+<div class="pj-page" id="liga-page">
+  <div class="pj-page-inner">
+    <div id="lgp-header"></div>
+
+    <div class="pj-section">
+      <h2 class="pj-section-title">Resumen</h2>
+      <div class="pj-quickstats" id="lgp-quickstats"></div>
+    </div>
+
+    <div class="pj-section">
+      <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+        <h2 class="pj-section-title" style="margin-bottom:0;">Equipos en el mapa</h2>
+        <select class="form-input" id="lgp-season-select" style="width:auto; height:36px;" onchange="onLgpSeasonChange()"></select>
+      </div>
+      <div id="lgp-status" style="font-size:12px; color:var(--text-sub); margin:8px 0;"></div>
+      <div id="lgp-map" style="height:480px; border-radius:16px; border:1px solid var(--border); overflow:hidden;"></div>
+    </div>
+
+    <div class="pj-section">
+      <h2 class="pj-section-title">Equipos</h2>
+      <div class="pj-related" id="lgp-teams"></div>
     </div>
   </div>
 </div>

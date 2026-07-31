@@ -4538,27 +4538,70 @@ function closeTeamPage() {
 // ════════════════════════════════════════════════════════════════
 // RENDER COMPLETO DE LA PÁGINA DE EQUIPO
 // ════════════════════════════════════════════════════════════════
-function getPlayerSalaryAtTeam(playerName, team) {
+// playerName/team: de quién y en qué equipo. seasonEndYear (opcional): año de
+// FIN de la temporada que se quiere consultar (p.ej. 2025 = temporada
+// 2024-25; 2027 = temporada 2026-27), el mismo criterio que usa
+// getHistoricalRoster/populateEqpSeasonSelect en toda la app.
+//
+// Si se pasa seasonEndYear, la función es ESTRICTA: solo devuelve un salario
+// si hay uno registrado explícitamente PARA ESA TEMPORADA CONCRETA (bien en
+// un movimiento cuyo contrato empieza esa temporada, bien en el desglose
+// "salarios por año" de la etapa). Nunca "rellena" con el salario más
+// reciente de otra temporada distinta ni con el de una etapa distinta —
+// antes se devolvía siempre "el último salario conocido" sin mirar si
+// coincidía con la temporada que se estaba consultando, lo que hacía que al
+// mirar la plantilla histórica de 2026-27 aparecieran salarios que en
+// realidad eran de 2024-25 (u otra temporada cualquiera), mezclando datos de
+// años distintos sin ningún sentido.
+//
+// Si NO se pasa seasonEndYear (vista de "temporada actual"), se mantiene el
+// comportamiento de siempre: el salario más reciente conocido para ese
+// jugador en ese equipo, que es lo correcto para el contrato vigente hoy.
+function getPlayerSalaryAtTeam(playerName, team, seasonEndYear) {
   // El salario que se escribe en un movimiento (Alta/Traspaso/Cesión/Renovación)
   // es SIEMPRE el nuevo contrato en el equipo DESTINO, nunca lo que cobraba en
   // el equipo de origen. Antes se aceptaba también m.origen === team, lo que
   // hacía que, p.ej., un Alta "Gonzaga → Valencia Basket" con salario 1.5M
   // apareciera como si esos 1.5M los hubiera cobrado en Gonzaga, cuando en
   // realidad son el salario pactado en Valencia para la temporada siguiente.
-  const relevant = movements
-    .filter(m => !m.cancelado && m.jugador.toLowerCase() === playerName.toLowerCase() && m.salario && m.destino === team)
-    .sort((a, b) => new Date(b.fecha || 0) - new Date(a.fecha || 0));
+  let relevant = movements
+    .filter(m => !m.cancelado && m.jugador.toLowerCase() === playerName.toLowerCase() && m.salario && m.destino === team);
+
+  if (typeof seasonEndYear === 'number') {
+    // El movimiento marca el salario de la temporada que EMPIEZA el año del
+    // movimiento (ver upsertCareerFromMovement), así que su temporada de fin
+    // es movementYear(mov) + 1. Solo cuenta si coincide exactamente.
+    relevant = relevant.filter(m => movementYear(m) + 1 === seasonEndYear);
+  }
+  relevant = relevant.sort((a, b) => new Date(b.fecha || 0) - new Date(a.fecha || 0));
   if (relevant.length) return relevant[0].salario;
+
   const stints = getPlayerCareerWithIds(playerName);
   const stint = [...stints].reverse().find(s => s.team === team);
-  if (stint && stint.salarios) {
+  if (!stint) return null;
+
+  if (typeof seasonEndYear === 'number') {
+    if (stint.salarios) {
+      const y = seasonEndYear;
+      return stint.salarios[`${y - 1}-${y}`] || stint.salarios[`${y - 1}/${y}`] || stint.salarios[String(y)] ||
+        // "General" es un salario único que el usuario ha marcado a propósito
+        // como válido para toda la etapa (sin desglosar por temporada), así
+        // que sí es correcto mostrarlo para cualquier temporada dentro de esa
+        // etapa. Lo que NO se hace es coger el importe de OTRA temporada
+        // distinta con año propio ya indicado.
+        stint.salarios['General'] || null;
+    }
+    return stint.salario || null;
+  }
+
+  if (stint.salarios) {
     const entries = Object.entries(stint.salarios);
     if (entries.length) {
       entries.sort((a, b) => parseSeasonYear(b[0]) - parseSeasonYear(a[0]));
       return entries[0][1];
     }
   }
-  if (stint && stint.salario) return stint.salario;
+  if (stint.salario) return stint.salario;
   return null;
 }
 
@@ -4629,7 +4672,7 @@ function renderTeamPage(team) {
   // ── TARJETAS RÁPIDAS ──
   const ages = players.map(p => calcAge((getPlayerInfo(p.n) || {}).fechaNacimiento, seasonRefDate)).filter(Boolean);
   const heights = players.map(p => parseFloat((getPlayerInfo(p.n) || {}).altura)).filter(v => !isNaN(v));
-  const salaries = players.map(p => _parseSalary(getPlayerSalaryAtTeam(p.n, team))).filter(v => v > 0);
+  const salaries = players.map(p => _parseSalary(getPlayerSalaryAtTeam(p.n, team, eqpSeasonYear || undefined))).filter(v => v > 0);
   const totalSalary = salaries.reduce((a, b) => a + b, 0);
   const expiring = players.filter(p => p.c && p.c.includes('2026')).length;
   const teamRumorsCount = rumors.filter(r => r.origen === team || r.destino === team).length;
@@ -4656,7 +4699,7 @@ function renderTeamPage(team) {
   document.getElementById('eqp-roster').innerHTML = players.length ? players.map(p => {
     const pinfo = getPlayerInfo(p.n);
     const age = calcAge(pinfo.fechaNacimiento, seasonRefDate);
-    const sal = getPlayerSalaryAtTeam(p.n, team);
+    const sal = getPlayerSalaryAtTeam(p.n, team, eqpSeasonYear || undefined);
     const avatarHtml = pinfo.foto
       ? `<img src="${pinfo.foto}" alt="${p.n}" onerror="this.parentElement.textContent='${ini(p.n)}';" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;">`
       : ini(p.n);
@@ -4699,7 +4742,7 @@ function renderTeamPage(team) {
     </div>`).join('') : '<div class="pp-empty">Sin rumores activos.</div>';
 
   // ── SALARY TRACKER ──
-  renderTeamSalaryTracker(players, team, totalSalary, salaries);
+  renderTeamSalaryTracker(players, team, totalSalary, salaries, eqpSeasonYear || undefined);
 
   // ── PALMARÉS ──
   const trophyData = getTrophyData()[team.toLowerCase()] || {};
@@ -4738,7 +4781,7 @@ function renderTeamPage(team) {
   renderRelatedTeams(team, comps);
 }
 
-function renderTeamSalaryTracker(players, team, totalSalary, salaries) {
+function renderTeamSalaryTracker(players, team, totalSalary, salaries, seasonEndYear) {
   const el = document.getElementById('eqp-salary');
   if (!players.length) { el.innerHTML = '<div class="pp-empty">Sin datos salariales.</div>'; return; }
   if (!isPremiumUser()) { el.innerHTML = salaryGateHtml('El desglose salarial del equipo es solo para usuarios premium'); return; }
@@ -4746,7 +4789,7 @@ function renderTeamSalaryTracker(players, team, totalSalary, salaries) {
   const byPos = {};
   players.forEach(p => {
     const pos = (getPlayerInfo(p.n) || {}).posicion || 'Sin posición';
-    const sal = _parseSalary(getPlayerSalaryAtTeam(p.n, team));
+    const sal = _parseSalary(getPlayerSalaryAtTeam(p.n, team, seasonEndYear));
     if (!byPos[pos]) byPos[pos] = 0;
     byPos[pos] += sal;
   });
@@ -4762,7 +4805,7 @@ function renderTeamSalaryTracker(players, team, totalSalary, salaries) {
   const pieStyle = gradientParts.length ? `background: conic-gradient(${gradientParts.join(', ')});` : 'background: var(--border);';
 
   let maxPlayer = null, maxSal = 0;
-  players.forEach(p => { const s = _parseSalary(getPlayerSalaryAtTeam(p.n, team)); if (s > maxSal) { maxSal = s; maxPlayer = p.n; } });
+  players.forEach(p => { const s = _parseSalary(getPlayerSalaryAtTeam(p.n, team, seasonEndYear)); if (s > maxSal) { maxSal = s; maxPlayer = p.n; } });
   const avgSalary = salaries.length ? totalSalary / salaries.length : 0;
 
   el.innerHTML = `

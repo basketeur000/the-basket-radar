@@ -4682,9 +4682,9 @@ function renderTeamPage(team) {
     <div class="pj-qs-card"><div class="pj-qs-n">${players.length}</div><div class="pj-qs-l">Plantilla</div></div>
     <div class="pj-qs-card"><div class="pj-qs-n">${ages.length ? (ages.reduce((a,b)=>a+b,0)/ages.length).toFixed(1) : '—'}</div><div class="pj-qs-l">Edad media</div></div>
     <div class="pj-qs-card"><div class="pj-qs-n">${heights.length ? Math.round(heights.reduce((a,b)=>a+b,0)/heights.length) : '—'}</div><div class="pj-qs-l">Altura media (cm)</div></div>
-    <div class="pj-qs-card"><div class="pj-qs-n" style="color:var(--c-green)">${totalSalary ? maskSalary(_formatSalary(totalSalary)) : '—'}</div><div class="pj-qs-l">Salario total</div></div>
-    <div class="pj-qs-card"><div class="pj-qs-n" style="color:var(--c-amber)">${expiring}</div><div class="pj-qs-l">Contratos expiran 2026</div></div>
-    <div class="pj-qs-card"><div class="pj-qs-n" style="color:var(--c-amber)">${teamRumorsCount}</div><div class="pj-qs-l">Rumores activos</div></div>
+    <div class="pj-qs-card"><div class="pj-qs-n" style="color:var(--brand-orange)">${totalSalary ? maskSalary(_formatSalary(totalSalary)) : '—'}</div><div class="pj-qs-l">Salario total</div></div>
+    <div class="pj-qs-card"><div class="pj-qs-n" style="color:var(--brand-purple)">${expiring}</div><div class="pj-qs-l">Contratos expiran 2026</div></div>
+    <div class="pj-qs-card"><div class="pj-qs-n" style="color:var(--brand-purple)">${teamRumorsCount}</div><div class="pj-qs-l">Rumores activos</div></div>
     <div class="pj-qs-card"><div class="pj-qs-n">${teamMovsCount}</div><div class="pj-qs-l">Movimientos</div></div>
   `;
 
@@ -4774,7 +4774,7 @@ function renderTeamPage(team) {
     <div class="pj-qs-card"><div class="pj-qs-n">${uniqueNats || '—'}</div><div class="pj-qs-l">Nacionalidades</div></div>
     <div class="pj-qs-card"><div class="pj-qs-n">${nationals ?? '—'}</div><div class="pj-qs-l">Jugadores nacionales</div></div>
     <div class="pj-qs-card"><div class="pj-qs-n">${foreigners ?? '—'}</div><div class="pj-qs-l">Jugadores extranjeros</div></div>
-    <div class="pj-qs-card"><div class="pj-qs-n" style="color:var(--c-amber)">${expiring}</div><div class="pj-qs-l">Contratos por vencer</div></div>
+    <div class="pj-qs-card"><div class="pj-qs-n" style="color:var(--brand-purple)">${expiring}</div><div class="pj-qs-l">Contratos por vencer</div></div>
   `;
 
   // ── EQUIPOS RELACIONADOS ──
@@ -4817,7 +4817,7 @@ function renderTeamSalaryTracker(players, team, totalSalary, salaries, seasonEnd
         </div>
       </div>
       <div class="pj-quickstats" style="align-content:start;">
-        <div class="pj-qs-card"><div class="pj-qs-n" style="color:var(--c-green)">${totalSalary ? _formatSalary(totalSalary) : '—'}</div><div class="pj-qs-l">Salario total</div></div>
+        <div class="pj-qs-card"><div class="pj-qs-n" style="color:var(--brand-orange)">${totalSalary ? _formatSalary(totalSalary) : '—'}</div><div class="pj-qs-l">Salario total</div></div>
         <div class="pj-qs-card"><div class="pj-qs-n">${avgSalary ? _formatSalary(avgSalary) : '—'}</div><div class="pj-qs-l">Salario medio</div></div>
         <div class="pj-qs-card"><div class="pj-qs-n" style="font-size:15px;">${maxPlayer || '—'}</div><div class="pj-qs-l">Jugador más caro${maxSal ? ' · ' + _formatSalary(maxSal) : ''}</div></div>
         <div class="pj-qs-card"><div class="pj-qs-n">N/D</div><div class="pj-qs-l">Espacio salarial</div></div>
@@ -5044,8 +5044,8 @@ function renderPlayerPage(playerName) {
   document.getElementById('pj-quickstats').innerHTML = `
     <div class="pj-qs-card"><div class="pj-qs-n">${stints.length || '—'}</div><div class="pj-qs-l">Etapas / Equipos</div></div>
     <div class="pj-qs-card"><div class="pj-qs-n">${new Set(stints.map(s => s.team)).size || '—'}</div><div class="pj-qs-l">Equipos distintos</div></div>
-    <div class="pj-qs-card"><div class="pj-qs-n" style="color:var(--c-amber)">${playerRumors.length}</div><div class="pj-qs-l">Rumores activos</div></div>
-    <div class="pj-qs-card"><div class="pj-qs-n" style="color:var(--c-green)">${lastSalary ? maskSalary(lastSalary) : '—'}</div><div class="pj-qs-l">Salario actual</div></div>
+    <div class="pj-qs-card"><div class="pj-qs-n" style="color:var(--brand-purple)">${playerRumors.length}</div><div class="pj-qs-l">Rumores activos</div></div>
+    <div class="pj-qs-card"><div class="pj-qs-n" style="color:var(--brand-orange)">${lastSalary ? maskSalary(lastSalary) : '—'}</div><div class="pj-qs-l">Salario actual</div></div>
     <div class="pj-qs-card"><div class="pj-qs-n">${playerMovs.length}</div><div class="pj-qs-l">Movimientos oficiales</div></div>
     <div class="pj-qs-card"><div class="pj-qs-n">${titulos || 0}</div><div class="pj-qs-l">Títulos registrados</div></div>
   `;

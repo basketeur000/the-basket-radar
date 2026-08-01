@@ -464,6 +464,7 @@ textarea.form-input { height: 90px; padding: 12px; resize: vertical; }
 .tch-row { display: flex; gap: 8px; margin-top: 6px; align-items: center; flex-wrap: wrap; }
 .tch-row input { height: 32px; font-size: 12px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-main); outline:none; }
 .tch-row input.tch-season { width: 100px; flex-shrink: 0; }
+.tch-row input.tch-season-to { width: 100px; flex-shrink: 0; }
 .tch-row input.tch-name { width: 150px; flex-shrink: 0; }
 .tch-row input.tch-comps { flex: 1; min-width: 140px; }
 .tch-row input.tch-logo { width: 150px; flex-shrink: 0; }

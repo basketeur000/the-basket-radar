@@ -434,11 +434,99 @@ let firebaseApp;
 let isFirebaseInitialized = false;
 let _writingOwnData = false; // evita repintar toda la app cuando el "eco" de nuestro propio guardado vuelve desde Firebase
 
+// ── REPARTO EN VARIOS DOCUMENTOS ("SHARDS") ─────────────────────
+// Firestore tiene un límite DURO de 1 MiB (1.048.576 bytes) por documento.
+// Antes, todos los datos de la app vivían en un único documento
+// "mercado/datos_globales", y con el tiempo (sobre todo por escudos/fotos
+// subidas como archivo, que se guardan como texto base64 muy pesado en vez
+// de un simple enlace) ese documento llegó a superar el límite. A partir de
+// ahí, CUALQUIER guardado fallaba —incluso cambios diminutos o sin fotos—
+// porque Firestore siempre reescribe el documento COMPLETO, nunca solo lo
+// nuevo.
+// Repartimos los datos en varios documentos más pequeños agrupados por lo
+// que suele crecer junto, para tener mucho más margen (cada uno con su
+// propio límite de 1 MiB). Si en el futuro alguno de estos vuelve a
+// acercarse al límite, lo primero a revisar son los escudos/fotos: usar
+// siempre un ENLACE (URL) a la imagen, como acabas de hacer con el escudo
+// del Hapoel, en vez de subir el archivo directamente (eso genera un texto
+// base64 de cientos de KB por cada imagen).
+const SHARD_LABELS = {
+  shard_core: 'datos generales (rumores, mercado, competiciones)',
+  shard_rosters: 'plantillas de jugadores',
+  shard_team_media: 'escudos e información de equipos',
+  shard_players: 'fichas de jugadores'
+};
+function buildFirestoreShards() {
+  return {
+    shard_core: {
+      rumors, movements, CUSTOM_TEAMS, HIDDEN_DEFAULT_TEAMS, TEAM_ALIASES,
+      EUROLEAGUE_RENAMES, TEAM_COMPETITIONS, CUSTOM_COMPETITIONS,
+      COMPETITION_LOGOS, COMPETITION_LOGO_HISTORY, TEAM_ASSOCIATES
+    },
+    shard_rosters: { ROSTERS },
+    shard_team_media: { TEAM_LOGOS, TEAM_COMP_HISTORY, TEAM_INFO },
+    shard_players: {
+      PLAYER_INFO,
+      PLAYER_NOTES: JSON.parse(localStorage.getItem('em_player_notes') || '{}'),
+      PLAYER_CAREER: JSON.parse(localStorage.getItem('em_player_career') || '{}'),
+      TROPHIES: JSON.parse(localStorage.getItem('em_trophies') || '{}')
+    }
+  };
+}
+// Asigna a las variables globales lo que venga en un documento (sea el
+// antiguo "datos_globales" completo, o uno de los shards nuevos con solo
+// una parte de los campos: los que no vengan en "data" simplemente no se
+// tocan).
+function applyFirestoreShardData(data) {
+  if (!data) return;
+  if (data.rumors) rumors = data.rumors;
+  if (data.movements) movements = data.movements;
+  if (data.ROSTERS) ROSTERS = data.ROSTERS;
+  if (data.CUSTOM_TEAMS) CUSTOM_TEAMS = data.CUSTOM_TEAMS;
+  if (data.HIDDEN_DEFAULT_TEAMS) HIDDEN_DEFAULT_TEAMS = data.HIDDEN_DEFAULT_TEAMS;
+  if (data.TEAM_ALIASES) TEAM_ALIASES = data.TEAM_ALIASES;
+  if (data.TEAM_COMPETITIONS) TEAM_COMPETITIONS = data.TEAM_COMPETITIONS;
+  if (data.CUSTOM_COMPETITIONS) CUSTOM_COMPETITIONS = data.CUSTOM_COMPETITIONS;
+  if (data.TEAM_LOGOS) TEAM_LOGOS = data.TEAM_LOGOS;
+  if (data.COMPETITION_LOGOS) COMPETITION_LOGOS = data.COMPETITION_LOGOS;
+  if (data.COMPETITION_LOGO_HISTORY) COMPETITION_LOGO_HISTORY = data.COMPETITION_LOGO_HISTORY;
+  if (data.PLAYER_INFO) PLAYER_INFO = data.PLAYER_INFO;
+  if (data.TEAM_COMP_HISTORY) TEAM_COMP_HISTORY = data.TEAM_COMP_HISTORY;
+  if (data.TEAM_INFO) TEAM_INFO = data.TEAM_INFO;
+  if (data.TEAM_ASSOCIATES) TEAM_ASSOCIATES = data.TEAM_ASSOCIATES;
+  if (data.EUROLEAGUE_RENAMES) EUROLEAGUE_RENAMES = data.EUROLEAGUE_RENAMES;
+  if (data.PLAYER_NOTES) localStorage.setItem('em_player_notes', JSON.stringify(data.PLAYER_NOTES));
+  if (data.PLAYER_CAREER) localStorage.setItem('em_player_career', JSON.stringify(data.PLAYER_CAREER));
+  if (data.TROPHIES) localStorage.setItem('em_trophies', JSON.stringify(data.TROPHIES));
+}
+// Varios documentos pueden llegar casi a la vez (sobre todo al cargar la
+// página, con 4 listeners arrancando juntos): agrupamos los repintados en
+// uno solo con un pequeño margen, en vez de repintar la app entera 4 veces
+// seguidas.
+let _snapshotRepaintTimer = null;
+function scheduleSnapshotRepaint() {
+  if (_writingOwnData) return;
+  clearTimeout(_snapshotRepaintTimer);
+  _snapshotRepaintTimer = setTimeout(() => {
+    reconcileLoanRosters();
+    reconcileMovements();
+    updateTeamLists();
+    updatePlantillasCompSelect();
+    updateStats();
+    renderInicio();
+    renderRumores();
+    renderMov();
+    renderPlantillas();
+    if (currentTab === 'agentes') renderAgentes();
+    if (currentTab === 'stats') renderStatsDashboard();
+  }, 150);
+}
+
 // === 2. INICIALIZAR FIREBASE Y ESCUCHAR CAMBIOS ===
 async function initFirebase() {
   // Importación dinámica para no romper tus funciones actuales
   const { initializeApp } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js");
-  const { getFirestore, doc, setDoc, onSnapshot } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+  const { getFirestore, doc, setDoc, onSnapshot, getDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
 
   // ⚠️ PEGA AQUÍ EL FIREBASECONFIG QUE TE DA FIREBASE AL REGISTRAR LA APP ⚠️
   // For Firebase JS SDK v7.20.0 and later, measurementId is optional
@@ -459,53 +547,31 @@ const firebaseConfig = {
   isFirebaseInitialized = true;
   initPremiumAuth(); // arranca en paralelo, no bloquea el resto de la carga
 
-  // Escuchar la base de datos en tiempo real
-  onSnapshot(doc(db, "mercado", "datos_globales"), (snapshot) => {
-    if (snapshot.exists()) {
-      const data = snapshot.data();
-      if(data.rumors) rumors = data.rumors;
-      if(data.movements) movements = data.movements;
-      if(data.ROSTERS) ROSTERS = data.ROSTERS;
-      if(data.CUSTOM_TEAMS) CUSTOM_TEAMS = data.CUSTOM_TEAMS;
-      if(data.HIDDEN_DEFAULT_TEAMS) HIDDEN_DEFAULT_TEAMS = data.HIDDEN_DEFAULT_TEAMS;
-      if(data.TEAM_ALIASES) TEAM_ALIASES = data.TEAM_ALIASES;
-      if(data.TEAM_COMPETITIONS) TEAM_COMPETITIONS = data.TEAM_COMPETITIONS;
-      if(data.CUSTOM_COMPETITIONS) CUSTOM_COMPETITIONS = data.CUSTOM_COMPETITIONS;
-      if(data.TEAM_LOGOS) TEAM_LOGOS = data.TEAM_LOGOS;
-      if(data.COMPETITION_LOGOS) COMPETITION_LOGOS = data.COMPETITION_LOGOS;
-      if(data.COMPETITION_LOGO_HISTORY) COMPETITION_LOGO_HISTORY = data.COMPETITION_LOGO_HISTORY;
-      if(data.PLAYER_INFO) PLAYER_INFO = data.PLAYER_INFO;
-      if(data.TEAM_COMP_HISTORY) TEAM_COMP_HISTORY = data.TEAM_COMP_HISTORY;
-      if(data.TEAM_INFO) TEAM_INFO = data.TEAM_INFO;
-      if(data.TEAM_ASSOCIATES) TEAM_ASSOCIATES = data.TEAM_ASSOCIATES;
-      if(data.EUROLEAGUE_RENAMES) EUROLEAGUE_RENAMES = data.EUROLEAGUE_RENAMES;
+  // MIGRACIÓN de una sola vez desde el documento único antiguo
+  // ("datos_globales"): puede seguir teniendo datos válidos (los que
+  // hubiera antes de que se repartieran en varios documentos), así que los
+  // leemos una vez por si algún shard nuevo todavía no existe. Es una
+  // simple LECTURA (no tiene el límite de escritura), así que no falla
+  // aunque el documento antiguo pese más de 1 MiB.
+  try {
+    const legacySnap = await getDoc(doc(db, "mercado", "datos_globales"));
+    if (legacySnap.exists()) applyFirestoreShardData(legacySnap.data());
+  } catch (e) {
+    console.error('No se pudo leer el documento antiguo de Firebase:', e);
+  }
 
+  // Escuchar cada documento ("shard") en tiempo real
+  Object.keys(SHARD_LABELS).forEach(shardName => {
+    onSnapshot(doc(db, "mercado", shardName), (snapshot) => {
+      if (!snapshot.exists()) return;
+      applyFirestoreShardData(snapshot.data());
       repairEuroleagueRenamePositions();
       repairGhostDefaultTeams();
-
-      // Sincronizar también notas y carrera
-      if(data.PLAYER_NOTES) localStorage.setItem('em_player_notes', JSON.stringify(data.PLAYER_NOTES));
-      if(data.PLAYER_CAREER) localStorage.setItem('em_player_career', JSON.stringify(data.PLAYER_CAREER));
-      if(data.TROPHIES) localStorage.setItem('em_trophies', JSON.stringify(data.TROPHIES));
-
       // Si este cambio viene de un guardado nuestro (eco), ya tenemos la
       // interfaz actualizada localmente: nos ahorramos repintar TODO otra
       // vez (esto era una causa importante de lag al escribir).
-      if (_writingOwnData) return;
-
-      // Actualizar la interfaz automáticamente al recibir datos
-      reconcileLoanRosters();
-      reconcileMovements();
-      updateTeamLists();
-      updatePlantillasCompSelect();
-      updateStats();
-      renderInicio();
-      renderRumores();
-      renderMov();
-      renderPlantillas();
-      if (currentTab === 'agentes') renderAgentes();
-      if (currentTab === 'stats') renderStatsDashboard();
-    }
+      scheduleSnapshotRepaint();
+    });
   });
 }
 
@@ -938,44 +1004,43 @@ async function saveData() {
   localStorage.setItem('em_team_info', JSON.stringify(TEAM_INFO));
   localStorage.setItem('em_team_associates', JSON.stringify(TEAM_ASSOCIATES));
 
-  // 2. Subir a Firebase si está inicializado
+  // 2. Subir a Firebase si está inicializado — repartido en varios
+  // documentos ("shards") en paralelo, en vez de uno solo, para no toparse
+  // con el límite de 1 MiB de Firestore (ver SHARD_LABELS más arriba).
   if (isFirebaseInitialized && db) {
     _writingOwnData = true;
     _pendingSaves++;
     try {
       const { doc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
-      await setDoc(doc(db, "mercado", "datos_globales"), {
-        rumors: rumors,
-        movements: movements,
-        ROSTERS: ROSTERS,
-        CUSTOM_TEAMS: CUSTOM_TEAMS,
-        HIDDEN_DEFAULT_TEAMS: HIDDEN_DEFAULT_TEAMS,
-        TEAM_ALIASES: TEAM_ALIASES,
-        EUROLEAGUE_RENAMES: EUROLEAGUE_RENAMES,
-        TEAM_COMPETITIONS: TEAM_COMPETITIONS,
-        CUSTOM_COMPETITIONS: CUSTOM_COMPETITIONS,
-        TEAM_LOGOS: TEAM_LOGOS,
-        COMPETITION_LOGOS: COMPETITION_LOGOS,
-        COMPETITION_LOGO_HISTORY: COMPETITION_LOGO_HISTORY,
-        PLAYER_INFO: PLAYER_INFO,
-        TEAM_COMP_HISTORY: TEAM_COMP_HISTORY,
-        TEAM_INFO: TEAM_INFO,
-        TEAM_ASSOCIATES: TEAM_ASSOCIATES,
-        PLAYER_NOTES: JSON.parse(localStorage.getItem('em_player_notes') || '{}'),
-        PLAYER_CAREER: JSON.parse(localStorage.getItem('em_player_career') || '{}'),
-        TROPHIES: JSON.parse(localStorage.getItem('em_trophies') || '{}')
-      });
-      // Pequeño margen para que el "eco" de este mismo guardado llegue por
-      // onSnapshot antes de volver a permitir repintados por snapshot.
-      setTimeout(() => { _writingOwnData = false; }, 1500);
+      const shards = buildFirestoreShards();
+      const shardNames = Object.keys(shards);
+      const results = await Promise.allSettled(
+        shardNames.map(name => setDoc(doc(db, "mercado", name), shards[name]))
+      );
+      const failed = shardNames
+        .map((name, i) => ({ name, result: results[i] }))
+        .filter(x => x.result.status === 'rejected');
+
+      if (failed.length) {
+        // Si esto falla, ese trozo de los datos se ha quedado SOLO en local
+        // (localStorage de este navegador): no ha llegado al servidor
+        // compartido, así que si recargas la página se traerá la versión
+        // antigua de ESE trozo y el cambio "desaparecerá". Avisamos
+        // claramente, indicando cuál de los grupos de datos ha fallado (y
+        // el motivo exacto de Firebase) en vez de fallar en silencio. Los
+        // demás grupos que sí se hayan podido guardar quedan a salvo.
+        failed.forEach(f => console.error(`Error guardando "${f.name}" en Firebase:`, f.result.reason));
+        _writingOwnData = false;
+        const first = failed[0].result.reason;
+        const reason = (first && (first.code || first.message)) ? ` [${first.code || ''} ${first.message || ''}]`.trim() : '';
+        const names = failed.map(f => SHARD_LABELS[f.name] || f.name).join(', ');
+        showToast(`⚠️ No se ha podido guardar en el servidor: ${names}${reason}. No recargues la página todavía: vuelve a pulsar Guardar para reintentarlo.`, null, 14000);
+      } else {
+        // Pequeño margen para que el "eco" de este mismo guardado llegue por
+        // onSnapshot antes de volver a permitir repintados por snapshot.
+        setTimeout(() => { _writingOwnData = false; }, 1500);
+      }
     } catch (err) {
-      // Si esto falla, el cambio se ha quedado SOLO en local (localStorage
-      // de este navegador): no ha llegado al servidor compartido, así que
-      // si recargas la página se traerá la versión antigua y el cambio
-      // "desaparecerá". Avisamos claramente en vez de fallar en silencio, y
-      // enseñamos el motivo exacto que da Firebase (código de error) para
-      // poder saber si es de permisos, de cuota, de conexión, etc. sin
-      // tener que abrir la consola del navegador.
       console.error('Error guardando en Firebase:', err);
       _writingOwnData = false;
       const reason = (err && (err.code || err.message)) ? ` [${err.code || ''} ${err.message || ''}]`.trim() : '';

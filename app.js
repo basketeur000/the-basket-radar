@@ -2850,7 +2850,7 @@ function addTeamCompHistoryRow(season = '', comps = '', logo = '', name = '', se
     <input type="text" class="tch-season" placeholder="Desde (ej. 2024-25)" value="${season}">
     <input type="text" class="tch-season-to" placeholder="Hasta (opcional, intervalo)" value="${seasonTo}" title="Rellena esto solo si estas ligas/nombre/escudo se repiten varias temporadas seguidas, para no tener que añadir una fila por cada una">
     <input type="text" class="tch-name" placeholder="Nombre del equipo esas temporadas (opcional)" value="${name}">
-    <input type="text" class="tch-comps" placeholder="Competiciones (ej. EuroCup, ACB)" list="eq-comp-datalist" value="${comps}">
+    <input type="text" class="tch-comps" placeholder="Competiciones (opcional, ej. EuroCup, ACB)" list="eq-comp-datalist" value="${comps}">
     <input type="text" class="tch-logo" placeholder="Logo de esas temporadas (URL, opcional)" value="${logo}" oninput="const p=this.parentElement.querySelector('.tch-logo-preview'); p.style.display = this.value.trim() ? 'inline-block' : 'none'; p.src = this.value.trim();">
     <img class="tch-logo-preview" src="${logo}" style="${logo ? '' : 'display:none;'}" onerror="this.style.display='none'">
     <button type="button" class="pp-tl-action-btn del" onclick="this.parentElement.remove()" style="border:1px solid var(--border); background:var(--bg-card); flex-shrink:0;"><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"></path></svg></button>

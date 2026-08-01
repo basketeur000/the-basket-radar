@@ -2557,7 +2557,7 @@ function openEditTeamModal(team) {
   document.getElementById('eq-comp-datalist').innerHTML = getAllCompetitions().map(c => `<option value="${c.label}">`).join('');
   const historyEl = document.getElementById('eq-comp-history-list');
   historyEl.innerHTML = '';
-  (TEAM_COMP_HISTORY[team] || []).forEach(entry => addTeamCompHistoryRow(entry.season, (entry.comps || []).join(', '), entry.logo || '', entry.name || ''));
+  (TEAM_COMP_HISTORY[team] || []).forEach(entry => addTeamCompHistoryRow(entry.season, (entry.comps || []).join(', '), entry.logo || '', entry.name || '', entry.seasonTo || ''));
 
   // Nombres anteriores
   const aliasEl = document.getElementById('eq-alias-list');
@@ -2774,8 +2774,8 @@ function getStintLogoHtml(stint, size) {
     const to = stint.to || (new Date().getFullYear() + 1);
     const match = hist.find(e => {
       if (!e.logo) return false;
-      const y = parseSeasonEndYear(e.season);
-      return y != null && y >= from && y <= to;
+      const range = getCompHistoryEntryRange(e);
+      return !!range && range.hi >= from && range.lo <= to;
     });
     if (match) logo = match.logo;
   }
@@ -2796,15 +2796,20 @@ function teamLogosMultiHtml(str, size) {
 }
 
 // ── COMPETICIONES POR TEMPORADA (histórico por equipo) ─────────
-function addTeamCompHistoryRow(season = '', comps = '', logo = '', name = '') {
+// Cada fila representa una temporada, o un INTERVALO de temporadas
+// seguidas si se rellena "Hasta" (ej. Desde "2010-11" Hasta "2015-16" para
+// aplicar las mismas ligas/nombre/escudo a esas 6 temporadas de una vez,
+// en lugar de crear una fila por cada una).
+function addTeamCompHistoryRow(season = '', comps = '', logo = '', name = '', seasonTo = '') {
   const container = document.getElementById('eq-comp-history-list');
   const row = document.createElement('div');
   row.className = 'tch-row';
   row.innerHTML = `
-    <input type="text" class="tch-season" placeholder="Temporada (ej. 2024-25)" value="${season}">
-    <input type="text" class="tch-name" placeholder="Nombre del equipo esa temporada (opcional)" value="${name}">
+    <input type="text" class="tch-season" placeholder="Desde (ej. 2024-25)" value="${season}">
+    <input type="text" class="tch-season-to" placeholder="Hasta (opcional, intervalo)" value="${seasonTo}" title="Rellena esto solo si estas ligas/nombre/escudo se repiten varias temporadas seguidas, para no tener que añadir una fila por cada una">
+    <input type="text" class="tch-name" placeholder="Nombre del equipo esas temporadas (opcional)" value="${name}">
     <input type="text" class="tch-comps" placeholder="Competiciones (ej. EuroCup, ACB)" list="eq-comp-datalist" value="${comps}">
-    <input type="text" class="tch-logo" placeholder="Logo de esa temporada (URL, opcional)" value="${logo}" oninput="const p=this.parentElement.querySelector('.tch-logo-preview'); p.style.display = this.value.trim() ? 'inline-block' : 'none'; p.src = this.value.trim();">
+    <input type="text" class="tch-logo" placeholder="Logo de esas temporadas (URL, opcional)" value="${logo}" oninput="const p=this.parentElement.querySelector('.tch-logo-preview'); p.style.display = this.value.trim() ? 'inline-block' : 'none'; p.src = this.value.trim();">
     <img class="tch-logo-preview" src="${logo}" style="${logo ? '' : 'display:none;'}" onerror="this.style.display='none'">
     <button type="button" class="pp-tl-action-btn del" onclick="this.parentElement.remove()" style="border:1px solid var(--border); background:var(--bg-card); flex-shrink:0;"><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"></path></svg></button>
   `;
@@ -2812,13 +2817,16 @@ function addTeamCompHistoryRow(season = '', comps = '', logo = '', name = '') {
 }
 
 // Añade una fila de historial ya rellenada con la temporada ANTERIOR a la
-// última fila existente (ej. si la última es "2023-24", añade "2022-23"),
-// para no tener que teclearla a mano al ir hacia atrás en el tiempo. Si
-// todavía no hay ninguna fila, añade una vacía.
+// última fila existente (ej. si la última empieza en "2023-24", añade
+// "2022-23"), para no tener que teclearla a mano al ir hacia atrás en el
+// tiempo. Si todavía no hay ninguna fila, añade una vacía. Si lo que
+// necesitas es aplicar las mismas ligas a varias temporadas seguidas, usa
+// mejor el campo "Hasta" de una sola fila en vez de añadir una por una.
 function addTeamCompHistoryRowAuto() {
   const container = document.getElementById('eq-comp-history-list');
   const rows = container ? container.querySelectorAll('.tch-row') : [];
-  const lastSeason = rows.length ? rows[rows.length - 1].querySelector('.tch-season').value.trim() : '';
+  const lastRow = rows.length ? rows[rows.length - 1] : null;
+  const lastSeason = lastRow ? lastRow.querySelector('.tch-season').value.trim() : '';
   addTeamCompHistoryRow(prevSeasonLabel(lastSeason));
 }
 
@@ -2834,13 +2842,37 @@ function prevSeasonLabel(season) {
   return `${prevStart}-${prevEndStr}`;
 }
 
+// Dado un nombre de competición escrito a mano en el histórico por
+// temporada (ej. "BSL" o "Saporta"), devuelve la key ya existente si esa
+// liga ya está dada de alta (comparando sin mayúsculas/minúsculas, para que
+// "bsl" o "Bsl" se coloquen en la MISMA liga "BSL" en vez de crear un
+// duplicado). Si no existe ninguna liga con ese nombre, la crea
+// automáticamente como competición personalizada (igual que el botón "+
+// Añadir" de Competiciones), para que aparezca de inmediato en el apartado
+// de Ligas con el equipo ya colocado dentro.
+function resolveOrCreateCompetitionKey(rawName) {
+  const name = (rawName || '').trim();
+  if (!name) return name;
+  const match = getAllCompetitions().find(c => c.key.toLowerCase() === name.toLowerCase());
+  if (match) return match.key;
+  CUSTOM_COMPETITIONS.push({ key: name, label: name });
+  return name;
+}
+
 function collectTeamCompHistory() {
   return Array.from(document.querySelectorAll('#eq-comp-history-list .tch-row')).map(row => {
     const season = row.querySelector('.tch-season').value.trim();
-    const comps = row.querySelector('.tch-comps').value.trim().split(',').map(s => s.trim()).filter(Boolean);
+    const seasonToEl = row.querySelector('.tch-season-to');
+    const seasonTo = seasonToEl ? seasonToEl.value.trim() : '';
+    const comps = row.querySelector('.tch-comps').value.trim().split(',').map(s => s.trim()).filter(Boolean)
+      .map(resolveOrCreateCompetitionKey);
     const logo = row.querySelector('.tch-logo').value.trim();
     const name = row.querySelector('.tch-name').value.trim();
-    return { season, comps, logo, name };
+    const entry = { season, comps, logo, name };
+    // Solo se guarda "seasonTo" si de verdad define un intervalo distinto a
+    // la temporada de inicio, para no arrastrar campos vacíos innecesarios.
+    if (seasonTo && seasonTo.trim().toLowerCase() !== season.trim().toLowerCase()) entry.seasonTo = seasonTo;
+    return entry;
   }).filter(e => e.season || e.comps.length || e.logo || e.name);
 }
 
@@ -3066,6 +3098,8 @@ function saveTeamEdit() {
   closeModal('modal-eq');
   updateTeamLists();
   renderPlantillas();
+  if (typeof renderLigas === 'function') renderLigas();
+  if (typeof populateStatsLigaSelect === 'function') populateStatsLigaSelect();
   saveData();
 }
 
@@ -3528,9 +3562,32 @@ function parseSeasonEndYear(str) {
   return parseInt(end, 10);
 }
 
+// Rango de años de FIN de temporada [lo, hi] que cubre una entrada del
+// histórico por temporada de un equipo. Si la entrada tiene "seasonTo"
+// (para cubrir varias temporadas seguidas con un solo tramo, ej. "2010-11"
+// a "2015-16" con las mismas ligas), cubre desde "season" hasta "seasonTo"
+// ambas incluidas; si no tiene "seasonTo", cubre solo esa única temporada.
+function getCompHistoryEntryRange(entry) {
+  const startY = parseSeasonEndYear(entry.season);
+  if (startY == null) return null;
+  const endY = entry.seasonTo ? parseSeasonEndYear(entry.seasonTo) : startY;
+  if (endY == null) return { lo: startY, hi: startY };
+  return { lo: Math.min(startY, endY), hi: Math.max(startY, endY) };
+}
+
+// ¿La entrada de histórico "entry" cubre la temporada que termina en "year"?
+function compHistoryEntryCoversYear(entry, year) {
+  const range = getCompHistoryEntryRange(entry);
+  return !!range && year >= range.lo && year <= range.hi;
+}
+
 // Devuelve las competiciones de un equipo en una temporada concreta usando
-// su historial (TEAM_COMP_HISTORY). Si no hay historial guardado para esa
-// temporada, usamos como reserva las competiciones ACTUALES del equipo.
+// ÚNICAMENTE su historial por temporada (TEAM_COMP_HISTORY). Si esa
+// temporada concreta no está indicada explícitamente en el histórico del
+// equipo, se considera que el equipo NO perteneció a ninguna liga esa
+// temporada (no se usa como reserva lo que el equipo juega actualmente),
+// para que en Ligas/Mapa/Plantillas históricas solo aparezcan los equipos
+// realmente documentados para esa temporada concreta.
 function getTeamCompsForYear(team, year) {
   if (!team) return [];
   const teamLower = team.trim().toLowerCase();
@@ -3539,22 +3596,22 @@ function getTeamCompsForYear(team, year) {
   const histKey = Object.keys(TEAM_COMP_HISTORY).find(k => k.trim().toLowerCase() === teamLower);
   const hist = histKey ? TEAM_COMP_HISTORY[histKey] : null;
   if (hist && hist.length) {
-    const match = hist.find(e => parseSeasonEndYear(e.season) === year);
+    const match = hist.find(e => compHistoryEntryCoversYear(e, year));
     if (match) return match.comps || [];
   }
 
-  // Reserva: competiciones ACTUALES del equipo, también tolerante a mayúsculas/espacios
-  const compKey = Object.keys(TEAM_COMPETITIONS).find(k => k.trim().toLowerCase() === teamLower);
-  return compKey ? TEAM_COMPETITIONS[compKey] : [];
+  // Sin entrada explícita para esa temporada: no se le asigna ninguna liga.
+  return [];
 }
 
 // Igual que getTeamCompsForYear pero para el escudo: si esa temporada tiene
-// un logo propio guardado en el histórico, se usa ese; si no, se mantiene
-// el logo ACTUAL del equipo (no desaparece el escudo por no tener uno histórico).
+// un logo propio guardado en el histórico (dentro de un tramo de una o
+// varias temporadas), se usa ese; si no, se mantiene el logo ACTUAL del
+// equipo (no desaparece el escudo por no tener uno histórico).
 function getTeamLogoForYear(team, year) {
   const hist = TEAM_COMP_HISTORY[team];
   if (hist && hist.length) {
-    const match = hist.find(e => parseSeasonEndYear(e.season) === year);
+    const match = hist.find(e => compHistoryEntryCoversYear(e, year));
     if (match && match.logo) return match.logo;
   }
   return getTeamLogo(team);
@@ -4578,17 +4635,63 @@ function closeLigaPage() {
   }
 }
 
+// Construye la etiqueta de una temporada (ej. "2014-15") para el año de FIN
+// indicado, conservando el formato de dígitos (2 o 4) de una temporada de
+// muestra. Útil para partir un intervalo de temporadas en piezas más
+// pequeñas.
+function seasonLabelForEndYear(sampleSeason, endYear) {
+  const m = (sampleSeason || '').trim().match(/^(\d{4})\s*-\s*(\d{2,4})$/);
+  const fourDigit = !!(m && m[2].length === 4);
+  const startYear = endYear - 1;
+  const endStr = fourDigit ? String(endYear) : String(endYear).slice(-2);
+  return `${startYear}-${endStr}`;
+}
+
+// Si "year" cae dentro de un tramo de varias temporadas seguidas (entrada
+// con "seasonTo"), separa ese tramo en piezas más pequeñas para que la
+// temporada "year" quede como una entrada propia, editable sin afectar al
+// resto de temporadas del tramo (igual que se hace al recortar la etapa de
+// un jugador por un punto intermedio). Devuelve la entrada de
+// TEAM_COMP_HISTORY correspondiente a "year", creándola vacía si no había
+// ninguna que la cubriera.
+function ensureCompHistoryEntryForYear(team, year) {
+  TEAM_COMP_HISTORY[team] = TEAM_COMP_HISTORY[team] || [];
+  const list = TEAM_COMP_HISTORY[team];
+  const idx = list.findIndex(e => compHistoryEntryCoversYear(e, year));
+  if (idx === -1) {
+    const entry = { season: seasonLabelForEndYear('2000-01', year), comps: [], logo: '', name: '' };
+    list.push(entry);
+    return entry;
+  }
+  const entry = list[idx];
+  const range = getCompHistoryEntryRange(entry);
+  if (range.lo === range.hi) return entry; // ya es de una sola temporada, no hace falta partirla
+
+  const pieces = [];
+  if (year > range.lo) {
+    pieces.push({ season: entry.season, seasonTo: seasonLabelForEndYear(entry.season, year - 1), comps: (entry.comps || []).slice(), logo: entry.logo || '', name: entry.name || '' });
+  }
+  const ownEntry = { season: seasonLabelForEndYear(entry.season, year), comps: (entry.comps || []).slice(), logo: entry.logo || '', name: entry.name || '' };
+  pieces.push(ownEntry);
+  if (year < range.hi) {
+    pieces.push({ season: seasonLabelForEndYear(entry.season, year + 1), seasonTo: entry.seasonTo, comps: (entry.comps || []).slice(), logo: entry.logo || '', name: entry.name || '' });
+  }
+  list.splice(idx, 1, ...pieces);
+  return ownEntry;
+}
+
 // Temporadas disponibles para esta liga: años en los que, según el
 // histórico de algún equipo (TEAM_COMP_HISTORY), esa liga aparece entre
-// sus competiciones de ese año.
+// sus competiciones de ese año (contando también las temporadas cubiertas
+// por un intervalo "Desde/Hasta").
 function populateLgpSeasonSelect(compKey) {
   const sel = document.getElementById('lgp-season-select');
   if (!sel) return;
   const years = new Set();
   Object.values(TEAM_COMP_HISTORY).forEach(hist => (hist || []).forEach(entry => {
     if ((entry.comps || []).includes(compKey)) {
-      const y = parseSeasonEndYear(entry.season);
-      if (y) years.add(y);
+      const range = getCompHistoryEntryRange(entry);
+      if (range) for (let y = range.lo; y <= range.hi; y++) years.add(y);
     }
   }));
   const sorted = Array.from(years).sort((a, b) => b - a);
@@ -4605,27 +4708,67 @@ function onLgpSeasonChange() {
 }
 
 // Quita una competición del histórico de UN equipo para UNA temporada
-// concreta (o de sus competiciones "actuales" si no se pasa temporada),
-// sin tocar el resto de temporadas ni el resto de competiciones del equipo.
-// Si esa temporada aún no tenía una entrada propia en TEAM_COMP_HISTORY (se
-// estaba resolviendo por el "reserva" de competiciones actuales), se crea
-// una entrada explícita para esa temporada ya sin esta competición, así no
-// se ve afectada ninguna otra temporada ni la ficha "actual" del equipo.
+// concreta (o de sus competiciones "actuales" si no se pasa temporada), sin
+// tocar el resto de temporadas ni el resto de competiciones del equipo. Si
+// esa temporada formaba parte de un intervalo de varias temporadas
+// seguidas, el intervalo se parte automáticamente para no afectar al resto.
 function removeTeamFromSeasonComp(team, compKey, seasonYear) {
   if (!team || !compKey) return;
   if (!seasonYear) {
     TEAM_COMPETITIONS[team] = (TEAM_COMPETITIONS[team] || []).filter(c => c !== compKey);
     return;
   }
-  TEAM_COMP_HISTORY[team] = TEAM_COMP_HISTORY[team] || [];
-  const entry = TEAM_COMP_HISTORY[team].find(e => parseSeasonEndYear(e.season) === seasonYear);
-  if (entry) {
-    entry.comps = (entry.comps || []).filter(c => c !== compKey);
-  } else {
-    const fallbackComps = TEAM_COMPETITIONS[team] || [];
-    const seasonStr = `${seasonYear - 1}-${String(seasonYear).slice(2)}`;
-    TEAM_COMP_HISTORY[team].push({ season: seasonStr, comps: fallbackComps.filter(c => c !== compKey), logo: '', name: '' });
+  const list = TEAM_COMP_HISTORY[team] || [];
+  if (!list.some(e => compHistoryEntryCoversYear(e, seasonYear))) return; // ya no pertenecía a esa liga esa temporada
+  const entry = ensureCompHistoryEntryForYear(team, seasonYear);
+  entry.comps = (entry.comps || []).filter(c => c !== compKey);
+}
+
+// Igual que removeTeamFromSeasonComp pero en sentido inverso: añade compKey
+// a las competiciones de "team" para la temporada indicada (o a sus
+// competiciones "actuales" si no se pasa temporada). Si esa temporada
+// formaba parte de un intervalo de varias temporadas seguidas, el intervalo
+// se parte automáticamente para no afectar al resto.
+function addTeamToSeasonComp(team, compKey, seasonYear) {
+  if (!team || !compKey) return;
+  if (!seasonYear) {
+    TEAM_COMPETITIONS[team] = TEAM_COMPETITIONS[team] || [];
+    if (!TEAM_COMPETITIONS[team].includes(compKey)) TEAM_COMPETITIONS[team].push(compKey);
+    return;
   }
+  const entry = ensureCompHistoryEntryForYear(team, seasonYear);
+  entry.comps = entry.comps || [];
+  if (!entry.comps.includes(compKey)) entry.comps.push(compKey);
+}
+
+// Añade un equipo a la liga y temporada que se está viendo actualmente en
+// la página de Liga. Si el equipo escrito no existe todavía en la base de
+// datos, se ofrece crearlo sobre la marcha (igual que "+ Añadir equipo" en
+// Equipos) y se coloca directamente en esta liga/temporada.
+function addTeamToLigaSeason() {
+  if (!isAdmin() || !currentLgpComp) return;
+  const input = document.getElementById('lgp-add-team-input');
+  const typed = input ? input.value.trim() : '';
+  if (!typed) { showToast('Escribe o elige un equipo para añadir'); return; }
+  const allTeams = getAllTeams();
+  const existing = allTeams.find(t => t.toLowerCase() === typed.toLowerCase());
+  let team = existing;
+  if (!team) {
+    if (!confirm(`"${typed}" todavía no existe como equipo.\n\n¿Crearlo y añadirlo directamente a esta liga/temporada?`)) return;
+    team = typed;
+    CUSTOM_TEAMS.push(team);
+    CUSTOM_TEAMS.sort();
+    ROSTERS[team] = ROSTERS[team] || [];
+    TEAM_COMPETITIONS[team] = TEAM_COMPETITIONS[team] || [];
+  }
+  addTeamToSeasonComp(team, currentLgpComp, lgpSeasonYear);
+  saveData();
+  input.value = '';
+  updateTeamLists();
+  renderLigaPage(currentLgpComp);
+  renderLigas();
+  const seasonLabel = lgpSeasonYear ? `la temporada ${lgpSeasonYear - 1}-${String(lgpSeasonYear).slice(2)}` : 'la temporada actual';
+  showToast(`✅ ${team} añadido a ${seasonLabel} en esta liga`);
 }
 
 function removeTeamFromLigaSeason(team) {

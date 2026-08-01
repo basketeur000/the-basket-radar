@@ -972,10 +972,14 @@ async function saveData() {
       // Si esto falla, el cambio se ha quedado SOLO en local (localStorage
       // de este navegador): no ha llegado al servidor compartido, así que
       // si recargas la página se traerá la versión antigua y el cambio
-      // "desaparecerá". Avisamos claramente en vez de fallar en silencio.
+      // "desaparecerá". Avisamos claramente en vez de fallar en silencio, y
+      // enseñamos el motivo exacto que da Firebase (código de error) para
+      // poder saber si es de permisos, de cuota, de conexión, etc. sin
+      // tener que abrir la consola del navegador.
       console.error('Error guardando en Firebase:', err);
       _writingOwnData = false;
-      showToast('⚠️ No se ha podido guardar en el servidor (revisa tu conexión). No recargues la página todavía: vuelve a pulsar Guardar para reintentarlo.');
+      const reason = (err && (err.code || err.message)) ? ` [${err.code || ''} ${err.message || ''}]`.trim() : '';
+      showToast(`⚠️ No se ha podido guardar en el servidor${reason}. No recargues la página todavía: vuelve a pulsar Guardar para reintentarlo.`, null, 12000);
     } finally {
       _pendingSaves--;
     }

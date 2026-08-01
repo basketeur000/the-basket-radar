@@ -903,6 +903,22 @@ function saveDataDebounced(delay = 700) {
   _saveDataDebounceTimer = setTimeout(() => { saveData(); }, delay);
 }
 
+// Nº de guardados hacia Firebase que están en marcha ahora mismo (subida al
+// servidor todavía sin confirmar). Mientras sea > 0, avisamos si el usuario
+// intenta cerrar o recargar la página: si lo hace demasiado pronto, esa
+// subida puede quedarse a medias y perderse, y al recargar la página se
+// vuelve a traer la versión ANTERIOR (la que había en el servidor antes de
+// este guardado) sobrescribiendo el cambio recién hecho — dando la
+// sensación de que "no se guardó nada" o "se borró lo añadido".
+let _pendingSaves = 0;
+window.addEventListener('beforeunload', (e) => {
+  if (_pendingSaves > 0) {
+    e.preventDefault();
+    e.returnValue = '';
+    return '';
+  }
+});
+
 async function saveData() {
   // 1. Guardar en local como respaldo
   localStorage.setItem('em_rumors', JSON.stringify(rumors));
@@ -925,31 +941,44 @@ async function saveData() {
   // 2. Subir a Firebase si está inicializado
   if (isFirebaseInitialized && db) {
     _writingOwnData = true;
-    const { doc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
-    await setDoc(doc(db, "mercado", "datos_globales"), {
-      rumors: rumors,
-      movements: movements,
-      ROSTERS: ROSTERS,
-      CUSTOM_TEAMS: CUSTOM_TEAMS,
-      HIDDEN_DEFAULT_TEAMS: HIDDEN_DEFAULT_TEAMS,
-      TEAM_ALIASES: TEAM_ALIASES,
-      EUROLEAGUE_RENAMES: EUROLEAGUE_RENAMES,
-      TEAM_COMPETITIONS: TEAM_COMPETITIONS,
-      CUSTOM_COMPETITIONS: CUSTOM_COMPETITIONS,
-      TEAM_LOGOS: TEAM_LOGOS,
-      COMPETITION_LOGOS: COMPETITION_LOGOS,
-      COMPETITION_LOGO_HISTORY: COMPETITION_LOGO_HISTORY,
-      PLAYER_INFO: PLAYER_INFO,
-      TEAM_COMP_HISTORY: TEAM_COMP_HISTORY,
-      TEAM_INFO: TEAM_INFO,
-      TEAM_ASSOCIATES: TEAM_ASSOCIATES,
-      PLAYER_NOTES: JSON.parse(localStorage.getItem('em_player_notes') || '{}'),
-      PLAYER_CAREER: JSON.parse(localStorage.getItem('em_player_career') || '{}'),
-      TROPHIES: JSON.parse(localStorage.getItem('em_trophies') || '{}')
-    });
-    // Pequeño margen para que el "eco" de este mismo guardado llegue por
-    // onSnapshot antes de volver a permitir repintados por snapshot.
-    setTimeout(() => { _writingOwnData = false; }, 1500);
+    _pendingSaves++;
+    try {
+      const { doc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+      await setDoc(doc(db, "mercado", "datos_globales"), {
+        rumors: rumors,
+        movements: movements,
+        ROSTERS: ROSTERS,
+        CUSTOM_TEAMS: CUSTOM_TEAMS,
+        HIDDEN_DEFAULT_TEAMS: HIDDEN_DEFAULT_TEAMS,
+        TEAM_ALIASES: TEAM_ALIASES,
+        EUROLEAGUE_RENAMES: EUROLEAGUE_RENAMES,
+        TEAM_COMPETITIONS: TEAM_COMPETITIONS,
+        CUSTOM_COMPETITIONS: CUSTOM_COMPETITIONS,
+        TEAM_LOGOS: TEAM_LOGOS,
+        COMPETITION_LOGOS: COMPETITION_LOGOS,
+        COMPETITION_LOGO_HISTORY: COMPETITION_LOGO_HISTORY,
+        PLAYER_INFO: PLAYER_INFO,
+        TEAM_COMP_HISTORY: TEAM_COMP_HISTORY,
+        TEAM_INFO: TEAM_INFO,
+        TEAM_ASSOCIATES: TEAM_ASSOCIATES,
+        PLAYER_NOTES: JSON.parse(localStorage.getItem('em_player_notes') || '{}'),
+        PLAYER_CAREER: JSON.parse(localStorage.getItem('em_player_career') || '{}'),
+        TROPHIES: JSON.parse(localStorage.getItem('em_trophies') || '{}')
+      });
+      // Pequeño margen para que el "eco" de este mismo guardado llegue por
+      // onSnapshot antes de volver a permitir repintados por snapshot.
+      setTimeout(() => { _writingOwnData = false; }, 1500);
+    } catch (err) {
+      // Si esto falla, el cambio se ha quedado SOLO en local (localStorage
+      // de este navegador): no ha llegado al servidor compartido, así que
+      // si recargas la página se traerá la versión antigua y el cambio
+      // "desaparecerá". Avisamos claramente en vez de fallar en silencio.
+      console.error('Error guardando en Firebase:', err);
+      _writingOwnData = false;
+      showToast('⚠️ No se ha podido guardar en el servidor (revisa tu conexión). No recargues la página todavía: vuelve a pulsar Guardar para reintentarlo.');
+    } finally {
+      _pendingSaves--;
+    }
   }
 }
 
@@ -2633,6 +2662,19 @@ function handleLogoFileUpload(event, prefix) {
   };
   reader.readAsDataURL(file);
   event.target.value = '';
+}
+
+// Igual que getTeamLogoForYear pero para el NOMBRE: si esa temporada tiene
+// un nombre de equipo propio guardado en el histórico (el club se llamaba
+// de otra forma en esa época), se usa ese; si no, su nombre actual.
+function getTeamNameForYear(team, year) {
+  if (!team || !year) return team;
+  const hist = TEAM_COMP_HISTORY[team];
+  if (hist && hist.length) {
+    const match = hist.find(e => compHistoryEntryCoversYear(e, year) && (e.name || '').trim());
+    if (match) return match.name.trim();
+  }
+  return team;
 }
 
 function getTeamLogo(team) {
@@ -4855,7 +4897,7 @@ function renderLigaPage(compKey) {
   }
 
   // ── MAPA ──
-  renderLigaMap(teams);
+  renderLigaMap(teams, isHistorical ? lgpSeasonYear : null);
 
   // ── LISTADO DE EQUIPOS ──
   const teamsEl = document.getElementById('lgp-teams');
@@ -4913,20 +4955,21 @@ function applyLigaTileTheme(isDark) {
   ligaTileIsDark = isDark;
 }
 
-function addLigaMapMarker(team, lat, lng, tinfo, comps) {
+function addLigaMapMarker(team, lat, lng, tinfo, comps, seasonYear) {
   const escTeam = team.replace(/'/g, "\\'");
-  const logo = TEAM_LOGOS[team];
+  const logo = seasonYear ? getTeamLogoForYear(team, seasonYear) : getTeamLogo(team);
+  const displayName = seasonYear ? getTeamNameForYear(team, seasonYear) : team;
   const iconHtml = logo
     ? `<div class="liga-map-team-icon"><img src="${logo}" alt=""></div>`
-    : `<div class="liga-map-team-icon liga-map-team-icon-fallback">${team.slice(0, 2).toUpperCase()}</div>`;
+    : `<div class="liga-map-team-icon liga-map-team-icon-fallback">${displayName.slice(0, 2).toUpperCase()}</div>`;
   const icon = L.divIcon({ html: iconHtml, className: '', iconSize: [46, 46] });
   const marker = L.marker([lat, lng], { icon });
   const lugar = [tinfo.pabellon, [tinfo.ciudad, tinfo.pais].filter(Boolean).join(', ')].filter(Boolean).join(' · ');
-  const badges = (comps || []).map(c => compBadgeHtml(c)).join(' ');
+  const badges = (comps || []).map(c => compBadgeHtml(c, seasonYear)).join(' ');
   marker.bindPopup(`
     <div class="mapa-popup">
       ${logo ? `<img src="${logo}" class="mapa-popup-logo" alt="">` : ''}
-      <div class="mapa-popup-name">${team}</div>
+      <div class="mapa-popup-name">${displayName}</div>
       <div class="mapa-popup-lugar">${lugar || 'Ubicación sin especificar'}</div>
       <div class="mapa-popup-comps">${badges}</div>
       <button class="btn-primary" style="width:100%; margin-top:8px; height:32px; font-size:12px;" onclick="closeLigaPage(); showTeamPage('${escTeam}')">Ver equipo</button>
@@ -4943,7 +4986,7 @@ function updateLgpStatus(located, geocoding, total) {
   el.textContent = parts.join(' · ');
 }
 
-function renderLigaMap(teams) {
+function renderLigaMap(teams, seasonYear) {
   if (typeof L === 'undefined') {
     const el = document.getElementById('lgp-status');
     if (el) el.textContent = 'No se ha podido cargar el mapa (sin conexión a internet).';
@@ -4959,9 +5002,9 @@ function renderLigaMap(teams) {
   teams.forEach(team => {
     const key = team.toLowerCase();
     const tinfo = TEAM_INFO[key] || {};
-    const comps = TEAM_COMPETITIONS[team] || [];
+    const comps = seasonYear ? getTeamCompsForYear(team, seasonYear) : (TEAM_COMPETITIONS[team] || []);
     if (tinfo.lat != null && tinfo.lng != null) {
-      addLigaMapMarker(team, tinfo.lat, tinfo.lng, tinfo, comps);
+      addLigaMapMarker(team, tinfo.lat, tinfo.lng, tinfo, comps, seasonYear);
       located++;
       updateLgpStatus(located, geocoding, total);
       return;
@@ -4969,7 +5012,7 @@ function renderLigaMap(teams) {
     const cityHit = !tinfo.pabellon ? lookupCityCoords(tinfo) : null;
     if (cityHit) {
       TEAM_INFO[key] = { ...tinfo, lat: cityHit.lat, lng: cityHit.lng };
-      addLigaMapMarker(team, cityHit.lat, cityHit.lng, tinfo, comps);
+      addLigaMapMarker(team, cityHit.lat, cityHit.lng, tinfo, comps, seasonYear);
       located++;
       saveDataDebounced();
       updateLgpStatus(located, geocoding, total);
@@ -4981,7 +5024,7 @@ function renderLigaMap(teams) {
       queueGeocode(() => geocodeTeamLocation(tinfo), (res) => {
         if (res) {
           TEAM_INFO[key] = { ...tinfo, lat: res.lat, lng: res.lng };
-          addLigaMapMarker(team, res.lat, res.lng, tinfo, comps);
+          addLigaMapMarker(team, res.lat, res.lng, tinfo, comps, seasonYear);
           saveDataDebounced();
         }
         geocoding--;

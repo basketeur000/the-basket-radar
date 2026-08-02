@@ -1911,7 +1911,7 @@ function renderPlantillas(){
           ${teamLogoHtml(t, undefined, isHistorical ? seasonYear : null)}
           <div>
             <span class="eq-name">${t}</span>
-            ${teamDisolved ? `<span class="count-pill" style="background:var(--c-red-bg); color:var(--c-red); margin-left:6px;" title="Solo visible para admin">💀 Disuelto (${(TEAM_INFO[t.toLowerCase()]||{}).disolucion})</span>` : ''}
+            ${teamDisolved ? `<span class="count-pill" style="background:var(--c-red-bg); color:var(--c-red); margin-left:6px;" title="Solo visible para admin">Disuelto (${(TEAM_INFO[t.toLowerCase()]||{}).disolucion})</span>` : ''}
             ${compBadgesHtml ? `<div class="comp-badges-row">${compBadgesHtml}</div>` : ''}
           </div>
         </div>

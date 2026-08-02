@@ -372,7 +372,14 @@ let movements = [];
 let PLAYER_INFO = {}; // { [nombreLower]: { posicion, altura, nacionalidad, foto } }
 let TEAM_COMP_HISTORY = {}; // { equipo: [ {season:"2024-25", comps:["EuroLeague","ACB"]} ] }
 let COMPETITION_LOGO_HISTORY = {}; // { "ACB": [ {season:"2015-16", logo:"https://..."} ] } - logo por temporada (rebrandings)
-let TEAM_INFO = {}; // { [equipoLower]: { ciudad, pais, pabellon, capacidad, presidente, fundacion, colores, web, lat, lng } }
+let TEAM_INFO = {}; // { [equipoLower]: { ciudad, pais, pabellon, capacidad, presidente, fundacion, disolucion, colores, web, lat, lng } }
+// "disolucion": año en que el equipo desapareció/se disolvió (opcional). Si tiene valor:
+//  - Nunca aparece en el Mapa (renderMapaView), sea quien sea el usuario.
+//  - No aparece en Equipos (renderPlantillas) para usuarios normales; el admin SÍ lo ve, con aviso.
+function isTeamDisolved(team) {
+  const tinfo = TEAM_INFO[(team || '').toLowerCase()] || {};
+  return !!(tinfo.disolucion && String(tinfo.disolucion).trim());
+}
 // TEAM_ASSOCIATES: { "Equipo Padre": ["Equipo Filial 1", "Equipo B", "Cadete", ...] }
 // La relación se define siempre desde el equipo "padre": al editarlo, se eligen
 // qué equipos son sus asociados (equipo B, categorías de formación, etc.).
@@ -1830,6 +1837,10 @@ function renderPlantillas(){
   })();
   
   teams.forEach((t, index) => {
+    // 0. Equipos disueltos: ocultos para usuarios normales, visibles solo para admin.
+    const teamDisolved = isTeamDisolved(t);
+    if (teamDisolved && !isAdmin()) return;
+
     // 1. Filtro buscador de equipo
     if(qTeam && !normText(t).includes(qTeam)) return;
     
@@ -1900,6 +1911,7 @@ function renderPlantillas(){
           ${teamLogoHtml(t, undefined, isHistorical ? seasonYear : null)}
           <div>
             <span class="eq-name">${t}</span>
+            ${teamDisolved ? `<span class="count-pill" style="background:var(--c-red-bg); color:var(--c-red); margin-left:6px;" title="Solo visible para admin">💀 Disuelto (${(TEAM_INFO[t.toLowerCase()]||{}).disolucion})</span>` : ''}
             ${compBadgesHtml ? `<div class="comp-badges-row">${compBadgesHtml}</div>` : ''}
           </div>
         </div>
@@ -2645,6 +2657,7 @@ function openEditTeamModal(team) {
   document.getElementById('eq-capacidad').value = tinfo.capacidad || '';
   document.getElementById('eq-presidente').value = tinfo.presidente || '';
   document.getElementById('eq-fundacion').value = tinfo.fundacion || '';
+  document.getElementById('eq-disolucion').value = tinfo.disolucion || '';
   document.getElementById('eq-colores').value = tinfo.colores || '';
   document.getElementById('eq-web').value = tinfo.web || '';
   document.getElementById('eq-lat').value = tinfo.lat != null ? tinfo.lat : '';
@@ -3126,6 +3139,7 @@ function saveTeamEdit() {
     capacidad: document.getElementById('eq-capacidad').value.trim(),
     presidente: document.getElementById('eq-presidente').value.trim(),
     fundacion: document.getElementById('eq-fundacion').value.trim(),
+    disolucion: document.getElementById('eq-disolucion').value.trim(),
     colores: document.getElementById('eq-colores').value.trim(),
     web: document.getElementById('eq-web').value.trim()
   };
@@ -4621,6 +4635,8 @@ function renderMapaView() {
   const paisFilter = normText(document.getElementById('fm-pais').value.trim());
 
   const teams = getAllTeams().filter(team => {
+    // Los equipos disueltos nunca aparecen en el Mapa, sea quien sea el usuario.
+    if (isTeamDisolved(team)) return false;
     const comps = TEAM_COMPETITIONS[team] || [];
     if (compFilter && !comps.includes(compFilter)) return false;
     if (paisFilter) {

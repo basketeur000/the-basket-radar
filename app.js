@@ -560,17 +560,37 @@ const firebaseConfig = {
   // leemos una vez por si algún shard nuevo todavía no existe. Es una
   // simple LECTURA (no tiene el límite de escritura), así que no falla
   // aunque el documento antiguo pese más de 1 MiB.
-  try {
-    const legacySnap = await getDoc(doc(db, "mercado", "datos_globales"));
-    if (legacySnap.exists()) applyFirestoreShardData(legacySnap.data());
-  } catch (e) {
-    console.error('No se pudo leer el documento antiguo de Firebase:', e);
+  // Si este navegador tiene cambios locales todavía sin confirmar en el
+  // servidor (de esta sesión o de una anterior que se cerró antes de
+  // terminar de subir), NO tocamos nada con esta migración antigua: podría
+  // sobrescribir justo lo que estamos intentando guardar.
+  if (_dirtyShards.size === 0) {
+    try {
+      const legacySnap = await getDoc(doc(db, "mercado", "datos_globales"));
+      if (legacySnap.exists()) applyFirestoreShardData(legacySnap.data());
+    } catch (e) {
+      console.error('No se pudo leer el documento antiguo de Firebase:', e);
+    }
+  }
+
+  // Si al cargar la página ya había cambios pendientes de subir (de la
+  // sesión anterior, p.ej. porque se cerró la pestaña o falló la subida),
+  // los reintentamos ahora mismo en cuanto nos conectamos, en vez de
+  // esperar a que el usuario vuelva a tocar algo.
+  if (_dirtyShards.size > 0) {
+    showToast('🔄 Se han encontrado cambios de tu última sesión sin subir al servidor. Reintentando ahora...', null, 6000);
+    saveData();
   }
 
   // Escuchar cada documento ("shard") en tiempo real
   Object.keys(SHARD_LABELS).forEach(shardName => {
     onSnapshot(doc(db, "mercado", shardName), (snapshot) => {
       if (!snapshot.exists()) return;
+      // Si ESTE shard concreto tiene cambios locales sin confirmar todavía,
+      // ignoramos lo que llegue del servidor para no sobrescribirlos: en
+      // cuanto consigamos subir con éxito, el shard deja de estar "sucio"
+      // y volverá a aceptar snapshots con normalidad.
+      if (isShardDirty(shardName)) return;
       applyFirestoreShardData(snapshot.data());
       repairEuroleagueRenamePositions();
       repairGhostDefaultTeams();
@@ -968,32 +988,56 @@ function repairGhostDefaultTeams() {
 // Versión "debounced" de saveData: en vez de subir TODO a Firebase en cada
 // tecla que se pulsa (lo cual generaba mucho lag al escribir notas, altura,
 // nacionalidad, etc.), esperamos a que el usuario pare de escribir un
-// momento antes de sincronizar. El guardado local (localStorage) de las
-// notas se sigue haciendo al instante para no perder nada.
-let _saveDataDebounceTimer = null;
-function saveDataDebounced(delay = 700) {
-  clearTimeout(_saveDataDebounceTimer);
-  _saveDataDebounceTimer = setTimeout(() => { saveData(); }, delay);
+// momento antes de sincronizar con el SERVIDOR. El guardado en ESTE
+// ORDENADOR (localStorage) ya NO espera ese margen: se hace al instante,
+// en cuanto llamas a saveDataDebounced(), para que un cierre de pestaña
+// justo después de escribir algo no se lleve el cambio por delante.
+//
+// ── POR QUÉ SE PERDÍAN DATOS ANTES (equipos, temporadas...) ──────────
+// Los datos se reparten en varios documentos ("shards") de Firestore.
+// Antes, en cuanto llegaba CUALQUIER actualización en tiempo real
+// (onSnapshot) de un shard —incluida la version vieja de un shard que
+// se había quedado a medio subir, o la que trae otra pestaña/sesión—
+// se aplicaba SIEMPRE, sin comprobar si este navegador tenía cambios
+// propios de ese mismo shard todavía sin confirmar en el servidor. Si tu
+// última subida a Firebase fallaba (por tamaño, por red...) o se quedaba a
+// medias al cerrar/recargar la página, la siguiente vez que llegaba un
+// snapshot de ESE shard, se sobrescribía en memoria (y de ahí, en el
+// siguiente guardado, también en el servidor) con la versión antigua,
+// borrando lo añadido sin avisar.
+// Ahora cada shard lleva la cuenta de si tiene cambios locales SIN
+// CONFIRMAR ("sucio"), guardada también en localStorage para que
+// sobreviva a un cierre/recarga de página. Mientras un shard esté
+// "sucio", los snapshots que lleguen de ESE shard se ignoran (no
+// sobrescriben lo que tienes escrito) hasta que consigamos subirlo con
+// éxito al servidor.
+const DIRTY_SHARDS_KEY = 'em_dirty_shards';
+function _loadDirtyShards() {
+  try { return new Set(JSON.parse(localStorage.getItem(DIRTY_SHARDS_KEY) || '[]')); }
+  catch (e) { return new Set(); }
+}
+let _dirtyShards = _loadDirtyShards();
+function _persistDirtyShards() {
+  try { localStorage.setItem(DIRTY_SHARDS_KEY, JSON.stringify(Array.from(_dirtyShards))); } catch (e) {}
+}
+function markAllShardsDirty() {
+  Object.keys(SHARD_LABELS).forEach(name => _dirtyShards.add(name));
+  _persistDirtyShards();
+}
+function clearShardDirty(name) {
+  _dirtyShards.delete(name);
+  _persistDirtyShards();
+}
+function isShardDirty(name) {
+  return _dirtyShards.has(name);
 }
 
-// Nº de guardados hacia Firebase que están en marcha ahora mismo (subida al
-// servidor todavía sin confirmar). Mientras sea > 0, avisamos si el usuario
-// intenta cerrar o recargar la página: si lo hace demasiado pronto, esa
-// subida puede quedarse a medias y perderse, y al recargar la página se
-// vuelve a traer la versión ANTERIOR (la que había en el servidor antes de
-// este guardado) sobrescribiendo el cambio recién hecho — dando la
-// sensación de que "no se guardó nada" o "se borró lo añadido".
-let _pendingSaves = 0;
-window.addEventListener('beforeunload', (e) => {
-  if (_pendingSaves > 0) {
-    e.preventDefault();
-    e.returnValue = '';
-    return '';
-  }
-});
-
-async function saveData() {
-  // 1. Guardar en local como respaldo
+// Guarda SOLO en este ordenador (localStorage), de forma síncrona e
+// inmediata. Es la parte que antes vivía dentro de saveData() y que
+// esperaba al debounce; ahora se ejecuta nada más llamar a
+// saveDataDebounced(), para no depender de que el usuario espere 700ms
+// con la pestaña abierta.
+function persistLocalState() {
   localStorage.setItem('em_rumors', JSON.stringify(rumors));
   localStorage.setItem('em_movements', JSON.stringify(movements));
   localStorage.setItem('em_rosters', JSON.stringify(ROSTERS));
@@ -1010,6 +1054,41 @@ async function saveData() {
   localStorage.setItem('em_team_comp_history', JSON.stringify(TEAM_COMP_HISTORY));
   localStorage.setItem('em_team_info', JSON.stringify(TEAM_INFO));
   localStorage.setItem('em_team_associates', JSON.stringify(TEAM_ASSOCIATES));
+}
+
+let _saveDataDebounceTimer = null;
+function saveDataDebounced(delay = 700) {
+  // 1. En local, YA (sin esperar): esto es lo que evita perder el cambio
+  //    si cierras la pestaña en los siguientes segundos.
+  persistLocalState();
+  markAllShardsDirty();
+  // 2. Subida a Firebase, con margen para no ir guardando en cada tecla.
+  clearTimeout(_saveDataDebounceTimer);
+  _saveDataDebounceTimer = setTimeout(() => { saveData(); }, delay);
+}
+
+// Nº de guardados hacia Firebase que están en marcha ahora mismo (subida al
+// servidor todavía sin confirmar). Mientras sea > 0, avisamos si el usuario
+// intenta cerrar o recargar la página: si lo hace demasiado pronto, esa
+// subida puede quedarse a medias y perderse, y al recargar la página se
+// vuelve a traer la versión ANTERIOR (la que había en el servidor antes de
+// este guardado) sobrescribiendo el cambio recién hecho — dando la
+// sensación de que "no se guardó nada" o "se borró lo añadido". Ahora,
+// aunque eso pase, el shard se queda marcado como "sucio" (ver arriba) y
+// el propio localStorage ya tiene el cambio a salvo, así que no se pierde.
+let _pendingSaves = 0;
+window.addEventListener('beforeunload', (e) => {
+  if (_pendingSaves > 0) {
+    e.preventDefault();
+    e.returnValue = '';
+    return '';
+  }
+});
+
+async function saveData() {
+  // 1. Guardar en local como respaldo (por si esta llamada viene de otro
+  // sitio que no sea saveDataDebounced, nos aseguramos igualmente).
+  persistLocalState();
 
   // 2. Subir a Firebase si está inicializado — repartido en varios
   // documentos ("shards") en paralelo, en vez de uno solo, para no toparse
@@ -1024,9 +1103,17 @@ async function saveData() {
       const results = await Promise.allSettled(
         shardNames.map(name => setDoc(doc(db, "mercado", name), shards[name]))
       );
-      const failed = shardNames
-        .map((name, i) => ({ name, result: results[i] }))
-        .filter(x => x.result.status === 'rejected');
+      const failed = [];
+      shardNames.forEach((name, i) => {
+        if (results[i].status === 'rejected') {
+          failed.push({ name, result: results[i] });
+        } else {
+          // Este shard concreto ya está confirmado en el servidor: deja de
+          // estar "sucio", así que a partir de ahora vuelve a aceptar
+          // snapshots entrantes de otras sesiones para ese shard.
+          clearShardDirty(name);
+        }
+      });
 
       if (failed.length) {
         // Si esto falla, ese trozo de los datos se ha quedado SOLO en local
@@ -1035,13 +1122,15 @@ async function saveData() {
         // antigua de ESE trozo y el cambio "desaparecerá". Avisamos
         // claramente, indicando cuál de los grupos de datos ha fallado (y
         // el motivo exacto de Firebase) en vez de fallar en silencio. Los
-        // demás grupos que sí se hayan podido guardar quedan a salvo.
+        // demás grupos que sí se hayan podido guardar quedan a salvo. Los
+        // que han fallado SIGUEN marcados como "sucios" (no se limpian
+        // arriba), así que quedan protegidos frente a sobrescrituras.
         failed.forEach(f => console.error(`Error guardando "${f.name}" en Firebase:`, f.result.reason));
         _writingOwnData = false;
         const first = failed[0].result.reason;
         const reason = (first && (first.code || first.message)) ? ` [${first.code || ''} ${first.message || ''}]`.trim() : '';
         const names = failed.map(f => SHARD_LABELS[f.name] || f.name).join(', ');
-        showToast(`⚠️ No se ha podido guardar en el servidor: ${names}${reason}. No recargues la página todavía: vuelve a pulsar Guardar para reintentarlo.`, null, 14000);
+        showToast(`⚠️ No se ha podido guardar en el servidor: ${names}${reason}. Tus cambios están a salvo en este navegador y no se sobrescribirán; vuelve a pulsar Guardar para reintentarlo cuando puedas.`, null, 14000);
       } else {
         // Pequeño margen para que el "eco" de este mismo guardado llegue por
         // onSnapshot antes de volver a permitir repintados por snapshot.
@@ -1051,12 +1140,106 @@ async function saveData() {
       console.error('Error guardando en Firebase:', err);
       _writingOwnData = false;
       const reason = (err && (err.code || err.message)) ? ` [${err.code || ''} ${err.message || ''}]`.trim() : '';
-      showToast(`⚠️ No se ha podido guardar en el servidor${reason}. No recargues la página todavía: vuelve a pulsar Guardar para reintentarlo.`, null, 12000);
+      showToast(`⚠️ No se ha podido guardar en el servidor${reason}. Tus cambios están a salvo en este navegador y no se sobrescribirán; vuelve a pulsar Guardar para reintentarlo cuando puedas.`, null, 12000);
     } finally {
       _pendingSaves--;
     }
   }
+  saveLocalBackupSnapshot();
 }
+
+// ── COPIAS DE SEGURIDAD PERIÓDICAS (cada 5 minutos + en cada guardado) ──
+// Ademas del guardado normal (que sobrescribe siempre las MISMAS claves de
+// localStorage), guardamos aparte unas pocas "fotos" completas con fecha,
+// por si algún día algo se sobrescribe mal (un shard corrupto, un fallo de
+// sincronización, un despiste) y hace falta volver a una versión de hace
+// unos minutos. Se guardan solo 6 (las últimas ~30 min si hay cambios cada
+// 5 min) para no llenar el localStorage del navegador.
+const BACKUP_LIST_KEY = 'em_backups_list';
+const BACKUP_MAX = 6;
+function saveLocalBackupSnapshot() {
+  try {
+    const snapshot = {
+      rumors, movements, ROSTERS, CUSTOM_TEAMS, HIDDEN_DEFAULT_TEAMS,
+      TEAM_ALIASES, EUROLEAGUE_RENAMES, TEAM_COMPETITIONS, CUSTOM_COMPETITIONS,
+      TEAM_LOGOS, COMPETITION_LOGOS, COMPETITION_LOGO_HISTORY, PLAYER_INFO,
+      TEAM_COMP_HISTORY, TEAM_INFO, TEAM_ASSOCIATES
+    };
+    const ts = Date.now();
+    const key = `em_backup_${ts}`;
+    localStorage.setItem(key, JSON.stringify(snapshot));
+    let list = [];
+    try { list = JSON.parse(localStorage.getItem(BACKUP_LIST_KEY) || '[]'); } catch (e) {}
+    list.push({ ts, key });
+    while (list.length > BACKUP_MAX) {
+      const old = list.shift();
+      localStorage.removeItem(old.key);
+    }
+    localStorage.setItem(BACKUP_LIST_KEY, JSON.stringify(list));
+  } catch (e) {
+    // Si el localStorage está lleno (cuota superada), no pasa nada grave:
+    // simplemente no se guarda esta copia extra. Los datos "de verdad"
+    // (persistLocalState) no se ven afectados porque van en otra llamada.
+    console.warn('No se ha podido guardar la copia de seguridad periódica:', e);
+  }
+}
+function getLocalBackupList() {
+  try { return JSON.parse(localStorage.getItem(BACKUP_LIST_KEY) || '[]').sort((a, b) => b.ts - a.ts); }
+  catch (e) { return []; }
+}
+function renderBackupsList() {
+  const el = document.getElementById('admin-backups-list');
+  if (!el) return;
+  const list = getLocalBackupList();
+  if (!list.length) {
+    el.innerHTML = '<p style="font-size:12px;">Todavía no hay copias guardadas en este navegador.</p>';
+    return;
+  }
+  el.innerHTML = list.map(b => {
+    const d = new Date(b.ts);
+    const fecha = d.toLocaleString('es-ES');
+    return `<div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 0; border-bottom:1px solid var(--border);">
+      <span>${fecha}</span>
+      <button class="btn-secondary" style="border-color: var(--c-red); color: var(--c-red); font-size:12px; padding:4px 10px;" onclick="restoreLocalBackup('${b.key}','${fecha}')">Restaurar esta copia</button>
+    </div>`;
+  }).join('');
+}
+function restoreLocalBackup(key, fecha) {
+  if (!confirm(`¿Restaurar la copia de las ${fecha}? Esto reemplazará TODOS los equipos, temporadas, rumores y plantillas actuales por los de esa copia, y lo subirá al servidor. Esta acción no se puede deshacer.`)) return;
+  let snap;
+  try { snap = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { snap = null; }
+  if (!snap) { showToast('No se ha podido leer esa copia de seguridad.'); return; }
+  if (snap.rumors) rumors = snap.rumors;
+  if (snap.movements) movements = snap.movements;
+  if (snap.ROSTERS) ROSTERS = snap.ROSTERS;
+  if (snap.CUSTOM_TEAMS) CUSTOM_TEAMS = snap.CUSTOM_TEAMS;
+  if (snap.HIDDEN_DEFAULT_TEAMS) HIDDEN_DEFAULT_TEAMS = snap.HIDDEN_DEFAULT_TEAMS;
+  if (snap.TEAM_ALIASES) TEAM_ALIASES = snap.TEAM_ALIASES;
+  if (snap.EUROLEAGUE_RENAMES) EUROLEAGUE_RENAMES = snap.EUROLEAGUE_RENAMES;
+  if (snap.TEAM_COMPETITIONS) TEAM_COMPETITIONS = snap.TEAM_COMPETITIONS;
+  if (snap.CUSTOM_COMPETITIONS) CUSTOM_COMPETITIONS = snap.CUSTOM_COMPETITIONS;
+  if (snap.TEAM_LOGOS) TEAM_LOGOS = snap.TEAM_LOGOS;
+  if (snap.COMPETITION_LOGOS) COMPETITION_LOGOS = snap.COMPETITION_LOGOS;
+  if (snap.COMPETITION_LOGO_HISTORY) COMPETITION_LOGO_HISTORY = snap.COMPETITION_LOGO_HISTORY;
+  if (snap.PLAYER_INFO) PLAYER_INFO = snap.PLAYER_INFO;
+  if (snap.TEAM_COMP_HISTORY) TEAM_COMP_HISTORY = snap.TEAM_COMP_HISTORY;
+  if (snap.TEAM_INFO) TEAM_INFO = snap.TEAM_INFO;
+  if (snap.TEAM_ASSOCIATES) TEAM_ASSOCIATES = snap.TEAM_ASSOCIATES;
+  markAllShardsDirty();
+  persistLocalState();
+  saveData();
+  updateTeamLists();
+  updateStats();
+  renderInicio();
+  renderRumores();
+  renderMov();
+  renderPlantillas();
+  showToast('✅ Copia restaurada y subida al servidor.');
+}
+// Copia de seguridad automática cada 5 minutos, además de la que ya se
+// hace en cada guardado normal — así hay una foto reciente aunque hayas
+// pasado un buen rato sin tocar nada que dispare un guardado.
+setInterval(saveLocalBackupSnapshot, 5 * 60 * 1000);
 
 // ── RENDIMIENTO: versiones "debounced" de los renders que se disparan
 //    al escribir en un buscador. Evitan repintar listas enteras (a
@@ -1552,7 +1735,7 @@ function setTab(t,el){
   if(t==='stats') { populateStatsLigaSelect(); renderStatsDashboard(); }
   if(t==='movimientos') { populateStatsLigaSelect(); renderMov(); }
   if(t==='mapa') { renderMapaView(); }
-  if(t==='admin') { populateAllPlayerList(); renderAdminRecentEntries(); renderQaExistingCareer(); renderAdminTrophyReview(); renderAdminCompetitions(); }
+  if(t==='admin') { populateAllPlayerList(); renderAdminRecentEntries(); renderQaExistingCareer(); renderAdminTrophyReview(); renderAdminCompetitions(); renderBackupsList(); }
 }
 
 function getDtBadgeHtml() {
@@ -2078,16 +2261,60 @@ function renderPlantillas(){
   el.innerHTML=html||'<div class="empty">No se encontraron equipos ni jugadores que coincidan con la búsqueda.</div>';
 }
 
+// ── PROTECCIÓN CONTRA PÉRDIDA DE DATOS AL CERRAR UN MODAL POR ACCIDENTE ──
+// Antes, pinchar fuera de un modal de edición (equipo, rumor, movimiento,
+// jugador...) lo cerraba al instante y borraba todo lo escrito, sin avisar.
+// Ahora, al abrir un modal guardamos una "foto" de los valores de sus
+// campos; si al intentar cerrarlo pinchando fuera esos valores han
+// cambiado, pedimos confirmación antes de descartarlos.
+let _modalSnapshots = {};
+function _serializeModalInputs(id) {
+  const m = document.getElementById(id);
+  if (!m) return '';
+  // Recorremos TODOS los campos del modal en el orden en que aparecen en el
+  // DOM (no solo los que tienen "id"), porque filas añadidas dinámicamente
+  // como las de temporadas/histórico de competición, alias o jugadores
+  // asociados no tienen id propio. Así, añadir o quitar una fila también
+  // cuenta como "cambio sin guardar".
+  const parts = [];
+  m.querySelectorAll('input, select, textarea').forEach(el => {
+    parts.push(el.type === 'checkbox' || el.type === 'radio' ? (el.checked ? '1' : '0') : el.value);
+  });
+  return parts.join('|');
+}
+function snapshotModalInputs(id) {
+  _modalSnapshots[id] = _serializeModalInputs(id);
+}
+function modalHasUnsavedChanges(id) {
+  if (!(id in _modalSnapshots)) return false;
+  return _serializeModalInputs(id) !== _modalSnapshots[id];
+}
+// Se llama desde el onclick del fondo del modal (en vez de closeModal
+// directamente) para los modales que contienen formularios de edición.
+function confirmCloseModal(id) {
+  if (modalHasUnsavedChanges(id)) {
+    if (!confirm('Tienes cambios sin guardar en este formulario. Si cierras ahora se perderán. ¿Cerrar de todas formas?')) {
+      return;
+    }
+  }
+  closeModal(id);
+}
+
 function openModal(id){
   const m = document.getElementById(id);
   m.style.display='flex';
   setTimeout(()=>m.classList.add('active'), 10);
+  // La foto se toma un instante después de mostrar el modal, para que ya
+  // estén rellenados los campos (nombre, fundación, temporadas...) en el
+  // caso de estar editando algo existente.
+  setTimeout(()=>snapshotModalInputs(id), 20);
 }
 
 function closeModal(id){
   const m = document.getElementById(id);
   m.classList.remove('active');
   setTimeout(()=>m.style.display='none', 300);
+  delete _modalSnapshots[id];
   if(id==='modal-r') clearRForm();
   if(id==='modal-m') clearMForm();
   if(id==='modal-p') editingPlayerInfo = null;

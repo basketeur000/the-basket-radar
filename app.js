@@ -5231,61 +5231,98 @@ async function loadAndRenderLgpResultados(compKey, seasonYear) {
 
   if (!data) { wrap.style.display = 'none'; return; }
   wrap.style.display = '';
-  document.getElementById('lgp-resultados').innerHTML = renderResultadosHistoricosHtml(data);
+  document.getElementById('lgp-resultados').innerHTML = renderResultadosHistoricosHtml(data, seasonYear);
 }
 
-function matchScoreLine(match) {
+// Quién gana una ELIMINATORIA (no aplica a fase de grupos, ahí no hay
+// "quién pasa", cada partido cuenta por separado para la clasificación).
+// Regla: gana quien más PARTIDOS se lleva de esa eliminatoria (así funciona
+// tanto en "al mejor de 3" —se gana 2 partidos, sin más— como en un cruce a
+// doble partido: si cada equipo gana un partido, se desempata por el
+// marcador global, que es exactamente la norma de "aggregate score" de
+// estas competiciones antiguas). Devuelve 'home', 'away', o null si no se
+// puede determinar (por ejemplo si algún resultado quedó incompleto).
+function seriesWinner(match) {
+  const legs = match.legs || [];
+  if (legs.length === 0) return null;
+  let homeWins = 0, awayWins = 0, homeTotal = 0, awayTotal = 0;
+  legs.forEach(l => {
+    homeTotal += l.homeScore; awayTotal += l.awayScore;
+    if (l.homeScore > l.awayScore) homeWins++;
+    else if (l.awayScore > l.homeScore) awayWins++;
+  });
+  if (homeWins !== awayWins) return homeWins > awayWins ? 'home' : 'away';
+  if (homeTotal !== awayTotal) return homeTotal > awayTotal ? 'home' : 'away';
+  return null; // empate real (no debería pasar en baloncesto, pero por si acaso)
+}
+
+function matchScoreLine(match, isGroupStage) {
   const legs = match.legs || [];
   if (legs.length === 0) return '';
   if (legs.length === 1) {
     const l = legs[0];
     return `<span class="rh-score">${l.homeScore}-${l.awayScore}</span>${l.halftime ? `<span class="rh-half">(${l.halftime})</span>` : ''}`;
   }
-  // Varias eliminatorias/legs (ida y vuelta, al mejor de 3...): se muestra
-  // cada partido y, si hay más de un leg, el resultado global (suma de
-  // puntos) para saber quién avanza de un vistazo.
+  if (isGroupStage) {
+    // Fase de grupos (liga): cada resultado es un partido de jornada
+    // independiente — no hay "marcador global" ni eliminatoria, así que se
+    // muestran los partidos por separado sin sumar nada.
+    return legs.map(l => `<span class="rh-leg">${l.homeScore}-${l.awayScore}${l.halftime ? ` <em>(${l.halftime})</em>` : ''}</span>`).join('<span class="rh-leg-sep">·</span>');
+  }
+  // Eliminatoria a ida/vuelta o al mejor de 3: aquí sí tiene sentido el
+  // marcador global, porque decide quién pasa de ronda.
   let homeTotal = 0, awayTotal = 0;
-  const legsHtml = legs.map((l, i) => {
+  const legsHtml = legs.map(l => {
     homeTotal += l.homeScore; awayTotal += l.awayScore;
     return `<span class="rh-leg">${l.homeScore}-${l.awayScore}${l.halftime ? ` <em>(${l.halftime})</em>` : ''}</span>`;
   }).join('<span class="rh-leg-sep">·</span>');
   return `${legsHtml}<span class="rh-agg">Global: ${homeTotal}-${awayTotal}</span>`;
 }
 
-function renderResultadosHistoricosHtml(data) {
+function renderResultadosHistoricosHtml(data, seasonYear) {
   const rounds = data.rounds || [];
   const standings = data.standings || [];
 
-  const roundsHtml = rounds.map(r => `
+  const roundsHtml = rounds.map(r => {
+    // Compatibilidad con datos ya importados antes de que el scraper
+    // guardara "type": si no viene, lo deducimos del nombre de la ronda
+    // (las fases de grupos se llaman siempre "Grupo A", "Grupo B"...).
+    const isGroupStage = r.type ? r.type === 'grupo' : /^Grupo\s+/i.test(r.round);
+    return `
     <div class="rh-round">
       <div class="rh-round-title">${r.round}</div>
       <div class="rh-matches">
-        ${r.matches.map(m => `
+        ${r.matches.map(m => {
+          const winner = isGroupStage ? null : seriesWinner(m);
+          return `
           <div class="rh-match">
-            <span class="rh-team rh-home">${m.home}</span>
-            <span class="rh-vs">${matchScoreLine(m)}</span>
-            <span class="rh-team rh-away">${m.away}</span>
-          </div>`).join('')}
+            <div class="rh-side rh-home">${rhTeamChip(m.home, seasonYear, winner ? winner === 'home' : null)}</div>
+            <span class="rh-vs">${matchScoreLine(m, isGroupStage)}</span>
+            <div class="rh-side rh-away">${rhTeamChip(m.away, seasonYear, winner ? winner === 'away' : null)}</div>
+          </div>`;
+        }).join('')}
       </div>
-    </div>`).join('');
+    </div>`;
+  }).join('');
 
   const standingsHtml = standings.length ? `
     <div class="rh-standings-grid">
       ${standings.map(g => `
         <div class="rh-standings-card">
           ${g.group ? `<div class="rh-round-title">${g.group}</div>` : ''}
+          ${g.qualify ? `<div class="rh-qualify-note">✅ Clasifican los ${g.qualify} primeros</div>` : ''}
           <div class="tbl-wrap">
-            <table>
+            <table class="rh-standings-table">
               <thead><tr><th>#</th><th>Equipo</th><th>PJ</th><th>G</th><th>P</th><th>Pts.</th></tr></thead>
               <tbody>
                 ${g.table.map(row => `
-                  <tr>
-                    <td>${row.position}</td>
-                    <td>${row.team}</td>
-                    <td>${row.played}</td>
-                    <td>${row.won}</td>
-                    <td>${row.lost}</td>
-                    <td>${row.points}</td>
+                  <tr class="${g.qualify && row.position <= g.qualify ? 'rh-qualified-row' : ''}">
+                    <td data-label="#">${row.position}</td>
+                    <td data-label="Equipo" class="rh-standings-team-cell">${rhTeamChip(row.team, seasonYear)}</td>
+                    <td data-label="PJ">${row.played}</td>
+                    <td data-label="G">${row.won}</td>
+                    <td data-label="P">${row.lost}</td>
+                    <td data-label="Pts.">${row.points}</td>
                   </tr>`).join('')}
               </tbody>
             </table>
@@ -5321,6 +5358,17 @@ async function importResultadosHistoricos() {
   }
 
   const docId = resultadosDocId(data.competition, data.season);
+
+  // Si se ha rellenado "Clasifican los primeros N", se aplica a todos los
+  // grupos que NO traigan ya su propio "qualify" en el JSON (así, si algún
+  // día pegas un JSON con valores distintos por grupo ya editados a mano,
+  // no se pisan).
+  const qualifyInput = document.getElementById('admin-resultados-qualify');
+  const qualifyN = qualifyInput && qualifyInput.value ? parseInt(qualifyInput.value, 10) : null;
+  if (qualifyN && Array.isArray(data.standings)) {
+    data.standings.forEach(g => { if (!g.qualify) g.qualify = qualifyN; });
+  }
+
   if (statusEl) statusEl.innerHTML = `Subiendo <b>${docId}</b>...`;
 
   try {
@@ -5333,6 +5381,7 @@ async function importResultadosHistoricos() {
     const totalMatches = data.rounds.reduce((sum, r) => sum + r.matches.length, 0);
     if (statusEl) statusEl.innerHTML = `<span style="color:var(--c-green);">✅ Importado como "${docId}" — ${data.rounds.length} rondas, ${totalMatches} partidos${data.standings ? `, ${data.standings.length} grupo(s) con clasificación` : ''}.</span>`;
     if (textarea) textarea.value = '';
+    if (qualifyInput) qualifyInput.value = '';
     showToast(`Resultados de ${data.competition} ${data.season} importados`);
   } catch (e) {
     console.error(e);
@@ -6100,6 +6149,39 @@ function flagEmoji(nat) {
     'Hungría':'🇭🇺','Eslovaquia':'🇸🇰','Austria':'🇦🇹','Japón':'🇯🇵','China':'🇨🇳','Nueva Zelanda':'🇳🇿'
   };
   return map[nat] || '🌍';
+}
+
+// Abreviatura de 3 letras (estilo FIBA) para el país de un equipo, a partir
+// del nombre de país guardado en TEAM_INFO (en español). Si no se conoce el
+// país o no está en el diccionario, devuelve null (y simplemente no se
+// muestra nada, en vez de un texto raro).
+const COUNTRY_ABBREV = {
+  'España':'ESP','Estados Unidos':'USA','USA':'USA','Serbia':'SRB','Francia':'FRA','Grecia':'GRE',
+  'Italia':'ITA','Lituania':'LTU','Turquía':'TUR','Alemania':'GER','Croacia':'CRO','Eslovenia':'SLO',
+  'Montenegro':'MNE','Israel':'ISR','Rusia':'RUS','Canadá':'CAN','Australia':'AUS','Bélgica':'BEL',
+  'Polonia':'POL','República Checa':'CZE','Georgia':'GEO','Letonia':'LAT','Ucrania':'UKR','Portugal':'POR',
+  'Bosnia':'BIH','Macedonia del Norte':'MKD','Finlandia':'FIN','Suecia':'SWE','Angola':'ANG','Senegal':'SEN',
+  'Nigeria':'NGR','Brasil':'BRA','Argentina':'ARG','Puerto Rico':'PUR','República Dominicana':'DOM',
+  'Camerún':'CMR','Congo':'COD','Mali':'MLI','Reino Unido':'GBR','Suiza':'SUI','Países Bajos':'NED',
+  'Hungría':'HUN','Eslovaquia':'SVK','Austria':'AUT','Japón':'JPN','China':'CHN','Nueva Zelanda':'NZL',
+  'Chipre':'CYP','Albania':'ALB','Inglaterra':'ENG','Escocia':'SCO'
+};
+function countryAbbrev(team) {
+  const pais = ((TEAM_INFO[(team || '').toLowerCase()] || {}).pais || '').trim();
+  return COUNTRY_ABBREV[pais] || null;
+}
+// Chip pequeño con escudo + nombre + país, reutilizado en partidos y
+// clasificaciones de "Resultados históricos". Todo el chip es clicable y
+// lleva a la ficha del equipo si existe en tu base de datos.
+function rhTeamChip(team, seasonYear, isWinner) {
+  const code = countryAbbrev(team);
+  const escTeam = (team || '').replace(/'/g, "\\'");
+  return `
+    <span class="rh-team-chip${isWinner === true ? ' rh-team-winner' : ''}${isWinner === false ? ' rh-team-loser' : ''}" onclick="closeLigaPage(); showTeamPage('${escTeam}')" title="Ver ficha de ${team}">
+      <span class="rh-team-logo">${teamLogoHtml(team, 'sm', seasonYear)}</span>
+      <span class="rh-team-name">${team}${code ? ` <span class="rh-team-country">${code}</span>` : ''}</span>
+      ${isWinner === true ? '<span class="rh-winner-badge" title="Gana la eliminatoria">✔</span>' : ''}
+    </span>`;
 }
 
 function showPlayerPage(playerName) {

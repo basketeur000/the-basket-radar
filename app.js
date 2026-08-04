@@ -5322,51 +5322,27 @@ function teamCountryName(team) {
 
 // Reparte los partidos de un grupo (fase de liga) en JORNADAS, de forma que
 // en cada jornada cada equipo juegue como mucho una vez — igual que en la
-// vida real. Los datos scrapeados no vienen ya divididos por jornada: para
-// cada pareja de equipos se guarda directamente el resultado de ida (y de
-// vuelta, si la hay) en un único registro, sin fecha ni número de jornada.
-// Por eso aquí se calcula un calendario válido con el método del círculo
-// (el mismo que se usa para programar cualquier liga todos-contra-todos) y
-// se encaja cada resultado ya conocido en el hueco que le corresponde. El
-// ORDEN exacto de los partidos dentro de una jornada concreta es una
-// reconstrucción razonable (no viene del dato original, que no incluye
-// fechas), pero la agrupación en sí — qué partidos comparten jornada y qué
-// equipos descansan o juegan cada semana — es siempre correcta.
+// vida real. IMPORTANTE: el ORDEN en que linguasport (y por tanto nuestro
+// scraper) lista los cruces de un grupo YA es el orden real de jornadas —
+// los primeros "perRound" cruces son la jornada 1, los siguientes
+// "perRound" son la jornada 2, y así sucesivamente (perRound = mitad de los
+// equipos del grupo, redondeando hacia abajo si el grupo tiene un número
+// impar de equipos). No hay que recalcularlo con ningún algoritmo de
+// sorteo — con eso solo se conseguía un calendario "válido" pero inventado,
+// que no coincidía con las jornadas reales (por eso antes salían mal). Aquí
+// solo troceamos la lista tal cual viene.
 function buildGroupJornadas(matches) {
-  const teams = [];
-  const seen = new Set();
-  (matches || []).forEach(m => {
-    [m.home, m.away].forEach(t => { if (t && !seen.has(t)) { seen.add(t); teams.push(t); } });
-  });
-  if (teams.length < 2) return null;
+  const list = matches || [];
+  const teams = new Set();
+  list.forEach(m => { if (m.home) teams.add(m.home); if (m.away) teams.add(m.away); });
+  const perRound = Math.floor(teams.size / 2);
+  if (perRound < 1 || list.length < perRound) return null;
 
-  // Método del círculo: necesita un número par de "posiciones". Si el
-  // grupo tiene un número impar de equipos, se añade un hueco fantasma
-  // (equivale al "descansa" de esa jornada).
-  const withBye = teams.length % 2 !== 0;
-  const schedTeams = withBye ? [...teams, null] : teams.slice();
-  const size = schedTeams.length;
-  const numRounds = size - 1;
-
-  const pairKey = (a, b) => [a, b].sort().join('__');
-  const byPair = new Map();
-  (matches || []).forEach(m => { if (m.home && m.away) byPair.set(pairKey(m.home, m.away), m); });
-
-  let arr = schedTeams.slice();
   const roundsPairs = [];
-  for (let r = 0; r < numRounds; r++) {
-    const pairs = [];
-    for (let i = 0; i < size / 2; i++) {
-      const a = arr[i], b = arr[size - 1 - i];
-      if (a && b) {
-        const match = byPair.get(pairKey(a, b));
-        if (match) pairs.push(match);
-      }
-    }
-    roundsPairs.push(pairs);
-    arr = [arr[0], arr[size - 1], ...arr.slice(1, size - 1)]; // rotación, 1er equipo fijo
+  for (let i = 0; i < list.length; i += perRound) {
+    roundsPairs.push(list.slice(i, i + perRound));
   }
-  return { numRounds, roundsPairs };
+  return { numRounds: roundsPairs.length, roundsPairs };
 }
 
 // Pinta los partidos de un grupo ya organizados por jornada (ver arriba).

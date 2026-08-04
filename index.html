@@ -565,6 +565,22 @@
   </div>
 
   <div class="chart-card">
+    <h4 style="border-bottom:none; padding-bottom:0; margin-bottom:1rem;">📊 Importar resultados históricos</h4>
+    <p style="font-size:12px; color:var(--text-sub); margin-top:-10px; margin-bottom:12px;">
+      Pega aquí (o carga) el archivo <code>.linked.json</code> generado por el scraper de temporadas antiguas. Se guarda en su propia colección de Firestore, separada del resto de datos, y aparece automáticamente en la ficha de Liga → esa temporada, en cuanto tenga equipos ya enlazados con los tuyos.
+    </p>
+    <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:10px; align-items:center;">
+      <button class="btn-secondary" onclick="document.getElementById('admin-resultados-file').click()">📁 Cargar archivo .json</button>
+      <input type="file" id="admin-resultados-file" accept=".json" style="display:none" onchange="loadResultadosFileIntoTextarea(event)">
+    </div>
+    <textarea id="admin-resultados-json" placeholder='Pega aquí el contenido de "competicion_temporada.linked.json"...' style="width:100%; min-height:140px; font-family:monospace; font-size:12px; padding:10px; border-radius:8px; border:1px solid var(--border); background:var(--bg-card); color:var(--text-main); resize:vertical;"></textarea>
+    <div style="display:flex; gap:10px; margin-top:10px; align-items:center;">
+      <button class="pp-career-save" onclick="importResultadosHistoricos()">Importar a Firestore</button>
+      <div id="admin-resultados-status" style="font-size:12px;"></div>
+    </div>
+  </div>
+
+  <div class="chart-card">
     <h4 style="border-bottom:none; padding-bottom:0; margin-bottom:1rem;">🏅 Gestión de competiciones</h4>
     <p style="font-size:12px; color:var(--text-sub); margin-top:-10px; margin-bottom:12px;">
       Añade el logo de cada competición para que aparezca junto a su nombre en toda la web (plantillas, ficha de equipo y jugador, movimientos, rumores, mapa y palmarés). Si una competición ha cambiado de nombre, marca o patrocinador con los años (ej. ACB → Liga Endesa), puedes guardar además un nombre y/o logo distinto por temporada; si una temporada no tiene datos propios, se usa el nombre/logo actual.
@@ -695,6 +711,11 @@
         <button type="button" class="btn-secondary" onclick="addTeamToLigaSeason()">+ Añadir a esta temporada</button>
       </div>
       <div class="pj-related" id="lgp-teams"></div>
+    </div>
+
+    <div class="pj-section" id="lgp-resultados-wrap" style="display:none;">
+      <h2 class="pj-section-title">Resultados</h2>
+      <div id="lgp-resultados"></div>
     </div>
   </div>
 </div>

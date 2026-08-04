@@ -1166,7 +1166,7 @@
   </div>
 
   <div style="margin-bottom:1.25rem;">
-    <label>Competiciones y logo por temporada <span style="font-weight:400; color:var(--text-sub); font-size:11px;">(útil si el equipo ha cambiado de categoría, ej. EuroLeague → EuroCup, de escudo/patrocinador, o de NOMBRE — el nombre de esa temporada se añade solo a "Nombres anteriores" al guardar. Rellena "Hasta" solo si quieres aplicar la misma fila a VARIAS temporadas seguidas de una vez, ej. Desde "2010-11" Hasta "2015-16", en vez de añadir una fila por cada temporada — también sirve para poner solo un escudo que se repite varias temporadas, dejando "Competiciones" y "Nombre" vacíos. Cada fila es independiente: añadir una fila con intervalo NO borra ni toca las demás filas ya guardadas. Si una temporada no tiene ninguna fila que la cubra, el equipo no aparecerá en ninguna liga para esa temporada)</span></label>
+    <label>Competiciones y logo por temporada <span style="font-weight:400; color:var(--text-sub); font-size:11px;">(útil si el equipo ha cambiado de categoría, ej. EuroLeague → EuroCup. Rellena "Hasta" solo si quieres aplicar la misma fila a VARIAS temporadas seguidas de una vez, ej. Desde "2010-11" Hasta "2015-16", en vez de añadir una fila por cada temporada. Cada fila es independiente: añadir una fila con intervalo NO borra ni toca las demás filas ya guardadas. Si una temporada no tiene ninguna fila que la cubra, el equipo no aparecerá en ninguna liga para esa temporada. Las filas se reordenan solas de la más reciente a la más antigua)</span></label>
     <div id="eq-comp-history-list"></div>
     <div class="add-comp-row">
       <button type="button" onclick="addTeamCompHistoryRowAuto()" style="width:100%;">+ Añadir temporada</button>
@@ -1175,10 +1175,18 @@
   </div>
 
   <div style="margin-bottom:1.25rem;">
-    <label>Nombres anteriores <span style="font-weight:400; color:var(--text-sub); font-size:11px;">(si el equipo se ha llamado de otra forma antes, ej. "Fenerbahçe Beko". Al añadir una etapa a la carrera de un jugador con uno de estos nombres, se asignará automáticamente a este equipo, mostrando el nombre y escudo de aquella época)</span></label>
+    <label>Escudos anteriores <span style="font-weight:400; color:var(--text-sub); font-size:11px;">(si el equipo ha usado otro escudo en ciertas temporadas — rebranding, patrocinador... — independientemente de las ligas o el nombre de esa época. Rellena "Hasta" solo si el mismo escudo se repite varias temporadas seguidas. Las filas se reordenan solas de la más reciente a la más antigua)</span></label>
+    <div id="eq-logo-history-list"></div>
+    <div class="add-comp-row">
+      <button type="button" onclick="addTeamLogoHistoryRowAuto()" style="width:100%;">+ Añadir escudo</button>
+    </div>
+  </div>
+
+  <div style="margin-bottom:1.25rem;">
+    <label>Nombres anteriores <span style="font-weight:400; color:var(--text-sub); font-size:11px;">(si el equipo se ha llamado de otra forma antes, ej. "Fenerbahçe Beko". Rellena "Desde"/"Hasta" si quieres que ese nombre se use automáticamente al mostrar las temporadas de esa época; déjalo en blanco si no quieres asociarlo a ningún intervalo concreto. Al añadir una etapa a la carrera de un jugador con uno de estos nombres, se asignará automáticamente a este equipo. Las filas con fecha se reordenan solas de la más reciente a la más antigua)</span></label>
     <div id="eq-alias-list"></div>
     <div class="add-comp-row">
-      <button type="button" onclick="addTeamAliasRow()" style="width:100%;">+ Añadir nombre anterior</button>
+      <button type="button" onclick="addTeamAliasRowAuto()" style="width:100%;">+ Añadir nombre anterior</button>
     </div>
   </div>
 

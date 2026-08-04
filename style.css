@@ -1390,6 +1390,9 @@ body:not(.admin-mode) .player-card.has-edit {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
   gap: 16px; margin-bottom: 22px;
 }
+/* Variante "enganchada" justo debajo de los partidos de su propio grupo
+   (en vez de las clasificaciones sueltas arriba del todo de la sección). */
+.rh-standings-grid-inline { margin-top: 14px; margin-bottom: 0; }
 .rh-standings-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px; overflow: hidden; }
 .rh-round { margin-bottom: 22px; }
 .rh-round-title {
@@ -1428,7 +1431,27 @@ body:not(.admin-mode) .player-card.has-edit {
 .rh-leg { font-size: 12.5px; font-weight: 700; }
 .rh-leg em { font-style: normal; font-size: 10.5px; font-weight: 500; color: var(--text-sub); }
 .rh-leg-sep { color: var(--border-hover); margin: 0 2px; }
-.rh-agg { display: block; font-size: 10.5px; font-weight: 700; color: var(--brand-purple); margin-top: 2px; }
+/* El marcador global de la eliminatoria va SIEMPRE en su propia línea,
+   debajo de los resultados de ida/vuelta (flex-basis:100% fuerza el salto
+   de línea dentro del contenedor flex .rh-vs, en vez de quedar pegado al
+   lado del último resultado cuando hay hueco). */
+.rh-agg {
+  display: block; flex-basis: 100%; text-align: center;
+  font-size: 10.5px; font-weight: 700; color: var(--brand-purple); margin-top: 3px;
+}
+
+/* Jornadas dentro de la fase de grupos: un sub-bloque por jornada, con un
+   título más discreto que el de la ronda/grupo (para que quede claro que
+   está DENTRO de ese grupo, no al mismo nivel). */
+.rh-jornada { margin-bottom: 14px; }
+.rh-jornada-title {
+  font-size: 11.5px; font-weight: 700; color: var(--text-sub);
+  margin: 0 0 6px 2px; text-transform: uppercase; letter-spacing: 0.3px;
+}
+
+/* Bandera del equipo (alternativa a la abreviatura de país en móvil, ver
+   media query de abajo). */
+.rh-team-flag { display: none; font-size: 13px; margin-left: 3px; line-height: 1; }
 
 /* Clasificación: la celda "Equipo" lleva el chip, así que su fila en móvil
    (donde las td se convierten en tarjetas) necesita alinear el chip a la
@@ -1463,4 +1486,9 @@ body:not(.admin-mode) .player-card.has-edit {
   /* Las tarjetas de clasificación pasan de "una al lado de otra" (que se
      veían aplastadas) a apiladas y a todo el ancho disponible. */
   .rh-standings-grid { grid-template-columns: 1fr; }
+
+  /* En móvil, la bandera del país ocupa menos y se lee más rápido que la
+     abreviatura de 3 letras — así que se intercambian aquí. */
+  .rh-team-country { display: none; }
+  .rh-team-flag { display: inline; }
 }

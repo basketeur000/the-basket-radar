@@ -1384,3 +1384,35 @@ body:not(.admin-mode) .player-card.has-edit {
 .lgp-foundation-warning strong { font-weight: 800; }
 .lgp-foundation-chip { display: inline-flex; align-items: center; gap: 4px; background: var(--bg-card); border: 1px solid var(--c-red); border-radius: 20px; padding: 3px 8px 3px 10px; margin: 3px 4px 0 0; font-weight: 700; }
 .lgp-foundation-chip .card-action-btn { width: 22px; height: 22px; border-radius: 50%; }
+
+/* ── RESULTADOS HISTÓRICOS (rondas + clasificaciones dentro de la ficha de Liga) ── */
+.rh-standings-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px; margin-bottom: 22px;
+}
+.rh-standings-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px; }
+.rh-round { margin-bottom: 22px; }
+.rh-round-title {
+  font-size: 13px; font-weight: 800; letter-spacing: 0.3px; text-transform: uppercase;
+  color: #fff; background: var(--brand-gradient);
+  display: inline-block; padding: 5px 14px; border-radius: 20px; margin-bottom: 10px;
+}
+.rh-matches { display: flex; flex-direction: column; gap: 6px; }
+.rh-match {
+  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px;
+  background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md);
+  padding: 10px 14px; font-size: 13.5px;
+}
+.rh-team { font-weight: 600; }
+.rh-home { text-align: right; }
+.rh-away { text-align: left; }
+.rh-vs { text-align: center; white-space: nowrap; font-weight: 800; color: var(--brand-orange); display: flex; align-items: center; gap: 6px; justify-content: center; flex-wrap: wrap; }
+.rh-half { font-size: 11px; font-weight: 500; color: var(--text-sub); }
+.rh-leg { font-size: 12.5px; font-weight: 700; }
+.rh-leg em { font-style: normal; font-size: 10.5px; font-weight: 500; color: var(--text-sub); }
+.rh-leg-sep { color: var(--border-hover); margin: 0 2px; }
+.rh-agg { display: block; font-size: 10.5px; font-weight: 700; color: var(--brand-purple); margin-top: 2px; }
+@media (max-width: 640px) {
+  .rh-match { grid-template-columns: 1fr; text-align: center; }
+  .rh-home, .rh-away { text-align: center; }
+}

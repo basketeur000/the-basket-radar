@@ -574,6 +574,12 @@
       <input type="file" id="admin-resultados-file" accept=".json" style="display:none" onchange="loadResultadosFileIntoTextarea(event)">
     </div>
     <textarea id="admin-resultados-json" placeholder='Pega aquí el contenido de "competicion_temporada.linked.json"...' style="width:100%; min-height:140px; font-family:monospace; font-size:12px; padding:10px; border-radius:8px; border:1px solid var(--border); background:var(--bg-card); color:var(--text-main); resize:vertical;"></textarea>
+    <div style="display:flex; gap:10px; align-items:center; margin-top:10px; flex-wrap:wrap;">
+      <label style="font-size:12px; color:var(--text-sub); white-space:nowrap;">Clasifican los primeros
+        <input type="number" id="admin-resultados-qualify" min="1" max="20" placeholder="ej. 4" style="width:60px; height:30px; text-align:center; margin:0 4px;">
+        de cada grupo (déjalo en blanco si no aplica)
+      </label>
+    </div>
     <div style="display:flex; gap:10px; margin-top:10px; align-items:center;">
       <button class="pp-career-save" onclick="importResultadosHistoricos()">Importar a Firestore</button>
       <div id="admin-resultados-status" style="font-size:12px;"></div>

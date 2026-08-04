@@ -5167,6 +5167,192 @@ function renderLigas() {
   }).join('');
 }
 
+// ═══════════════════════════════════════════════════════════════
+// RESULTADOS HISTÓRICOS (partidos/rondas/clasificaciones de temporadas
+// antiguas, scrapeadas aparte y subidas aquí en JSON).
+// Viven en su PROPIA colección de Firestore ("resultados_historicos"),
+// con un documento por competición+temporada (ej. "euroleague_1991-92"),
+// en vez de meterse en los 4 shards de "mercado" — así nunca compiten por
+// espacio con el resto de datos, y solo se descargan cuando alguien abre
+// esa temporada concreta en la ficha de Liga (no se cargan todos de golpe
+// al abrir la app).
+// ═══════════════════════════════════════════════════════════════
+
+// Debe dar el mismo resultado que slugify() en scrape.js/match-teams.js,
+// para que el ID de documento que genera el importador coincida con el
+// que se busca al mostrar la ficha de liga.
+function slugifyCompForResultados(s) {
+  return (s || '')
+    .toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+}
+function resultadosDocId(compKey, seasonLabel) {
+  return `${slugifyCompForResultados(compKey)}_${seasonLabel}`;
+}
+
+// Caché en memoria: { docId: dataOrNull }. "null" significa "ya se buscó
+// y no hay datos para esa temporada" (para no repetir la consulta a
+// Firestore cada vez que se cambia de temporada y se vuelve).
+const _resultadosHistCache = {};
+
+async function fetchResultadosHistoricos(compKey, seasonLabel) {
+  const docId = resultadosDocId(compKey, seasonLabel);
+  if (docId in _resultadosHistCache) return _resultadosHistCache[docId];
+  if (!isFirebaseInitialized || !db) return null;
+  try {
+    const { doc, getDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+    const snap = await getDoc(doc(db, "resultados_historicos", docId));
+    const data = snap.exists() ? snap.data() : null;
+    _resultadosHistCache[docId] = data;
+    return data;
+  } catch (e) {
+    console.error('Error cargando resultados históricos:', e);
+    return null;
+  }
+}
+
+// Pide los datos de esa competición+temporada y pinta (o esconde) la
+// sección "Resultados" de la ficha de Liga. Se llama desde renderLigaPage().
+async function loadAndRenderLgpResultados(compKey, seasonYear) {
+  const wrap = document.getElementById('lgp-resultados-wrap');
+  if (!wrap) return;
+  if (!seasonYear) { wrap.style.display = 'none'; return; }
+
+  const seasonLabel = `${seasonYear - 1}-${String(seasonYear).slice(2)}`;
+  // Evita pintar datos de una temporada vieja si el usuario ya cambió de
+  // temporada mientras la petición estaba en marcha.
+  const requestToken = `${compKey}__${seasonYear}`;
+  wrap._loadingToken = requestToken;
+
+  const data = await fetchResultadosHistoricos(compKey, seasonLabel);
+  if (wrap._loadingToken !== requestToken) return; // llegó tarde, ya no aplica
+
+  if (!data) { wrap.style.display = 'none'; return; }
+  wrap.style.display = '';
+  document.getElementById('lgp-resultados').innerHTML = renderResultadosHistoricosHtml(data);
+}
+
+function matchScoreLine(match) {
+  const legs = match.legs || [];
+  if (legs.length === 0) return '';
+  if (legs.length === 1) {
+    const l = legs[0];
+    return `<span class="rh-score">${l.homeScore}-${l.awayScore}</span>${l.halftime ? `<span class="rh-half">(${l.halftime})</span>` : ''}`;
+  }
+  // Varias eliminatorias/legs (ida y vuelta, al mejor de 3...): se muestra
+  // cada partido y, si hay más de un leg, el resultado global (suma de
+  // puntos) para saber quién avanza de un vistazo.
+  let homeTotal = 0, awayTotal = 0;
+  const legsHtml = legs.map((l, i) => {
+    homeTotal += l.homeScore; awayTotal += l.awayScore;
+    return `<span class="rh-leg">${l.homeScore}-${l.awayScore}${l.halftime ? ` <em>(${l.halftime})</em>` : ''}</span>`;
+  }).join('<span class="rh-leg-sep">·</span>');
+  return `${legsHtml}<span class="rh-agg">Global: ${homeTotal}-${awayTotal}</span>`;
+}
+
+function renderResultadosHistoricosHtml(data) {
+  const rounds = data.rounds || [];
+  const standings = data.standings || [];
+
+  const roundsHtml = rounds.map(r => `
+    <div class="rh-round">
+      <div class="rh-round-title">${r.round}</div>
+      <div class="rh-matches">
+        ${r.matches.map(m => `
+          <div class="rh-match">
+            <span class="rh-team rh-home">${m.home}</span>
+            <span class="rh-vs">${matchScoreLine(m)}</span>
+            <span class="rh-team rh-away">${m.away}</span>
+          </div>`).join('')}
+      </div>
+    </div>`).join('');
+
+  const standingsHtml = standings.length ? `
+    <div class="rh-standings-grid">
+      ${standings.map(g => `
+        <div class="rh-standings-card">
+          ${g.group ? `<div class="rh-round-title">${g.group}</div>` : ''}
+          <div class="tbl-wrap">
+            <table>
+              <thead><tr><th>#</th><th>Equipo</th><th>PJ</th><th>G</th><th>P</th><th>Pts.</th></tr></thead>
+              <tbody>
+                ${g.table.map(row => `
+                  <tr>
+                    <td>${row.position}</td>
+                    <td>${row.team}</td>
+                    <td>${row.played}</td>
+                    <td>${row.won}</td>
+                    <td>${row.lost}</td>
+                    <td>${row.points}</td>
+                  </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>`).join('')}
+    </div>` : '';
+
+  return `${standingsHtml}${roundsHtml}` || '<div class="pp-empty">Sin datos.</div>';
+}
+
+// ── IMPORTADOR (Admin) ──────────────────────────────────────────
+async function importResultadosHistoricos() {
+  if (!isAdmin()) return;
+  const textarea = document.getElementById('admin-resultados-json');
+  const statusEl = document.getElementById('admin-resultados-status');
+  const raw = textarea ? textarea.value.trim() : '';
+  if (!raw) { if (statusEl) statusEl.innerHTML = '<span style="color:var(--c-red);">Pega o carga primero un archivo .linked.json</span>'; return; }
+
+  let data;
+  try {
+    data = JSON.parse(raw);
+  } catch (e) {
+    if (statusEl) statusEl.innerHTML = '<span style="color:var(--c-red);">Ese texto no es un JSON válido.</span>';
+    return;
+  }
+  if (!data.season || !data.competition || !Array.isArray(data.rounds)) {
+    if (statusEl) statusEl.innerHTML = '<span style="color:var(--c-red);">Falta "season", "competition" o "rounds" en el JSON. ¿Es el archivo .linked.json correcto?</span>';
+    return;
+  }
+  if (!isFirebaseInitialized || !db) {
+    if (statusEl) statusEl.innerHTML = '<span style="color:var(--c-red);">Firebase no está conectado ahora mismo.</span>';
+    return;
+  }
+
+  const docId = resultadosDocId(data.competition, data.season);
+  if (statusEl) statusEl.innerHTML = `Subiendo <b>${docId}</b>...`;
+
+  try {
+    const { doc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+    await setDoc(doc(db, "resultados_historicos", docId), {
+      ...data,
+      importedAt: new Date().toISOString()
+    });
+    delete _resultadosHistCache[docId]; // fuerza a recargarlo la próxima vez que se pida
+    const totalMatches = data.rounds.reduce((sum, r) => sum + r.matches.length, 0);
+    if (statusEl) statusEl.innerHTML = `<span style="color:var(--c-green);">✅ Importado como "${docId}" — ${data.rounds.length} rondas, ${totalMatches} partidos${data.standings ? `, ${data.standings.length} grupo(s) con clasificación` : ''}.</span>`;
+    if (textarea) textarea.value = '';
+    showToast(`Resultados de ${data.competition} ${data.season} importados`);
+  } catch (e) {
+    console.error(e);
+    if (statusEl) statusEl.innerHTML = `<span style="color:var(--c-red);">Error al subir a Firestore: ${e.message}</span>`;
+  }
+}
+
+// Carga el contenido de un .json elegido con el selector de archivo en el
+// textarea de importación (para no obligar a copiar/pegar a mano).
+function loadResultadosFileIntoTextarea(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    const textarea = document.getElementById('admin-resultados-json');
+    if (textarea) textarea.value = e.target.result;
+  };
+  reader.readAsText(file);
+}
+
 function openLigaPage(compKey) {
   if (!compKey) return;
   const overlay = document.getElementById('liga-page');
@@ -5431,6 +5617,9 @@ function renderLigaPage(compKey) {
       <div class="pj-related-sub">${((TEAM_INFO[t.toLowerCase()] || {}).pais) || ''}</div>
     </div>`;
   }).join('') : '<div class="pp-empty">No se han encontrado equipos para esta liga en esta temporada.</div>';
+
+  // ── RESULTADOS HISTÓRICOS (si esta temporada tiene datos importados) ──
+  loadAndRenderLgpResultados(compKey, isHistorical ? lgpSeasonYear : null);
 }
 
 // ── MAPA DE LA PÁGINA DE LIGA (misma lógica que el mapa general, pero en

@@ -465,10 +465,14 @@ textarea.form-input { height: 90px; padding: 12px; resize: vertical; }
 .tch-row input { height: 32px; font-size: 12px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-main); outline:none; }
 .tch-row input.tch-season { width: 100px; flex-shrink: 0; }
 .tch-row input.tch-season-to { width: 100px; flex-shrink: 0; }
-.tch-row input.tch-name { width: 150px; flex-shrink: 0; }
 .tch-row input.tch-comps { flex: 1; min-width: 140px; }
-.tch-row input.tch-logo { width: 150px; flex-shrink: 0; }
-.tch-row img.tch-logo-preview { width: 24px; height: 24px; border-radius: 6px; object-fit: contain; background: var(--bg-app); border: 1px solid var(--border); flex-shrink: 0; }
+
+.tlh-row { display: flex; gap: 8px; margin-top: 6px; align-items: center; flex-wrap: wrap; }
+.tlh-row input { height: 32px; font-size: 12px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-main); outline:none; }
+.tlh-row input.tlh-season { width: 100px; flex-shrink: 0; }
+.tlh-row input.tlh-season-to { width: 100px; flex-shrink: 0; }
+.tlh-row input.tlh-logo { flex: 1; min-width: 140px; }
+.tlh-row img.tlh-logo-preview { width: 24px; height: 24px; border-radius: 6px; object-fit: contain; background: var(--bg-app); border: 1px solid var(--border); flex-shrink: 0; }
 
 /* ── Gestión de competiciones (Admin) ── */
 .admin-comp-row { margin-bottom: 10px; }
@@ -477,11 +481,11 @@ textarea.form-input { height: 90px; padding: 12px; resize: vertical; }
 .acl-hist-row input.acl-name { width: 190px; flex-shrink: 0; }
 .acl-hist-row input.acl-logo { flex: 1; min-width: 140px; }
 
-.ta-row { display: flex; gap: 8px; margin-top: 6px; align-items: center; }
+.ta-row { display: flex; gap: 8px; margin-top: 6px; align-items: center; flex-wrap: wrap; }
 .ta-row input { height: 32px; font-size: 12px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-main); outline:none; }
-.ta-row input.ta-nombre { flex: 1; }
-.ta-row input.ta-logo { width: 150px; flex-shrink: 0; }
-.ta-row img.ta-logo-preview { width: 24px; height: 24px; border-radius: 6px; object-fit: contain; background: var(--bg-app); border: 1px solid var(--border); flex-shrink: 0; }
+.ta-row input.ta-season { width: 100px; flex-shrink: 0; }
+.ta-row input.ta-season-to { width: 100px; flex-shrink: 0; }
+.ta-row input.ta-nombre { flex: 1; min-width: 140px; }
 
 /* ── SORTABLE TABLE HEADERS ── */
 th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }

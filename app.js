@@ -174,15 +174,17 @@ function getRelatedTeamsForDualRoster(team) {
 }
 
 // Si "name" coincide con un nombre antiguo registrado para algún equipo,
-// devuelve { canonical, logo } (el nombre actual del equipo y el escudo de
-// aquella época, si se guardó). Si no hay coincidencia, devuelve null.
+// devuelve { canonical } (el nombre actual del equipo). Si no hay
+// coincidencia, devuelve null. El escudo de esa época (si lo hay) se
+// resuelve aparte, por año, con findTeamLogoHistoryEntry/getTeamLogoForYear
+// — el histórico de nombres y el de escudos son independientes.
 function resolveTeamAlias(name) {
   if (!name) return null;
   const norm = name.trim().toLowerCase();
   for (const [canonical, aliases] of Object.entries(TEAM_ALIASES)) {
     if (!aliases) continue;
     const hit = aliases.find(a => (a.nombre || '').trim().toLowerCase() === norm);
-    if (hit) return { canonical, logo: hit.logo || '' };
+    if (hit) return { canonical };
   }
   return null;
 }
@@ -370,7 +372,8 @@ let ROSTERS = {};
 let rumors = [];
 let movements = [];
 let PLAYER_INFO = {}; // { [nombreLower]: { posicion, altura, nacionalidad, foto } }
-let TEAM_COMP_HISTORY = {}; // { equipo: [ {season:"2024-25", comps:["EuroLeague","ACB"]} ] }
+let TEAM_COMP_HISTORY = {}; // { equipo: [ {season:"2024-25", seasonTo, comps:["EuroLeague","ACB"]} ] }
+let TEAM_LOGO_HISTORY = {}; // { equipo: [ {season:"2024-25", seasonTo, logo:"https://..."} ] } - escudo por intervalo de temporadas, independiente de las competiciones y del nombre de esa época
 let COMPETITION_LOGO_HISTORY = {}; // { "ACB": [ {season:"2015-16", logo:"https://..."} ] } - logo por temporada (rebrandings)
 let TEAM_INFO = {}; // { [equipoLower]: { ciudad, pais, pabellon, capacidad, presidente, fundacion, disolucion, colores, web, lat, lng } }
 // "disolucion": año en que el equipo desapareció/se disolvió (opcional). Si tiene valor:
@@ -471,7 +474,7 @@ function buildFirestoreShards() {
       COMPETITION_LOGOS, COMPETITION_LOGO_HISTORY, TEAM_ASSOCIATES
     },
     shard_rosters: { ROSTERS },
-    shard_team_media: { TEAM_LOGOS, TEAM_COMP_HISTORY, TEAM_INFO },
+    shard_team_media: { TEAM_LOGOS, TEAM_COMP_HISTORY, TEAM_LOGO_HISTORY, TEAM_INFO },
     shard_players: {
       PLAYER_INFO,
       PLAYER_NOTES: JSON.parse(localStorage.getItem('em_player_notes') || '{}'),
@@ -499,6 +502,7 @@ function applyFirestoreShardData(data) {
   if (data.COMPETITION_LOGO_HISTORY) COMPETITION_LOGO_HISTORY = data.COMPETITION_LOGO_HISTORY;
   if (data.PLAYER_INFO) PLAYER_INFO = data.PLAYER_INFO;
   if (data.TEAM_COMP_HISTORY) TEAM_COMP_HISTORY = data.TEAM_COMP_HISTORY;
+  if (data.TEAM_LOGO_HISTORY) TEAM_LOGO_HISTORY = data.TEAM_LOGO_HISTORY;
   if (data.TEAM_INFO) TEAM_INFO = data.TEAM_INFO;
   if (data.TEAM_ASSOCIATES) TEAM_ASSOCIATES = data.TEAM_ASSOCIATES;
   if (data.EUROLEAGUE_RENAMES) EUROLEAGUE_RENAMES = data.EUROLEAGUE_RENAMES;
@@ -859,6 +863,7 @@ function loadData() {
   const storedCompLogoHistory = localStorage.getItem('em_comp_logo_history');
   const storedPlayerInfo = localStorage.getItem('em_player_info');
   const storedTeamCompHistory = localStorage.getItem('em_team_comp_history');
+  const storedTeamLogoHistory = localStorage.getItem('em_team_logo_history');
   const storedTeamInfo = localStorage.getItem('em_team_info');
   const storedTeamAliases = localStorage.getItem('em_team_aliases');
   const storedEuroleagueRenames = localStorage.getItem('em_euroleague_renames');
@@ -924,6 +929,10 @@ function loadData() {
 
   if(storedTeamCompHistory) {
     TEAM_COMP_HISTORY = JSON.parse(storedTeamCompHistory);
+  }
+
+  if(storedTeamLogoHistory) {
+    TEAM_LOGO_HISTORY = JSON.parse(storedTeamLogoHistory);
   }
 
   if(storedTeamInfo) {
@@ -1052,6 +1061,7 @@ function persistLocalState() {
   localStorage.setItem('em_comp_logo_history', JSON.stringify(COMPETITION_LOGO_HISTORY));
   localStorage.setItem('em_player_info', JSON.stringify(PLAYER_INFO));
   localStorage.setItem('em_team_comp_history', JSON.stringify(TEAM_COMP_HISTORY));
+  localStorage.setItem('em_team_logo_history', JSON.stringify(TEAM_LOGO_HISTORY));
   localStorage.setItem('em_team_info', JSON.stringify(TEAM_INFO));
   localStorage.setItem('em_team_associates', JSON.stringify(TEAM_ASSOCIATES));
 }
@@ -1155,32 +1165,106 @@ async function saveData() {
 // sincronización, un despiste) y hace falta volver a una versión de hace
 // unos minutos. Se guardan solo 6 (las últimas ~30 min si hay cambios cada
 // 5 min) para no llenar el localStorage del navegador.
+//
+// FALLO DETECTADO: si algún escudo o foto se subió como archivo (en vez de
+// URL), se guarda como texto base64 dentro de TEAM_LOGOS/PLAYER_INFO/etc.,
+// y eso puede pesar mucho. Al guardar 6 copias completas con esas imágenes
+// dentro, se llenaba la cuota de localStorage del navegador (~5-10MB) al
+// cabo de pocas copias — y como el error saltaba ANTES de borrar la copia
+// más vieja para hacer sitio, se quedaba atascado para siempre a partir de
+// ahí (por eso se guardaban las primeras y luego dejaban de guardarse).
+// Solución: 1) las imágenes en base64 no se duplican en estas copias
+// (ya están a salvo en el guardado normal de todos modos, así que no hace
+// falta guardarlas 6 veces más); 2) si aun así falla por cuota llena, en
+// vez de rendirse, se van borrando copias antiguas una a una y
+// reintentando hasta que quepa.
 const BACKUP_LIST_KEY = 'em_backups_list';
 const BACKUP_MAX = 6;
+
+// Reemplaza cualquier imagen guardada como base64 (data:...) por un aviso
+// corto, dejando intactas las URLs normales (http/https), que ya son
+// ligeras de por sí. No se pierde nada de verdad: la imagen original sigue
+// guardada tal cual en el guardado normal (localStorage + Firebase); esto
+// solo evita duplicarla 6 veces más en las copias de seguridad periódicas.
+function stripBase64ForBackup(value) {
+  if (typeof value === 'string') {
+    return value.startsWith('data:') ? '[imagen local — ver guardado normal]' : value;
+  }
+  if (Array.isArray(value)) return value.map(stripBase64ForBackup);
+  if (value && typeof value === 'object') {
+    const out = {};
+    for (const k in value) out[k] = stripBase64ForBackup(value[k]);
+    return out;
+  }
+  return value;
+}
+
 function saveLocalBackupSnapshot() {
+  let list = [];
+  try { list = JSON.parse(localStorage.getItem(BACKUP_LIST_KEY) || '[]'); } catch (e) { list = []; }
+
+  let payload;
   try {
     const snapshot = {
       rumors, movements, ROSTERS, CUSTOM_TEAMS, HIDDEN_DEFAULT_TEAMS,
       TEAM_ALIASES, EUROLEAGUE_RENAMES, TEAM_COMPETITIONS, CUSTOM_COMPETITIONS,
       TEAM_LOGOS, COMPETITION_LOGOS, COMPETITION_LOGO_HISTORY, PLAYER_INFO,
-      TEAM_COMP_HISTORY, TEAM_INFO, TEAM_ASSOCIATES
+      TEAM_COMP_HISTORY, TEAM_LOGO_HISTORY, TEAM_INFO, TEAM_ASSOCIATES
     };
-    const ts = Date.now();
-    const key = `em_backup_${ts}`;
-    localStorage.setItem(key, JSON.stringify(snapshot));
-    let list = [];
-    try { list = JSON.parse(localStorage.getItem(BACKUP_LIST_KEY) || '[]'); } catch (e) {}
-    list.push({ ts, key });
-    while (list.length > BACKUP_MAX) {
+    payload = JSON.stringify(stripBase64ForBackup(snapshot));
+  } catch (e) {
+    console.warn('No se ha podido preparar la copia de seguridad periódica:', e);
+    return;
+  }
+
+  const ts = Date.now();
+  const key = `em_backup_${ts}`;
+
+  // Intenta guardar; si el navegador dice que ya no queda sitio, en vez de
+  // rendirse borra la copia MÁS ANTIGUA que tengamos y lo vuelve a
+  // intentar, hasta que quepa o no queden copias que liberar.
+  let saved = false;
+  while (!saved) {
+    try {
+      localStorage.setItem(key, payload);
+      saved = true;
+    } catch (e) {
+      if (!list.length) {
+        console.warn('No se ha podido guardar la copia de seguridad periódica (sin espacio en este navegador y sin copias antiguas que liberar):', e);
+        return;
+      }
       const old = list.shift();
       localStorage.removeItem(old.key);
     }
+  }
+
+  list.push({ ts, key });
+  while (list.length > BACKUP_MAX) {
+    const old = list.shift();
+    localStorage.removeItem(old.key);
+  }
+  try {
     localStorage.setItem(BACKUP_LIST_KEY, JSON.stringify(list));
   } catch (e) {
-    // Si el localStorage está lleno (cuota superada), no pasa nada grave:
-    // simplemente no se guarda esta copia extra. Los datos "de verdad"
-    // (persistLocalState) no se ven afectados porque van en otra llamada.
-    console.warn('No se ha podido guardar la copia de seguridad periódica:', e);
+    console.warn('No se ha podido actualizar la lista de copias de seguridad:', e);
+  }
+}
+// Repasa una vez si quedan copias de seguridad "huérfanas" en localStorage
+// (claves em_backup_... que ya no están en la lista, por ejemplo restos de
+// una versión anterior con el fallo de guardado descrito arriba) y las
+// borra, para recuperar el espacio que estaban ocupando sin necesidad.
+function cleanupOrphanedBackups() {
+  try {
+    const list = JSON.parse(localStorage.getItem(BACKUP_LIST_KEY) || '[]');
+    const validKeys = new Set(list.map(b => b.key));
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('em_backup_') && !validKeys.has(k)) {
+        localStorage.removeItem(k);
+      }
+    }
+  } catch (e) {
+    console.warn('No se pudo comprobar si había copias de seguridad huérfanas:', e);
   }
 }
 function getLocalBackupList() {
@@ -1223,6 +1307,7 @@ function restoreLocalBackup(key, fecha) {
   if (snap.COMPETITION_LOGO_HISTORY) COMPETITION_LOGO_HISTORY = snap.COMPETITION_LOGO_HISTORY;
   if (snap.PLAYER_INFO) PLAYER_INFO = snap.PLAYER_INFO;
   if (snap.TEAM_COMP_HISTORY) TEAM_COMP_HISTORY = snap.TEAM_COMP_HISTORY;
+  if (snap.TEAM_LOGO_HISTORY) TEAM_LOGO_HISTORY = snap.TEAM_LOGO_HISTORY;
   if (snap.TEAM_INFO) TEAM_INFO = snap.TEAM_INFO;
   if (snap.TEAM_ASSOCIATES) TEAM_ASSOCIATES = snap.TEAM_ASSOCIATES;
   markAllShardsDirty();
@@ -1261,6 +1346,7 @@ async function init(){
   // junto a initPremiumAuth), con el botón de "Iniciar sesión" de arriba.
   updatePremiumButton();
   loadData(); // Carga rápida local primero
+  cleanupOrphanedBackups(); // Libera espacio de copias de seguridad huérfanas de versiones anteriores
   reconcileMovements();
   initTheme();
   updateTeamLists();
@@ -2895,12 +2981,20 @@ function openEditTeamModal(team) {
   document.getElementById('eq-comp-datalist').innerHTML = getAllCompetitions().map(c => `<option value="${c.label}">`).join('');
   const historyEl = document.getElementById('eq-comp-history-list');
   historyEl.innerHTML = '';
-  (TEAM_COMP_HISTORY[team] || []).forEach(entry => addTeamCompHistoryRow(entry.season, (entry.comps || []).join(', '), entry.logo || '', entry.name || '', entry.seasonTo || ''));
+  (TEAM_COMP_HISTORY[team] || []).forEach(entry => addTeamCompHistoryRow(entry.season, entry.seasonTo || '', (entry.comps || []).join(', ')));
+  sortTeamCompHistoryRows();
 
-  // Nombres anteriores
+  // Escudos anteriores (histórico, independiente de las temporadas/ligas)
+  const logoHistEl = document.getElementById('eq-logo-history-list');
+  logoHistEl.innerHTML = '';
+  (TEAM_LOGO_HISTORY[team] || []).forEach(entry => addTeamLogoHistoryRow(entry.season, entry.seasonTo || '', entry.logo || ''));
+  sortTeamLogoHistoryRows();
+
+  // Nombres anteriores (con intervalo de años)
   const aliasEl = document.getElementById('eq-alias-list');
   aliasEl.innerHTML = '';
-  (TEAM_ALIASES[team] || []).forEach(a => addTeamAliasRow(a.nombre || '', a.logo || ''));
+  (TEAM_ALIASES[team] || []).forEach(a => addTeamAliasRow(a.season || '', a.seasonTo || '', a.nombre || ''));
+  sortTeamAliasRows();
 
   // Logo
   document.getElementById('eq-logo-url').value = TEAM_LOGOS[team] || '';
@@ -2973,15 +3067,15 @@ function handleLogoFileUpload(event, prefix) {
   event.target.value = '';
 }
 
-// Igual que getTeamLogoForYear pero para el NOMBRE: si esa temporada tiene
-// un nombre de equipo propio guardado en el histórico (el club se llamaba
-// de otra forma en esa época), se usa ese; si no, su nombre actual.
+// Igual que getTeamLogoForYear pero para el NOMBRE: si esa temporada cae
+// dentro del intervalo de años de alguno de los "Nombres anteriores"
+// guardados para el equipo, se usa ese nombre; si no, su nombre actual.
 function getTeamNameForYear(team, year) {
   if (!team || !year) return team;
-  const hist = TEAM_COMP_HISTORY[team];
+  const hist = TEAM_ALIASES[team];
   if (hist && hist.length) {
-    const match = hist.find(e => compHistoryEntryCoversYear(e, year) && (e.name || '').trim());
-    if (match) return match.name.trim();
+    const match = hist.find(e => e.season && compHistoryEntryCoversYear(e, year) && (e.nombre || '').trim());
+    if (match) return match.nombre.trim();
   }
   return team;
 }
@@ -3119,7 +3213,7 @@ function getStintLogoHtml(stint, size) {
   const displayName = stint.aliasNombre || stint.team;
   let logo = null;
 
-  const hist = TEAM_COMP_HISTORY[stint.team];
+  const hist = TEAM_LOGO_HISTORY[stint.team];
   if (hist && hist.length) {
     const from = stint.from || 0;
     const to = stint.to || (new Date().getFullYear() + 1);
@@ -3149,19 +3243,18 @@ function teamLogosMultiHtml(str, size) {
 // ── COMPETICIONES POR TEMPORADA (histórico por equipo) ─────────
 // Cada fila representa una temporada, o un INTERVALO de temporadas
 // seguidas si se rellena "Hasta" (ej. Desde "2010-11" Hasta "2015-16" para
-// aplicar las mismas ligas/nombre/escudo a esas 6 temporadas de una vez,
-// en lugar de crear una fila por cada una).
-function addTeamCompHistoryRow(season = '', comps = '', logo = '', name = '', seasonTo = '') {
+// aplicar las mismas ligas a esas 6 temporadas de una vez, en lugar de
+// crear una fila por cada una). El nombre y el escudo de cada época se
+// llevan aparte, en sus propios apartados más abajo ("Nombres anteriores"
+// y "Escudos anteriores"), cada uno con su propio intervalo de años.
+function addTeamCompHistoryRow(season = '', seasonTo = '', comps = '') {
   const container = document.getElementById('eq-comp-history-list');
   const row = document.createElement('div');
   row.className = 'tch-row';
   row.innerHTML = `
-    <input type="text" class="tch-season" placeholder="Desde (ej. 2024-25)" value="${season}">
-    <input type="text" class="tch-season-to" placeholder="Hasta (opcional, intervalo)" value="${seasonTo}" title="Rellena esto solo si estas ligas/nombre/escudo se repiten varias temporadas seguidas, para no tener que añadir una fila por cada una">
-    <input type="text" class="tch-name" placeholder="Nombre del equipo esas temporadas (opcional)" value="${name}">
+    <input type="text" class="tch-season" placeholder="Desde (ej. 2024-25)" value="${season}" onblur="sortTeamCompHistoryRows()">
+    <input type="text" class="tch-season-to" placeholder="Hasta (opcional, intervalo)" value="${seasonTo}" title="Rellena esto solo si estas ligas se repiten varias temporadas seguidas, para no tener que añadir una fila por cada una" onblur="sortTeamCompHistoryRows()">
     <input type="text" class="tch-comps" placeholder="Competiciones (opcional, ej. EuroCup, ACB)" list="eq-comp-datalist" value="${comps}">
-    <input type="text" class="tch-logo" placeholder="Logo de esas temporadas (URL, opcional)" value="${logo}" oninput="const p=this.parentElement.querySelector('.tch-logo-preview'); p.style.display = this.value.trim() ? 'inline-block' : 'none'; p.src = this.value.trim();">
-    <img class="tch-logo-preview" src="${logo}" style="${logo ? '' : 'display:none;'}" onerror="this.style.display='none'">
     <button type="button" class="pp-tl-action-btn del" onclick="this.parentElement.remove()" style="border:1px solid var(--border); background:var(--bg-card); flex-shrink:0;"><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"></path></svg></button>
   `;
   container.appendChild(row);
@@ -3213,39 +3306,142 @@ function resolveOrCreateCompetitionKey(rawName) {
 function collectTeamCompHistory() {
   return Array.from(document.querySelectorAll('#eq-comp-history-list .tch-row')).map(row => {
     const season = row.querySelector('.tch-season').value.trim();
-    const seasonToEl = row.querySelector('.tch-season-to');
-    const seasonTo = seasonToEl ? seasonToEl.value.trim() : '';
+    const seasonTo = row.querySelector('.tch-season-to').value.trim();
     const comps = row.querySelector('.tch-comps').value.trim().split(',').map(s => s.trim()).filter(Boolean)
       .map(resolveOrCreateCompetitionKey);
-    const logo = row.querySelector('.tch-logo').value.trim();
-    const name = row.querySelector('.tch-name').value.trim();
-    const entry = { season, comps, logo, name };
+    const entry = { season, comps };
     // Solo se guarda "seasonTo" si de verdad define un intervalo distinto a
     // la temporada de inicio, para no arrastrar campos vacíos innecesarios.
     if (seasonTo && seasonTo.trim().toLowerCase() !== season.trim().toLowerCase()) entry.seasonTo = seasonTo;
     return entry;
-  }).filter(e => e.season || e.comps.length || e.logo || e.name);
+  }).filter(e => e.season || e.comps.length);
 }
 
-function addTeamAliasRow(nombre = '', logo = '') {
+// Reordena las filas de "Competiciones por temporada" de la MÁS RECIENTE a
+// la MÁS ANTIGUA cada vez que se termina de escribir una fecha (o al abrir
+// el equipo), para que al añadir una temporada suelta (no necesariamente la
+// última) no haya que ir moviéndola a mano para tener buena visión de
+// conjunto.
+function sortTeamCompHistoryRows() {
+  const container = document.getElementById('eq-comp-history-list');
+  if (!container) return;
+  const rows = Array.from(container.querySelectorAll('.tch-row')).map(row => ({
+    season: row.querySelector('.tch-season').value.trim(),
+    seasonTo: row.querySelector('.tch-season-to').value.trim(),
+    comps: row.querySelector('.tch-comps').value
+  }));
+  rows.sort((a, b) => {
+    const rangeA = getCompHistoryEntryRange(a);
+    const rangeB = getCompHistoryEntryRange(b);
+    return (rangeB ? rangeB.hi : -Infinity) - (rangeA ? rangeA.hi : -Infinity);
+  });
+  container.innerHTML = '';
+  rows.forEach(r => addTeamCompHistoryRow(r.season, r.seasonTo, r.comps));
+}
+
+// ── ESCUDOS ANTERIORES (histórico por equipo) ───────────────────
+// Apartado independiente de "Competiciones por temporada": un equipo puede
+// haber cambiado de escudo (rebranding, patrocinador...) en momentos que no
+// coinciden con un cambio de liga ni de nombre, así que su intervalo de
+// años se gestiona aparte.
+function addTeamLogoHistoryRow(season = '', seasonTo = '', logo = '') {
+  const container = document.getElementById('eq-logo-history-list');
+  const row = document.createElement('div');
+  row.className = 'tlh-row';
+  row.innerHTML = `
+    <input type="text" class="tlh-season" placeholder="Desde (ej. 2024-25)" value="${season}" onblur="sortTeamLogoHistoryRows()">
+    <input type="text" class="tlh-season-to" placeholder="Hasta (opcional, intervalo)" value="${seasonTo}" title="Rellena esto solo si este escudo se repite varias temporadas seguidas" onblur="sortTeamLogoHistoryRows()">
+    <input type="text" class="tlh-logo" placeholder="Escudo de esa época (URL)" value="${logo}" oninput="const p=this.parentElement.querySelector('.tlh-logo-preview'); p.style.display = this.value.trim() ? 'inline-block' : 'none'; p.src = this.value.trim();">
+    <img class="tlh-logo-preview" src="${logo}" style="${logo ? '' : 'display:none;'}" onerror="this.style.display='none'">
+    <button type="button" class="pp-tl-action-btn del" onclick="this.parentElement.remove()" style="border:1px solid var(--border); background:var(--bg-card); flex-shrink:0;"><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"></path></svg></button>
+  `;
+  container.appendChild(row);
+}
+function addTeamLogoHistoryRowAuto() {
+  const container = document.getElementById('eq-logo-history-list');
+  const rows = container ? container.querySelectorAll('.tlh-row') : [];
+  const lastRow = rows.length ? rows[rows.length - 1] : null;
+  const lastSeason = lastRow ? lastRow.querySelector('.tlh-season').value.trim() : '';
+  addTeamLogoHistoryRow(prevSeasonLabel(lastSeason));
+}
+function collectTeamLogoHistory() {
+  return Array.from(document.querySelectorAll('#eq-logo-history-list .tlh-row')).map(row => {
+    const season = row.querySelector('.tlh-season').value.trim();
+    const seasonTo = row.querySelector('.tlh-season-to').value.trim();
+    const logo = row.querySelector('.tlh-logo').value.trim();
+    const entry = { season, logo };
+    if (seasonTo && seasonTo.trim().toLowerCase() !== season.trim().toLowerCase()) entry.seasonTo = seasonTo;
+    return entry;
+  }).filter(e => e.season || e.logo);
+}
+function sortTeamLogoHistoryRows() {
+  const container = document.getElementById('eq-logo-history-list');
+  if (!container) return;
+  const rows = Array.from(container.querySelectorAll('.tlh-row')).map(row => ({
+    season: row.querySelector('.tlh-season').value.trim(),
+    seasonTo: row.querySelector('.tlh-season-to').value.trim(),
+    logo: row.querySelector('.tlh-logo').value
+  }));
+  rows.sort((a, b) => {
+    const rangeA = getCompHistoryEntryRange(a);
+    const rangeB = getCompHistoryEntryRange(b);
+    return (rangeB ? rangeB.hi : -Infinity) - (rangeA ? rangeA.hi : -Infinity);
+  });
+  container.innerHTML = '';
+  rows.forEach(r => addTeamLogoHistoryRow(r.season, r.seasonTo, r.logo));
+}
+
+// ── NOMBRES ANTERIORES (histórico por equipo, con intervalo de años) ──
+function addTeamAliasRow(season = '', seasonTo = '', nombre = '') {
   const container = document.getElementById('eq-alias-list');
   const row = document.createElement('div');
   row.className = 'ta-row';
   row.innerHTML = `
+    <input type="text" class="ta-season" placeholder="Desde (ej. 2024-25, opcional)" value="${season}" onblur="sortTeamAliasRows()">
+    <input type="text" class="ta-season-to" placeholder="Hasta (opcional, intervalo)" value="${seasonTo}" title="Rellena esto solo si este nombre se repite varias temporadas seguidas" onblur="sortTeamAliasRows()">
     <input type="text" class="ta-nombre" placeholder="Nombre anterior (ej. Fenerbahçe Beko)" value="${nombre}">
-    <input type="text" class="ta-logo" placeholder="Escudo de esa época (URL, opcional)" value="${logo}" oninput="const p=this.parentElement.querySelector('.ta-logo-preview'); p.style.display = this.value.trim() ? 'inline-block' : 'none'; p.src = this.value.trim();">
-    <img class="ta-logo-preview" src="${logo}" style="${logo ? '' : 'display:none;'}" onerror="this.style.display='none'">
     <button type="button" class="pp-tl-action-btn del" onclick="this.parentElement.remove()" style="border:1px solid var(--border); background:var(--bg-card); flex-shrink:0;"><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"></path></svg></button>
   `;
   container.appendChild(row);
+}
+function addTeamAliasRowAuto() {
+  const container = document.getElementById('eq-alias-list');
+  const rows = container ? container.querySelectorAll('.ta-row') : [];
+  const lastRow = rows.length ? rows[rows.length - 1] : null;
+  const lastSeason = lastRow ? lastRow.querySelector('.ta-season').value.trim() : '';
+  addTeamAliasRow(prevSeasonLabel(lastSeason));
 }
 
 function collectTeamAliases() {
   return Array.from(document.querySelectorAll('#eq-alias-list .ta-row')).map(row => {
     const nombre = row.querySelector('.ta-nombre').value.trim();
-    const logo = row.querySelector('.ta-logo').value.trim();
-    return { nombre, logo };
+    const season = row.querySelector('.ta-season').value.trim();
+    const seasonTo = row.querySelector('.ta-season-to').value.trim();
+    const alias = { nombre };
+    if (season) alias.season = season;
+    if (seasonTo && seasonTo.trim().toLowerCase() !== season.trim().toLowerCase()) alias.seasonTo = seasonTo;
+    return alias;
   }).filter(a => a.nombre);
+}
+function sortTeamAliasRows() {
+  const container = document.getElementById('eq-alias-list');
+  if (!container) return;
+  const rows = Array.from(container.querySelectorAll('.ta-row')).map(row => ({
+    season: row.querySelector('.ta-season').value.trim(),
+    seasonTo: row.querySelector('.ta-season-to').value.trim(),
+    nombre: row.querySelector('.ta-nombre').value
+  }));
+  // Los nombres sin fecha (season vacía) no se reordenan por año: se dejan
+  // al final, en su orden original, para no moverlos sin motivo.
+  const conFecha = rows.filter(r => r.season);
+  const sinFecha = rows.filter(r => !r.season);
+  conFecha.sort((a, b) => {
+    const rangeA = getCompHistoryEntryRange(a);
+    const rangeB = getCompHistoryEntryRange(b);
+    return (rangeB ? rangeB.hi : -Infinity) - (rangeA ? rangeA.hi : -Infinity);
+  });
+  container.innerHTML = '';
+  [...conFecha, ...sinFecha].forEach(r => addTeamAliasRow(r.season, r.seasonTo, r.nombre));
 }
 
 // ── PERFIL DE JUGADOR (posición, altura, nacionalidad, foto) ──
@@ -3342,18 +3538,8 @@ function saveTeamEdit() {
   const newComps = getCheckedComps('eq-comp-checkboxes');
   const newLogo = document.getElementById('eq-logo-url').value.trim();
   const newCompHistory = collectTeamCompHistory();
+  const newLogoHistory = collectTeamLogoHistory();
   let newAliases = collectTeamAliases();
-  // Nombres por temporada: si en el historial por temporada se ha indicado
-  // un nombre de equipo distinto del actual (porque el club se llamaba de
-  // otra forma en esa época), se añade automáticamente a "Nombres
-  // anteriores" para no tener que duplicarlo a mano en las dos secciones.
-  newCompHistory.forEach(entry => {
-    const histName = (entry.name || '').trim();
-    if (!histName || histName.toLowerCase() === newName.toLowerCase()) return;
-    if (!newAliases.some(a => a.nombre.toLowerCase() === histName.toLowerCase())) {
-      newAliases.push({ nombre: histName, logo: entry.logo || '' });
-    }
-  });
   const newAssociates = editingTeamAssociates.slice();
   const oldName = editingTeamName;
   const prevInfo = TEAM_INFO[oldName.toLowerCase()] || {};
@@ -3393,18 +3579,22 @@ function saveTeamEdit() {
     if (TEAM_COMPETITIONS[oldName]) { delete TEAM_COMPETITIONS[oldName]; }
     // TEAM_COMP_HISTORY
     if (TEAM_COMP_HISTORY[oldName]) { delete TEAM_COMP_HISTORY[oldName]; }
+    // TEAM_LOGO_HISTORY
+    const migratedLogoHistory = TEAM_LOGO_HISTORY[oldName] || [];
+    if (TEAM_LOGO_HISTORY[oldName]) { delete TEAM_LOGO_HISTORY[oldName]; }
     // TEAM_LOGOS
-    const oldLogo = TEAM_LOGOS[oldName] || '';
     if (TEAM_LOGOS[oldName]) { delete TEAM_LOGOS[oldName]; }
     // TEAM_INFO
     if (TEAM_INFO[oldName.toLowerCase()]) { delete TEAM_INFO[oldName.toLowerCase()]; }
     // Nombres anteriores: se migran los que ya tuviera el equipo, y además se
-    // registra automáticamente el nombre viejo como "nombre anterior" (con su
-    // escudo de entonces, si tenía), para no tener que añadirlo a mano.
+    // registra automáticamente el nombre viejo como "nombre anterior" (sin
+    // fecha, ya que no sabemos el intervalo exacto), para no tener que
+    // añadirlo a mano. El histórico de escudos se migra tal cual.
     const migratedAliases = TEAM_ALIASES[oldName] || [];
     delete TEAM_ALIASES[oldName];
-    newAliases = [...migratedAliases, { nombre: oldName, logo: oldLogo }, ...newAliases]
+    newAliases = [...migratedAliases, { nombre: oldName }, ...newAliases]
       .filter((a, i, arr) => a.nombre && arr.findIndex(b => b.nombre.toLowerCase() === a.nombre.toLowerCase()) === i);
+    newLogoHistory.unshift(...migratedLogoHistory);
     // EUROLEAGUE_TEAMS o CUSTOM_TEAMS
     // Si "oldName" ocupa (directamente, o porque ya se había renombrado antes)
     // una plaza fija de EUROLEAGUE_TEAMS, la conservamos: el equipo sigue
@@ -3430,6 +3620,8 @@ function saveTeamEdit() {
   TEAM_COMPETITIONS[newName] = newComps;
   if (newCompHistory.length) TEAM_COMP_HISTORY[newName] = newCompHistory;
   else delete TEAM_COMP_HISTORY[newName];
+  if (newLogoHistory.length) TEAM_LOGO_HISTORY[newName] = newLogoHistory;
+  else delete TEAM_LOGO_HISTORY[newName];
   if (newLogo) TEAM_LOGOS[newName] = newLogo;
   else delete TEAM_LOGOS[newName];
 
@@ -3462,6 +3654,7 @@ function deleteTeamFromModal() {
   delete ROSTERS[t];
   delete TEAM_COMPETITIONS[t];
   delete TEAM_COMP_HISTORY[t];
+  delete TEAM_LOGO_HISTORY[t];
   delete TEAM_LOGOS[t];
   delete TEAM_ALIASES[t];
   // Equipos asociados: si "t" era un equipo padre, se pierde esa lista; si
@@ -3957,16 +4150,24 @@ function getTeamCompsForYear(team, year) {
 }
 
 // Igual que getTeamCompsForYear pero para el escudo: si esa temporada tiene
-// un logo propio guardado en el histórico (dentro de un tramo de una o
-// varias temporadas), se usa ese; si no, se mantiene el logo ACTUAL del
-// equipo (no desaparece el escudo por no tener uno histórico).
+// un logo propio guardado en "Escudos anteriores" (dentro de un tramo de
+// una o varias temporadas), se usa ese; si no, se mantiene el logo ACTUAL
+// del equipo (no desaparece el escudo por no tener uno histórico).
 function getTeamLogoForYear(team, year) {
-  const hist = TEAM_COMP_HISTORY[team];
-  if (hist && hist.length) {
-    const match = hist.find(e => compHistoryEntryCoversYear(e, year));
-    if (match && match.logo) return match.logo;
-  }
+  const match = findTeamLogoHistoryEntry(team, year);
+  if (match) return match.logo;
   return getTeamLogo(team);
+}
+
+// Busca en "Escudos anteriores" (TEAM_LOGO_HISTORY) la entrada cuyo
+// intervalo cubre "year", sin caer al logo actual si no hay coincidencia
+// (a diferencia de getTeamLogoForYear). Devuelve la entrada completa o
+// null. La reutilizan tanto getTeamLogoForYear como getStintLogoHtml y el
+// cálculo del escudo al asignar un "nombre anterior" a una etapa.
+function findTeamLogoHistoryEntry(team, year) {
+  const hist = TEAM_LOGO_HISTORY[team];
+  if (!hist || !hist.length || !year) return null;
+  return hist.find(e => e.logo && compHistoryEntryCoversYear(e, year)) || null;
 }
 
 function getChartFilteredTeams() {
@@ -5013,7 +5214,7 @@ function ensureCompHistoryEntryForYear(team, year) {
   const list = TEAM_COMP_HISTORY[team];
   const idx = list.findIndex(e => compHistoryEntryCoversYear(e, year));
   if (idx === -1) {
-    const entry = { season: seasonLabelForEndYear('2000-01', year), comps: [], logo: '', name: '' };
+    const entry = { season: seasonLabelForEndYear('2000-01', year), comps: [] };
     list.push(entry);
     return entry;
   }
@@ -5023,12 +5224,12 @@ function ensureCompHistoryEntryForYear(team, year) {
 
   const pieces = [];
   if (year > range.lo) {
-    pieces.push({ season: entry.season, seasonTo: seasonLabelForEndYear(entry.season, year - 1), comps: (entry.comps || []).slice(), logo: entry.logo || '', name: entry.name || '' });
+    pieces.push({ season: entry.season, seasonTo: seasonLabelForEndYear(entry.season, year - 1), comps: (entry.comps || []).slice() });
   }
-  const ownEntry = { season: seasonLabelForEndYear(entry.season, year), comps: (entry.comps || []).slice(), logo: entry.logo || '', name: entry.name || '' };
+  const ownEntry = { season: seasonLabelForEndYear(entry.season, year), comps: (entry.comps || []).slice() };
   pieces.push(ownEntry);
   if (year < range.hi) {
-    pieces.push({ season: seasonLabelForEndYear(entry.season, year + 1), seasonTo: entry.seasonTo, comps: (entry.comps || []).slice(), logo: entry.logo || '', name: entry.name || '' });
+    pieces.push({ season: seasonLabelForEndYear(entry.season, year + 1), seasonTo: entry.seasonTo, comps: (entry.comps || []).slice() });
   }
   list.splice(idx, 1, ...pieces);
   return ownEntry;
@@ -6587,7 +6788,8 @@ function upsertCareerFromMovement(mov) {
   // si no existe, creamos una nueva.
   let stint = [...stints].reverse().find(s => s.team === destinoTeam && !s.to);
   if (!stint) {
-    stint = { id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team: destinoTeam, aliasNombre: destinoAlias ? mov.destino : '', aliasLogo: destinoAlias ? (destinoAlias.logo || '') : '', from: year, to: null, contrato: '', comp: (TEAM_COMPETITIONS[destinoTeam] || [])[0] || '', salarios: {}, playerName: mov.jugador };
+    const logoHistMatch = destinoAlias ? findTeamLogoHistoryEntry(destinoTeam, year) : null;
+    stint = { id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team: destinoTeam, aliasNombre: destinoAlias ? mov.destino : '', aliasLogo: logoHistMatch ? logoHistMatch.logo : '', from: year, to: null, contrato: '', comp: (TEAM_COMPETITIONS[destinoTeam] || [])[0] || '', salarios: {}, playerName: mov.jugador };
     stints.push(stint);
     insertStintChronologically(stints, stint);
   }
@@ -6861,17 +7063,19 @@ function saveCareerStint() {
   // Si el nombre escrito coincide con un nombre anterior registrado para
   // algún equipo (ver "Nombres anteriores" en el editor de equipo), la etapa
   // se asigna al equipo actual (para que las estadísticas, trofeos y filtros
-  // agrupen bien todo bajo el mismo club), pero se conserva el nombre y el
-  // escudo con los que se jugó en aquel momento para mostrarlos en la etapa.
+  // agrupen bien todo bajo el mismo club), pero se conserva el nombre con el
+  // que se jugó en aquel momento para mostrarlo en la etapa. El escudo de
+  // esa época (si lo hay) se busca aparte, por año, en "Escudos anteriores".
   const aliasHit = resolveTeamAlias(team);
   const finalTeam = aliasHit ? aliasHit.canonical : team;
   const aliasNombre = aliasHit ? team : '';
-  const aliasLogo = aliasHit ? (aliasHit.logo || '') : '';
   if (aliasHit) showToast(`ℹ️ "${team}" se ha asignado a ${aliasHit.canonical}`);
 
   addNewTeams(finalTeam);
   const from = document.getElementById('pcf-from').value.trim();
   const to = document.getElementById('pcf-to').value.trim();
+  const logoHistMatch = aliasHit ? findTeamLogoHistoryEntry(finalTeam, parseInt(to || from) || null) : null;
+  const aliasLogo = logoHistMatch ? logoHistMatch.logo : '';
   const contrato = document.getElementById('pcf-contrato').value.trim();
   const vinculo = document.getElementById('pcf-vinculo').value;
   const comp = document.getElementById('pcf-comp').value.trim();
@@ -8128,6 +8332,7 @@ function exportData() {
     COMPETITION_LOGO_HISTORY,
     PLAYER_INFO,
     TEAM_COMP_HISTORY,
+    TEAM_LOGO_HISTORY,
     TEAM_INFO,
     TEAM_ASSOCIATES,
     PLAYER_NOTES: JSON.parse(localStorage.getItem('em_player_notes') || '{}'),
@@ -8169,6 +8374,7 @@ function importData(event) {
       if (data.COMPETITION_LOGO_HISTORY) { COMPETITION_LOGO_HISTORY = data.COMPETITION_LOGO_HISTORY; }
       if (data.PLAYER_INFO) { PLAYER_INFO = data.PLAYER_INFO; }
       if (data.TEAM_COMP_HISTORY) { TEAM_COMP_HISTORY = data.TEAM_COMP_HISTORY; }
+      if (data.TEAM_LOGO_HISTORY) { TEAM_LOGO_HISTORY = data.TEAM_LOGO_HISTORY; }
       if (data.TEAM_INFO) { TEAM_INFO = data.TEAM_INFO; }
       if (data.TEAM_ASSOCIATES) { TEAM_ASSOCIATES = data.TEAM_ASSOCIATES; }
       if (data.PLAYER_NOTES) localStorage.setItem('em_player_notes', JSON.stringify(data.PLAYER_NOTES));

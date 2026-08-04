@@ -5279,35 +5279,156 @@ function matchScoreLine(match, isGroupStage) {
   return `${legsHtml}<span class="rh-agg">Global: ${homeTotal}-${awayTotal}</span>`;
 }
 
+// Devuelve, para cada ronda de "rounds", el conjunto de nombres de equipo
+// que aparecen en CUALQUIER ronda POSTERIOR (no solo la siguiente). Sirve
+// para saber quién ha pasado de verdad una eliminatoria: un equipo
+// eliminado nunca vuelve a aparecer en ninguna ronda futura, así que si de
+// los dos lados de un cruce solo uno reaparece más adelante, ese es el que
+// ha ganado — es una señal mucho más fiable que fiarse a ciegas del
+// marcador global, porque en estos datos antiguos scrapeados no siempre
+// está claro qué lado del marcador corresponde a cada equipo en la vuelta.
+function buildFutureTeamsPool(rounds) {
+  const futurePools = new Array(rounds.length);
+  let acc = new Set();
+  for (let i = rounds.length - 1; i >= 0; i--) {
+    futurePools[i] = new Set(acc);
+    (rounds[i].matches || []).forEach(m => {
+      if (m.home) acc.add(m.home);
+      if (m.away) acc.add(m.away);
+    });
+  }
+  return futurePools;
+}
+
+// Ganador real de un cruce de eliminatoria: primero miramos si reaparece en
+// alguna ronda futura (ver buildFutureTeamsPool). Solo si no podemos saberlo
+// así — por ejemplo la propia Final, donde no hay ronda futura a la que
+// mirar, o el partido de 3er/4º puesto, cuyos participantes no vuelven a
+// aparecer en ningún sitio — recurrimos al marcador (seriesWinner).
+function eliminatoriaWinner(match, futurePool) {
+  if (!futurePool || futurePool.size === 0) return seriesWinner(match);
+  const homeIn = futurePool.has(match.home);
+  const awayIn = futurePool.has(match.away);
+  if (homeIn && !awayIn) return 'home';
+  if (awayIn && !homeIn) return 'away';
+  return seriesWinner(match); // ambiguo (los dos o ninguno reaparecen): último recurso
+}
+
+// País del equipo (nombre completo, en español), a partir de TEAM_INFO.
+function teamCountryName(team) {
+  const pais = ((TEAM_INFO[(team || '').toLowerCase()] || {}).pais || '').trim();
+  return pais || null;
+}
+
+// Reparte los partidos de un grupo (fase de liga) en JORNADAS, de forma que
+// en cada jornada cada equipo juegue como mucho una vez — igual que en la
+// vida real. Los datos scrapeados no vienen ya divididos por jornada: para
+// cada pareja de equipos se guarda directamente el resultado de ida (y de
+// vuelta, si la hay) en un único registro, sin fecha ni número de jornada.
+// Por eso aquí se calcula un calendario válido con el método del círculo
+// (el mismo que se usa para programar cualquier liga todos-contra-todos) y
+// se encaja cada resultado ya conocido en el hueco que le corresponde. El
+// ORDEN exacto de los partidos dentro de una jornada concreta es una
+// reconstrucción razonable (no viene del dato original, que no incluye
+// fechas), pero la agrupación en sí — qué partidos comparten jornada y qué
+// equipos descansan o juegan cada semana — es siempre correcta.
+function buildGroupJornadas(matches) {
+  const teams = [];
+  const seen = new Set();
+  (matches || []).forEach(m => {
+    [m.home, m.away].forEach(t => { if (t && !seen.has(t)) { seen.add(t); teams.push(t); } });
+  });
+  if (teams.length < 2) return null;
+
+  // Método del círculo: necesita un número par de "posiciones". Si el
+  // grupo tiene un número impar de equipos, se añade un hueco fantasma
+  // (equivale al "descansa" de esa jornada).
+  const withBye = teams.length % 2 !== 0;
+  const schedTeams = withBye ? [...teams, null] : teams.slice();
+  const size = schedTeams.length;
+  const numRounds = size - 1;
+
+  const pairKey = (a, b) => [a, b].sort().join('__');
+  const byPair = new Map();
+  (matches || []).forEach(m => { if (m.home && m.away) byPair.set(pairKey(m.home, m.away), m); });
+
+  let arr = schedTeams.slice();
+  const roundsPairs = [];
+  for (let r = 0; r < numRounds; r++) {
+    const pairs = [];
+    for (let i = 0; i < size / 2; i++) {
+      const a = arr[i], b = arr[size - 1 - i];
+      if (a && b) {
+        const match = byPair.get(pairKey(a, b));
+        if (match) pairs.push(match);
+      }
+    }
+    roundsPairs.push(pairs);
+    arr = [arr[0], arr[size - 1], ...arr.slice(1, size - 1)]; // rotación, 1er equipo fijo
+  }
+  return { numRounds, roundsPairs };
+}
+
+// Pinta los partidos de un grupo ya organizados por jornada (ver arriba).
+// Si por lo que sea no se puede calcular un calendario (datos raros o
+// incompletos), cae de vuelta al listado plano de toda la vida.
+function renderGroupMatchesByJornada(matches, seasonYear) {
+  const sched = buildGroupJornadas(matches);
+  if (!sched) {
+    return `
+      <div class="rh-matches">
+        ${(matches || []).map(m => `
+          <div class="rh-match">
+            <div class="rh-side rh-home">${rhTeamChip(m.home, seasonYear, null)}</div>
+            <span class="rh-vs">${matchScoreLine(m, true)}</span>
+            <div class="rh-side rh-away">${rhTeamChip(m.away, seasonYear, null)}</div>
+          </div>`).join('')}
+      </div>`;
+  }
+
+  const { numRounds, roundsPairs } = sched;
+  let out = '';
+  // vuelta 0 = partidos de ida (jornadas 1..numRounds)
+  // vuelta 1 = partidos de vuelta (jornadas numRounds+1..numRounds*2)
+  for (let vuelta = 0; vuelta < 2; vuelta++) {
+    for (let ri = 0; ri < numRounds; ri++) {
+      const pairsThisRound = roundsPairs[ri].filter(m => m.legs && m.legs[vuelta]);
+      if (!pairsThisRound.length) continue;
+      const jornadaNum = vuelta * numRounds + ri + 1;
+      out += `
+      <div class="rh-jornada">
+        <div class="rh-jornada-title">Jornada ${jornadaNum}</div>
+        <div class="rh-matches">
+          ${pairsThisRound.map(m => {
+            const leg = m.legs[vuelta];
+            return `
+            <div class="rh-match">
+              <div class="rh-side rh-home">${rhTeamChip(m.home, seasonYear, null)}</div>
+              <span class="rh-vs"><span class="rh-score">${leg.homeScore}-${leg.awayScore}</span>${leg.halftime ? `<span class="rh-half">(${leg.halftime})</span>` : ''}</span>
+              <div class="rh-side rh-away">${rhTeamChip(m.away, seasonYear, null)}</div>
+            </div>`;
+          }).join('')}
+        </div>
+      </div>`;
+    }
+  }
+  return out || '<div class="pp-empty">Sin partidos.</div>';
+}
+
 function renderResultadosHistoricosHtml(data, seasonYear) {
   const rounds = data.rounds || [];
   const standings = data.standings || [];
+  const futurePools = buildFutureTeamsPool(rounds);
 
-  const roundsHtml = rounds.map(r => {
-    // Compatibilidad con datos ya importados antes de que el scraper
-    // guardara "type": si no viene, lo deducimos del nombre de la ronda
-    // (las fases de grupos se llaman siempre "Grupo A", "Grupo B"...).
-    const isGroupStage = r.type ? r.type === 'grupo' : /^Grupo\s+/i.test(r.round);
+  // Clasificaciones indexadas por nombre de grupo, para poder "engancharlas"
+  // justo debajo de los partidos de ESE grupo (antes salían todas juntas
+  // arriba del todo, antes incluso de ver un solo partido).
+  const standingsByGroup = {};
+  standings.forEach(g => { standingsByGroup[g.group || ''] = g; });
+  const usedGroupKeys = new Set();
+
+  function renderStandingsCard(g) {
     return `
-    <div class="rh-round">
-      <div class="rh-round-title">${r.round}</div>
-      <div class="rh-matches">
-        ${r.matches.map(m => {
-          const winner = isGroupStage ? null : seriesWinner(m);
-          return `
-          <div class="rh-match">
-            <div class="rh-side rh-home">${rhTeamChip(m.home, seasonYear, winner ? winner === 'home' : null)}</div>
-            <span class="rh-vs">${matchScoreLine(m, isGroupStage)}</span>
-            <div class="rh-side rh-away">${rhTeamChip(m.away, seasonYear, winner ? winner === 'away' : null)}</div>
-          </div>`;
-        }).join('')}
-      </div>
-    </div>`;
-  }).join('');
-
-  const standingsHtml = standings.length ? `
-    <div class="rh-standings-grid">
-      ${standings.map(g => `
         <div class="rh-standings-card">
           ${g.group ? `<div class="rh-round-title">${g.group}</div>` : ''}
           ${g.qualify ? `<div class="rh-qualify-note">✅ Clasifican los ${g.qualify} primeros</div>` : ''}
@@ -5327,10 +5448,56 @@ function renderResultadosHistoricosHtml(data, seasonYear) {
               </tbody>
             </table>
           </div>
-        </div>`).join('')}
-    </div>` : '';
+        </div>`;
+  }
 
-  return `${standingsHtml}${roundsHtml}` || '<div class="pp-empty">Sin datos.</div>';
+  const roundsHtml = rounds.map((r, idx) => {
+    // Compatibilidad con datos ya importados antes de que el scraper
+    // guardara "type": si no viene, lo deducimos del nombre de la ronda
+    // (las fases de grupos se llaman siempre "Grupo A", "Grupo B"...).
+    const isGroupStage = r.type ? r.type === 'grupo' : /^Grupo\s+/i.test(r.round);
+
+    const matchesHtml = isGroupStage
+      ? renderGroupMatchesByJornada(r.matches, seasonYear)
+      : `
+      <div class="rh-matches">
+        ${r.matches.map(m => {
+          const winner = eliminatoriaWinner(m, futurePools[idx]);
+          return `
+          <div class="rh-match">
+            <div class="rh-side rh-home">${rhTeamChip(m.home, seasonYear, winner ? winner === 'home' : null)}</div>
+            <span class="rh-vs">${matchScoreLine(m, false)}</span>
+            <div class="rh-side rh-away">${rhTeamChip(m.away, seasonYear, winner ? winner === 'away' : null)}</div>
+          </div>`;
+        }).join('')}
+      </div>`;
+
+    // Si esta ronda es un grupo con clasificación asociada, se pinta justo
+    // debajo de sus partidos — no suelta arriba del todo.
+    let standingsHtml = '';
+    const g = standingsByGroup[r.round];
+    if (isGroupStage && g) {
+      usedGroupKeys.add(r.round);
+      standingsHtml = `<div class="rh-standings-grid rh-standings-grid-inline">${renderStandingsCard(g)}</div>`;
+    }
+
+    return `
+    <div class="rh-round">
+      <div class="rh-round-title">${r.round}</div>
+      ${matchesHtml}
+      ${standingsHtml}
+    </div>`;
+  }).join('');
+
+  // Por si hay alguna clasificación suelta que no se ha podido "enganchar" a
+  // ninguna ronda por nombre (dato raro / nombre distinto), se muestra al
+  // final igualmente, para no perder información.
+  const leftoverStandings = standings.filter(g => !usedGroupKeys.has(g.group || ''));
+  const leftoverHtml = leftoverStandings.length
+    ? `<div class="rh-standings-grid">${leftoverStandings.map(renderStandingsCard).join('')}</div>`
+    : '';
+
+  return `${roundsHtml}${leftoverHtml}` || '<div class="pp-empty">Sin datos.</div>';
 }
 
 // ── IMPORTADOR (Admin) ──────────────────────────────────────────
@@ -5788,11 +5955,17 @@ function renderLigaMap(teams, seasonYear) {
   updateLgpStatus(located, geocoding, total);
 }
 
-function showTeamPage(teamName) {
+function showTeamPage(teamName, seasonEndYear) {
   if (!teamName) return;
   const overlay = document.getElementById('eq-page');
   if (!overlay) { if (typeof goToPlantilla === 'function') goToPlantilla(teamName); return; }
   currentEqpTeam = teamName;
+  // Si venimos de una pantalla que ya tiene una temporada concreta en
+  // contexto (p.ej. los partidos/clasificación de una liga en una temporada
+  // histórica), abrimos la ficha del equipo directamente en ESA temporada en
+  // vez de en la temporada actual, para que el roster que se vea coincida
+  // con la temporada desde la que se ha pinchado.
+  eqpSeasonYear = (typeof seasonEndYear === 'number') ? seasonEndYear : null;
   renderTeamPage(teamName);
   overlay.classList.add('open');
   document.body.style.overflow = 'hidden';
@@ -6175,11 +6348,21 @@ function countryAbbrev(team) {
 // lleva a la ficha del equipo si existe en tu base de datos.
 function rhTeamChip(team, seasonYear, isWinner) {
   const code = countryAbbrev(team);
+  // En móvil se sustituye la abreviatura de 3 letras por el emoji de la
+  // bandera del país (ocupa menos y se lee más rápido en pantallas
+  // pequeñas); en escritorio se sigue viendo la abreviatura. Se pintan los
+  // dos en el HTML y es el CSS (@media) el que decide cuál se ve según el
+  // ancho de pantalla, sin depender de detectar el dispositivo en JS.
+  const flag = code ? flagEmoji(teamCountryName(team)) : null;
   const escTeam = (team || '').replace(/'/g, "\\'");
+  // Pasamos la temporada de la liga que se está viendo (partidos/clasificación
+  // de "Resultados históricos") a showTeamPage, para que la ficha del equipo
+  // se abra directamente con el roster de ESA temporada, no el actual.
+  const seasonArg = (typeof seasonYear === 'number') ? seasonYear : 'null';
   return `
-    <span class="rh-team-chip${isWinner === true ? ' rh-team-winner' : ''}${isWinner === false ? ' rh-team-loser' : ''}" onclick="closeLigaPage(); showTeamPage('${escTeam}')" title="Ver ficha de ${team}">
+    <span class="rh-team-chip${isWinner === true ? ' rh-team-winner' : ''}${isWinner === false ? ' rh-team-loser' : ''}" onclick="closeLigaPage(); showTeamPage('${escTeam}', ${seasonArg})" title="Ver ficha de ${team}">
       <span class="rh-team-logo">${teamLogoHtml(team, 'sm', seasonYear)}</span>
-      <span class="rh-team-name">${team}${code ? ` <span class="rh-team-country">${code}</span>` : ''}</span>
+      <span class="rh-team-name">${team}${code ? ` <span class="rh-team-country">${code}</span>` : ''}${flag ? `<span class="rh-team-flag" aria-hidden="true">${flag}</span>` : ''}</span>
       ${isWinner === true ? '<span class="rh-winner-badge" title="Gana la eliminatoria">✔</span>' : ''}
     </span>`;
 }

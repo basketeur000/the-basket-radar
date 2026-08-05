@@ -1227,6 +1227,20 @@ body:not(.admin-mode) .player-card.has-edit {
 #mapa-map .leaflet-control-attribution a { color: var(--text-sub) !important; }
 
 /* ── ADMIN: revisión de temporada de trofeos ── */
+/* Estas dos listas del panel Admin ("Últimas etapas añadidas aquí" y
+   "Temporada de los trofeos") pueden crecer mucho a medida que se usa la
+   app, y antes empujaban todo el resto del panel hacia abajo, obligando a
+   hacer scroll larguísimo para llegar a las siguientes secciones. Con una
+   altura máxima y scroll propio se quedan como una "ventanita" fija dentro
+   de su tarjeta, y el resto del Admin se puede recorrer con normalidad. */
+#qa-recent-list, #admin-trophy-review-list {
+  max-height: 260px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+#qa-recent-list .pp-timeline-item { margin-bottom: 6px; }
+#qa-recent-list .pp-timeline-item:last-child { margin-bottom: 0; }
+
 .admin-trophy-row {
   display: grid; grid-template-columns: 1.2fr 1fr 90px 80px 32px;
   align-items: center; gap: 10px; padding: 8px 4px; border-bottom: 1px solid var(--border);
@@ -1377,6 +1391,16 @@ body:not(.admin-mode) .player-card.has-edit {
 
 /* ── LIGAS: fundación por temporada + edición/eliminación por temporada ── */
 .lgp-team-card { position: relative; }
+/* Los botones de editar/quitar equipo de cada tarjeta dependían de un
+   :hover que solo estaba enlazado a .rumor-card (la regla de Rumores), así
+   que en las tarjetas de equipo de la ficha de Liga nunca llegaban a
+   hacerse visibles en escritorio (opacity:0 permanente) — solo se veían en
+   móvil, donde otra regla aparte los fuerza a opacity:1. Aquí se muestran
+   siempre, sin depender del hover, para que también se vean bien en
+   pantalla completa de ordenador. Para quien no es admin no cambia nada:
+   esos botones ya se ocultan por completo con la regla
+   "body:not(.admin-mode) .card-action-btn" de más abajo. */
+.lgp-team-card .card-actions { opacity: 1; }
 .lgp-foundation-warning {
   background: var(--c-red-bg); border: 1px solid var(--c-red); color: var(--c-red);
   border-radius: var(--radius-md); padding: 12px 14px; font-size: 12.5px; margin-bottom: 14px; line-height: 1.6;
@@ -1439,6 +1463,13 @@ body:not(.admin-mode) .player-card.has-edit {
   display: block; flex-basis: 100%; text-align: center;
   font-size: 10.5px; font-weight: 700; color: var(--brand-purple); margin-top: 3px;
 }
+/* Partido "de más" en una eliminatoria al mejor de N: se jugó (o al menos
+   aparece en el JSON) después de que la serie ya estuviera matemáticamente
+   decidida, así que no cuenta para el resultado de la serie. Se muestra
+   atenuado y tachado para que se note a simple vista que es un dato raro,
+   sin llegar a ocultarlo del todo (por si hace falta revisarlo). */
+.rh-leg-extra { opacity: 0.5; text-decoration: line-through; cursor: help; }
+.rh-series-warn { font-size: 11px; cursor: help; }
 
 /* Jornadas dentro de la fase de grupos: un sub-bloque por jornada, con un
    título más discreto que el de la ronda/grupo (para que quede claro que

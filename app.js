@@ -5348,6 +5348,32 @@ function eliminatoriaWinner(match, futurePool) {
   return seriesWinner(match); // ambiguo (los dos o ninguno reaparecen): último recurso
 }
 
+// Cuenta, para UNA ronda de fase de grupos, cuántos de sus equipos vuelven a
+// aparecer en cualquier ronda POSTERIOR (reutiliza el mismo "pool de equipos
+// futuros" que ya usamos para saber quién gana una eliminatoria — ver
+// buildFutureTeamsPool). Un equipo eliminado en la fase de grupos no vuelve
+// a aparecer en ningún sitio, así que este recuento nos da el nº REAL de
+// equipos que pasaron de ESE grupo en concreto.
+// Esto es lo que soluciona el caso de temporadas con DOS fases de grupos
+// (ej. Euroliga 2001-02: en la 1ª fase pasan los 4 primeros, en la 2ª solo
+// el 1º) — cada grupo se calcula por separado según lo que de verdad pasó,
+// en vez de aplicar el mismo número "a mano" a todos los grupos por igual.
+// Y como se recalcula cada vez que se pinta (no al importar), esto es
+// RETROACTIVO: corrige solas las temporadas que ya estaban importadas antes
+// de este cambio, sin tener que volver a subir ni tocar nada en Firestore.
+// Devuelve null si no hay ninguna ronda futura que mirar (por ejemplo, un
+// JSON que solo trae la fase de grupos y todavía no el resto del torneo) —
+// en ese caso se usa el valor manual (g.qualify) como respaldo.
+function detectGroupQualifyCount(round, futurePool) {
+  if (!futurePool || futurePool.size === 0) return null;
+  const teams = new Set();
+  (round.matches || []).forEach(m => { if (m.home) teams.add(m.home); if (m.away) teams.add(m.away); });
+  if (teams.size === 0) return null;
+  let count = 0;
+  teams.forEach(t => { if (futurePool.has(t)) count++; });
+  return count;
+}
+
 // País del equipo (nombre completo, en español), a partir de TEAM_INFO.
 function teamCountryName(team) {
   const pais = ((TEAM_INFO[(team || '').toLowerCase()] || {}).pais || '').trim();
@@ -5437,6 +5463,19 @@ function renderResultadosHistoricosHtml(data, seasonYear) {
   standings.forEach(g => { standingsByGroup[g.group || ''] = g; });
   const usedGroupKeys = new Set();
 
+  // Puntos anotados / recibidos de una fila de clasificación. Se aceptan
+  // varios nombres de campo posibles, por si el .linked.json del scraper
+  // no los llama exactamente igual — así no hace falta tocar el importador
+  // si el nombre real difiere de estos.
+  function rowPointsFor(row) {
+    const v = row.pointsFor ?? row.ptsFor ?? row.favor ?? row.anotados ?? row.pf ?? row.PF;
+    return (v === undefined || v === null || v === '') ? null : v;
+  }
+  function rowPointsAgainst(row) {
+    const v = row.pointsAgainst ?? row.ptsAgainst ?? row.contra ?? row.recibidos ?? row.pc ?? row.PC;
+    return (v === undefined || v === null || v === '') ? null : v;
+  }
+
   function renderStandingsCard(g) {
     return `
         <div class="rh-standings-card">
@@ -5444,17 +5483,33 @@ function renderResultadosHistoricosHtml(data, seasonYear) {
           ${g.qualify ? `<div class="rh-qualify-note">✅ Clasifican los ${g.qualify} primeros</div>` : ''}
           <div class="tbl-wrap">
             <table class="rh-standings-table">
-              <thead><tr><th>#</th><th>Equipo</th><th>PJ</th><th>G</th><th>P</th><th>Pts.</th></tr></thead>
+              <thead>
+                <tr>
+                  <th>#</th><th>Equipo</th><th>PJ</th><th>G</th><th>P</th>
+                  <th class="rh-col-desktop">PF</th><th class="rh-col-desktop">PC</th><th class="rh-col-desktop">+/-</th>
+                  <th>Pts.</th>
+                </tr>
+              </thead>
               <tbody>
-                ${g.table.map(row => `
+                ${g.table.map(row => {
+                  const pf = rowPointsFor(row);
+                  const pc = rowPointsAgainst(row);
+                  const diff = (pf != null && pc != null) ? (pf - pc) : null;
+                  const diffStr = diff == null ? '—' : (diff > 0 ? `+${diff}` : `${diff}`);
+                  const diffClass = diff == null ? '' : (diff > 0 ? 'rh-diff-pos' : (diff < 0 ? 'rh-diff-neg' : ''));
+                  return `
                   <tr class="${g.qualify && row.position <= g.qualify ? 'rh-qualified-row' : ''}">
                     <td data-label="#">${row.position}</td>
                     <td data-label="Equipo" class="rh-standings-team-cell">${rhTeamChip(row.team, seasonYear)}</td>
                     <td data-label="PJ">${row.played}</td>
                     <td data-label="G">${row.won}</td>
                     <td data-label="P">${row.lost}</td>
+                    <td data-label="PF" class="rh-col-desktop">${pf != null ? pf : '—'}</td>
+                    <td data-label="PC" class="rh-col-desktop">${pc != null ? pc : '—'}</td>
+                    <td data-label="+/-" class="rh-col-desktop ${diffClass}">${diffStr}</td>
                     <td data-label="Pts.">${row.points}</td>
-                  </tr>`).join('')}
+                  </tr>`;
+                }).join('')}
               </tbody>
             </table>
           </div>
@@ -5489,7 +5544,13 @@ function renderResultadosHistoricosHtml(data, seasonYear) {
     const g = standingsByGroup[r.round];
     if (isGroupStage && g) {
       usedGroupKeys.add(r.round);
-      standingsHtml = `<div class="rh-standings-grid rh-standings-grid-inline">${renderStandingsCard(g)}</div>`;
+      // El nº de clasificados se recalcula SIEMPRE a partir de quién
+      // reaparece en rondas posteriores; solo si no se puede determinar
+      // (no hay rondas futuras en estos datos) se usa el valor guardado a
+      // mano en g.qualify como respaldo.
+      const autoQualify = detectGroupQualifyCount(r, futurePools[idx]);
+      const effectiveG = (autoQualify != null) ? { ...g, qualify: autoQualify } : g;
+      standingsHtml = `<div class="rh-standings-grid rh-standings-grid-inline">${renderStandingsCard(effectiveG)}</div>`;
     }
 
     return `

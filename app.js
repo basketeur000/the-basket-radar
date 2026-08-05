@@ -5237,11 +5237,15 @@ async function loadAndRenderLgpResultados(compKey, seasonYear) {
 // Quién gana una ELIMINATORIA (no aplica a fase de grupos, ahí no hay
 // "quién pasa", cada partido cuenta por separado para la clasificación).
 // Regla: gana quien más PARTIDOS se lleva de esa eliminatoria (así funciona
-// tanto en "al mejor de 3" —se gana 2 partidos, sin más— como en un cruce a
-// doble partido: si cada equipo gana un partido, se desempata por el
-// marcador global, que es exactamente la norma de "aggregate score" de
-// estas competiciones antiguas). Devuelve 'home', 'away', o null si no se
-// puede determinar (por ejemplo si algún resultado quedó incompleto).
+// tanto en "al mejor de N" —se gana con mayoría de partidos, sin más— como
+// en un cruce a doble partido ida/vuelta: si cada equipo gana un partido,
+// se desempata por el marcador global, que es exactamente la norma de
+// "aggregate score" de estas competiciones antiguas — pero OJO, ese
+// desempate por agregado SOLO es correcto en formato ida/vuelta; en "al
+// mejor de N" nunca hay empate a partidos ganados posible con N impar, así
+// que el fallback de abajo no se llega a usar en ese caso).
+// Devuelve 'home', 'away', o null si no se puede determinar (por ejemplo
+// si algún resultado quedó incompleto).
 function seriesWinner(match) {
   const legs = match.legs || [];
   if (legs.length === 0) return null;
@@ -5256,26 +5260,56 @@ function seriesWinner(match) {
   return null; // empate real (no debería pasar en baloncesto, pero por si acaso)
 }
 
-function matchScoreLine(match, isGroupStage) {
+// Formato de una ronda de eliminatoria, para saber cómo se decide el pase
+// y cómo hay que MOSTRAR el resultado del cruce:
+//  - 'single': partido único (Semifinales, 3er/4º puesto, Final del Final
+//    Four). No hay "cruce" que mostrar, solo el resultado del partido.
+//  - 'bestOf': al mejor de N partidos (ej. Cuartos de Final 1992-93, al
+//    mejor de 3). Gana quien más partidos se lleva — el AGREGADO de puntos
+//    no significa nada aquí, así que nunca se muestra "Global".
+//  - 'aggregate': eliminatoria a ida y vuelta (2 partidos). El agregado de
+//    puntos decide el pase si cada equipo gana un partido — aquí sí tiene
+//    sentido mostrar "Global".
+// Si los datos vienen de un JSON scrapeado con la versión antigua del
+// scraper (sin el campo "format"), se deduce con una heurística de
+// compatibilidad a partir de lo que sí había antes.
+function roundFormat(round) {
+  if (round.format) return round.format;
+  if ((round.matches || []).every(m => (m.legs || []).length === 1)) return 'single';
+  const raw = (round.dates && round.dates.raw) || '';
+  if (/best of\s+\d+\s+games?/i.test(raw)) return 'bestOf';
+  return 'aggregate';
+}
+
+function matchScoreLine(match, mode) {
   const legs = match.legs || [];
   if (legs.length === 0) return '';
   if (legs.length === 1) {
     const l = legs[0];
     return `<span class="rh-score">${l.homeScore}-${l.awayScore}</span>${l.halftime ? `<span class="rh-half">(${l.halftime})</span>` : ''}`;
   }
-  if (isGroupStage) {
+  if (mode === 'group') {
     // Fase de grupos (liga): cada resultado es un partido de jornada
     // independiente — no hay "marcador global" ni eliminatoria, así que se
     // muestran los partidos por separado sin sumar nada.
     return legs.map(l => `<span class="rh-leg">${l.homeScore}-${l.awayScore}${l.halftime ? ` <em>(${l.halftime})</em>` : ''}</span>`).join('<span class="rh-leg-sep">·</span>');
   }
-  // Eliminatoria a ida/vuelta o al mejor de 3: aquí sí tiene sentido el
+  const legsHtml = legs.map(l => `<span class="rh-leg">${l.homeScore}-${l.awayScore}${l.halftime ? ` <em>(${l.halftime})</em>` : ''}</span>`).join('<span class="rh-leg-sep">·</span>');
+
+  if (mode === 'bestOf') {
+    // Al mejor de N: lo que decide el pase son los PARTIDOS ganados, no la
+    // suma de puntos — mostrar un "Global" de puntos aquí no tiene ningún
+    // sentido (nadie gana una eliminatoria al mejor de 3 por más puntos
+    // totales si ha perdido más partidos).
+    let homeWins = 0, awayWins = 0;
+    legs.forEach(l => { if (l.homeScore > l.awayScore) homeWins++; else if (l.awayScore > l.homeScore) awayWins++; });
+    return `${legsHtml}<span class="rh-agg">Serie: ${homeWins}-${awayWins}</span>`;
+  }
+
+  // 'aggregate': eliminatoria a ida/vuelta — aquí sí tiene sentido el
   // marcador global, porque decide quién pasa de ronda.
   let homeTotal = 0, awayTotal = 0;
-  const legsHtml = legs.map(l => {
-    homeTotal += l.homeScore; awayTotal += l.awayScore;
-    return `<span class="rh-leg">${l.homeScore}-${l.awayScore}${l.halftime ? ` <em>(${l.halftime})</em>` : ''}</span>`;
-  }).join('<span class="rh-leg-sep">·</span>');
+  legs.forEach(l => { homeTotal += l.homeScore; awayTotal += l.awayScore; });
   return `${legsHtml}<span class="rh-agg">Global: ${homeTotal}-${awayTotal}</span>`;
 }
 
@@ -5356,7 +5390,7 @@ function renderGroupMatchesByJornada(matches, seasonYear) {
         ${(matches || []).map(m => `
           <div class="rh-match">
             <div class="rh-side rh-home">${rhTeamChip(m.home, seasonYear, null)}</div>
-            <span class="rh-vs">${matchScoreLine(m, true)}</span>
+            <span class="rh-vs">${matchScoreLine(m, 'group')}</span>
             <div class="rh-side rh-away">${rhTeamChip(m.away, seasonYear, null)}</div>
           </div>`).join('')}
       </div>`;
@@ -5432,6 +5466,7 @@ function renderResultadosHistoricosHtml(data, seasonYear) {
     // guardara "type": si no viene, lo deducimos del nombre de la ronda
     // (las fases de grupos se llaman siempre "Grupo A", "Grupo B"...).
     const isGroupStage = r.type ? r.type === 'grupo' : /^Grupo\s+/i.test(r.round);
+    const mode = isGroupStage ? 'group' : roundFormat(r);
 
     const matchesHtml = isGroupStage
       ? renderGroupMatchesByJornada(r.matches, seasonYear)
@@ -5442,7 +5477,7 @@ function renderResultadosHistoricosHtml(data, seasonYear) {
           return `
           <div class="rh-match">
             <div class="rh-side rh-home">${rhTeamChip(m.home, seasonYear, winner ? winner === 'home' : null)}</div>
-            <span class="rh-vs">${matchScoreLine(m, false)}</span>
+            <span class="rh-vs">${matchScoreLine(m, mode)}</span>
             <div class="rh-side rh-away">${rhTeamChip(m.away, seasonYear, winner ? winner === 'away' : null)}</div>
           </div>`;
         }).join('')}

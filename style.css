@@ -1475,6 +1475,11 @@ body:not(.admin-mode) .player-card.has-edit {
 .rh-qualified-row { background: var(--c-green-bg); }
 .rh-qualified-row .rh-standings-team-cell .rh-team-chip .rh-team-name { font-weight: 800; }
 
+/* Puntos a favor / en contra en la clasificación: color del +/- según sea
+   positivo o negativo (el propio dato de PF/PC va sin colorear). */
+.rh-diff-pos { color: var(--c-green); font-weight: 700; }
+.rh-diff-neg { color: var(--c-red); font-weight: 700; }
+
 @media (max-width: 768px) {
   .rh-match { grid-template-columns: 1fr; text-align: center; gap: 8px; padding: 14px; }
   .rh-side { justify-content: center; }
@@ -1491,4 +1496,8 @@ body:not(.admin-mode) .player-card.has-edit {
      abreviatura de 3 letras — así que se intercambian aquí. */
   .rh-team-country { display: none; }
   .rh-team-flag { display: inline; }
+
+  /* PF / PC / +/- de la clasificación: solo en escritorio, ocupan
+     demasiado en la vista "tarjeta" de móvil. */
+  .rh-col-desktop { display: none !important; }
 }

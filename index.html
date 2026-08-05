@@ -584,6 +584,15 @@
       <button class="pp-career-save" onclick="importResultadosHistoricos()">Importar a Firestore</button>
       <div id="admin-resultados-status" style="font-size:12px;"></div>
     </div>
+    <div style="margin-top:16px; padding-top:14px; border-top:1px solid var(--border);">
+      <p style="font-size:12px; color:var(--text-sub); margin:0 0 10px;">
+        Cada vez que importas una temporada arriba, los equipos que aparecen en el JSON se añaden solos a su historial (pestaña Ligas). Si quieres aplicar esto también a las temporadas que ya importaste antes de tener esta función, pulsa aquí una vez:
+      </p>
+      <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+        <button class="btn-secondary" onclick="backfillTeamCompHistoryFromResultados()">🔁 Actualizar historial con temporadas ya importadas</button>
+        <div id="admin-resultados-backfill-status" style="font-size:12px;"></div>
+      </div>
+    </div>
   </div>
 
   <div class="chart-card">
@@ -712,10 +721,11 @@
 
     <div class="pj-section">
       <h2 class="pj-section-title">Equipos</h2>
-      <div class="lgp-add-team-row admin-only-tab" style="display:flex; gap:8px; margin-bottom:14px;">
-        <input type="text" class="form-input" id="lgp-add-team-input" list="team-list" placeholder="🔍 Escribe o elige un equipo para añadirlo a esta temporada..." style="flex:1;" onkeydown="if(event.key==='Enter'){event.preventDefault(); addTeamToLigaSeason();}">
-        <button type="button" class="btn-secondary" onclick="addTeamToLigaSeason()">+ Añadir a esta temporada</button>
+      <div class="lgp-add-team-row admin-only-tab" style="display:flex; gap:8px; margin-bottom:14px; align-items:center; flex-wrap:wrap;">
+        <input type="text" class="form-input" id="lgp-add-team-input" list="team-list" placeholder="🔍 Escribe o elige un equipo para añadirlo a esta temporada..." style="flex:1; min-width:220px;" onkeydown="if(event.key==='Enter'){event.preventDefault(); addTeamToLigaSeason();}">
+        <button type="button" class="add-btn" onclick="addTeamToLigaSeason()">+ Añadir equipo a esta temporada</button>
       </div>
+      <p class="admin-only-tab" style="font-size:11px; color:var(--text-sub); margin:-8px 0 14px;">👁️ Solo tú ves este botón (modo admin). Al añadir un equipo aquí, se guarda directamente en su historial de competiciones para esta temporada.</p>
       <div class="pj-related" id="lgp-teams"></div>
     </div>
 

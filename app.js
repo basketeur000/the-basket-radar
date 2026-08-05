@@ -5240,23 +5240,15 @@ async function loadAndRenderLgpResultados(compKey, seasonYear) {
 // tanto en "al mejor de N" —se gana con mayoría de partidos, sin más— como
 // en un cruce a doble partido ida/vuelta: si cada equipo gana un partido,
 // se desempata por el marcador global, que es exactamente la norma de
-// "aggregate score" de estas competiciones antiguas — pero OJO, ese
-// desempate por agregado SOLO es correcto en formato ida/vuelta; en "al
-// mejor de N" nunca hay empate a partidos ganados posible con N impar, así
-// que el fallback de abajo no se llega a usar en ese caso).
+// "aggregate score" de estas competiciones antiguas).
 // Devuelve 'home', 'away', o null si no se puede determinar (por ejemplo
 // si algún resultado quedó incompleto).
-function seriesWinner(match, bestOfN) {
+// IMPORTANTE: aquí se cuenta SIEMPRE con todos los partidos disponibles,
+// sin intentar "cortar" la serie en el partido en que se decidió — ver el
+// porqué en el comentario de computeBestOfSeriesScore.
+function seriesWinner(match) {
   const legs = match.legs || [];
   if (legs.length === 0) return null;
-  if (bestOfN) {
-    // Al mejor de N: usamos el mismo recorte que en matchScoreLine, para
-    // no dejar que un partido "de más" (jugado después de que la
-    // eliminatoria ya estuviera decidida) cambie quién pasa de ronda.
-    const { homeWins, awayWins } = computeBestOfSeriesScore(legs, bestOfN);
-    if (homeWins !== awayWins) return homeWins > awayWins ? 'home' : 'away';
-    return null;
-  }
   let homeWins = 0, awayWins = 0, homeTotal = 0, awayTotal = 0;
   legs.forEach(l => {
     homeTotal += l.homeScore; awayTotal += l.awayScore;
@@ -5313,35 +5305,36 @@ function roundBestOfN(round) {
   return maxLegs % 2 === 0 ? maxLegs + 1 : maxLegs;
 }
 
-// Marcador REAL de una eliminatoria al mejor de N: la serie se acaba en
-// cuanto un equipo llega a la mayoría de partidos que hacen falta para
-// pasar (Math.ceil(N/2)) — nunca puede haber, por ejemplo, un 3-0 en una
-// eliminatoria al mejor de 3, porque el 3er partido no se llega a jugar.
-// Si el JSON trae partidos "de más" después de que la serie ya estuviera
-// decidida (típico error de scraping/datos mal cuadrados), esos partidos
-// se ignoran para el resultado de la serie y se devuelven aparte en
-// "extraLegs", para poder avisar de que ese dato concreto hay que revisar
-// en vez de mostrar un resultado imposible.
+// Marcador de una eliminatoria al mejor de N: cuenta partidos ganados por
+// cada lado sobre TODOS los partidos disponibles (sin intentar adivinar en
+// cuál se decidió la serie).
+//
+// Antes esta función SÍ intentaba cortar la serie en el partido en que un
+// equipo llegaba a la mayoría necesaria (Math.ceil(N/2)), para que nunca
+// se pudiera ver un "3-0" en un mejor-de-3. Se ha quitado ese recorte
+// porque daba FALSOS POSITIVOS con eliminatorias reales: en los datos
+// históricos scrapeados no siempre está garantizado que "homeScore" se
+// refiera SIEMPRE al mismo lado del cruce en los 3 partidos — hay fuentes
+// que orientan cada partido según quién jugaba en casa ESE partido en
+// concreto (la sede alterna en un mejor-de-3/5), así que contar partido a
+// partido asumiendo un lado fijo puede "ver" una serie decidida 2-0 que en
+// realidad iba 1-1 y necesitaba ese último partido. Esto se comprobó con
+// dos eliminatorias reales (Euroliga 1991-92 y 1994-95, cuartos de final):
+// series 2-1 legítimas que esta función marcaba, por error, como si el
+// último partido "no debiera haberse jugado".
+// Lo único que SÍ se puede afirmar con certeza, sin necesidad de saber
+// quién ganó cada partido individual, es que no puede haber MÁS partidos
+// jugados que el propio N del formato (ej. 4 partidos en un mejor-de-3 es
+// imposible pase lo que pase) — eso es lo único que se sigue marcando como
+// "de más" en extraLegs.
 function computeBestOfSeriesScore(legs, bestOfN) {
-  const needed = bestOfN ? Math.ceil(bestOfN / 2) : Infinity;
-  let homeWins = 0, awayWins = 0, decidedAt = -1;
-  for (let i = 0; i < legs.length; i++) {
-    const l = legs[i];
+  let homeWins = 0, awayWins = 0;
+  legs.forEach(l => {
     if (l.homeScore > l.awayScore) homeWins++;
     else if (l.awayScore > l.homeScore) awayWins++;
-    if (decidedAt === -1 && (homeWins === needed || awayWins === needed)) decidedAt = i;
-  }
-  if (decidedAt === -1) return { homeWins, awayWins, extraLegs: [] };
-  // Recontamos SOLO hasta el partido que decidió la serie, para no sumar
-  // victorias/derrotas de partidos que, en realidad, no deberían haberse
-  // llegado a jugar.
-  homeWins = 0; awayWins = 0;
-  for (let i = 0; i <= decidedAt; i++) {
-    const l = legs[i];
-    if (l.homeScore > l.awayScore) homeWins++;
-    else if (l.awayScore > l.homeScore) awayWins++;
-  }
-  return { homeWins, awayWins, extraLegs: legs.slice(decidedAt + 1) };
+  });
+  const extraLegs = (bestOfN && legs.length > bestOfN) ? legs.slice(bestOfN) : [];
+  return { homeWins, awayWins, extraLegs };
 }
 
 function matchScoreLine(match, mode, bestOfN) {
@@ -5362,17 +5355,16 @@ function matchScoreLine(match, mode, bestOfN) {
     // Al mejor de N: lo que decide el pase son los PARTIDOS ganados, no la
     // suma de puntos — mostrar un "Global" de puntos aquí no tiene ningún
     // sentido (nadie gana una eliminatoria al mejor de 3 por más puntos
-    // totales si ha perdido más partidos). Además, el marcador de la serie
-    // se corta en el partido que la decide de verdad (ver
-    // computeBestOfSeriesScore): así nunca se puede ver un "3-0" en un
-    // mejor-de-3, por ejemplo.
+    // totales si ha perdido más partidos). El "Serie: X-Y" cuenta partidos
+    // ganados sobre TODOS los legs disponibles (ver computeBestOfSeriesScore
+    // para el porqué de no intentar recortarla antes de tiempo).
     const { homeWins, awayWins, extraLegs } = computeBestOfSeriesScore(legs, bestOfN);
     const legsHtml = legs.map(l => {
       const isExtra = extraLegs.includes(l);
-      return `<span class="rh-leg${isExtra ? ' rh-leg-extra' : ''}"${isExtra ? ' title="Este partido no debería haberse jugado: la eliminatoria ya estaba decidida antes. Revisa este dato en el JSON."' : ''}>${l.homeScore}-${l.awayScore}${l.halftime ? ` <em>(${l.halftime})</em>` : ''}</span>`;
+      return `<span class="rh-leg${isExtra ? ' rh-leg-extra' : ''}"${isExtra ? ' title="Este partido sobra: hay más partidos jugados de los que caben en este formato (al mejor de ' + bestOfN + '). Revisa este dato en el JSON."' : ''}>${l.homeScore}-${l.awayScore}${l.halftime ? ` <em>(${l.halftime})</em>` : ''}</span>`;
     }).join('<span class="rh-leg-sep">·</span>');
     const warn = extraLegs.length
-      ? ` <span class="rh-series-warn" title="Hay ${extraLegs.length} partido(s) de más para esta eliminatoria: la serie ya estaba decidida antes de jugarlos. Revisa esos datos en el JSON.">⚠️</span>`
+      ? ` <span class="rh-series-warn" title="Hay ${extraLegs.length} partido(s) de más para esta eliminatoria: no caben en un formato al mejor de ${bestOfN}. Revisa esos datos en el JSON.">⚠️</span>`
       : '';
     return `${legsHtml}<span class="rh-agg">Serie: ${homeWins}-${awayWins}</span>${warn}`;
   }
@@ -5412,12 +5404,12 @@ function buildFutureTeamsPool(rounds) {
 // mirar, o el partido de 3er/4º puesto, cuyos participantes no vuelven a
 // aparecer en ningún sitio — recurrimos al marcador (seriesWinner).
 function eliminatoriaWinner(match, futurePool, bestOfN) {
-  if (!futurePool || futurePool.size === 0) return seriesWinner(match, bestOfN);
+  if (!futurePool || futurePool.size === 0) return seriesWinner(match);
   const homeIn = futurePool.has(match.home);
   const awayIn = futurePool.has(match.away);
   if (homeIn && !awayIn) return 'home';
   if (awayIn && !homeIn) return 'away';
-  return seriesWinner(match, bestOfN); // ambiguo (los dos o ninguno reaparecen): último recurso
+  return seriesWinner(match); // ambiguo (los dos o ninguno reaparecen): último recurso
 }
 
 // Cuenta, para UNA ronda de fase de grupos, cuántos de sus equipos vuelven a
@@ -5740,6 +5732,12 @@ function renderResultadosHistoricosHtml(data, seasonYear) {
 // computeBestOfSeriesScore al pintar el resultado, pero aquí se usa para
 // avisar en el momento de importar, antes de que el admin tenga que ir a
 // mirar partido a partido en la ficha de Liga.
+// Recorre todas las eliminatorias "al mejor de N" de un JSON de resultados
+// y detecta aquellas con LITERALMENTE más partidos de los que caben en el
+// formato (ej. 4 partidos en un mejor-de-3, imposible pase lo que pase) —
+// un error real e inequívoco de los datos. Sirve para avisar en el momento
+// de importar, antes de que el admin tenga que ir a mirar partido a
+// partido en la ficha de Liga.
 function findInvalidBestOfSeries(data) {
   const issues = [];
   (data.rounds || []).forEach(r => {
@@ -5845,8 +5843,8 @@ async function importResultadosHistoricos() {
     if (teamsTouched > 0) saveDataDebounced();
 
     // Aviso (no bloqueante) si alguna eliminatoria "al mejor de N" trae
-    // partidos que no deberían haberse jugado porque la serie ya estaba
-    // decidida — así se detecta el dato raro nada más importarlo.
+    // más partidos de los que caben en el formato — así se detecta el dato
+    // raro nada más importarlo.
     const seriesIssues = findInvalidBestOfSeries(data);
     const seriesWarn = seriesIssues.length
       ? ` ⚠️ ${seriesIssues.length} eliminatoria(s) al mejor de N con partidos de más (revísalas en la ficha de Liga: ${seriesIssues.slice(0, 3).map(i => `${i.home} vs ${i.away}`).join(', ')}${seriesIssues.length > 3 ? '...' : ''}).`

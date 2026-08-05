@@ -5446,6 +5446,69 @@ function detectGroupQualifyCount(round, futurePool) {
   return count;
 }
 
+// Para un equipo que sale de una ronda de grupo (índice "fromIdx" dentro de
+// "rounds"), busca la PRIMERA ronda posterior en la que ese equipo vuelve a
+// aparecer, y devuelve su nombre (ej. "Grupo C", "Cuartos de Final"). Sirve
+// para el caso en que TODOS los equipos de un grupo pasan de fase: ahí el
+// aviso de "clasifican los N primeros" no dice nada útil (N = todos), así
+// que en su lugar se enseña a qué grupo/ronda siguiente va cada uno.
+// Devuelve null si el equipo no vuelve a aparecer en ningún sitio (quedó
+// eliminado en esta fase, o es la última ronda del torneo).
+function findNextRoundForTeam(rounds, fromIdx, team) {
+  for (let i = fromIdx + 1; i < rounds.length; i++) {
+    const r = rounds[i];
+    const inThisRound = (r.matches || []).some(m => m.home === team || m.away === team);
+    if (inThisRound) return r.round || null;
+  }
+  return null;
+}
+
+// Genera automáticamente la clasificación de un grupo (PJ, G, P, PF, PC,
+// Pts.) a partir de los partidos que sí tenemos, para cuando el JSON no
+// trae ya la tabla final (g.table) — así siempre se tiene la máxima
+// información posible aunque el scraper no haya sacado la clasificación de
+// esa fase concreta (algo que pasa sobre todo en grupos donde clasifican
+// TODOS los equipos: muchas fuentes ni se molestan en publicar una tabla
+// final ahí, porque "no decide nada"... aunque sí importa para el reparto
+// de bombos de la siguiente fase).
+// Reglas:
+//  - Un partido cuenta como jugado si tiene algún "leg" con marcador.
+//  - Puntos de clasificación: 2 por victoria, 1 por derrota (el sistema
+//    clásico FIBA/Euroliga de estas competiciones antiguas).
+//  - Orden: puntos de clasificación (desc) → diferencia de puntos
+//    anotados/recibidos (desc) → puntos anotados (desc). Sin datos de
+//    enfrentamientos directos no se puede aplicar ese criterio, así que se
+//    usa el siguiente más razonable disponible.
+function computeStandingsFromMatches(matches) {
+  const table = {};
+  const ensure = team => {
+    if (!table[team]) table[team] = { team, played: 0, won: 0, lost: 0, pf: 0, pc: 0 };
+    return table[team];
+  };
+  (matches || []).forEach(m => {
+    if (!m.home || !m.away) return;
+    (m.legs || []).forEach(l => {
+      if (l.homeScore == null || l.awayScore == null) return;
+      const home = ensure(m.home), away = ensure(m.away);
+      home.played++; away.played++;
+      home.pf += l.homeScore; home.pc += l.awayScore;
+      away.pf += l.awayScore; away.pc += l.homeScore;
+      if (l.homeScore > l.awayScore) { home.won++; away.lost++; }
+      else if (l.awayScore > l.homeScore) { away.won++; home.lost++; }
+    });
+  });
+  const rows = Object.values(table).map(t => ({ ...t, points: t.won * 2 + t.lost }));
+  if (!rows.length) return null;
+  rows.sort((a, b) => {
+    if (b.points !== a.points) return b.points - a.points;
+    const diffA = a.pf - a.pc, diffB = b.pf - b.pc;
+    if (diffB !== diffA) return diffB - diffA;
+    return b.pf - a.pf;
+  });
+  rows.forEach((r, i) => { r.position = i + 1; });
+  return rows;
+}
+
 // País del equipo (nombre completo, en español), a partir de TEAM_INFO.
 function teamCountryName(team) {
   const pais = ((TEAM_INFO[(team || '').toLowerCase()] || {}).pais || '').trim();
@@ -5548,11 +5611,14 @@ function renderResultadosHistoricosHtml(data, seasonYear) {
     return (v === undefined || v === null || v === '') ? null : v;
   }
 
-  function renderStandingsCard(g) {
+  function renderStandingsCard(g, opts) {
+    opts = opts || {};
+    const nextRoundByTeam = opts.nextRoundByTeam || null;
     return `
         <div class="rh-standings-card">
           ${g.group ? `<div class="rh-round-title">${g.group}</div>` : ''}
-          ${g.qualify ? `<div class="rh-qualify-note">✅ Clasifican los ${g.qualify} primeros</div>` : ''}
+          ${opts.generated ? `<div class="rh-qualify-note rh-qualify-note-auto">ℹ️ Clasificación calculada a partir de los partidos (el JSON no traía la tabla final de este grupo)</div>` : ''}
+          ${nextRoundByTeam ? `<div class="rh-qualify-note">✅ Pasan todos los equipos a la siguiente fase</div>` : (g.qualify ? `<div class="rh-qualify-note">✅ Clasifican los ${g.qualify} primeros</div>` : '')}
           <div class="tbl-wrap">
             <table class="rh-standings-table">
               <thead>
@@ -5560,6 +5626,7 @@ function renderResultadosHistoricosHtml(data, seasonYear) {
                   <th>#</th><th>Equipo</th><th>PJ</th><th>G</th><th>P</th>
                   <th class="rh-col-desktop">PF</th><th class="rh-col-desktop">PC</th><th class="rh-col-desktop">+/-</th>
                   <th>Pts.</th>
+                  ${nextRoundByTeam ? '<th>Pasa a</th>' : ''}
                 </tr>
               </thead>
               <tbody>
@@ -5580,6 +5647,7 @@ function renderResultadosHistoricosHtml(data, seasonYear) {
                     <td data-label="PC" class="rh-col-desktop">${pc != null ? pc : '—'}</td>
                     <td data-label="+/-" class="rh-col-desktop ${diffClass}">${diffStr}</td>
                     <td data-label="Pts.">${row.points}</td>
+                    ${nextRoundByTeam ? `<td data-label="Pasa a" class="rh-next-round">${nextRoundByTeam[row.team] || '—'}</td>` : ''}
                   </tr>`;
                 }).join('')}
               </tbody>
@@ -5612,18 +5680,39 @@ function renderResultadosHistoricosHtml(data, seasonYear) {
       </div>`;
 
     // Si esta ronda es un grupo con clasificación asociada, se pinta justo
-    // debajo de sus partidos — no suelta arriba del todo.
+    // debajo de sus partidos — no suelta arriba del todo. Si el JSON no
+    // trae ya la tabla final de este grupo, se calcula sola a partir de los
+    // partidos (ver computeStandingsFromMatches), para tener siempre la
+    // máxima información posible.
     let standingsHtml = '';
-    const g = standingsByGroup[r.round];
-    if (isGroupStage && g) {
-      usedGroupKeys.add(r.round);
-      // El nº de clasificados se recalcula SIEMPRE a partir de quién
-      // reaparece en rondas posteriores; solo si no se puede determinar
-      // (no hay rondas futuras en estos datos) se usa el valor guardado a
-      // mano en g.qualify como respaldo.
-      const autoQualify = detectGroupQualifyCount(r, futurePools[idx]);
-      const effectiveG = (autoQualify != null) ? { ...g, qualify: autoQualify } : g;
-      standingsHtml = `<div class="rh-standings-grid rh-standings-grid-inline">${renderStandingsCard(effectiveG)}</div>`;
+    if (isGroupStage) {
+      let g = standingsByGroup[r.round];
+      let generated = false;
+      if (!g) {
+        const table = computeStandingsFromMatches(r.matches);
+        if (table) { g = { group: r.round, table }; generated = true; }
+      }
+      if (g) {
+        usedGroupKeys.add(r.round);
+        // El nº de clasificados se recalcula SIEMPRE a partir de quién
+        // reaparece en rondas posteriores; solo si no se puede determinar
+        // (no hay rondas futuras en estos datos) se usa el valor guardado a
+        // mano en g.qualify como respaldo.
+        const autoQualify = detectGroupQualifyCount(r, futurePools[idx]);
+        const teamsInGroup = new Set();
+        (r.matches || []).forEach(m => { if (m.home) teamsInGroup.add(m.home); if (m.away) teamsInGroup.add(m.away); });
+        // Caso especial: TODOS los equipos del grupo pasan de fase (típico
+        // de un JSON que ya solo trae el "grupo único" antes del cuadro
+        // final). Ahí "clasifican los N primeros" no aporta nada útil (N =
+        // todos), así que en vez del aviso de clasificación se muestra a
+        // qué ronda/grupo siguiente va cada equipo.
+        const allQualify = autoQualify != null && teamsInGroup.size > 0 && autoQualify === teamsInGroup.size;
+        const effectiveG = (autoQualify != null && !allQualify) ? { ...g, qualify: autoQualify } : g;
+        const nextRoundByTeam = allQualify
+          ? Object.fromEntries(Array.from(teamsInGroup).map(t => [t, findNextRoundForTeam(rounds, idx, t)]))
+          : null;
+        standingsHtml = `<div class="rh-standings-grid rh-standings-grid-inline">${renderStandingsCard(effectiveG, { generated, nextRoundByTeam })}</div>`;
+      }
     }
 
     return `
@@ -5639,7 +5728,7 @@ function renderResultadosHistoricosHtml(data, seasonYear) {
   // final igualmente, para no perder información.
   const leftoverStandings = standings.filter(g => !usedGroupKeys.has(g.group || ''));
   const leftoverHtml = leftoverStandings.length
-    ? `<div class="rh-standings-grid">${leftoverStandings.map(renderStandingsCard).join('')}</div>`
+    ? `<div class="rh-standings-grid">${leftoverStandings.map(g => renderStandingsCard(g)).join('')}</div>`
     : '';
 
   return `${roundsHtml}${leftoverHtml}` || '<div class="pp-empty">Sin datos.</div>';
@@ -6073,6 +6162,7 @@ function renderLigaPage(compKey) {
   const teamsEl = document.getElementById('lgp-teams');
   teamsEl.innerHTML = teams.length ? teams.map(t => {
     const escTeam = t.replace(/'/g, "\\'");
+    const displayTeamName = isHistorical ? getTeamNameForYear(t, lgpSeasonYear) : t;
     return `
     <div class="pj-related-card lgp-team-card" onclick="closeLigaPage(); showTeamPage('${escTeam}')">
       <div class="card-actions">
@@ -6084,7 +6174,7 @@ function renderLigaPage(compKey) {
         </button>
       </div>
       <div style="display:flex; justify-content:center; margin-bottom:8px;">${teamLogoHtml(t, 'lg', isHistorical ? lgpSeasonYear : undefined)}</div>
-      <div class="pj-related-name">${t}</div>
+      <div class="pj-related-name">${displayTeamName}</div>
       <div class="pj-related-sub">${((TEAM_INFO[t.toLowerCase()] || {}).pais) || ''}</div>
     </div>`;
   }).join('') : '<div class="pp-empty">No se han encontrado equipos para esta liga en esta temporada.</div>';

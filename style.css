@@ -1503,8 +1503,16 @@ body:not(.admin-mode) .player-card.has-edit {
 
 /* Quién clasifica dentro de un grupo */
 .rh-qualify-note { font-size: 11px; font-weight: 700; color: var(--c-green); margin: -4px 0 10px; }
+/* Nota de "clasificación calculada automáticamente" (cuando el JSON no
+   traía ya la tabla final del grupo): se distingue del aviso normal de
+   clasificados con un tono neutro en vez de verde, para dejar claro que es
+   un dato deducido, no el oficial de la fuente. */
+.rh-qualify-note-auto { color: var(--text-sub); }
 .rh-qualified-row { background: var(--c-green-bg); }
 .rh-qualified-row .rh-standings-team-cell .rh-team-chip .rh-team-name { font-weight: 800; }
+/* Columna "Pasa a" (a qué grupo/ronda siguiente va cada equipo), solo
+   aparece cuando TODOS los equipos del grupo pasan de fase. */
+.rh-next-round { font-size: 11.5px; font-weight: 600; color: var(--brand-purple); white-space: nowrap; }
 
 /* Puntos a favor / en contra en la clasificación: color del +/- según sea
    positivo o negativo (el propio dato de PF/PC va sin colorear). */

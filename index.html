@@ -1,1559 +1,1301 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Basket Radar</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+</head>
+<body>
 
-* { box-sizing: border-box; margin: 0; padding: 0; }
-:root {
-  /* Modo Claro */
-  --c-green: #15803d; --c-green-bg: #dcfce7;
-  --c-red: #b91c1c; --c-red-bg: #fee2e2;
-  --c-blue: #1d4ed8; --c-blue-bg: #dbeafe;
-  --c-amber: #b45309; --c-amber-bg: #fef3c7;
-  --c-purple: #6d28d9; --c-purple-bg: #ede9fe;
-  --c-gray: #475569; --c-gray-bg: #f1f5f9;
-  /* Tonos extra para diferenciar competiciones con colores de marca reales
-     muy parecidos entre sí (varias ligas usan azul o naranja/dorado). */
-  --c-navy: #1e3a8a; --c-navy-bg: #e0e7ff;
-  --c-cyan: #0e7490; --c-cyan-bg: #cffafe;
-  --c-gold: #a16207; --c-gold-bg: #fef9c3;
+<div id="toast-container"></div>
 
-  /* ── Identidad de marca ──────────────────────────────────────
-     Inspirada en las competiciones: naranja (EuroLeague), morado
-     (rebranding reciente de EuroLeague) y azul (EuroCup). Se usan
-     para botones principales, pestaña activa, enlaces e iconos
-     destacados — NO sustituyen a los colores "de significado" de
-     arriba (verde=alta, rojo=baja, etc.), que se quedan igual. */
-  --brand-orange: #F2600C; --brand-orange-bg: #fef0e6;
-  --brand-purple: #7C2CD6; --brand-purple-bg: #f3e8ff;
-  --brand-blue: #0057B8; --brand-blue-bg: #e6f0fb;
-  --brand-gradient: linear-gradient(135deg, var(--brand-orange), var(--brand-purple));
+<div class="app">
+<datalist id="team-list"></datalist>
+<datalist id="nacionalidad-list"></datalist>
+<datalist id="all-player-list"></datalist>
 
-  --bg-app: #f8fafc;
-  --bg-card: #ffffff;
-  --border: #e2e8f0;
-  --border-hover: #cbd5e1;
-  --text-main: #0f172a;
-  --text-sub: #64748b;
-  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
-  --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.1);
-  --radius-md: 12px;
-  --radius-lg: 16px;
-}
-
-/* Modo Oscuro */
-body.dark-theme {
-  --bg-app: #05080f;
-  --bg-card: #0d1117;
-  --border: #1e2736;
-  --border-hover: #2d3d52;
-  --text-main: #e2e8f0;
-  --text-sub: #64748b;
+<div class="nav">
+  <div class="nav-header-group">
+    <div class="nav-title-row">
+      <h1 class="nav-title">Basket Radar</h1>
+      <button class="theme-toggle" onclick="toggleTheme()" title="Cambiar tema (Claro/Oscuro)">
+        <svg class="icon-moon" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+        <svg class="icon-sun" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" style="display:none;"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
+      </button>
+    </div>
+  </div>
+  <div class="tabs">
+    <button class="tab on" onclick="setTab('inicio',this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
+      <span>Inicio</span>
+    </button>
+    <button class="tab" onclick="setTab('rumores',this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+      <span>Rumores</span>
+    </button>
+    <button class="tab" onclick="setTab('movimientos',this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"></path></svg>
+      <span>Mercado</span>
+    </button>
+    <button class="tab" onclick="setTab('plantillas',this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
+      <span>Equipos</span>
+    </button>
+    <button class="tab" onclick="setTab('ligas',this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
+      <span>Ligas</span>
+    </button>
+    <button class="tab" onclick="setTab('agentes',this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="5"/><path d="M3 21v-2a7 7 0 0 1 14 0v2M21 15l-3-3m0 0l-3 3"/></svg>
+      <span>Jugadores</span>
+    </button>
+    <button class="tab" onclick="setTab('stats',this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
+      <span>Datos</span>
+    </button>
+    <button class="tab" onclick="setTab('mapa',this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 6v16l7-4 8 4 7-4V2l-7 4-8-4z"></path><line x1="8" y1="2" x2="8" y2="18"></line><line x1="16" y1="6" x2="16" y2="22"></line></svg>
+      <span>Mapa</span>
+    </button>
+    <button class="tab admin-only-tab" onclick="setTab('admin',this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/><path d="M9 12l2 2 4-4"/></svg>
+      <span>Admin</span>
+    </button>
+  </div>
+  <div class="nav-footer">
+    <button class="premium-toggle" id="premium-btn" onclick="handlePremiumButtonClick()" title="Acceso premium a salarios">
+      <span class="premium-btn-avatar" id="premium-btn-avatar"></span>
+      <span class="premium-btn-text">
+        <span class="premium-btn-title" id="premium-btn-title">Iniciar sesión</span>
+        <span class="premium-btn-sub" id="premium-btn-sub">Salarios premium</span>
+      </span>
+    </button>
+  </div>
+  </div>
   
-  --c-green: #4ade80; --c-green-bg: rgba(74, 222, 128, 0.12);
-  --c-red: #f87171; --c-red-bg: rgba(248, 113, 113, 0.12);
-  --c-blue: #3b82f6; --c-blue-bg: rgba(59, 130, 246, 0.14);
-  --c-amber: #fbbf24; --c-amber-bg: rgba(251, 191, 36, 0.12);
-  --c-purple: #a78bfa; --c-purple-bg: rgba(167, 139, 250, 0.12);
-  --c-gray: #94a3b8; --c-gray-bg: rgba(148, 163, 184, 0.12);
-  --c-navy: #818cf8; --c-navy-bg: rgba(129, 140, 248, 0.14);
-  --c-cyan: #22d3ee; --c-cyan-bg: rgba(34, 211, 238, 0.14);
-  --c-gold: #eab308; --c-gold-bg: rgba(234, 179, 8, 0.14);
+<div class="app-content">
+<!-- Búsqueda global -->
+<div class="global-search-wrap">
+  <svg class="global-search-icon" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"></circle><path d="M21 21l-4.35-4.35"></path></svg>
+  <input class="global-search-input" id="global-search" type="text" placeholder="Buscar jugador, equipo o movimiento en todo..." oninput="debouncedRenderGlobalSearch()" autocomplete="off">
+  <span class="global-search-kbd">⌘K</span>
+</div>
+<div id="global-results" style="margin-bottom:1.5rem; display:none;"></div>
 
-  --brand-orange: #FF7A24; --brand-orange-bg: rgba(255, 122, 36, 0.14);
-  --brand-purple: #A855F7; --brand-purple-bg: rgba(168, 85, 247, 0.14);
-  --brand-blue: #4C9AFF; --brand-blue-bg: rgba(76, 154, 255, 0.14);
-  --brand-gradient: linear-gradient(135deg, var(--brand-orange), var(--brand-purple));
+<div id="view-inicio" class="view-section">
+  <!-- Cuadrados de resumen (Altas, Bajas, Renov./Traspasos, Rumores): ahora solo en Inicio -->
+  <div class="stats-row" id="stats-row"></div>
 
-  --shadow-sm: 0 1px 3px 0 rgb(0 0 0 / 0.6);
-  --shadow-md: 0 4px 10px -1px rgb(0 0 0 / 0.7);
-}
+  <div class="section-head">
+    <span>Última Hora del Mercado</span>
+    <span id="inicio-updated" style="font-size:12px; font-weight:400; color:var(--text-sub);"></span>
+  </div>
 
-body { font-family: 'Inter', system-ui, sans-serif; background: var(--bg-app); color: var(--text-main); line-height: 1.6; padding: 1.75rem; transition: background-color 0.3s, color 0.3s; }
-.app { max-width: 1040px; margin: 0 auto; }
+  <!-- NUEVO: Contenedor Fichajes Estrella -->
+  <div id="inicio-estrella" style="margin-bottom:1.5rem;"></div>
 
-/* Navegación */
-.nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 2.5rem; flex-wrap: wrap; gap: 1rem; }
-.nav-header-group { display: flex; flex-direction: column; gap: 5px; }
-.nav-title-row { display: flex; align-items: center; gap: 12px; }
-.nav-title { font-size: 25px; font-weight: 800; letter-spacing: -0.6px; }
-.nav-sub { font-size: 14px; color: var(--text-sub); letter-spacing: 0.1px; }
+  <div class="dash-widgets-grid" style="grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));">
 
-.theme-toggle { background: var(--bg-card); border: 1px solid var(--border); color: var(--text-main); width: 34px; height: 34px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease; }
-.theme-toggle:hover { background: var(--bg-app); border-color: var(--border-hover); }
+    <!-- Últimos Rumores -->
+    <div class="dash-widget kpi-style-widget" style="--kpi-accent:var(--brand-purple); --kpi-accent-bg:var(--brand-purple-bg);">
+      <div class="dash-widget-title" style="justify-content:space-between;">
+        <span>Últimos Rumores</span>
+        <div class="dash-widget-icon">
+          <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+        </div>
+      </div>
+      <div id="inicio-rumores" class="podio-wrap"></div>
+    </div>
 
-.premium-toggle { background: var(--bg-card); border: 1px solid var(--border); color: var(--text-sub); height: auto; padding: 6px 10px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: flex-start; gap: 10px; font-size: 12px; font-weight: 700; white-space: nowrap; text-align: left; transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease; }
-.premium-toggle:hover { background: var(--bg-app); border-color: var(--border-hover); }
-.premium-toggle.is-premium { background: var(--c-amber-bg); border-color: transparent; color: var(--c-amber); }
-.premium-btn-avatar { width: 28px; height: 28px; border-radius: 50%; background: var(--bg-app); display: flex; align-items: center; justify-content: center; flex-shrink: 0; font-weight: 700; font-size: 12px; color: var(--text-sub); }
-.premium-btn-text { display: flex; flex-direction: column; overflow: hidden; gap: 1px; }
-.premium-btn-title { font-size: 12px; font-weight: 700; color: var(--text-main); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.premium-btn-sub { font-size: 11px; font-weight: 500; color: var(--text-sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.premium-toggle.is-premium .premium-btn-avatar { background: rgba(255,255,255,0.5); color: var(--c-amber); }
-.premium-toggle.is-premium .premium-btn-title { color: var(--c-amber); }
-.premium-toggle.is-noaccess .premium-btn-avatar { background: var(--c-red-bg); color: var(--c-red); }
+    <!-- Últimos Movimientos -->
+    <div class="dash-widget kpi-style-widget" style="--kpi-accent:var(--brand-orange); --kpi-accent-bg:var(--brand-orange-bg);">
+      <div class="dash-widget-title" style="justify-content:space-between;">
+        <span>Últimos Mov. Oficiales</span>
+        <div class="dash-widget-icon">
+          <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"></path></svg>
+        </div>
+      </div>
+      <div id="inicio-movimientos" class="podio-wrap"></div>
+    </div>
 
-.nav-footer { margin-top: 12px; }
-.nav-footer .premium-toggle { width: 100%; }
+    <!-- Últimos Salarios -->
+    <div class="dash-widget kpi-style-widget" style="--kpi-accent:var(--c-green); --kpi-accent-bg:var(--c-green-bg);">
+      <div class="dash-widget-title" style="justify-content:space-between;">
+        <span>Últimos Salarios</span>
+        <div class="dash-widget-icon">
+          <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v10M9.5 9.5c0-1.4 1.1-2.5 2.5-2.5s2.5.8 2.5 2c0 2-5 1.5-5 4 0 1.2 1.1 2 2.5 2s2.5-1.1 2.5-2.5"></path></svg>
+        </div>
+      </div>
+      <div id="inicio-salarios" class="podio-wrap"></div>
+    </div>
 
-/* Placeholder que sustituye a un dato de salario cuando el usuario no tiene
-   acceso premium. Se usa en línea (dentro de tablas, tarjetas, gráficos...)
-   en vez de mostrar la cifra real. */
-.salary-locked { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 700; color: var(--text-sub); background: var(--bg-app); border: 1px dashed var(--border); border-radius: 6px; padding: 2px 8px; cursor: pointer; white-space: nowrap; }
-.salary-locked:hover { border-color: var(--border-hover); color: var(--text-main); }
+  </div>
 
-/* Bloque grande que sustituye a un gráfico/sección entera de salarios. */
-.salary-gate { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; padding: 40px 20px; border: 1px dashed var(--border); border-radius: var(--radius-md); background: var(--bg-app); color: var(--text-sub); }
-.salary-gate .salary-gate-icon { font-size: 28px; }
-.salary-gate .salary-gate-title { font-size: 14px; font-weight: 700; color: var(--text-main); }
-.salary-gate .salary-gate-btn { margin-top: 4px; background: var(--c-amber-bg); color: var(--c-amber); border: none; border-radius: 8px; padding: 8px 16px; font-size: 13px; font-weight: 700; cursor: pointer; }
-body.dark-theme .icon-moon { display: none; }
-body.dark-theme .icon-sun { display: block !important; }
+  <footer class="site-footer">
+    <div class="site-footer-badge">🚧 Basket Radar está en fase <strong>beta</strong> — algunos datos pueden estar incompletos o cambiar mientras seguimos mejorando la web.</div>
+    <div class="site-footer-grid">
+      <div class="site-footer-col">
+        <h4>Agradecimientos</h4>
+        <p>Gracias a <a href="http://eskudoteka.jmalmenzar.com/" target="_blank" rel="noopener">Eskudoteka</a> por los escudos de competiciones y equipos españoles, y a todas las demás fuentes de las que hemos podido reunir datos — muchos escudos son realmente difíciles de encontrar.</p>
+      </div>
+      <div class="site-footer-col">
+        <h4>Apoya el proyecto</h4>
+        <p>Basket Radar es un proyecto personal hecho con mucho cariño en el tiempo libre. Si te resulta útil y quieres echar una mano con su mantenimiento:</p>
+        <a class="site-footer-kofi" href="#" target="_blank" rel="noopener">☕ Invítame a un café en Ko-fi</a>
+      </div>
+      <div class="site-footer-col">
+        <h4>Salarios Premium</h4>
+        <p>Los salarios detallados son una función premium. Inicia sesión con Google desde el botón de arriba para solicitar acceso.</p>
+      </div>
+      <div class="site-footer-col">
+        <h4>Contacto</h4>
+        <p>¿Dudas, quejas, sugerencias o algún dato incorrecto? Escríbeme a <a href="mailto:basketeur000@gmail.com">basketeur000@gmail.com</a></p>
+      </div>
+    </div>
+    <div class="site-footer-bottom">Basket Radar - 2026</div>
+  </footer>
+</div>
 
-/* Estilos para el Navegador de PC (Horizontal) */
-.tabs { 
-  display: flex; 
-  background: var(--bg-card); 
-  border: 1px solid var(--border); 
-  border-radius: 12px; 
-  padding: 5px; 
-  box-shadow: var(--shadow-sm); 
-  gap: 4px; 
-}
-.tab { 
-  display: flex; 
-  align-items: center; 
-  justify-content: center; 
-  gap: 8px; 
-  padding: 9px 17px; 
-  border-radius: 8px; 
-  font-size: 14px; 
-  cursor: pointer; 
-  border: none; 
-  background: transparent; 
-  color: var(--text-sub); 
-  font-weight: 600; 
-  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease; 
-}
-.tab svg { 
-  width: 18px; 
-  height: 18px; 
-  flex-shrink: 0; 
-}
-.tab span { 
-  display: inline; 
-  white-space: nowrap; 
-}
-.tab:hover { color: var(--text-main); }
-.tab.on { background: var(--brand-gradient); color: #fff; box-shadow: 0 2px 10px -2px rgba(124, 44, 214, 0.45); }
-.tab.on svg { filter: drop-shadow(0 2px 4px rgba(124, 44, 214, 0.4)); }
-body.dark-theme .tab.on { color: #fff; }
-body.dark-theme .tab.on svg { filter: drop-shadow(0 2px 4px rgba(168, 85, 247, 0.4)); }
+<div id="view-rumores" class="view-section" style="display:none">  <div class="filters">
+    <input type="text" id="sr" placeholder="🔍 Buscar jugador..." oninput="window.rumorLimit=20; debouncedRenderRumores()">
+    <select id="fr-equipo" onchange="window.rumorLimit=20; renderRumores()"><option value="">Todos los equipos</option></select>
+    <select id="fr-fiab" onchange="window.rumorLimit=20; renderRumores()">
+      <option value="">Toda fiabilidad</option>
+      <option value="Alta">Alta ✓</option>
+      <option value="Media">Media ~</option>
+      <option value="Baja">Baja ?</option>
+    </select>
+  </div>
+  <div class="section-head">
+    <span>Rumores Activos <span id="rumor-count" style="font-size:14px; font-weight:400; color:var(--text-sub); margin-left:8px;"></span></span>
+    <button class="add-btn" onclick="openModal('modal-r')">
+      <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"></path></svg>
+      Añadir rumor
+    </button>
+  </div>
+  <div id="rumores-list"></div>
+</div>
 
-/* ── SIDEBAR EN ESCRITORIO (pantallas grandes) ── */
-@media (min-width: 1024px) {
-  body { padding: 0; }
-  .app { max-width: none; margin: 0; display: flex; align-items: flex-start; }
-  .nav {
-    flex-direction: column;
-    align-items: stretch;
-    justify-content: flex-start;
-    width: 240px;
-    flex-shrink: 0;
-    position: sticky;
-    top: 0;
-    height: 100vh;
-    padding: 1.85rem 1.3rem;
-    border-right: 1px solid var(--border);
-    background: var(--bg-card);
-    margin-bottom: 0;
-    gap: 2rem;
-    overflow-y: auto;
-  }
-  .nav-header-group { gap: 6px; }
-  .nav-title { font-size: 20px; }
-  .tabs {
-    flex-direction: column;
-    background: transparent;
-    border: none;
-    box-shadow: none;
-    padding: 0;
-    gap: 5px;
-  }
-  .tab {
-    justify-content: flex-start;
-    padding: 11px 14px;
-    font-size: 14px;
-  }
-  .app-content {
-    flex: 1;
-    min-width: 0;
-    padding: 2.25rem 3rem;
-    max-width: 1150px;
-    margin: 0 auto;
-  }
-  .nav-footer {
-    margin-top: auto;
-    padding-top: 1.25rem;
-    border-top: 1px solid var(--border);
-  }
-}
+<div id="view-movimientos" class="view-section" style="display:none">  <div class="filters">
+    <input type="text" id="sm" placeholder="🔍 Buscar jugador..." oninput="window.movLimit=20; debouncedRenderMov()">
+    <select id="fm-tipo" onchange="window.movLimit=20; renderMov()">
+      <option value="">Todos los tipos</option>
+      <option value="Alta">Altas</option>
+      <option value="Baja">Bajas</option>
+      <option value="Renovación">Renovaciones</option>
+      <option value="Traspaso">Traspasos</option>
+      <option value="Cesión">Cesiones</option>
+    </select>
+    <input type="text" id="fm-equipo" list="team-list" placeholder="🔍 Buscar equipo..." oninput="window.movLimit=20; debouncedRenderMov()">
+    <select id="fm-liga" onchange="window.movLimit=20; renderMov()"><option value="">Todas las ligas</option></select>
+  </div>
+  <div class="section-head">
+    <span>Mercado Oficial</span>
+    <button class="add-btn" onclick="openModal('modal-m')">
+      <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"></path></svg>
+      Añadir movimiento
+    </button>
+  </div>
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr>
+        <th class="sortable" data-col="jugador" data-table="mov" onclick="sortTable('mov','jugador',this)">Jugador <span class="sort-icon"></span></th>
+        <th class="sortable" data-col="tipo" data-table="mov" onclick="sortTable('mov','tipo',this)">Tipo <span class="sort-icon"></span></th>
+        <th class="sortable" data-col="origen" data-table="mov" onclick="sortTable('mov','origen',this)">De <span class="sort-icon"></span></th>
+        <th class="sortable" data-col="destino" data-table="mov" onclick="sortTable('mov','destino',this)">A <span class="sort-icon"></span></th>
+        <th class="sortable" data-col="contrato" data-table="mov" onclick="sortTable('mov','contrato',this)">Contrato <span class="sort-icon"></span></th>
+        <th class="sortable" data-col="salario" data-table="mov" onclick="sortTable('mov','salario',this)">Salario <span class="sort-icon"></span></th>
+        <th class="sortable" data-col="fecha" data-table="mov" onclick="sortTable('mov','fecha',this)">Fecha <span class="sort-icon"></span></th>
+        <th></th>
+      </tr></thead>
+      <tbody id="mov-tbody"></tbody>
+    </table>
+  </div>
+</div>
 
-/* Estadísticas */
-.stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1.1rem; margin-bottom: 2.5rem; }
-.sc { position: relative; overflow: hidden; background-color: var(--bg-card); background-image: linear-gradient(150deg, var(--sc-accent-bg, transparent) 0%, transparent 60%); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 1.4rem 1.3rem; text-align: center; box-shadow: var(--shadow-sm); transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease; }
-.sc::before { content:''; position:absolute; top:0; left:0; right:0; height:3px; background: var(--sc-accent, transparent); }
-.sc-accent-green { --sc-accent: var(--c-green); --sc-accent-bg: var(--c-green-bg); }
-.sc-accent-red { --sc-accent: var(--c-red); --sc-accent-bg: var(--c-red-bg); }
-.sc-accent-blue { --sc-accent: var(--c-blue); --sc-accent-bg: var(--c-blue-bg); }
-.sc-accent-amber { --sc-accent: var(--c-amber); --sc-accent-bg: var(--c-amber-bg); }
-.sc:hover { transform: translateY(-3px); box-shadow: var(--shadow-md); border-color: var(--border-hover); }
-.sc-n { font-size: 29px; font-weight: 800; line-height: 1; margin-bottom: 5px; }
-.sc-l { font-size: 13px; color: var(--text-sub); font-weight: 500; letter-spacing: 0.1px; }
+<div id="view-plantillas" class="view-section" style="display:none">  <div class="filters">
+    <input type="text" id="sp" placeholder="🔍 Buscar jugador..." oninput="debouncedRenderPlantillas()">
+    <input type="text" id="sp-equipo" placeholder="🔍 Buscar equipo..." oninput="window.plantillasLimit=20; debouncedRenderPlantillas()">
+    <select id="fp-comp" onchange="window.plantillasLimit=20; renderPlantillas(); onCompFilterChange(this.value)">
+      <option value="">Todas las competiciones</option>
+      <option value="EuroLeague">EuroLeague</option>
+      <option value="EuroCup">EuroCup</option>
+      <option value="BCL">BCL</option>
+      <option value="ACB">Liga Endesa (ACB)</option>
+      <option value="ABA League">Liga Adriática (ABA)</option>
+      <option value="LNB Pro A">LNB Pro A (Francia)</option>
+      <option value="BSL">BSL (Turquía)</option>
+      <option value="LBA">LBA (Italia)</option>
+      <option value="GBL">GBL (Grecia)</option>
+      <option value="BBL">BBL (Alemania)</option>
+      <option value="LKL">LKL (Lituania)</option>
+      <option value="Winner League">Winner League (Israel)</option>
+    </select>
+    <select id="fp-temporada" onchange="renderPlantillas()" title="Consulta cómo era la plantilla en una temporada concreta, usando los datos del historial de cada jugador">
+      <option value="">Temporada actual</option>
+    </select>
+  </div>
+  <div class="plantillas-toolbar">
+    <div class="toolbar-left">
+      <button class="add-btn" onclick="openAddTeamModal()" style="height:36px; font-size:13px;">
+        <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"></path></svg>
+        Añadir equipo
+      </button>
+    </div>
+    <div style="display:flex; gap:8px;">
+      <button class="btn-secondary" onclick="exportData()" title="Exportar todos los datos a JSON">
+        <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M7 10l5 5 5-5M12 15V3"></path></svg>
+        Exportar
+      </button>
+      <button class="btn-secondary" onclick="document.getElementById('import-file').click()" title="Importar datos desde JSON">
+        <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12"></path></svg>
+        Importar
+      </button>
+      <input type="file" id="import-file" accept=".json" style="display:none" onchange="importData(event)">
+    </div>
+  </div>
+  <div id="plantillas-list"></div>
+</div>
 
-/* Filtros */
-.filters { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 1.75rem; background: var(--bg-card); padding: 14px; border-radius: var(--radius-md); border: 1px solid var(--border); }
-.filters input, .filters select { height: 38px; font-size: 14px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-main); outline: none; transition: border-color 0.2s; }
-.filters input:focus, .filters select:focus { border-color: var(--brand-orange); }
-.filters input { flex: 1; min-width: 160px; }
-.filters select { min-width: 140px; }
-optgroup { font-weight: 600; color: var(--text-sub); }
+<!-- ── LIGAS ── -->
+<div id="view-ligas" class="view-section" style="display:none">
+  <div class="section-head">
+    <span>Ligas</span>
+    <span style="font-size:13px; font-weight:400; color:var(--text-sub); flex:1;">Pincha en una liga para ver sus equipos en el mapa, filtrando por temporada</span>
+  </div>
+  <div class="filters">
+    <input type="text" id="lg-search" placeholder="🔍 Buscar liga..." oninput="renderLigas()">
+  </div>
+  <div class="ligas-grid" id="ligas-list"></div>
+</div>
 
-.section-head { font-size: 19px; font-weight: 700; letter-spacing: -0.2px; margin-bottom: 1.25rem; display: flex; align-items: center; justify-content: space-between; }
-.add-btn { height: 38px; padding: 0 18px; border-radius: 9px; border: none; background: var(--brand-gradient); color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; transition: transform 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease; display: flex; align-items: center; gap: 6px; box-shadow: 0 3px 10px -2px rgba(124, 44, 214, 0.4); }
-.add-btn:hover { transform: translateY(-1px); box-shadow: 0 5px 14px -2px rgba(124, 44, 214, 0.5); opacity: 1; }
+<!-- ── AGENTES LIBRES ── -->
+<div id="view-agentes" class="view-section" style="display:none">  <div class="section-head">
+    <span>Jugadores</span>
+    <span style="font-size:13px; font-weight:400; color:var(--text-sub); flex:1;">Toda la plantilla: jugadores activos, contratos que expiran y agentes libres</span>
+    <button class="btn-secondary" onclick="backfillCareerFromMovements()" title="Genera automáticamente las etapas de carrera de todos los jugadores a partir de los movimientos ya registrados" style="height:32px; font-size:12px;">
+      ↻ Generar historial desde movimientos
+    </button>
+    <button class="add-btn" onclick="openAddFaModal()" style="height:32px; font-size:12px;">
+      + Añadir jugador
+    </button>
+  </div>
+  <p class="admin-hint-text" style="font-size:12px; color:var(--text-sub); margin:-6px 0 12px;">Usa "+ Añadir jugador" para meter directamente a un jugador retirado o sin equipo que ahora mismo no tienes fichado en ninguna plantilla.</p>
+  <div class="fa-filter-row">
+    <input type="text" id="fa-search" placeholder="🔍 Buscar jugador..." oninput="window.faLimit=20; debouncedRenderAgentes()">
+    <input type="text" id="fa-equipo-search" placeholder="🔍 Buscar equipo..." oninput="window.faLimit=20; debouncedRenderAgentes()">
+    <select id="fa-posicion" onchange="window.faLimit=20; renderAgentes()">
+      <option value="">Todas las posiciones</option>
+      <option value="Base">Base</option>
+      <option value="Escolta">Escolta</option>
+      <option value="Alero">Alero</option>
+      <option value="Ala-Pívot">Ala-Pívot</option>
+      <option value="Pívot">Pívot</option>
+    </select>
+    <select id="fa-nacionalidad" onchange="window.faLimit=20; renderAgentes()"><option value="">Todas las nacionalidades</option></select>
+    <div class="fa-year-toggle">
+      <button class="fa-year-btn on" data-year="todos" onclick="selectFaYear(this)">Todos</button>
+      <button class="fa-year-btn" data-year="2026" onclick="selectFaYear(this)">2026</button>
+      <button class="fa-year-btn" data-year="2027" onclick="selectFaYear(this)">2027</button>
+      <button class="fa-year-btn" data-year="sin" onclick="selectFaYear(this)">Agentes Libres</button>
+    </div>
+  </div>
+  <div id="agentes-summary" style="margin-bottom:1rem;"></div>
+  <div class="tbl-wrap">
+    <table>
+      <thead><tr>
+        <th class="sortable" onclick="sortTable('fa','name',this)">Jugador <span class="sort-icon"></span></th>
+        <th class="sortable" onclick="sortTable('fa','team',this)">Equipo <span class="sort-icon"></span></th>
+        <th class="sortable" onclick="sortTable('fa','contrato',this)">Contrato <span class="sort-icon"></span></th>
+        <th>Tipo</th>
+        <th class="sortable" onclick="sortTable('fa','rumores',this)">Rumores <span class="sort-icon"></span></th>
+        <th>Acciones</th>
+      </tr></thead>
+      <tbody id="agentes-tbody"></tbody>
+    </table>
+  </div>
+</div>
 
-/* Badges */
-.badge { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: 600; white-space: nowrap; }
-.b-alta { background: var(--c-green-bg); color: var(--c-green); }
-.b-baja { background: var(--c-red-bg); color: var(--c-red); }
-.b-fa { background: var(--c-red-bg); color: var(--c-red); }
-.b-ret { background: var(--c-gray-bg); color: var(--text-sub); }
-.b-renovacion { background: var(--c-blue-bg); color: var(--c-blue); }
-.b-rumor { background: var(--c-amber-bg); color: var(--c-amber); }
-.b-traspaso { background: var(--c-purple-bg); color: var(--c-purple); }
-.b-falta { background: var(--c-gray-bg); color: var(--c-gray); }
-.b-cesion { background: var(--c-amber-bg); color: var(--c-amber); }
-/* Rumores */
-.rumor-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 1.4rem; margin-bottom: 1.1rem; position: relative; box-shadow: var(--shadow-sm); transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease; cursor: pointer; }
-.rumor-card:hover { border-color: var(--border-hover); box-shadow: var(--shadow-md); transform: translateY(-2px); }
-.rh { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; margin-bottom: 8px; padding-right: 4rem; }
-.rplayer { font-weight: 600; font-size: 16px; display:flex; align-items:center; gap:6px; }
-.rteams { font-size: 13px; color: var(--text-sub); margin-top: 2px; font-weight: 500; }
-.rdesc { font-size: 14px; color: var(--text-main); line-height: 1.6; margin-bottom: 12px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.rfooter { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; border-top: 1px solid var(--border); padding-top: 12px; }
-.rdate { font-size: 12px; color: var(--text-sub); }
+<!-- ── COMPARADOR ── -->
+<div id="view-comparador" class="view-section" style="display:none">
+  <div class="section-head">Comparador Frente a Frente</div>
+  <div class="filters" style="display:flex; gap:10px; align-items:center; justify-content:center;">
+    <select id="comp-team-a" onchange="renderComparador()" style="flex:1; max-width:300px;"><option value="">Selecciona Equipo A</option></select>
+    <span style="font-weight:800; color:var(--text-sub); padding:0 10px;">VS</span>
+    <select id="comp-team-b" onchange="renderComparador()" style="flex:1; max-width:300px;"><option value="">Selecciona Equipo B</option></select>
+  </div>
+  <div id="comparador-results"></div>
+</div>
 
-.card-actions { position: absolute; top: 12px; right: 12px; display: flex; gap: 6px; opacity: 0; transition: opacity 0.2s; z-index: 2; }
-.rumor-card:hover .card-actions { opacity: 1; }
-.card-action-btn { background: var(--bg-app); color: var(--text-sub); border: 1px solid var(--border); cursor: pointer; width: 28px; height: 28px; border-radius: 6px; font-size: 14px; display: flex; align-items: center; justify-content: center; transition: background-color 0.2s, border-color 0.2s, color 0.2s, transform 0.2s, box-shadow 0.2s, opacity 0.2s; }
-.card-action-btn:hover { background: var(--border); color: var(--text-main); }
-.card-action-btn.edit:hover { background: var(--c-blue-bg); color: var(--c-blue); border-color: var(--c-blue); }
-.card-action-btn.del:hover { background: var(--c-red-bg); color: var(--c-red); border-color: var(--c-red); }
+<!-- ── ESTADÍSTICAS ── -->
+<div id="view-stats" class="view-section" style="display:none">
 
-/* Tablas */
-.tbl-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-card); box-shadow: var(--shadow-sm); }
-table { width: 100%; border-collapse: collapse; font-size: 14px; }
-thead tr { background: var(--bg-app); border-bottom: 1px solid var(--border); }
-th { padding: 12px 16px; text-align: left; font-weight: 600; font-size: 12px; color: var(--text-sub); text-transform: uppercase; letter-spacing: 0.5px; white-space: nowrap; }
-td { padding: 12px 16px; border-bottom: 1px solid var(--border); vertical-align: middle; }
-tr:last-child td { border-bottom: none; }
-tr:hover td { background: var(--bg-app); }
-.link-btn { display: inline-flex; align-items: center; gap: 4px; color: var(--c-blue); font-size: 13px; font-weight: 500; text-decoration: none; padding: 4px 10px; border-radius: 6px; background: var(--c-blue-bg); transition: background 0.2s; }
-.link-btn:hover { background: #bfdbfe; }
-body.dark-theme .link-btn:hover { background: rgba(96, 165, 250, 0.25); }
+  <!-- Cabecera + filtro liga -->
+  <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin-bottom:1.25rem;">
+    <span class="section-head" style="margin:0;">Centro de Mando Analítico</span>
+    <div style="display:flex; align-items:center; gap:8px;">
+      <label style="margin:0; font-size:13px; color:var(--text-sub); white-space:nowrap;">Filtrar por liga:</label>
+      <select id="stats-liga" onchange="renderStatsDashboard()" style="height:36px; font-size:13px; padding:0 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg-card); color:var(--text-main); outline:none; min-width:160px;">
+        <option value="">Todas las ligas</option>
+      </select>
+    </div>
+  </div>
 
-.player-cell { display: flex; align-items: center; gap: 10px; }
-.av { width: 32px; height: 32px; border-radius: 50%; background: var(--c-gray-bg); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; color: var(--c-gray); flex-shrink: 0; }
+  <!-- ══ CAPA 1: KPIs + Widgets ══ -->
+  <div id="dashboard-kpis" class="kpi-grid"></div>
 
-.action-btn { background: none; border: none; color: var(--text-sub); cursor: pointer; padding: 4px; border-radius: 4px; transition: background-color 0.2s, border-color 0.2s, color 0.2s, transform 0.2s, box-shadow 0.2s, opacity 0.2s; display: inline-flex; align-items: center; justify-content: center; }
-.action-btn:hover { background: var(--border); color: var(--text-main); }
-.action-btn.del:hover { background: var(--c-red-bg); color: var(--c-red); }
-.td-actions { display: flex; gap: 4px; align-items: center; }
+  <div class="dash-widgets-grid">
+    <!-- Widget A: Donut de tipos de movimiento -->
+    <div class="dash-widget kpi-style-widget" style="--kpi-accent:var(--brand-orange); --kpi-accent-bg:var(--brand-orange-bg);">
+      <div class="dash-widget-title" style="justify-content:space-between;">
+        <span>Reparto de movimientos</span>
+        <div class="dash-widget-icon">
+          <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 2a10 10 0 0 1 10 10"/></svg>
+        </div>
+      </div>
+      <div id="widget-donut"></div>
+    </div>
 
-/* Plantillas */
-.eq-section { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); margin-bottom: 1.1rem; overflow: hidden; box-shadow: var(--shadow-sm); transition: border-color 0.2s, box-shadow 0.2s; }
-.eq-section:hover { border-color: var(--border-hover); box-shadow: var(--shadow-md); }
-.eq-header { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; cursor: pointer; list-style: none; background: var(--bg-card); transition: background 0.2s; }
-.eq-header::-webkit-details-marker { display: none; }
-.eq-header:hover { background: var(--bg-app); }
-.eq-title-group { display: flex; align-items: center; gap: 12px; }
-.eq-name { font-weight: 600; font-size: 16px; }
-.eq-counts { display: flex; gap: 8px; align-items: center; }
-.count-pill { background: var(--c-gray-bg); color: var(--text-sub); font-size: 12px; padding: 4px 10px; border-radius: 20px; font-weight: 500; }
-.count-pill.warn { background: var(--c-amber-bg); color: var(--c-amber); }
-details[open] .eq-header { border-bottom: 1px solid var(--border); background: var(--bg-app); }
-details[open] .chevron { transform: rotate(180deg); }
-.chevron { transition: transform 0.3s ease; color: var(--text-sub); }
+    <!-- Widget B: Podio Top 3 -->
+    <div class="dash-widget kpi-style-widget" style="--kpi-accent:var(--brand-purple); --kpi-accent-bg:var(--brand-purple-bg);">
+      <div class="dash-widget-title" style="justify-content:space-between;">
+        <span>Ranking</span>
+        <div class="dash-widget-icon">
+          <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M8 6l4-4 4 4"/><rect x="2" y="14" width="6" height="8" rx="1"/><rect x="9" y="10" width="6" height="12" rx="1"/><rect x="16" y="16" width="6" height="6" rx="1"/></svg>
+        </div>
+      </div>
+      <div class="podio-tab">
+        <button class="podio-tab-btn on" data-podio="gasto" onclick="selectPodio(this)">💰 Gasto</button>
+        <button class="podio-tab-btn" data-podio="movs" onclick="selectPodio(this)">⚡ Movs</button>
+        <button class="podio-tab-btn" data-podio="rumores" onclick="selectPodio(this)">💬 Rumores</button>
+      </div>
+      <div id="widget-podio" class="podio-wrap"></div>
+    </div>
+  </div>
 
-.roster-wrapper { padding: 16px; background: var(--bg-card); }
-.roster-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
-.player-card { background: linear-gradient(135deg, var(--bg-card), var(--brand-purple-bg)); border: 1px solid var(--border); border-radius: 9px; padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; transition: border-color 0.2s ease, color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease; position: relative; }
-.player-card.has-edit { padding-right: 36px; }
-.player-card:hover { transform: translateY(-2px); border-color: var(--border-hover); box-shadow: var(--shadow-sm); }
-.pc-info { display: flex; flex-direction: column; gap: 2px; }
-.pc-name { font-size: 14px; font-weight: 600; color: var(--text-main); display:flex; align-items:center; gap:4px; }
-.pc-type { font-size: 11px; color: var(--text-sub); text-transform: uppercase; letter-spacing: 0.5px; }
-.pc-cont { font-size: 12px; font-weight: 500; padding: 3px 8px; border-radius: 6px; background: var(--c-gray-bg); color: var(--text-sub); }
-.pc-cont.expiring { background: var(--c-amber-bg); color: var(--c-amber); }
+  <!-- ══ CAPA 2: Pestañas detalladas ══ -->
+  <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:1rem; flex-wrap:wrap;">
+    <span style="font-size:13px; font-weight:700; color:var(--text-sub); text-transform:uppercase; letter-spacing:0.5px;">Análisis detallado</span>
+    <div style="display:flex; align-items:center; gap:8px;">
+      <svg width="14" height="14" fill="none" stroke="var(--text-sub)" stroke-width="2" viewBox="0 0 24 24"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+      <select id="chart-liga" onchange="renderChart()" style="height:32px; font-size:12px; padding:0 8px; border-radius:8px; border:1px solid var(--border); background:var(--bg-card); color:var(--text-main); outline:none; min-width:150px;">
+        <option value="">Todas las ligas</option>
+      </select>
+    </div>
+  </div>
+  <div class="stat-toggle">
+    <button class="stat-toggle-btn on" data-chart="actividad" onclick="selectChart(this)">Actividad por equipo</button>
+    <button class="stat-toggle-btn" data-chart="tipos" onclick="selectChart(this)">Tipos de movimiento</button>
+    <button class="stat-toggle-btn" data-chart="rumores" onclick="selectChart(this)">Rumores por equipo</button>
+    <button class="stat-toggle-btn" data-chart="expirantes" onclick="selectChart(this)">Contratos expirantes</button>
+    <button class="stat-toggle-btn" data-chart="salarios" onclick="selectChart(this)">Inversión salarial</button>
+    <button class="stat-toggle-btn" data-chart="top_jugadores" onclick="selectChart(this)">Top Jugadores</button>
+  </div>
+  <div id="chart-container"></div>
 
-.pc-edit-btn { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 26px; height: 26px; opacity: 0; background: var(--bg-app); border: 1px solid var(--border); border-radius: 6px; color: var(--text-sub); display: flex; align-items: center; justify-content: center; cursor: pointer; transition: background-color 0.2s, border-color 0.2s, color 0.2s, transform 0.2s, box-shadow 0.2s, opacity 0.2s; }
-.pc-edit-btn:hover { background: var(--c-blue-bg); color: var(--c-blue); border-color: var(--c-blue); }
-.player-card:hover .pc-edit-btn { opacity: 1; }
+  <!-- ══ CAPA 3: Comparador de Equipos (al final) ══ -->
+  <div class="dash-widget" style="margin-top:1.5rem;">
+    <div class="dash-widget-title" style="justify-content: space-between; cursor: pointer; user-select: none; margin-bottom: 0;" onclick="toggleQuickComp()">
+      <div style="display:flex; align-items:center; gap:8px; font-size:14px;">
+        <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M8 6H5a2 2 0 00-2 2v8a2 2 0 002 2h3M16 6h3a2 2 0 012 2v8a2 2 0 01-2 2h-3M12 3v18"/></svg>
+        Comparador de Equipos
+      </div>
+      <svg id="qc-chevron" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" style="transition: transform 0.3s;"><path d="M19 9l-7 7-7-7"></path></svg>
+    </div>
 
-.add-player-btn { margin-top: 12px; width: 100%; justify-content: center; background: var(--bg-app); color: var(--text-sub); border: 1px dashed var(--border); box-shadow: none; font-weight: 500; }
-.add-player-btn:hover { background: var(--bg-card); color: var(--text-main); border-color: var(--border-hover); opacity: 1; }
+    <!-- Contenido desplegable -->
+    <div id="qc-content" style="display:none; margin-top: 1.5rem; padding-top: 1.5rem; border-top: 1px dashed var(--border);">
+      <div class="quick-comp-selects" style="margin-bottom: 1.5rem;">
+        <select id="qc-team-a" onchange="renderQuickComp()" style="height:42px; font-size:14px;"><option value="">— Equipo A —</option></select>
+        <span class="quick-comp-vs" style="font-size:14px;">VS</span>
+        <select id="qc-team-b" onchange="renderQuickComp()" style="height:42px; font-size:14px;"><option value="">— Equipo B —</option></select>
+      </div>
+      <div id="widget-quick-comp"></div>
+    </div>
+  </div>
+</div>
 
-.team-link { color: var(--c-blue); text-decoration: none; font-weight: 600; transition: color 0.2s; padding: 2px 4px; border-radius: 4px; }
-.team-link:hover { background: var(--c-blue-bg); color: var(--c-blue); }
-body.dark-theme .team-link:hover { color: #bfdbfe; }
+<!-- ── MAPA DE EQUIPOS ── -->
+<div id="view-mapa" class="view-section" style="display:none">
+  <div class="filters">
+    <select id="fm-comp" onchange="renderMapaView()">
+      <option value="">Todas las competiciones</option>
+      <option value="EuroLeague">EuroLeague</option>
+      <option value="EuroCup">EuroCup</option>
+      <option value="BCL">BCL</option>
+      <option value="ACB">Liga Endesa (ACB)</option>
+      <option value="ABA League">Liga Adriática (ABA)</option>
+      <option value="LNB Pro A">LNB Pro A (Francia)</option>
+      <option value="BSL">BSL (Turquía)</option>
+      <option value="LBA">LBA (Italia)</option>
+      <option value="GBL">GBL (Grecia)</option>
+      <option value="BBL">BBL (Alemania)</option>
+      <option value="LKL">LKL (Lituania)</option>
+      <option value="Winner League">Winner League (Israel)</option>
+    </select>
+    <input type="text" id="fm-pais" placeholder="🔍 Filtrar por país..." list="nacionalidad-list" oninput="debouncedRenderMapaView()">
+  </div>
+  <div id="mapa-status" style="font-size:12px; color:var(--text-sub); margin-bottom:10px;"></div>
+  <div id="mapa-map" style="height:560px; border-radius:16px; border:1px solid var(--border); overflow:hidden;"></div>
+</div>
 
-/* Competición badges en cabecera equipo */
-.comp-badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 10px; font-size: 10px; font-weight: 700; white-space: nowrap; background: var(--brand-purple-bg); color: var(--brand-purple); border: 1px solid transparent; }
-.comp-badge.euroleague { background: var(--brand-orange-bg); color: var(--brand-orange); }
-.comp-badge.eurocup { background: var(--brand-purple-bg); color: var(--brand-purple); }
-.comp-badge.bcl { background: var(--brand-purple-bg); color: var(--brand-purple); }
-.comp-badge.acb { background: var(--brand-orange-bg); color: var(--brand-orange); }
-.comp-badge.aba { background: var(--brand-purple-bg); color: var(--brand-purple); }
-.comp-badge.lnb { background: var(--brand-purple-bg); color: var(--brand-purple); }
-.comp-badge.lba { background: var(--brand-orange-bg); color: var(--brand-orange); }
-.comp-badge.gbl { background: var(--brand-purple-bg); color: var(--brand-purple); }
-.comp-badge.lkl { background: var(--brand-purple-bg); color: var(--brand-purple); }
-.comp-badge.winner { background: var(--brand-orange-bg); color: var(--brand-orange); }
-.comp-badge.domestic { background: var(--brand-purple-bg); color: var(--brand-purple); }
-.comp-badges-row { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
-.comp-badge-logo { width: 12px; height: 12px; border-radius: 3px; object-fit: contain; flex-shrink: 0; }
-.comp-logo, .comp-logo-sm, .comp-logo-lg { object-fit: contain; background: var(--bg-app); border: 1px solid var(--border); border-radius: 6px; flex-shrink: 0; vertical-align: middle; }
-.comp-logo { width: 18px; height: 18px; }
-.comp-logo-sm { width: 14px; height: 14px; border-radius: 4px; }
-.comp-logo-lg { width: 32px; height: 32px; border-radius: 8px; }
-.comp-logo-placeholder { display: flex; align-items: center; justify-content: center; background: var(--bg-app); border: 1px solid var(--border); border-radius: 8px; color: var(--text-sub); font-size: 12px; font-weight: 700; flex-shrink: 0; }
+<div id="view-admin" class="view-section" style="display:none">
+  <div class="section-head">
+    <span>Carga Rápida de Etapas <span style="font-size:14px; font-weight:400; color:var(--text-sub); margin-left:8px;">Añade jugador + equipo + salarios por temporada en un único paso</span></span>
+  </div>
 
-/* Botones de acción en cabecera equipo */
-.eq-header-actions { display: flex; gap: 6px; align-items: center; flex-shrink: 0; }
-.eq-action-btn { width: 28px; height: 28px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-sub); cursor: pointer; display: flex; align-items: center; justify-content: center; transition: background-color 0.2s, border-color 0.2s, color 0.2s, transform 0.2s, box-shadow 0.2s, opacity 0.2s; flex-shrink: 0; }
-.eq-action-btn:hover { background: var(--c-blue-bg); color: var(--c-blue); border-color: var(--c-blue); }
-.eq-action-btn.del-team:hover { background: var(--c-red-bg); color: var(--c-red); border-color: var(--c-red); }
+  <div class="chart-card">
+    <h4 style="border-bottom:none; padding-bottom:0; margin-bottom:1rem;">Nueva etapa</h4>
+    <div class="pp-career-form" style="margin-top:0;">
+      <div style="grid-column:1 / -1;">
+        <label>Jugador</label>
+        <input type="text" id="qa-jugador" list="all-player-list" placeholder="Escribe o elige un jugador..." style="width:100%;" oninput="qaLoadPlayerInfo()" onchange="qaLoadPlayerInfo()">
+        <div id="qa-existing-career"></div>
+      </div>
+      <div style="grid-column:1 / -1; display:grid; grid-template-columns: 1fr 90px 1fr 1fr; gap:6px;">
+        <div>
+          <label>Posición</label>
+          <select id="qa-posicion">
+            <option value="">—</option>
+            <option value="Base">Base</option>
+            <option value="Escolta">Escolta</option>
+            <option value="Alero">Alero</option>
+            <option value="Ala-Pívot">Ala-Pívot</option>
+            <option value="Pívot">Pívot</option>
+          </select>
+        </div>
+        <div>
+          <label>Altura (cm)</label>
+          <input type="number" id="qa-altura" placeholder="198" min="150" max="240">
+        </div>
+        <div>
+          <label>Nacionalidad</label>
+          <input type="text" id="qa-nacionalidad" list="nacionalidad-list" placeholder="Ej. España">
+        </div>
+        <div>
+          <label>2ª Nacionalidad</label>
+          <input type="text" id="qa-nacionalidad2" list="nacionalidad-list" placeholder="Ej. Serbia">
+        </div>
+      </div>
+      <div style="grid-column:1 / -1;">
+        <label>Equipo</label>
+        <input type="text" id="qa-team" list="team-list" placeholder="Escribe o elige un equipo..." style="width:100%;">
+      </div>
+      <div>
+        <label>Desde</label>
+        <input type="number" id="qa-from" placeholder="2024" min="1990" max="2099" onchange="qaAutoFillSalaries()">
+      </div>
+      <div>
+        <label>Hasta</label>
+        <input type="number" id="qa-to" placeholder="2025" min="1990" max="2099" onchange="qaAutoFillSalaries()">
+      </div>
+      <div>
+        <label>Contrato/Rol</label>
+        <input type="text" id="qa-contrato" placeholder="Ej. Cesión, DT...">
+      </div>
+      <div>
+        <label>Competición</label>
+        <input type="text" id="qa-comp" placeholder="Ej. EuroLeague..." list="pcf-comp-list">
+      </div>
 
-/* Modal de edición de equipo */
-.comp-checkboxes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
-.comp-check-label { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border); transition: background-color 0.15s, border-color 0.15s, color 0.15s, transform 0.15s, box-shadow 0.15s, opacity 0.15s; }
-.comp-check-label:hover { background: var(--bg-app); border-color: var(--border-hover); }
-.comp-check-label input[type=checkbox] { width: 15px; height: 15px; cursor: pointer; accent-color: var(--c-blue); }
-.comp-check-label.checked { background: var(--c-blue-bg); border-color: var(--c-blue); color: var(--c-blue); }
+      <div class="pcf-salaries-wrap">
+        <label style="font-size:11px; font-weight:600; color:var(--text-main);">Desglose salarial por temporada</label>
+        <div id="qa-salarios-list"></div>
+        <button type="button" class="pcf-btn-add-salary" onclick="qaAddSalaryRow()">+ Añadir salario por año</button>
+      </div>
 
-/* Lista de jugadores en modal equipo */
-.eq-player-list { max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; margin-top: 8px; border: 1px solid var(--border); border-radius: 10px; padding: 8px; background: var(--bg-app); }
-.eq-player-row { display: flex; align-items: center; gap: 8px; padding: 7px 10px; background: var(--bg-card); border-radius: 8px; border: 1px solid var(--border); font-size: 13px; }
-.eq-player-row .pname { flex: 1; font-weight: 600; }
-.eq-player-row .pcont { font-size: 11px; color: var(--text-sub); background: var(--bg-app); border-radius: 5px; padding: 2px 7px; border: 1px solid var(--border); }
-.eq-player-row .del-player-btn { width: 24px; height: 24px; border-radius: 5px; border: none; background: transparent; cursor: pointer; color: var(--text-sub); display: flex; align-items: center; justify-content: center; transition: background-color 0.15s, border-color 0.15s, color 0.15s, transform 0.15s, box-shadow 0.15s, opacity 0.15s; flex-shrink: 0; }
-.eq-player-row .del-player-btn:hover { background: var(--c-red-bg); color: var(--c-red); }
+      <div class="pp-career-form-actions">
+        <button class="pp-career-cancel" onclick="clearQuickAdminForm()">Limpiar</button>
+        <button class="pp-career-cancel" onclick="saveQaProfileOnly()" style="color:var(--c-blue); border-color:var(--c-blue) !important;">Guardar solo perfil</button>
+        <button class="pp-career-save" onclick="saveQuickAdminEntry()">Guardar etapa</button>
+      </div>
+    </div>
+    <p style="font-size:11px; color:var(--text-sub); margin-top:10px;">💡 Al escribir "Desde" y "Hasta" se generan solas las filas de salario por temporada. El formulario se limpia tras guardar (menos el jugador) para encadenar varias etapas suyas en distintos equipos más rápido.</p>
+  </div>
 
-/* Barra superior plantillas con botones adicionales */
-.plantillas-toolbar { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 1rem; flex-wrap: wrap; }
-.toolbar-left { display: flex; gap: 8px; align-items: center; }
-.btn-secondary { height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-card); color: var(--text-main); font-size: 13px; font-weight: 500; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: background-color 0.2s, border-color 0.2s, color 0.2s, transform 0.2s, box-shadow 0.2s, opacity 0.2s; }
-.btn-secondary:hover { background: var(--bg-app); border-color: var(--border-hover); }
-.btn-secondary.danger:hover { background: var(--c-red-bg); color: var(--c-red); border-color: var(--c-red); }
-.load-more-btn { height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-card); color: var(--text-main); font-size: 13px; font-weight: 500; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: background-color 0.2s, border-color 0.2s, color 0.2s, transform 0.2s, box-shadow 0.2s, opacity 0.2s; }
-.load-more-btn:hover { background: var(--bg-app); border-color: var(--border-hover); }
+  <div class="chart-card">
+    <h4>Últimas etapas añadidas aquí</h4>
+    <div id="qa-recent-list"></div>
+  </div>
 
-/* Modales */
-.modal-bg { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.7); display: flex; align-items: center; justify-content: center; z-index: 300; padding: 1rem; opacity: 0; pointer-events: none; transition: opacity 0.3s ease; }
-.modal-bg.active { opacity: 1; pointer-events: all; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
-.modal { position: relative; background: var(--bg-card); border-radius: var(--radius-lg); padding: 2.25rem; width: 100%; max-width: 500px; box-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.3); transform: translateY(20px); transition: transform 0.3s ease; max-height: 90vh; overflow-y: auto; }
-.modal::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 4px; background: var(--brand-gradient); border-radius: var(--radius-lg) var(--radius-lg) 0 0; z-index: 10; }
-.modal-bg.active .modal { transform: translateY(0); }
-.modal h3 { font-size: 19px; font-weight: 700; letter-spacing: -0.2px; margin-bottom: 1.6rem; color: var(--text-main); }
-.form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 1.15rem; }
-.form-row.full { grid-template-columns: 1fr; }
-label { font-size: 13px; color: var(--text-main); display: block; margin-bottom: 6px; font-weight: 600; }
-.form-input { width: 100%; height: 40px; font-size: 14px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-main); transition: border-color 0.2s; outline: none; }
-.form-input:focus { border-color: var(--brand-orange); background: var(--bg-card); }
-textarea.form-input { height: 90px; padding: 12px; resize: vertical; }
-.modal-actions { display: flex; gap: 12px; justify-content: flex-end; margin-top: 2.25rem; }
-.btn-cancel { height: 40px; padding: 0 20px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-card); color: var(--text-main); font-size: 14px; font-weight: 500; cursor: pointer; transition: background 0.2s; }
-.btn-cancel:hover { background: var(--bg-app); }
-.btn-save { height: 40px; padding: 0 22px; border-radius: 8px; border: none; background: var(--brand-gradient); color: #fff; font-size: 14px; cursor: pointer; font-weight: 600; transition: transform 0.2s ease, box-shadow 0.2s ease; box-shadow: 0 3px 10px -2px rgba(124, 44, 214, 0.4); }
-.btn-save:hover { transform: translateY(-1px); box-shadow: 0 5px 14px -2px rgba(124, 44, 214, 0.5); }
-.empty { text-align: center; padding: 3rem 1rem; color: var(--text-sub); font-size: 14px; background: var(--bg-card); border-radius: var(--radius-md); border: 1px dashed var(--border); }
+  <div class="chart-card">
+    <h4 style="border-bottom:none; padding-bottom:0; margin-bottom:1rem;">💾 Copias de seguridad</h4>
+    <p style="font-size:12px; color:var(--text-sub); margin-top:-10px; margin-bottom:12px;">
+      La app guarda automáticamente una copia completa de todos los datos cada 5 minutos (y al hacer cualquier guardado) en este navegador. Si algo se pierde o se sobrescribe por error, puedes recuperar aquí una copia anterior.
+    </p>
+    <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom: 12px;">
+      <button class="btn-secondary" onclick="renderBackupsList()" style="border-color: var(--c-blue); color: var(--c-blue);">
+        🔄 Actualizar lista
+      </button>
+    </div>
+    <div id="admin-backups-list" style="font-size: 13px; color: var(--text-sub);"></div>
+  </div>
 
-/* ── LOGOS DE EQUIPO ── */
-.team-logo { width: 28px; height: 28px; border-radius: 7px; object-fit: contain; background: var(--bg-app); border: 1px solid var(--border); flex-shrink: 0; }
-.team-logo-sm { width: 20px; height: 20px; border-radius: 5px; object-fit: contain; background: var(--bg-app); border: 1px solid var(--border); flex-shrink: 0; vertical-align: middle; }
-.team-logo-placeholder { width: 28px; height: 28px; border-radius: 7px; background: var(--bg-app); border: 1px solid var(--border); flex-shrink: 0; display: flex; align-items: center; justify-content: center; color: var(--text-sub); font-size: 12px; font-weight: 700; }
-.eq-logo-edit { display: flex; align-items: center; gap: 12px; margin-bottom: 1rem; }
-.eq-logo-preview { width: 56px; height: 56px; border-radius: 12px; object-fit: contain; background: var(--bg-app); border: 1px solid var(--border); flex-shrink: 0; }
-.eq-logo-placeholder { width: 56px; height: 56px; border-radius: 12px; background: var(--bg-app); border: 1px dashed var(--border); display: flex; align-items: center; justify-content: center; color: var(--text-sub); font-size: 11px; text-align: center; flex-shrink: 0; }
+  <div class="chart-card">
+    <h4 style="border-bottom:none; padding-bottom:0; margin-bottom:1rem;">Mantenimiento de Datos</h4>
+    <p style="font-size:12px; color:var(--text-sub); margin-top:-10px; margin-bottom:12px;">
+      Busca jugadores que estén registrados simultáneamente en más de un equipo (o atascados en Agentes Libres por error).
+    </p>
+    <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom: 12px;">
+      <button class="btn-secondary" onclick="detectDuplicatedPlayers()" style="border-color: var(--c-amber); color: var(--c-amber);">
+        🔍 Escanear duplicados
+      </button>
+      <button class="btn-secondary" onclick="forceRecomputeAllRosters()" style="border-color: var(--c-blue); color: var(--c-blue);">
+        🔄 Auto-sincronizar plantillas
+      </button>
+    </div>
+    <div id="admin-duplicates-list" style="font-size: 13px; color: var(--text-sub);"></div>
+  </div>
 
-/* ── AÑADIR COMPETICIÓN PERSONALIZADA ── */
-.add-comp-row { display: flex; gap: 8px; margin-top: 10px; }
-.add-comp-row input { flex: 1; height: 36px; font-size: 13px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-main); outline: none; }
-.add-comp-row button { height: 36px; padding: 0 14px; border-radius: 8px; border: none; background: var(--c-blue); color: #fff; font-size: 13px; font-weight: 600; cursor: pointer; flex-shrink: 0; }
-.add-comp-row button:hover { opacity: 0.9; }
-.comp-check-label .del-comp-btn { margin-left: auto; width: 18px; height: 18px; border-radius: 4px; border: none; background: transparent; color: var(--text-sub); cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; opacity: 0.5; transition: opacity 0.15s; }
-.comp-check-label .del-comp-btn:hover { opacity: 1; color: var(--c-red); }
+  <div class="chart-card">
+    <h4 style="border-bottom:none; padding-bottom:0; margin-bottom:1rem;">🏆 Temporada de los trofeos</h4>
+    <p style="font-size:12px; color:var(--text-sub); margin-top:-10px; margin-bottom:12px;">
+      El "Año" de un título es siempre el año en que TERMINÓ esa temporada (ej. si se ganó en la temporada 2023-24, el año guardado es 2024). Aquí puedes revisar todos los títulos de todos los equipos y corregir el año si alguno se guardó mal, sin tener que entrar equipo a equipo.
+    </p>
+    <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+      <input type="text" id="admin-trophy-filter" placeholder="🔍 Filtrar por equipo o competición..." style="flex:1; min-width:220px;" oninput="renderAdminTrophyReview()">
+    </div>
+    <div id="admin-trophy-review-list"></div>
+  </div>
 
-/* ── PANEL LATERAL JUGADOR ── */
-.player-panel-overlay { position: fixed; inset: 0; background: rgba(15,23,42,0.5); z-index: 200; opacity: 0; pointer-events: none; transition: opacity 0.3s; }
-.player-panel-overlay.open { opacity: 1; pointer-events: all; backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); }
-.player-panel { position: fixed; top: 0; right: 0; width: 420px; max-width: 100vw; height: 100vh; background: var(--bg-card); border-left: 1px solid var(--border); z-index: 201; transform: translateX(100%); transition: transform 0.35s cubic-bezier(.16,1,.3,1); overflow-y: auto; display: flex; flex-direction: column; box-shadow: -8px 0 32px rgba(0,0,0,0.2); }
-.player-panel::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 4px; background: var(--brand-gradient); z-index: 10; }
-.player-panel.open { transform: translateX(0); }
-.pp-header { padding: 1.5rem; border-bottom: 1px solid var(--border); display: flex; align-items: flex-start; gap: 14px; position: sticky; top: 0; background: var(--bg-card); z-index: 1; }
-.pp-avatar { width: 52px; height: 52px; border-radius: 14px; background: var(--c-blue-bg); color: var(--c-blue); font-size: 18px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.pp-name { font-size: 20px; font-weight: 700; line-height: 1.2; }
-.pp-team { font-size: 13px; color: var(--text-sub); margin-top: 3px; }
-.pp-close { margin-left: auto; width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--border); background: transparent; color: var(--text-sub); cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; transition: background-color 0.15s, border-color 0.15s, color 0.15s, transform 0.15s, box-shadow 0.15s, opacity 0.15s; }
-.pp-close:hover { background: var(--c-red-bg); color: var(--c-red); border-color: var(--c-red); }
-.pp-body { padding: 1.25rem 1.5rem; flex: 1; }
-.pp-section { margin-bottom: 1.5rem; }
-.pp-section-title { font-size: 11px; font-weight: 700; color: var(--text-sub); text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 10px; }
-.pp-stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.pp-stat { background: var(--bg-app); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
-.pp-stat-label { font-size: 11px; color: var(--text-sub); margin-bottom: 3px; }
-.pp-stat-val { font-size: 15px; font-weight: 700; color: var(--text-main); }
-.pp-timeline { display: flex; flex-direction: column; gap: 8px; }
-.pp-timeline-item { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; background: var(--bg-app); border: 1px solid var(--border); border-radius: 10px; cursor: pointer; transition: background 0.15s; }
-.pp-timeline-item:hover { background: var(--bg-card); border-color: var(--border-hover); }
-.pp-tl-dot { width: 28px; height: 28px; border-radius: 8px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 12px; }
-.pp-tl-main { font-size: 13px; font-weight: 600; }
-.pp-tl-sub { font-size: 12px; color: var(--text-sub); margin-top: 2px; }
-.pp-empty { font-size: 13px; color: var(--text-sub); text-align: center; padding: 16px; background: var(--bg-app); border-radius: 8px; border: 1px dashed var(--border); }
-.pp-tl-actions { display: flex; gap: 4px; margin-left: auto; flex-shrink: 0; }
-.pp-tl-action-btn { width: 24px; height: 24px; border-radius: 6px; border: none; background: transparent; color: var(--text-sub); cursor: pointer; display: flex; align-items: center; justify-content: center; transition: background-color 0.15s, border-color 0.15s, color 0.15s, transform 0.15s, box-shadow 0.15s, opacity 0.15s; flex-shrink: 0; }
-.pp-tl-action-btn:hover { background: var(--c-blue-bg); color: var(--c-blue); }
-.pp-tl-action-btn.del:hover { background: var(--c-red-bg); color: var(--c-red); }
-.pp-add-mov-btn { width: 100%; height: 38px; border-radius: 8px; border: 1px dashed var(--border); background: transparent; color: var(--text-sub); font-size: 13px; font-weight: 600; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; transition: background-color 0.15s, border-color 0.15s, color 0.15s, transform 0.15s, box-shadow 0.15s, opacity 0.15s; margin-top: 8px; }
-.pp-add-mov-btn:hover { border-color: var(--c-blue); color: var(--c-blue); background: var(--c-blue-bg); }
-.pp-notes-textarea { width: 100%; min-height: 80px; font-size: 13px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-main); outline: none; resize: vertical; font-family: inherit; transition: border-color 0.2s; }
-.pp-notes-textarea:focus { border-color: var(--brand-orange); background: var(--bg-card); }
-.pp-notes-saved { font-size: 11px; color: var(--c-green); margin-top: 6px; opacity: 0; transition: opacity 0.3s; height: 14px; }
-.pp-notes-saved.show { opacity: 1; }
+  <div class="chart-card">
+    <h4 style="border-bottom:none; padding-bottom:0; margin-bottom:1rem;">📊 Importar resultados históricos</h4>
+    <p style="font-size:12px; color:var(--text-sub); margin-top:-10px; margin-bottom:12px;">
+      Pega aquí (o carga) el archivo <code>.linked.json</code> generado por el scraper de temporadas antiguas. Se guarda en su propia colección de Firestore, separada del resto de datos, y aparece automáticamente en la ficha de Liga → esa temporada, en cuanto tenga equipos ya enlazados con los tuyos.
+    </p>
+    <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:10px; align-items:center;">
+      <button class="btn-secondary" onclick="document.getElementById('admin-resultados-file').click()">📁 Cargar archivo .json</button>
+      <input type="file" id="admin-resultados-file" accept=".json" style="display:none" onchange="loadResultadosFileIntoTextarea(event)">
+    </div>
+    <textarea id="admin-resultados-json" placeholder='Pega aquí el contenido de "competicion_temporada.linked.json"...' style="width:100%; min-height:140px; font-family:monospace; font-size:12px; padding:10px; border-radius:8px; border:1px solid var(--border); background:var(--bg-card); color:var(--text-main); resize:vertical;"></textarea>
+    <div style="display:flex; gap:10px; align-items:center; margin-top:10px; flex-wrap:wrap;">
+      <label style="font-size:12px; color:var(--text-sub); white-space:nowrap;">Clasifican los primeros
+        <input type="number" id="admin-resultados-qualify" min="1" max="20" placeholder="ej. 4" style="width:60px; height:30px; text-align:center; margin:0 4px;">
+        de cada grupo (déjalo en blanco si no aplica)
+      </label>
+    </div>
+    <div style="display:flex; gap:10px; margin-top:10px; align-items:center;">
+      <button class="pp-career-save" onclick="importResultadosHistoricos()">Importar a Firestore</button>
+      <div id="admin-resultados-status" style="font-size:12px;"></div>
+    </div>
+    <div style="margin-top:16px; padding-top:14px; border-top:1px solid var(--border);">
+      <p style="font-size:12px; color:var(--text-sub); margin:0 0 10px;">
+        Cada vez que importas una temporada arriba, los equipos que aparecen en el JSON se añaden solos a su historial (pestaña Ligas). Si quieres aplicar esto también a las temporadas que ya importaste antes de tener esta función, pulsa aquí una vez:
+      </p>
+      <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+        <button class="btn-secondary" onclick="backfillTeamCompHistoryFromResultados()">🔁 Actualizar historial con temporadas ya importadas</button>
+        <div id="admin-resultados-backfill-status" style="font-size:12px;"></div>
+      </div>
+    </div>
+  </div>
 
-/* ── HISTORIAL DE CARRERA (ETAPAS POR CLUB) ── */
-/* ── HISTORIAL DE CARRERA (ETAPAS POR CLUB) ── */
-.pp-career-row { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; background: var(--bg-app); border: 1px solid var(--border); border-radius: 10px; }
-.pcr-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.pcr-move-buttons { display: flex; flex-direction: column; gap: 2px; flex-shrink: 0; margin-left: -4px; }
-.pcr-move-btn { display: flex; align-items: center; justify-content: center; width: 20px; height: 15px; padding: 0; border: none; background: var(--bg-card); color: var(--text-sub); border-radius: 4px; cursor: pointer; }
-.pcr-move-btn:hover:not(:disabled) { color: var(--text-main); background: var(--border); }
-.pcr-move-btn:disabled { opacity: 0.3; cursor: default; }
-.pp-career-row .pcr-team { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; font-weight: 600; font-size: 14px; }
-.pp-career-row .pcr-team span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-main); }
-.pp-career-actions { display: flex; gap: 4px; flex-shrink: 0; }
-.pcr-bottom { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-left: 28px; }
-.pp-career-row .pcr-years { font-size: 11px; color: var(--text-sub); background: var(--bg-card); border: 1px solid var(--border); border-radius: 6px; padding: 2px 6px; white-space: nowrap; font-weight: 500; }
-.pp-career-row .pcr-cont { font-size: 11px; color: var(--c-blue); background: var(--c-blue-bg); padding: 2px 6px; border-radius: 6px; white-space: nowrap; font-weight: 600; }
+  <div class="chart-card">
+    <h4 style="border-bottom:none; padding-bottom:0; margin-bottom:1rem;">🏅 Gestión de competiciones</h4>
+    <p style="font-size:12px; color:var(--text-sub); margin-top:-10px; margin-bottom:12px;">
+      Añade el logo de cada competición para que aparezca junto a su nombre en toda la web (plantillas, ficha de equipo y jugador, movimientos, rumores, mapa y palmarés). Si una competición ha cambiado de nombre, marca o patrocinador con los años (ej. ACB → Liga Endesa), puedes guardar además un nombre y/o logo distinto por temporada; si una temporada no tiene datos propios, se usa el nombre/logo actual.
+    </p>
+    <input type="text" id="admin-comp-filter" placeholder="🔍 Filtrar por competición..." style="width:100%; margin-bottom:12px;" oninput="renderAdminCompetitions()">
+    <div id="admin-comp-list"></div>
+  </div>
+</div>
 
-.pp-career-form { display: grid; grid-template-columns: 1fr 64px 64px 1fr 1fr; gap: 6px; margin-top: 10px; align-items: end; }
-.pp-career-form label { font-size: 10px; margin-bottom: 3px; color: var(--text-sub); }
-.pp-career-form input, .pp-career-form select { width: 100%; height: 34px; font-size: 12px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-main); outline: none; }
-.pp-career-form input:focus, .pp-career-form select:focus { border-color: var(--brand-orange); background: var(--bg-card); }
-.pp-career-form-actions { grid-column: 1 / -1; display: flex; gap: 8px; margin-top: 4px; }
-.pp-career-form-actions button { flex: 1; height: 32px; border-radius: 7px; border: none; font-size: 12px; font-weight: 600; cursor: pointer; }
-.pp-career-save { background: var(--c-blue); color: #fff; }
-.pp-career-save:hover { opacity: 0.9; }
-.pp-career-cancel { background: var(--bg-card); border: 1px solid var(--border) !important; color: var(--text-sub); }
-.pp-career-cancel:hover { background: var(--bg-app); }
+</div>
 
-/* Campos extra del Salario Dinámico */
-.pcf-salaries-wrap { grid-column: 1 / -1; background: var(--bg-card); border: 1px dashed var(--border); border-radius: 8px; padding: 10px; margin-top: 4px; }
-.pcf-salary-row { display: flex; gap: 8px; margin-top: 6px; align-items: center; }
-.pcf-salary-row input { height: 32px; font-size: 12px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-main); outline:none; }
-.pcf-btn-add-salary { background: var(--c-blue-bg); color: var(--c-blue); border: none; padding: 6px 12px; border-radius: 6px; font-size: 11px; cursor: pointer; font-weight: 600; margin-top: 8px; display:inline-block; transition:opacity 0.2s; }
-.pcf-btn-add-salary:hover { opacity: 0.8; }
-.tch-row { display: flex; gap: 8px; margin-top: 6px; align-items: center; flex-wrap: wrap; }
-.tch-row input { height: 32px; font-size: 12px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-main); outline:none; }
-.tch-row input.tch-season { width: 100px; flex-shrink: 0; }
-.tch-row input.tch-season-to { width: 100px; flex-shrink: 0; }
-.tch-row input.tch-comps { flex: 1; min-width: 140px; }
+</div>
 
-.tlh-row { display: flex; gap: 8px; margin-top: 6px; align-items: center; flex-wrap: wrap; }
-.tlh-row input { height: 32px; font-size: 12px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-main); outline:none; }
-.tlh-row input.tlh-season { width: 100px; flex-shrink: 0; }
-.tlh-row input.tlh-season-to { width: 100px; flex-shrink: 0; }
-.tlh-row input.tlh-logo { flex: 1; min-width: 140px; }
-.tlh-row img.tlh-logo-preview { width: 24px; height: 24px; border-radius: 6px; object-fit: contain; background: var(--bg-app); border: 1px solid var(--border); flex-shrink: 0; }
+<!-- ── PÁGINA DEDICADA DEL JUGADOR (consulta pública) ── -->
+<div class="pj-page" id="pj-page">
+  <div class="pj-page-inner">
+    <div id="pj-header"></div>
 
-/* ── Gestión de competiciones (Admin) ── */
-.admin-comp-row { margin-bottom: 10px; }
-.admin-comp-body { padding: 14px 18px 18px; }
-.acl-hist-row input.acl-season { width: 130px; flex-shrink: 0; }
-.acl-hist-row input.acl-name { width: 190px; flex-shrink: 0; }
-.acl-hist-row input.acl-logo { flex: 1; min-width: 140px; }
+    <div class="pj-section">
+      <h2 class="pj-section-title">Información rápida</h2>
+      <div class="pj-quickstats" id="pj-quickstats"></div>
+    </div>
 
-.ta-row { display: flex; gap: 8px; margin-top: 6px; align-items: center; flex-wrap: wrap; }
-.ta-row input { height: 32px; font-size: 12px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-main); outline:none; }
-.ta-row input.ta-season { width: 100px; flex-shrink: 0; }
-.ta-row input.ta-season-to { width: 100px; flex-shrink: 0; }
-.ta-row input.ta-nombre { flex: 1; min-width: 140px; }
+    <div class="pj-section">
+      <h2 class="pj-section-title">Historial de carrera</h2>
+      <div class="pj-timeline" id="pj-career-timeline"></div>
+    </div>
 
-/* ── SORTABLE TABLE HEADERS ── */
-th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
-th.sortable:hover { background: var(--bg-app); color: var(--c-blue); }
-th.sortable .sort-icon { display: inline-block; margin-left: 4px; opacity: 0.35; font-size: 10px; transition: opacity 0.15s; }
-th.sortable.asc .sort-icon, th.sortable.desc .sort-icon { opacity: 1; color: var(--c-blue); }
-th.sortable.asc .sort-icon::after { content: '▲'; }
-th.sortable.desc .sort-icon::after { content: '▼'; }
-th.sortable:not(.asc):not(.desc) .sort-icon::after { content: '⇅'; }
-#toast-container { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 9999; display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; }
-.toast { background: var(--text-main); color: var(--bg-card); padding: 12px 20px; border-radius: 10px; font-size: 14px; font-weight: 500; display: flex; align-items: center; gap: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.25); pointer-events: all; opacity: 0; transform: translateY(12px); transition: opacity 0.25s, transform 0.25s; min-width: 260px; }
-.toast.show { opacity: 1; transform: translateY(0); }
-.toast-undo { background: transparent; border: 1.5px solid var(--bg-card); color: var(--bg-card); border-radius: 6px; padding: 4px 12px; font-size: 13px; font-weight: 600; cursor: pointer; transition: background 0.15s; flex-shrink: 0; }
-.toast-undo:hover { background: rgba(255,255,255,0.15); }
-.toast-progress { position: absolute; bottom: 0; left: 0; height: 3px; background: rgba(255,255,255,0.35); border-radius: 0 0 10px 10px; transition: width linear; }
+    <div class="pj-section">
+      <h2 class="pj-section-title">Evolución salarial</h2>
+      <div id="pj-salary-chart"></div>
+    </div>
 
-/* ── BÚSQUEDA GLOBAL ── */
-.global-search-wrap { position: relative; margin-bottom: 1.5rem; }
-.global-search-input { width: 100%; height: 46px; font-size: 15px; padding: 0 16px 0 44px; border-radius: 12px; border: 1.5px solid var(--border); background: var(--bg-card); color: var(--text-main); outline: none; transition: border-color 0.2s, box-shadow 0.2s; box-shadow: var(--shadow-sm); }
-.global-search-input:focus { border-color: var(--brand-orange); box-shadow: 0 0 0 3px var(--brand-orange-bg); }
-.global-search-icon { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--text-sub); pointer-events: none; }
-.global-search-kbd { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-size: 11px; color: var(--text-sub); background: var(--bg-app); border: 1px solid var(--border); border-radius: 5px; padding: 2px 7px; pointer-events: none; }
-.search-results-panel { background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-md); overflow: hidden; }
-.search-section-title { font-size: 11px; font-weight: 700; color: var(--text-sub); text-transform: uppercase; letter-spacing: 0.6px; padding: 10px 16px 6px; background: var(--bg-app); border-bottom: 1px solid var(--border); }
-.search-result-item { display: flex; align-items: center; gap: 12px; padding: 11px 16px; cursor: pointer; transition: background 0.15s; border-bottom: 1px solid var(--border); }
-.search-result-item:last-child { border-bottom: none; }
-.search-result-item:hover { background: var(--bg-app); }
-.sri-icon { width: 32px; height: 32px; border-radius: 8px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 14px; }
-.sri-icon.rumor { background: var(--c-amber-bg); color: var(--c-amber); }
-.sri-icon.mov { background: var(--c-green-bg); color: var(--c-green); }
-.sri-icon.player { background: var(--c-blue-bg); color: var(--c-blue); }
-.sri-main { font-size: 14px; font-weight: 600; flex: 1; }
-.sri-sub { font-size: 12px; color: var(--text-sub); margin-top: 1px; }
-.sri-tag { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 5px; flex-shrink: 0; }
+    <div class="pj-section">
+      <h2 class="pj-section-title">Movimientos oficiales</h2>
+      <div class="pj-movements" id="pj-movements"></div>
+    </div>
 
-/* ── AGENTES LIBRES ── */
-#view-agentes .section-head { margin-bottom: 1rem; }
-.fa-filter-row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 1.25rem; background: var(--bg-card); padding: 12px; border-radius: var(--radius-md); border: 1px solid var(--border); align-items: center; }
-.fa-filter-row input, .fa-filter-row select { height: 38px; font-size: 14px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-main); outline: none; }
-.fa-filter-row input { flex: 1; min-width: 160px; }
-.fa-filter-row select { min-width: 140px; }
-.fa-year-toggle { display: flex; gap: 4px; background: var(--bg-app); border: 1px solid var(--border); border-radius: 8px; padding: 3px; }
-.fa-year-btn { padding: 4px 12px; border-radius: 5px; font-size: 13px; font-weight: 600; border: none; background: transparent; color: var(--text-sub); cursor: pointer; transition: background-color 0.15s, border-color 0.15s, color 0.15s, transform 0.15s, box-shadow 0.15s, opacity 0.15s; }
-.fa-year-btn.on { background: var(--c-amber-bg); color: var(--c-amber); }
+    <div class="pj-section">
+      <div style="display:flex; align-items:center; justify-content:space-between;">
+        <h2 class="pj-section-title" style="margin-bottom:0;">Palmarés</h2>
+      </div>
+      <div class="pj-trophies" id="pj-trophies"></div>
+    </div>
 
-/* ── DASHBOARD KPIs (v2) ── */
-.kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 1.5rem; }
-.kpi-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 1.3rem 1.4rem 1.05rem; box-shadow: var(--shadow-sm); display: flex; flex-direction: column; gap: 3px; transition: transform 0.2s, box-shadow 0.2s; position: relative; overflow: hidden; }
-.kpi-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); border-color: var(--border-hover); }
-.kpi-card::before { content:''; position:absolute; top:0; left:0; right:0; height:3px; background: var(--kpi-accent, var(--brand-gradient)); border-radius: var(--radius-md) var(--radius-md) 0 0; }
-.kpi-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-.kpi-icon { width:30px; height:30px; border-radius:8px; background: var(--kpi-accent-bg, var(--c-blue-bg)); color: var(--kpi-accent, var(--c-blue)); display:flex; align-items:center; justify-content:center; flex-shrink:0; }
-.kpi-title { font-size: 11px; color: var(--text-sub); font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; }
-.kpi-value { font-size: 30px; font-weight: 800; color: var(--text-main); line-height: 1.1; margin-bottom: 4px; }
-.kpi-sparkline { height: 28px; margin: 4px 0 6px; }
-.kpi-sparkline svg { width:100%; height:100%; }
-.kpi-sub { font-size: 11px; color: var(--text-sub); padding-top: 7px; border-top: 1px dashed var(--border); display: flex; align-items: center; justify-content: space-between; }
-.kpi-trend { display:inline-flex; align-items:center; gap:3px; font-size:11px; font-weight:700; padding:2px 6px; border-radius:5px; }
-.kpi-trend.up { background: var(--c-green-bg); color: var(--c-green); }
-.kpi-trend.down { background: var(--c-red-bg); color: var(--c-red); }
-.kpi-trend.neutral { background: var(--c-gray-bg); color: var(--c-gray); }
+    <div class="pj-section">
+      <h2 class="pj-section-title">Jugadores relacionados</h2>
+      <div class="pj-related" id="pj-related"></div>
+    </div>
+  </div>
+</div>
 
-/* ── CAPA 1: GRID DE WIDGETS (Donut + Podio + Comparador rápido) ── */
-.dash-widgets-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-bottom: 1.75rem; }
-.dash-widget { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 1.5rem; box-shadow: var(--shadow-sm); }
-.dash-widget-title { font-size: 12px; font-weight: 700; color: var(--text-sub); text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 1.15rem; display:flex; align-items:center; gap:6px; }
+<!-- ── PÁGINA DEDICADA DEL EQUIPO (consulta pública) ── -->
+<div class="pj-page" id="eq-page">
+  <div class="pj-page-inner">
+    <div id="eqp-header"></div>
 
-/* Widgets con estilo de las tarjetas KPI (barra de acento + icono en caja de color) */
-.dash-widget.kpi-style-widget { position: relative; overflow: hidden; background-color: var(--bg-card); background-image: linear-gradient(150deg, var(--kpi-accent-bg, transparent) 0%, transparent 55%); transition: transform 0.2s, box-shadow 0.2s; }
-.dash-widget.kpi-style-widget:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); border-color: var(--border-hover); }
-.dash-widget.kpi-style-widget::before { content:''; position:absolute; top:0; left:0; right:0; height:3px; background: var(--kpi-accent, var(--brand-gradient)); border-radius: var(--radius-md) var(--radius-md) 0 0; }
-.dash-widget.kpi-style-widget .dash-widget-title { text-transform: uppercase; letter-spacing: 0.5px; }
-.dash-widget-icon { width:30px; height:30px; border-radius:8px; background: var(--kpi-accent-bg, var(--c-blue-bg)); color: var(--kpi-accent, var(--c-blue)); display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+    <div class="pj-section">
+      <h2 class="pj-section-title">Tarjetas rápidas</h2>
+      <div class="pj-quickstats" id="eqp-quickstats"></div>
+    </div>
 
-/* Donut SVG */
-.donut-wrap { display: flex; align-items: center; gap: 16px; }
-.donut-svg { flex-shrink: 0; }
-.donut-legend { display: flex; flex-direction: column; gap: 6px; flex: 1; }
-.donut-item { display: flex; align-items: center; gap: 7px; font-size: 12px; }
-.donut-dot { width:10px; height:10px; border-radius:3px; flex-shrink:0; }
-.donut-label { color: var(--text-sub); flex: 1; }
-.donut-val { font-weight: 700; color: var(--text-main); }
+    <div class="pj-section">
+      <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+        <h2 class="pj-section-title" style="margin-bottom:0;">Plantilla</h2>
+        <select class="form-input" id="eqp-season-select" style="width:auto; height:36px;" onchange="onEqpSeasonChange()"></select>
+      </div>
+      <div class="eqp-roster-grid" id="eqp-roster"></div>
+      <div id="eqp-coach"></div>
+    </div>
 
-/* Podio Top 3 */
-.podio-wrap { display: flex; flex-direction: column; gap: 7px; }
-.podio-tab { display: flex; gap: 6px; background: var(--bg-app); border: 1px solid var(--border); border-radius: 8px; padding: 3px; margin-bottom: 10px; }
-.podio-tab-btn { flex:1; padding: 4px; border-radius: 6px; font-size: 11px; font-weight: 600; border: none; background: transparent; color: var(--text-sub); cursor: pointer; transition: background-color 0.15s, border-color 0.15s, color 0.15s, transform 0.15s, box-shadow 0.15s, opacity 0.15s; }
-.podio-tab-btn.on { background: var(--bg-card); color: var(--text-main); box-shadow: var(--shadow-sm); }
-.podio-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--border); background: var(--bg-app); transition: background 0.15s; }
-.podio-row:hover { background: var(--bg-card); }
-.podio-medal { font-size: 16px; width: 22px; text-align: center; flex-shrink:0; }
-.podio-name { flex: 1; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.podio-val { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 6px; white-space: nowrap; }
+    <div class="pj-section">
+      <h2 class="pj-section-title">Movimientos</h2>
+      <div class="pj-movements" id="eqp-movements"></div>
+    </div>
 
-/* Comparador rápido inline */
-.quick-comp-selects { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
-.quick-comp-selects select { flex: 1; height: 34px; font-size: 12px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-main); outline: none; }
-.quick-comp-vs { font-size: 12px; font-weight: 800; color: var(--text-sub); flex-shrink:0; }
-.quick-comp-stats { display: flex; flex-direction: column; gap: 6px; }
-.qcs-row { display: grid; grid-template-columns: 1fr auto 1fr; gap: 6px; align-items: center; font-size: 12px; }
-.qcs-val-a { font-weight: 700; text-align: right; }
-.qcs-label { color: var(--text-sub); font-size: 10px; text-align: center; text-transform: uppercase; letter-spacing: 0.4px; background: var(--bg-app); border-radius: 4px; padding: 2px 5px; white-space: nowrap; }
-.qcs-val-b { font-weight: 700; text-align: left; }
-.qcs-val-a.win, .qcs-val-b.win { color: var(--c-green); }
-.qcs-val-a.lose, .qcs-val-b.lose { color: var(--c-red); }
+    <div class="pj-section">
+      <h2 class="pj-section-title">Rumores</h2>
+      <div class="pj-movements" id="eqp-rumors"></div>
+    </div>
 
-/* ── CAPA 2: PESTAÑAS DETALLADAS ── */
-.stat-toggle { display: inline-flex; background: var(--bg-app); border: 1px solid var(--border); border-radius: 10px; padding: 4px; margin-bottom: 1.5rem; flex-wrap: wrap; gap: 4px; }
-.stat-toggle-btn { padding: 6px 16px; border-radius: 8px; font-size: 13px; font-weight: 600; border: 1px solid transparent; background: transparent; color: var(--text-sub); cursor: pointer; transition: background-color 0.2s, border-color 0.2s, color 0.2s, transform 0.2s, box-shadow 0.2s, opacity 0.2s; white-space: nowrap; }
-.stat-toggle-btn:hover { color: var(--text-main); }
-.stat-toggle-btn.on { background: var(--brand-gradient); color: #fff; box-shadow: 0 2px 10px -2px rgba(124, 44, 214, 0.45); border-color: transparent; }
-body.dark-theme .stat-toggle-btn.on { color: #fff; }
+    <div class="pj-section">
+      <h2 class="pj-section-title">Salary Tracker</h2>
+      <div class="eqp-salary-wrap" id="eqp-salary"></div>
+    </div>
 
-@media (max-width: 768px) {
-  .dash-widgets-grid { grid-template-columns: 1fr; }
-}
+    <div class="pj-section">
+      <h2 class="pj-section-title">Palmarés</h2>
+      <div class="pj-trophies" id="eqp-trophies"></div>
+    </div>
 
-/* ── GRÁFICOS DE BARRAS MODERNOS ── */
-  /* Logos tamaño grande (40px) */
-.team-logo-lg { width: 52px; height: 52px; border-radius: 12px; object-fit: contain; background: var(--bg-card); border: 1px solid var(--border); flex-shrink: 0; box-shadow: var(--shadow-sm); }
-.team-logo-xl { width: 104px; height: 104px; border-radius: 16px; object-fit: contain; background: var(--bg-card); flex-shrink: 0; }
+    <div class="pj-section">
+      <h2 class="pj-section-title">Estadísticas</h2>
+      <div class="pj-quickstats" id="eqp-stats"></div>
+    </div>
 
-/* Gráfico Vertical (Especial para Salarios) */
-.vertical-chart-wrap { width: 100%; overflow-x: auto; padding-bottom: 15px; scroll-snap-type: x mandatory; cursor: grab; }
-.vertical-chart-wrap::-webkit-scrollbar { display: none; }
-.vertical-chart-wrap.dragging { cursor: grabbing; scroll-snap-type: none; user-select: none; }
-.vertical-chart-wrap.dragging .v-bar-col { pointer-events: none; }
-.vertical-bar-chart { display: flex; align-items: flex-end; justify-content: center; gap: 22px; height: 280px; min-width: max-content; margin: 0 auto; padding: 0 10px; }
-.v-bar-col { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; width: 84px; gap: 8px; scroll-snap-align: center; }
-.v-bar-val { font-size: 16px; font-weight: 800; color: var(--c-green); background: var(--c-green-bg); padding: 4px 10px; border-radius: 8px; }
-.v-bar-track { width: 100%; max-width: 64px; background: var(--bg-app); border-radius: 8px 8px 4px 4px; border: 1px solid var(--border); position: relative; display: flex; align-items: flex-end; overflow: hidden; }
-.v-bar-fill { width: 100%; background: linear-gradient(0deg, var(--c-green) 0%, #4ade80 100%); border-radius: 8px 8px 0 0; transition: height 0.8s cubic-bezier(0.22, 1, 0.36, 1); box-shadow: inset 0 2px 4px rgba(255,255,255,0.3); }
-.v-bar-label { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; margin-top: 4px; }
-.v-bar-team-name { font-size: 13px; font-weight: 800; color: var(--text-main); width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chart-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 1.5rem; margin-bottom: 1.25rem; box-shadow: var(--shadow-sm); }
-.chart-card h4 { font-size: 15px; font-weight: 700; margin-bottom: 1.5rem; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--bg-app); padding-bottom: 12px; }
+    <div class="pj-section">
+      <h2 class="pj-section-title">Equipos relacionados</h2>
+      <div class="pj-related" id="eqp-related"></div>
+    </div>
+  </div>
+</div>
 
-.bar-chart { display: flex; flex-direction: column; gap: 16px; }
-.bar-row { display: flex; flex-direction: column; gap: 6px; }
-.bar-header { display: flex; justify-content: space-between; align-items: flex-end; font-size: 13px; }
-.bar-label { font-weight: 600; color: var(--text-main); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 8px; }
-.bar-val { font-weight: 700; color: var(--text-sub); font-variant-numeric: tabular-nums; }
-.bar-track { width: 100%; height: 8px; background: var(--bg-app); border-radius: 8px; overflow: hidden; border: 1px solid var(--border); }
-.bar-fill { height: 100%; border-radius: 8px; transition: width 0.8s cubic-bezier(0.22, 1, 0.36, 1); }
+<!-- ── PÁGINA DEDICADA DE LIGA (mapa + filtro de temporada) ── -->
+<div class="pj-page" id="liga-page">
+  <div class="pj-page-inner">
+    <div id="lgp-header"></div>
 
-/* ── 1. TRANSICIONES SUAVES ── */
-.view-section { animation: fadeIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
-@keyframes fadeIn {
-  0% { opacity: 0; transform: translateY(10px); }
-  100% { opacity: 1; transform: translateY(0); }
-}
+    <div class="pj-section">
+      <h2 class="pj-section-title">Resumen</h2>
+      <div class="pj-quickstats" id="lgp-quickstats"></div>
+    </div>
 
-/* ── 2. COMPARADOR DE EQUIPOS ── */
-.comp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 1rem; }
-.comp-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 1.5rem; text-align: center; box-shadow: var(--shadow-sm); }
-.comp-vs { display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 20px; color: var(--text-sub); }
-.comp-stat-row { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px dashed var(--bg-app); font-size: 14px; }
-.comp-stat-row:last-child { border-bottom: none; }
-.comp-stat-label { color: var(--text-sub); font-weight: 500; text-align: left; }
-.comp-stat-val { font-weight: 700; color: var(--text-main); }
-.comp-stat-val.win { color: var(--c-green); }
-.comp-stat-val.lose { color: var(--c-red); }
+    <div class="pj-section">
+      <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+        <h2 class="pj-section-title" style="margin-bottom:0;">Equipos en el mapa</h2>
+        <select class="form-input" id="lgp-season-select" style="width:auto; height:36px;" onchange="onLgpSeasonChange()"></select>
+      </div>
+      <div id="lgp-foundation-warning"></div>
+      <div id="lgp-status" style="font-size:12px; color:var(--text-sub); margin:8px 0;"></div>
+      <div id="lgp-map" style="height:480px; border-radius:16px; border:1px solid var(--border); overflow:hidden;"></div>
+    </div>
 
-/* ── 3. ADAPTACIÓN A MÓVILES (TABLAS A TARJETAS) ── */
-@media (max-width: 768px) {
-  body { padding: 1rem; }
-  .nav { flex-direction: column; align-items: flex-start; }
+    <div class="pj-section">
+      <h2 class="pj-section-title">Equipos</h2>
+      <div class="lgp-add-team-row admin-only-tab" style="display:flex; gap:8px; margin-bottom:14px; align-items:center; flex-wrap:wrap;">
+        <input type="text" class="form-input" id="lgp-add-team-input" list="team-list" placeholder="🔍 Escribe o elige un equipo para añadirlo a esta temporada..." style="flex:1; min-width:220px;" onkeydown="if(event.key==='Enter'){event.preventDefault(); addTeamToLigaSeason();}">
+        <button type="button" class="add-btn" onclick="addTeamToLigaSeason()">+ Añadir equipo a esta temporada</button>
+      </div>
+      <p class="admin-only-tab" style="font-size:11px; color:var(--text-sub); margin:-8px 0 14px;">👁️ Solo tú ves este botón (modo admin). Al añadir un equipo aquí, se guarda directamente en su historial de competiciones para esta temporada.</p>
+      <div class="pj-related" id="lgp-teams"></div>
+    </div>
 
-  /* Cabeceras de sección (título + botón "Añadir..."): en pantallas
-     estrechas, si no caben en la misma línea, que bajen de línea en vez
-     de desbordar la página hacia los lados. */
-  .section-head { flex-wrap: wrap; row-gap: 10px; }
-  .chart-card { padding: 1.1rem; }
+    <div class="pj-section" id="lgp-resultados-wrap" style="display:none;">
+      <h2 class="pj-section-title">Resultados</h2>
+      <div id="lgp-resultados"></div>
+    </div>
+  </div>
+</div>
 
-  /* Conversión de Tablas a Tarjetas */
-  .tbl-wrap { border: none; background: transparent; box-shadow: none; overflow: visible; }
-  table, thead, tbody, th, td, tr { display: block; }
-  thead tr { display: none; } /* Ocultar cabeceras en móvil */
-  tr { background: var(--bg-card); margin-bottom: 12px; border-radius: 12px; border: 1px solid var(--border); box-shadow: var(--shadow-sm); padding: 6px 0; position: relative; }
-  td { border: none; border-bottom: 1px solid var(--bg-app); position: relative; padding: 10px 16px 10px 45%; min-height: 42px; display: flex; align-items: center; justify-content: flex-end; text-align: right; }
-  td:last-child { border-bottom: none; }
-  /* La magia: inyecta el nombre de la columna a la izquierda */
-  td::before { content: attr(data-label); position: absolute; left: 16px; width: 40%; white-space: nowrap; font-size: 11px; text-transform: uppercase; font-weight: 700; color: var(--text-sub); text-align: left; }
+<!-- ── PANEL LATERAL JUGADOR ── -->
+<div class="player-panel-overlay" id="pp-overlay" onclick="closePlayerPanel()"></div>
+<div class="player-panel" id="player-panel">
+  <div class="pp-header">
+    <div class="pp-avatar" id="pp-avatar" style="overflow:hidden; padding:0;">??</div>
+    <div>
+      <div class="pp-name" id="pp-name">—</div>
+      <div class="pp-team" id="pp-team">—</div>
+    </div>
+    <div style="display:flex; flex-direction:column; gap:6px; margin-left:auto;">
+      <button onclick="copyPlayerLink()" title="Copiar enlace directo a este jugador" style="border:1px solid var(--border); background:var(--c-blue-bg); color:var(--c-blue); border-radius:7px; padding:5px 9px; cursor:pointer; display:flex; align-items:center; gap:5px; font-size:11px; font-weight:700; white-space:nowrap;">
+        <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.07 0l1.93-1.93a5 5 0 0 0-7.07-7.07L10.5 5.5"/><path d="M14 11a5 5 0 0 0-7.07 0L5 12.93a5 5 0 0 0 7.07 7.07L13.5 18.5"/></svg>
+        Enlace
+      </button>
+      <button class="pp-close" onclick="closePlayerPanel()">
+        <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"></path></svg>
+      </button>
+      <button onclick="deleteCurrentPlayer()" title="Eliminar jugador de la base de datos" style="border:1px solid var(--c-red); background:var(--c-red-bg); color:var(--c-red); border-radius:7px; padding:5px 9px; cursor:pointer; display:flex; align-items:center; gap:5px; font-size:11px; font-weight:700; white-space:nowrap;" >
+        <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4h6v2"/></svg>
+        Eliminar
+      </button>
+    </div>
+  </div>
+  <div class="pp-body">
+    <div class="pp-section">
+      <div class="pp-section-title">Perfil</div>
+      <div class="eq-logo-edit" style="margin-bottom:0.75rem;">
+        <img id="pp-foto-preview-img" class="eq-logo-preview" style="display:none;">
+        <div id="pp-foto-placeholder" class="eq-logo-placeholder">Sin<br>foto</div>
+        <div style="flex:1;">
+          <label>Foto del jugador (URL)</label>
+          <div style="display:flex; gap:8px;">
+            <input class="form-input" id="pp-foto-url" placeholder="https://...foto.jpg" oninput="previewPlayerPhoto(); savePlayerInfo();" style="flex:1;">
+            <button class="btn-secondary" onclick="document.getElementById('pp-foto-file').click()" title="Subir imagen" style="height:40px;">📁</button>
+            <input type="file" id="pp-foto-file" accept="image/*" style="display:none" onchange="handlePlayerPhotoUpload(event)">
+          </div>
+        </div>
+      </div>
+      <div class="form-row" style="margin-bottom:0;">
+        <div>
+          <label>Posición</label>
+          <select class="form-input" id="pp-posicion" onchange="savePlayerInfo()">
+            <option value="">—</option>
+            <option value="Base">Base</option>
+            <option value="Escolta">Escolta</option>
+            <option value="Alero">Alero</option>
+            <option value="Ala-Pívot">Ala-Pívot</option>
+            <option value="Pívot">Pívot</option>
+          </select>
+        </div>
+        <div>
+          <label>Altura (cm)</label>
+          <input type="number" class="form-input" id="pp-altura" placeholder="Ej. 198" min="150" max="240" oninput="savePlayerInfo()">
+        </div>
+      </div>
+      <div class="form-row" style="margin-top:0.6rem;">
+        <div>
+          <label>Nacionalidad</label>
+          <input type="text" class="form-input" id="pp-nacionalidad" list="nacionalidad-list" placeholder="Ej. España" oninput="savePlayerInfo()">
+        </div>
+        <div>
+          <label>2ª Nacionalidad <span style="font-weight:400; color:var(--text-sub);">(opcional)</span></label>
+          <input type="text" class="form-input" id="pp-nacionalidad2" list="nacionalidad-list" placeholder="Ej. Serbia" oninput="savePlayerInfo()">
+        </div>
+      </div>
+      <div class="form-row" style="margin-top:0.6rem;">
+        <div>
+          <label>Fecha de nacimiento</label>
+          <input type="date" class="form-input" id="pp-fecha-nac" onchange="savePlayerInfo()">
+        </div>
+        <div>
+          <label>Peso (kg)</label>
+          <input type="number" class="form-input" id="pp-peso" placeholder="Ej. 92" min="50" max="180" oninput="savePlayerInfo()">
+        </div>
+      </div>
+      <div class="form-row" style="margin-top:0.6rem;">
+        <div>
+          <label>Mano dominante</label>
+          <select class="form-input" id="pp-mano" onchange="savePlayerInfo()">
+            <option value="">—</option>
+            <option value="Derecha">Derecha</option>
+            <option value="Izquierda">Izquierda</option>
+            <option value="Ambidiestro">Ambidiestro</option>
+          </select>
+        </div>
+        <div>
+          <label>Dorsal</label>
+          <input type="number" class="form-input" id="pp-dorsal" placeholder="Ej. 23" min="0" max="99" oninput="savePlayerInfo()">
+        </div>
+      </div>
+    </div>
+    <div class="pp-section">
+      <div class="pp-section-title">Datos actuales</div>
+      <div class="pp-stat-grid" id="pp-stats"></div>
+    </div>
+    <div class="pp-section">
+      <div class="pp-section-title">Historial de clubes (temporadas)</div>
+      <div class="pp-timeline" id="pp-career"></div>
+      <button class="pp-add-mov-btn" id="pp-add-career-btn" onclick="toggleCareerForm()">
+        <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"></path></svg>
+        Añadir etapa
+      </button>
+      <div id="pp-career-form-wrap" style="display:none;"></div>
+    </div>
+    <div class="pp-section">
+      <div class="pp-section-title">Notas</div>
+      <textarea class="pp-notes-textarea" id="pp-notes" placeholder="Apunta aquí contexto sobre el jugador: lesiones, agente, situación contractual, interés de otros clubes..." oninput="savePlayerNote()"></textarea>
+      <div class="pp-notes-saved" id="pp-notes-saved">✓ Guardado</div>
+    </div>
+    <div class="pp-section">
+      <div class="pp-section-title">Movimientos oficiales</div>
+      <div class="pp-timeline" id="pp-movements"></div>
+      <button class="pp-add-mov-btn" id="pp-add-mov-btn" onclick="addMovementForPlayer()">
+        <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"></path></svg>
+        Añadir movimiento
+      </button>
+    </div>
+    <div class="pp-section">
+      <div class="pp-section-title">Rumores vinculados</div>
+      <div class="pp-timeline" id="pp-rumors"></div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="modal-trophy" onclick="if(event.target===this)confirmCloseModal('modal-trophy')">
+<div class="modal" style="max-width:520px;">
+  <h3 id="trophy-modal-title">🏆 Palmarés</h3>
+  <p style="font-size:12px; color:var(--text-sub); margin-top:-8px; margin-bottom:12px;">
+    Añade los títulos ganados por el equipo, temporada a temporada, en cualquiera de sus competiciones. Los jugadores que estuvieran en la plantilla esa temporada mostrarán el título en su propia página.
+  </p>
+  <div class="form-row">
+    <div>
+      <label>Competición</label>
+      <select class="form-input" id="trophy-comp-select" onchange="onTrophyCompChange()"></select>
+    </div>
+    <div>
+      <label>Año de fin de temporada</label>
+      <input type="number" class="form-input" id="trophy-year-input" placeholder="Ej. 2024" min="1900" max="2100" oninput="updateTrophySeasonPreview()">
+      <div id="trophy-season-preview" style="font-size:11px; color:var(--text-sub); margin-top:4px;">Ej: si lo ganó en la temporada 2023-24, escribe 2024</div>
+    </div>
+  </div>
+  <div id="trophy-comp-other" style="display:none; margin-top:8px;">
+    <label>Nombre de la competición</label>
+    <input type="text" class="form-input" id="trophy-comp-other-input" placeholder="Ej. Copa Intercontinental">
+  </div>
+  <div style="margin-top:12px;">
+    <button class="btn-save" style="width:100%; justify-content:center;" onclick="addTrophy()">+ Añadir título</button>
+  </div>
+
+  <div style="margin-top:20px; border-top:1px solid var(--border); padding-top:14px;">
+    <div id="trophy-list"></div>
+  </div>
+
+  <div class="modal-actions" style="margin-top:16px;">
+    <button class="btn-cancel" onclick="closeModal('modal-trophy')">Cerrar</button>
+  </div>
+</div>
+</div>
+
+<div class="modal-bg" id="modal-r" onclick="if(event.target===this)confirmCloseModal('modal-r')">
+<div class="modal">
+  <h3 id="modal-r-title">Añadir Rumor</h3>
+  <div class="form-row">
+    <div>
+      <label>Jugador / Nombre *</label>
+      <div style="display:flex; gap:10px; align-items:center;">
+        <input class="form-input" id="r-jugador" placeholder="Ej. Sylvain Francisco">
+        <label style="display:flex; align-items:center; gap:4px; margin:0; cursor:pointer; font-size:12px; color:var(--text-main); font-weight:600;">
+          <input type="checkbox" id="r-is-dt" style="width:16px; height:16px; cursor:pointer;"> DT
+        </label>
+      </div>
+    </div>
+    <div><label>Fiabilidad</label>
+      <select class="form-input" id="r-fiab">
+        <option>Alta</option><option selected>Media</option><option>Baja</option>
+      </select>
+    </div>
+  </div>
+  <div class="form-row">
+    <div><label>Equipo Origen</label><input type="text" class="form-input" id="r-origen" list="team-list" placeholder="Ej. Baskonia, Alba Berlin"></div>
+    <div><label>Equipo Destino</label><input type="text" class="form-input" id="r-destino" list="team-list" placeholder="Ej. Real Madrid, Barça"></div>
+  </div>
+  <div class="form-row full"><label>Contexto del rumor *</label><textarea class="form-input" id="r-desc" placeholder="Detalles sobre la situación..."></textarea></div>
+  <div class="form-row">
+    <div><label>Fecha</label><input type="date" class="form-input" id="r-fecha"></div>
+    <div><label>Fuente</label><input class="form-input" id="r-fuente" placeholder="Ej. Eurohoops"></div>
+  </div>
+  <div class="form-row full">
+    <div><label>URL</label><input class="form-input" id="r-url" placeholder="https://..."></div>
+  </div>
+  <div class="modal-actions">
+    <button class="btn-cancel" onclick="closeModal('modal-r')">Cancelar</button>
+    <button class="btn-save" id="btn-save-r" onclick="saveRumor()">Guardar Rumor</button>
+  </div>
+</div>
+</div>
+
+<div class="modal-bg" id="modal-r-detail" onclick="if(event.target===this)closeModal('modal-r-detail')">
+<div class="modal">
+  <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:0.5rem;">
+    <h3 id="det-jugador" style="margin:0; font-size:24px; display:flex; align-items:center; gap:8px;"></h3>
+    <span id="det-fiab" class="badge"></span>
+  </div>
+  <div style="color:var(--text-sub); font-size:15px; margin-bottom:1.5rem; font-weight:500;">
+    <span id="det-origen"></span> ➝ <span id="det-destino"></span>
+  </div>
   
-  .player-cell { justify-content: flex-end; text-align: right; }
-  .td-actions { width: 100%; justify-content: flex-end; }
-  .comp-grid { grid-template-columns: 1fr; } /* Comparador apilado en móvil */
-  .comp-vs { display: none; }
-
-  /* Bottom Navigation (Barra de app inferior) */
-  /* ── Barra Inferior Estilo App (SÓLO MÓVIL) ── */
-  .app { padding-bottom: 90px; }
-  .nav { margin-bottom: 1rem; }
-  .tabs { 
-    position: fixed; 
-    bottom: 0; 
-    left: 0; 
-    right: 0; 
-    z-index: 999; 
-    display: flex;
-    flex-direction: row;
-    justify-content: space-around;
-    border-radius: 20px 20px 0 0; 
-    border: none;
-    border-top: 1px solid rgba(255, 255, 255, 0.3);
-    padding: 10px 5px calc(10px + env(safe-area-inset-bottom)) 5px; 
-    background: rgba(255, 255, 255, 0.85); 
-    -webkit-backdrop-filter: blur(10px);
-    backdrop-filter: blur(10px);
-    box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.05); 
-    gap: 2px;
-  }
+  <label>Detalles y contexto:</label>
+  <div style="background:var(--bg-app); padding:1.25rem; border-radius:8px; border:1px solid var(--border); margin-bottom:1.5rem; line-height:1.6; font-size:15px; color:var(--text-main);" id="det-desc"></div>
   
-  body.dark-theme .tabs { 
-    background: rgba(13, 17, 23, 0.85);
-    border-top: 1px solid rgba(255, 255, 255, 0.05);
-    box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.5); 
-  }
-
-  .tab { 
-    flex: 1;
-    min-width: 0; /* ESTA ES LA CLAVE: Evita que el contenedor explote */
-    display: flex;
-    flex-direction: column; 
-    align-items: center; 
-    justify-content: center; 
-    gap: 3px; 
-    font-size: 10px; /* Tamaño app nativa */
-    font-weight: 600;
-    padding: 6px 2px;
-    border-radius: 12px;
-    background: transparent !important;
-    color: var(--text-sub);
-  }
-
-  .tab svg { 
-    width: 22px; 
-    height: 22px; 
-    margin-bottom: 2px;
-    flex-shrink: 0;
-  }
+  <div style="display:flex; justify-content:space-between; align-items:center; font-size:13px; color:var(--text-sub); border-top:1px solid var(--border); padding-top:1rem;">
+    <span><strong style="color:var(--text-main)">Fecha:</strong> <span id="det-fecha"></span></span>
+    <span id="det-fuente-container"></span>
+  </div>
   
-  .tab span { 
-    display: block;
-    width: 100%;
-    text-align: center;
-    overflow: hidden; 
-    text-overflow: ellipsis; 
-    white-space: nowrap; 
-    line-height: 1.2; 
-  }
-
-  /* ── OPTIMIZACIONES NATIVAS MÓVIL ── */
-  
-  /* KPIs horizontales deslizables */
-  .stats-row { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 8px; flex-wrap: nowrap; margin-bottom: 1.25rem; }
-  .stats-row::-webkit-scrollbar { display: none; }
-  .sc { min-width: 140px; scroll-snap-align: start; flex-shrink: 0; padding: 1rem; }
-
-  /* Filtros: en vez de una fila con scroll horizontal (donde el filtro de
-     liga/temporada quedaba oculto hasta deslizar), se organizan en
-     cuadrícula para verse todos de un vistazo, sin tener que buscarlos. */
-  .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); flex-wrap: wrap; overflow: visible; padding: 12px; gap: 8px; }
-  .filters input, .filters select { flex-shrink: initial; width: 100%; min-width: 0; height: 44px; font-size: 16px; }
-
-  /* Igual para los filtros de la pestaña "Jugadores" (fa-filter-row), que
-     tenía el mismo problema de filtros difíciles de encontrar en móvil. */
-  .fa-filter-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; padding: 12px; }
-  .fa-filter-row input, .fa-filter-row select { width: 100%; min-width: 0; height: 44px; font-size: 16px; }
-  .fa-year-toggle { grid-column: 1 / -1; justify-content: space-between; }
-  .fa-year-btn { flex: 1; text-align: center; }
-
-  /* Modales 100% optimizados al dedo */
-  .modal { padding: 1.25rem; margin: 10px; max-height: 85vh; width: calc(100% - 20px); }
-  .form-row { grid-template-columns: 1fr; gap: 12px; margin-bottom: 0.75rem; }
-  .modal-actions { flex-direction: column-reverse; gap: 8px; margin-top: 1.5rem; }
-  .btn-cancel, .btn-save { width: 100%; height: 44px; }
-
-  /* Ajustes en Rumores para no depender del hover */
-  .rumor-card { padding: 1rem; }
-  .rh { flex-direction: column; gap: 6px; padding-right: 0; }
-  .card-actions { position: relative; top: 0; right: 0; opacity: 1; justify-content: flex-end; margin-bottom: 8px; }
-  
-  /* Panel lateral de jugador a pantalla completa */
-  .player-panel { width: 100%; border-left: none; }
-  .pp-header { padding: 1rem; }
-  .pp-body { padding: 1rem; }
-
-  /* Filas de "logo actual" (Editar Equipo / Gestión de competiciones): en
-     móviles muy estrechos, que el campo baje debajo del logo en vez de
-     apretarse todos en la misma línea. */
-  .eq-logo-edit { flex-wrap: wrap; }
-}
-  /* ── MODO LECTURA (Ocultar edición a visitantes por defecto) ── */
-body:not(.admin-mode) .add-btn,
-body:not(.admin-mode) .card-action-btn,
-body:not(.admin-mode) .action-btn,
-body:not(.admin-mode) .pc-edit-btn,
-body:not(.admin-mode) .eq-action-btn,
-body:not(.admin-mode) .del-player-btn,
-body:not(.admin-mode) .del-comp-btn,
-body:not(.admin-mode) .pp-tl-action-btn,
-body:not(.admin-mode) .pp-add-mov-btn,
-body:not(.admin-mode) .btn-secondary,
-body:not(.admin-mode) .add-comp-row,
-body:not(.admin-mode) .pp-notes-textarea,
-body:not(.admin-mode) .pp-notes-saved,
-body:not(.admin-mode) button[onclick="deleteCurrentPlayer()"],
-body:not(.admin-mode) .admin-hint-text,
-body:not(.admin-mode) .admin-only-tab {
-    display: none !important;
-}
-
-/* Ajuste visual para que las tarjetas de jugador se vean bien sin el botón */
-body:not(.admin-mode) .player-card.has-edit { 
-    padding-right: 14px; 
-}
-
-/* ════════════════════════════════════════════════════════════════
-   PÁGINA DEDICADA DEL JUGADOR — estilo plataforma deportiva
-   ════════════════════════════════════════════════════════════════ */
-.pj-page {
-  display: none;
-  position: fixed; inset: 0; z-index: 500;
-  background: var(--bg-app);
-  overflow-y: auto;
-  animation: pjFadeIn 0.25s ease;
-}
-.pj-page.open { display: block; }
-@keyframes pjFadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
-
-.pj-page-inner { max-width: 1100px; margin: 0 auto; padding: 1.5rem 1.5rem 4rem; }
-
-.pj-back {
-  background: var(--bg-card); border: 1px solid var(--border); color: var(--text-main);
-  font-size: 13px; font-weight: 600; padding: 8px 14px; border-radius: 10px; cursor: pointer;
-  margin-bottom: 1.25rem; transition: background-color 0.2s, border-color 0.2s;
-}
-.pj-back:hover { background: var(--bg-app); border-color: var(--border-hover); }
-
-.pj-hero {
-  position: relative;
-  display: grid; grid-template-columns: auto 1fr auto; gap: 1.75rem; align-items: center;
-  background: linear-gradient(135deg, var(--bg-card), var(--brand-purple-bg));
-  border: 1px solid var(--border); border-radius: var(--radius-lg);
-  padding: 1.75rem; box-shadow: var(--shadow-md); margin-bottom: 1.75rem;
-}
-.pj-hero::before {
-  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 4px;
-  background: var(--brand-gradient); border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-}
-.pj-hero-photo {
-  width: 128px; height: 128px; border-radius: 20px; overflow: hidden;
-  background: var(--bg-app); color: var(--c-blue); display: flex; align-items: center; justify-content: center;
-  font-size: 36px; font-weight: 800; box-shadow: var(--shadow-md); flex-shrink: 0; border: 1px solid var(--border);
-}
-.pj-hero-info { min-width: 0; }
-.pj-hero-flags { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
-.pj-flag { font-size: 12px; font-weight: 600; color: var(--text-sub); background: var(--bg-card); border: 1px solid var(--border); padding: 3px 9px; border-radius: 20px; }
-.pj-hero-name { font-size: 30px; font-weight: 800; letter-spacing: -0.5px; margin-bottom: 6px; line-height: 1.1; }
-.pj-hero-sub { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 14px; color: var(--text-sub); font-weight: 600; margin-bottom: 10px; }
-.pj-hero-team { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 15px; font-weight: 700; margin-bottom: 8px; }
-.pj-team-name { color: var(--c-blue); }
-.pj-hero-contract { display: flex; gap: 8px; flex-wrap: wrap; }
-.pj-hero-actions { display: flex; flex-direction: column; gap: 8px; }
-
-.pj-badge {
-  display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700;
-  padding: 5px 10px; border-radius: 8px; background: var(--bg-card); border: 1px solid var(--border); color: var(--text-main);
-}
-.pj-badge.green { background: var(--brand-orange-bg); color: var(--brand-orange); border-color: transparent; }
-.pj-badge.amber { background: var(--brand-purple-bg); color: var(--brand-purple); border-color: transparent; }
-.pj-badge.free { background: var(--brand-purple-bg); color: var(--brand-purple); }
-
-.pj-section { margin-bottom: 2.25rem; }
-.pj-section-title { font-size: 18px; font-weight: 800; margin-bottom: 1rem; letter-spacing: -0.3px; }
-
-.pj-quickstats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; }
-.pj-qs-card { background: linear-gradient(135deg, var(--bg-card), var(--brand-purple-bg)); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px; text-align: center; box-shadow: var(--shadow-sm); transition: transform 0.15s; }
-.pj-qs-card:hover { transform: translateY(-2px); }
-.pj-qs-n { font-size: 22px; font-weight: 800; }
-.pj-qs-l { font-size: 11px; color: var(--text-sub); font-weight: 600; margin-top: 2px; text-transform: uppercase; letter-spacing: 0.3px; }
-
-/* Timeline vertical de carrera */
-.pj-timeline { position: relative; padding-left: 28px; }
-.pj-timeline::before { content: ''; position: absolute; left: 13px; top: 6px; bottom: 6px; width: 2px; background: var(--border); }
-.pj-tl-item { position: relative; margin-bottom: 16px; }
-.pj-tl-dot {
-  position: absolute; left: -28px; top: 0; width: 28px; height: 28px; border-radius: 50%;
-  background: var(--bg-card); border: 2px solid var(--c-blue); display: flex; align-items: center; justify-content: center;
-  overflow: hidden; box-shadow: var(--shadow-sm);
-}
-.pj-tl-card { background: linear-gradient(135deg, var(--bg-card), var(--brand-purple-bg)); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 12px 16px; box-shadow: var(--shadow-sm); transition: border-color 0.15s; }
-.pj-tl-card:hover { border-color: var(--border-hover); }
-.pj-tl-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
-.pj-tl-team { font-weight: 700; font-size: 15px; color: var(--c-blue); cursor: pointer; }
-.pj-tl-years { margin-left: auto; font-size: 12px; font-weight: 700; color: var(--text-sub); }
-.pj-tl-meta { display: flex; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--text-sub); align-items: center; }
-
-/* Etapas "Cedido" o "Two-Way": se desplazan un poco a la derecha y con una
-   tarjeta más compacta/discreta, para que visualmente cuelguen del equipo
-   "principal" de esa etapa en vez de leerse como un fichaje más al mismo
-   nivel. Un pequeño conector horizontal une el punto de la línea de tiempo
-   con la línea vertical principal, dejando claro que sigue siendo parte de
-   la misma trayectoria. */
-.pj-tl-item.pj-tl-loan { margin-left: 30px; }
-.pj-tl-item.pj-tl-loan .pj-tl-card { padding: 8px 14px; background: linear-gradient(135deg, var(--bg-app), var(--bg-card)); }
-.pj-tl-item.pj-tl-loan .pj-tl-team { font-size: 13px; }
-.pj-tl-item.pj-tl-loan .pj-tl-dot::before {
-  content: '';
-  position: absolute;
-  top: 50%;
-  right: 100%;
-  width: 22px;
-  height: 2px;
-  background: var(--border);
-  transform: translateY(-50%);
-}
-
-/* Gráfico de evolución salarial (barras CSS) */
-.pj-salary-bars { display: flex; align-items: flex-end; gap: 10px; overflow-x: auto; padding: 1rem; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); min-height: 200px; box-shadow: var(--shadow-sm); }
-.pj-salary-col { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; min-width: 64px; height: 160px; }
-.pj-salary-value { font-size: 10px; font-weight: 700; color: var(--text-sub); margin-bottom: 4px; white-space: nowrap; }
-.pj-salary-bar { width: 28px; background: linear-gradient(180deg, var(--c-blue), var(--c-blue-bg)); border-radius: 6px 6px 0 0; transition: height 0.4s ease; }
-.pj-salary-bar.empty { background: var(--border); }
-.pj-salary-label { font-size: 10px; color: var(--text-sub); margin-top: 6px; font-weight: 600; white-space: nowrap; }
-
-/* Movimientos oficiales */
-.pj-movements { display: flex; flex-direction: column; gap: 10px; }
-.pj-mov-card { display: flex; align-items: center; gap: 12px; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 12px 16px; box-shadow: var(--shadow-sm); }
-.pj-mov-dot { width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 15px; flex-shrink: 0; }
-.pj-mov-body { flex: 1; min-width: 0; }
-.pj-mov-title { font-weight: 700; font-size: 14px; }
-.pj-mov-sub { font-size: 12px; color: var(--text-sub); margin-top: 2px; }
-
-/* Palmarés */
-.pj-trophies {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.pj-trophy-card {
-  background: linear-gradient(135deg, var(--bg-card), var(--brand-purple-bg));
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 16px;
-  text-align: left;
-  box-shadow: var(--shadow-sm);
-  transition: transform 0.15s;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
-.pj-trophy-card:hover {
-  transform: translateY(-3px);
-}
-
-.pj-trophy-icon {
-  font-size: 26px;
-  margin-bottom: 0;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-}
-
-.pj-trophy-icon .comp-logo-lg {
-  margin: 0;
-}
-
-.pj-trophy-comp {
-  font-weight: 800;
-  font-size: 14px;
-  min-width: 130px;
-  flex-shrink: 0;
-}
-
-.pj-trophy-year {
-  font-size: 20px;
-  font-weight: 800;
-  color: var(--c-amber);
-  margin: 2px 0;
-}
-
-.pj-trophy-team {
-  font-size: 11px;
-  color: var(--text-sub);
-  font-weight: 600;
-}
-
-.pj-trophy-years {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-start;
-  gap: 6px;
-  margin-top: 0;
-  flex: 1;
-}
-
-.pj-trophy-years .trophy-chip {
-  background: var(--c-amber-bg);
-  color: var(--c-amber);
-}
-
-/* Jugadores relacionados */
-.pj-related { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
-.pj-related-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px; text-align: center; cursor: pointer; box-shadow: var(--shadow-sm); transition: transform 0.15s, border-color 0.15s; }
-.pj-related-card:hover { transform: translateY(-3px); border-color: var(--border-hover); }
-.pj-related-avatar { width: 44px; height: 44px; margin: 0 auto 8px; border-radius: 50%; background: var(--bg-app); color: var(--brand-orange); display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; border: 1px solid var(--border); }
-.pj-related-name { font-weight: 700; font-size: 13px; }
-.pj-related-sub { font-size: 11px; color: var(--text-sub); margin-top: 2px; }
-
-@media (max-width: 720px) {
-  .pj-hero { grid-template-columns: 1fr; text-align: center; }
-  .pj-hero-photo { margin: 0 auto; }
-  .pj-hero-flags, .pj-hero-sub, .pj-hero-team, .pj-hero-contract { justify-content: center; }
-  .pj-hero-actions { flex-direction: row; justify-content: center; }
-  .pj-page-inner { padding: 1rem 1rem 3rem; }
-}
-
-/* Botón "Compartir" de la página de jugador — visible siempre, no es edición */
-.pj-share-btn {
-  height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--border);
-  background: var(--bg-card); color: var(--text-main); font-size: 13px; font-weight: 600;
-  cursor: pointer; display: flex; align-items: center; gap: 6px; white-space: nowrap;
-  transition: background-color 0.2s, border-color 0.2s;
-}
-.pj-share-btn:hover { background: var(--bg-app); border-color: var(--border-hover); }
-
-/* Modal de edición de palmarés/trofeos */
-.trophy-group { margin-bottom: 14px; }
-.trophy-group-title { font-size: 12px; font-weight: 700; color: var(--text-sub); text-transform: uppercase; letter-spacing: 0.3px; margin-bottom: 6px; }
-.trophy-group-chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.trophy-chip {
-  display: inline-flex; align-items: center; gap: 6px; background: var(--c-amber-bg); color: var(--c-amber);
-  font-size: 12px; font-weight: 700; padding: 5px 8px 5px 10px; border-radius: 20px;
-}
-.trophy-chip button {
-  background: none; border: none; color: inherit; cursor: pointer; font-size: 12px; opacity: 0.7;
-  padding: 0; display: flex; align-items: center;
-}
-.trophy-chip button:hover { opacity: 1; }
-
-/* ════════════════════════════════════════════════════════════════
-   PÁGINA DEDICADA DEL EQUIPO
-   ════════════════════════════════════════════════════════════════ */
-.eqp-roster-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; margin-top: 12px; }
-.eqp-player-card {
-  background: linear-gradient(135deg, var(--bg-card), var(--brand-purple-bg)); border: 1px solid var(--border); border-radius: var(--radius-md);
-  padding: 14px; text-align: center; cursor: pointer; box-shadow: var(--shadow-sm);
-  transition: transform 0.15s, border-color 0.15s;
-}
-.eqp-player-card:hover { transform: translateY(-3px); border-color: var(--border-hover); }
-.eqp-player-photo {
-  width: 56px; height: 56px; margin: 0 auto 8px; border-radius: 50%; overflow: hidden;
-  background: var(--bg-app); color: var(--brand-orange); display: flex; align-items: center; justify-content: center;
-  font-weight: 800; font-size: 16px; border: 1px solid var(--border);
-}
-.eqp-player-name { font-weight: 700; font-size: 13px; }
-.eqp-player-meta { font-size: 11px; color: var(--text-sub); margin-top: 2px; }
-.eqp-player-contract { font-size: 11px; font-weight: 600; margin-top: 6px; color: var(--text-main); }
-.eqp-player-salary { font-size: 12px; font-weight: 800; color: var(--brand-orange); margin-top: 2px; }
-
-.eqp-salary-wrap { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 1.25rem; box-shadow: var(--shadow-sm); }
-.eqp-salary-grid { display: grid; grid-template-columns: 1fr 1.3fr; gap: 1.5rem; align-items: center; }
-.eqp-pie-wrap { display: flex; flex-direction: column; align-items: center; gap: 14px; }
-.eqp-pie { width: 150px; height: 150px; border-radius: 50%; flex-shrink: 0; box-shadow: var(--shadow-sm); }
-.eqp-pie-legend { display: flex; flex-direction: column; gap: 6px; width: 100%; }
-.eqp-legend-item { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: var(--text-main); }
-.eqp-legend-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
-
-@media (max-width: 720px) {
-  .eqp-salary-grid { grid-template-columns: 1fr; }
-}
-
-/* ════════════════════════════════════════════════════════════════
-   PULIDO VISUAL FINAL — solo CSS (transiciones/transform con GPU,
-   sin librerías ni peticiones extra, así que no afecta al rendimiento)
-   ════════════════════════════════════════════════════════════════ */
-
-/* Scroll más agradable dentro de las páginas dedicadas */
-.pj-page { scroll-behavior: smooth; }
-.pj-page::-webkit-scrollbar { width: 10px; }
-.pj-page::-webkit-scrollbar-track { background: transparent; }
-.pj-page::-webkit-scrollbar-thumb { background: var(--border); border-radius: 10px; }
-.pj-page::-webkit-scrollbar-thumb:hover { background: var(--border-hover); }
-
-/* Más aire entre bloques y cabeceras de sección más cuidadas */
-.pj-page-inner { padding-top: 2rem; }
-.pj-section { margin-bottom: 2.75rem; }
-.pj-section-title {
-  position: relative; padding-left: 12px; margin-bottom: 1.15rem;
-}
-.pj-section-title::before {
-  content: ''; position: absolute; left: 0; top: 2px; bottom: 2px; width: 4px;
-  background: var(--c-blue); border-radius: 4px;
-}
-
-/* Entrada suave de la cabecera y de cada sección al abrir la página */
-.pj-hero { animation: pjRise 0.35s ease both; }
-.pj-section { animation: pjRise 0.35s ease both; animation-delay: 0.05s; }
-@keyframes pjRise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
-
-/* Tarjetas: transición más suave y consistente en todas (KPIs, trofeos, relacionados, plantilla) */
-.pj-qs-card, .pj-trophy-card, .pj-related-card, .eqp-player-card, .pj-tl-card, .pj-mov-card {
-  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
-}
-.pj-qs-card:hover, .pj-trophy-card:hover, .pj-related-card:hover, .eqp-player-card:hover {
-  box-shadow: var(--shadow-md);
-}
-.pj-mov-card:hover, .pj-tl-card:hover { border-color: var(--border-hover); }
-
-/* Foto de cabecera con transición suave al cargar */
-.pj-hero-photo, .eqp-player-photo, .pj-related-avatar {
-  transition: transform 0.2s ease;
-}
-.eqp-player-card:hover .eqp-player-photo,
-.pj-related-card:hover .pj-related-avatar {
-  transform: scale(1.06);
-}
-
-/* Botones con feedback táctil sutil */
-.pj-back, .pj-share-btn, .btn-save, .btn-cancel, .eq-action-btn {
-  transition: transform 0.12s ease, background-color 0.18s ease, border-color 0.18s ease, opacity 0.18s ease;
-}
-.pj-back:active, .pj-share-btn:active { transform: scale(0.97); }
-
-/* Barras de evolución salarial: transición ya existente, añadimos sombra sutil */
-.pj-salary-bar { box-shadow: 0 -2px 6px rgba(0,0,0,0.08); }
-
-/* Badges de competición con tipografía más cuidada */
-.comp-badge { letter-spacing: 0.2px; font-weight: 700; }
-
-/* Chips de trofeo con leve animación al añadir */
-.trophy-chip { animation: pjPop 0.2s ease both; }
-@keyframes pjPop { from { opacity: 0; transform: scale(0.85); } to { opacity: 1; transform: scale(1); } }
-
-/* Gráfico circular del salary tracker con borde sutil para que destaque en fondos claros y oscuros */
-.eqp-pie { border: 4px solid var(--bg-card); }
-
-/* Estados vacíos más discretos y consistentes */
-.pp-empty { text-align: center; padding: 1.5rem; font-style: normal; opacity: 0.75; }
-
-/* Reduce el movimiento si el usuario lo prefiere (accesibilidad, coste cero) */
-@media (prefers-reduced-motion: reduce) {
-  .pj-hero, .pj-section, .trophy-chip { animation: none !important; }
-  .pj-qs-card, .pj-trophy-card, .pj-related-card, .eqp-player-card, .pj-hero-photo, .eqp-player-photo, .pj-related-avatar {
-    transition: none !important;
-  }
-}
-
-/* Contenedor del gráfico de evolución salarial (SVG: barras + línea) */
-.pj-salary-chart-scroll {
-  background: linear-gradient(135deg, var(--bg-card), var(--brand-purple-bg)); border: 1px solid var(--border); border-radius: var(--radius-md);
-  padding: 1rem; box-shadow: var(--shadow-sm); overflow-x: auto;
-}
-
-/* ── MAPA MUNDIAL DE EQUIPOS ── */
-#mapa-map, #lgp-map {
-  position: relative;
-  box-shadow: var(--shadow-md);
-  background: var(--bg-app);
-}
-#mapa-map .leaflet-container, #lgp-map .leaflet-container {
-  background: var(--bg-app);
-  font-family: 'Inter', system-ui, sans-serif;
-}
-
-.mapa-team-icon {
-  width: 36px; height: 36px; border-radius: 50%;
-  background: var(--bg-card);
-  border: 2px solid var(--bg-card);
-  box-shadow: 0 2px 6px rgba(0,0,0,0.25), 0 0 0 2px var(--accent);
-  display: flex; align-items: center; justify-content: center; overflow: hidden;
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
-}
-.mapa-team-icon:hover { transform: scale(1.14); box-shadow: 0 4px 10px rgba(0,0,0,0.3), 0 0 0 2px var(--accent); z-index: 500; }
-.mapa-team-icon img { width: 100%; height: 100%; object-fit: contain; padding: 4px; }
-.mapa-team-icon-fallback { font-size: 11px; font-weight: 700; color: var(--accent); }
-
-.mapa-cluster-icon {
-  width: 40px; height: 40px; border-radius: 50%;
-  background: linear-gradient(145deg, var(--accent), color-mix(in srgb, var(--accent) 70%, #000 30%));
-  color: #fff;
-  display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px;
-  box-shadow: 0 3px 10px rgba(0,0,0,0.3), 0 0 0 5px color-mix(in srgb, var(--accent) 18%, transparent);
-  border: 2px solid var(--bg-card);
-}
-
-/* Popup estilo "glass" que se adapta al tema. Se escapan bajo #mapa-map (y
-   bajo #lgp-map, el mapa dentro de la página de cada Liga, que usa el mismo
-   popup) para ganar en especificidad al CSS por defecto de Leaflet (que se
-   carga después que style.css) — si no, el popup se quedaba con fondo
-   blanco fijo de Leaflet mientras el texto sí cogía el color del tema,
-   dejándolo casi invisible en modo oscuro. */
-#mapa-map .leaflet-popup-content-wrapper, #lgp-map .leaflet-popup-content-wrapper {
-  background: var(--bg-card) !important;
-  color: var(--text-main) !important;
-  border-radius: 14px !important;
-  border: 1px solid var(--border);
-  box-shadow: 0 10px 30px rgba(0,0,0,0.35) !important;
-}
-#mapa-map .leaflet-popup-tip, #lgp-map .leaflet-popup-tip { background: var(--bg-card) !important; box-shadow: none !important; }
-#mapa-map .leaflet-popup-content, #lgp-map .leaflet-popup-content { margin: 14px 16px; color: var(--text-main); }
-#mapa-map .leaflet-popup-close-button, #lgp-map .leaflet-popup-close-button { color: var(--text-sub) !important; }
-#mapa-map .leaflet-popup-close-button:hover, #lgp-map .leaflet-popup-close-button:hover { color: var(--text-main) !important; }
-
-.mapa-popup { min-width: 180px; text-align: center; }
-.mapa-popup-logo { width: 48px; height: 48px; object-fit: contain; margin-bottom: 6px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.15)); }
-.mapa-popup-name { font-weight: 700; font-size: 14.5px; color: var(--text-main); letter-spacing: -0.01em; }
-.mapa-popup-lugar { font-size: 11.5px; color: var(--text-sub); margin: 3px 0 8px; }
-.mapa-popup-comps { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
-
-/* Controles de zoom modernizados, coherentes con el tema */
-#mapa-map .leaflet-control-zoom {
-  border: 1px solid var(--border) !important;
-  border-radius: 10px !important;
-  overflow: hidden;
-  box-shadow: var(--shadow-md) !important;
-}
-#mapa-map .leaflet-control-zoom a {
-  background: var(--bg-card) !important;
-  color: var(--text-main) !important;
-  border: none !important;
-  width: 32px !important; height: 32px !important; line-height: 32px !important;
-  font-size: 16px;
-  transition: background-color 0.15s ease;
-}
-#mapa-map .leaflet-control-zoom a:hover { background: var(--bg-app) !important; }
-#mapa-map .leaflet-control-zoom-in { border-bottom: 1px solid var(--border) !important; }
-#mapa-map .leaflet-control-attribution {
-  background: color-mix(in srgb, var(--bg-card) 82%, transparent) !important;
-  color: var(--text-sub) !important;
-  border-radius: 8px 0 0 0;
-  font-size: 10.5px;
-}
-#mapa-map .leaflet-control-attribution a { color: var(--text-sub) !important; }
-
-/* ── ADMIN: revisión de temporada de trofeos ── */
-/* Estas dos listas del panel Admin ("Últimas etapas añadidas aquí" y
-   "Temporada de los trofeos") pueden crecer mucho a medida que se usa la
-   app, y antes empujaban todo el resto del panel hacia abajo, obligando a
-   hacer scroll larguísimo para llegar a las siguientes secciones. Con una
-   altura máxima y scroll propio se quedan como una "ventanita" fija dentro
-   de su tarjeta, y el resto del Admin se puede recorrer con normalidad. */
-#qa-recent-list, #admin-trophy-review-list {
-  max-height: 260px;
-  overflow-y: auto;
-  padding-right: 4px;
-}
-#qa-recent-list .pp-timeline-item { margin-bottom: 6px; }
-#qa-recent-list .pp-timeline-item:last-child { margin-bottom: 0; }
-
-.admin-trophy-row {
-  display: grid; grid-template-columns: 1.2fr 1fr 90px 80px 32px;
-  align-items: center; gap: 10px; padding: 8px 4px; border-bottom: 1px solid var(--border);
-  font-size: 13px;
-}
-.admin-trophy-row:last-child { border-bottom: none; }
-.admin-trophy-team { font-weight: 600; color: var(--text-main); }
-.admin-trophy-year-input { height: 32px; padding: 0 8px; font-size: 13px; }
-.admin-trophy-season { color: var(--c-amber); font-weight: 600; font-size: 12px; white-space: nowrap; }
-
-/* ── FICHAJES ESTRELLA: carrusel animado en Inicio ── */
-.estrella-ticker-wrap {
-  overflow: hidden;
-  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 24px, #000 calc(100% - 24px), transparent 100%);
-  mask-image: linear-gradient(90deg, transparent 0, #000 24px, #000 calc(100% - 24px), transparent 100%);
-}
-.estrella-ticker-track {
-  display: flex;
-  gap: 14px;
-  width: max-content;
-  animation: estrella-scroll linear infinite;
-  animation-duration: calc(var(--estrella-count, 3) * 6.5s);
-}
-.estrella-ticker-track:hover { animation-play-state: paused; }
-@keyframes estrella-scroll {
-  from { transform: translateX(0); }
-  to { transform: translateX(-50%); }
-}
-.estrella-card {
-  display: flex; align-items: center; gap: 14px;
-  background: linear-gradient(135deg, var(--bg-card), var(--brand-purple-bg));
-  border: 1px solid rgba(124, 44, 214, 0.22);
-  border-radius: var(--radius-md);
-  padding: 16px;
-  box-shadow: var(--shadow-md);
-  position: relative;
-  overflow: hidden;
-  cursor: pointer;
-  transition: transform 0.2s;
-  width: 380px;
-  flex-shrink: 0;
-}
-.estrella-card:hover { transform: translateY(-2px); }
-@media (max-width: 640px) {
-  .estrella-card { width: 300px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .estrella-ticker-track { animation: none; }
-}
-
-/* ════════════════════════════════════════════════════════════════
-   PIE DE PÁGINA — beta, agradecimientos, donaciones, premium, contacto
-   ════════════════════════════════════════════════════════════════ */
-.site-footer {
-  margin-top: 2.5rem;
-  padding-top: 1.75rem;
-  border-top: 1px solid var(--border);
-}
-.site-footer-badge {
-  display: inline-block;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--brand-orange);
-  background: var(--brand-orange-bg);
-  border: 1px solid rgba(242, 96, 12, 0.25);
-  border-radius: 20px;
-  padding: 7px 14px;
-  margin-bottom: 1.5rem;
-}
-.site-footer-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 1.5rem;
-  margin-bottom: 1.5rem;
-}
-.site-footer-col h4 {
-  font-size: 12.5px;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-  color: var(--text-main);
-  margin-bottom: 8px;
-}
-.site-footer-col p {
-  font-size: 12.5px;
-  line-height: 1.55;
-  color: var(--text-sub);
-  margin: 0;
-}
-.site-footer-col a {
-  color: var(--brand-blue);
-  font-weight: 600;
-  text-decoration: none;
-}
-.site-footer-col a:hover { text-decoration: underline; }
-.site-footer-kofi {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 10px;
-  font-size: 13px;
-  font-weight: 700;
-  color: #fff !important;
-  background: linear-gradient(135deg, #FF5E5B, #FF9166);
-  border-radius: 8px;
-  padding: 8px 14px;
-  text-decoration: none !important;
-  box-shadow: 0 3px 10px -2px rgba(255, 94, 91, 0.45);
-  transition: transform 0.2s ease;
-}
-.site-footer-kofi:hover { transform: translateY(-1px); }
-.site-footer-bottom {
-  font-size: 11.5px;
-  color: var(--text-sub);
-  text-align: center;
-  padding-top: 1.25rem;
-  border-top: 1px solid var(--border);
-}
-@media (max-width: 640px) {
-  .site-footer-grid { grid-template-columns: 1fr; gap: 1.25rem; }
-}
-
-/* ── LIGAS ── */
-.comp-logo-xl { width: 108px; height: 108px; border-radius: 18px; }
-.ligas-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 16px; }
-.liga-card {
-  background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md);
-  padding: 22px 16px; text-align: center; cursor: pointer; box-shadow: var(--shadow-sm);
-  transition: transform 0.15s, border-color 0.15s;
-}
-.liga-card:hover { transform: translateY(-3px); border-color: var(--border-hover); }
-.liga-card-logo-wrap { display: flex; justify-content: center; margin-bottom: 12px; }
-.liga-grid-logo { width: 64px; height: 64px; border-radius: 14px; object-fit: contain; background: var(--bg-app); border: 1px solid var(--border); flex-shrink: 0; }
-.liga-grid-logo-placeholder { width: 64px; height: 64px; border-radius: 14px; font-size: 22px; }
-.liga-card-name { font-weight: 800; font-size: 15px; }
-.liga-card-sub { font-size: 11px; color: var(--text-sub); margin-top: 3px; }
-.liga-map-team-icon {
-  width: 46px; height: 46px; border-radius: 50%;
-  background: var(--bg-card);
-  border: 2px solid var(--bg-card);
-  box-shadow: 0 2px 6px rgba(0,0,0,0.25), 0 0 0 2px var(--accent);
-  display: flex; align-items: center; justify-content: center; overflow: hidden;
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
-}
-.liga-map-team-icon:hover { transform: scale(1.14); box-shadow: 0 4px 10px rgba(0,0,0,0.3), 0 0 0 2px var(--accent); z-index: 500; }
-.liga-map-team-icon img { width: 100%; height: 100%; object-fit: contain; padding: 5px; }
-.liga-map-team-icon-fallback { font-size: 13px; font-weight: 700; color: var(--accent); }
-
-/* ── LIGAS: fundación por temporada + edición/eliminación por temporada ── */
-.lgp-team-card { position: relative; }
-/* Los botones de editar/quitar equipo de cada tarjeta dependían de un
-   :hover que solo estaba enlazado a .rumor-card (la regla de Rumores), así
-   que en las tarjetas de equipo de la ficha de Liga nunca llegaban a
-   hacerse visibles en escritorio (opacity:0 permanente) — solo se veían en
-   móvil, donde otra regla aparte los fuerza a opacity:1. Aquí se muestran
-   siempre, sin depender del hover, para que también se vean bien en
-   pantalla completa de ordenador. Para quien no es admin no cambia nada:
-   esos botones ya se ocultan por completo con la regla
-   "body:not(.admin-mode) .card-action-btn" de más abajo. */
-.lgp-team-card .card-actions { opacity: 1; }
-.lgp-foundation-warning {
-  background: var(--c-red-bg); border: 1px solid var(--c-red); color: var(--c-red);
-  border-radius: var(--radius-md); padding: 12px 14px; font-size: 12.5px; margin-bottom: 14px; line-height: 1.6;
-}
-.lgp-foundation-warning strong { font-weight: 800; }
-.lgp-foundation-chip { display: inline-flex; align-items: center; gap: 4px; background: var(--bg-card); border: 1px solid var(--c-red); border-radius: 20px; padding: 3px 8px 3px 10px; margin: 3px 4px 0 0; font-weight: 700; }
-.lgp-foundation-chip .card-action-btn { width: 22px; height: 22px; border-radius: 50%; }
-
-/* ── RESULTADOS HISTÓRICOS (rondas + clasificaciones dentro de la ficha de Liga) ── */
-.rh-standings-grid {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: 16px; margin-bottom: 22px;
-}
-/* Variante "enganchada" justo debajo de los partidos de su propio grupo
-   (en vez de las clasificaciones sueltas arriba del todo de la sección). */
-.rh-standings-grid-inline { margin-top: 14px; margin-bottom: 0; }
-.rh-standings-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px; overflow: hidden; }
-.rh-round { margin-bottom: 22px; }
-.rh-round-title {
-  font-size: 13px; font-weight: 800; letter-spacing: 0.3px; text-transform: uppercase;
-  color: #fff; background: var(--brand-gradient);
-  display: inline-block; padding: 5px 14px; border-radius: 20px; margin-bottom: 10px;
-}
-.rh-matches { display: flex; flex-direction: column; gap: 6px; }
-.rh-match {
-  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px;
-  background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md);
-  padding: 10px 14px; font-size: 13.5px;
-}
-.rh-side { display: flex; min-width: 0; }
-.rh-home { justify-content: flex-end; }
-.rh-away { justify-content: flex-start; }
-
-/* Chip de equipo: escudo + nombre + abreviatura de país, reutilizado en
-   partidos y clasificaciones. */
-.rh-team-chip {
-  display: inline-flex; align-items: center; gap: 7px; min-width: 0; cursor: pointer;
-  border-radius: 8px; padding: 2px 4px; transition: background 0.15s ease;
-}
-.rh-team-chip:hover { background: var(--bg-app); }
-.rh-team-logo { flex: 0 0 auto; display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; }
-.rh-team-logo img { width: 20px; height: 20px; }
-.rh-team-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rh-team-country {
-  font-size: 9.5px; font-weight: 800; letter-spacing: 0.3px; color: var(--text-sub);
-  background: var(--bg-app); border: 1px solid var(--border); border-radius: 5px; padding: 1px 4px; margin-left: 2px;
-  white-space: nowrap;
-}
-
-.rh-vs { text-align: center; white-space: nowrap; font-weight: 800; color: var(--brand-orange); display: flex; align-items: center; gap: 6px; justify-content: center; flex-wrap: wrap; }
-.rh-half { font-size: 11px; font-weight: 500; color: var(--text-sub); }
-.rh-leg { font-size: 12.5px; font-weight: 700; }
-.rh-leg em { font-style: normal; font-size: 10.5px; font-weight: 500; color: var(--text-sub); }
-.rh-leg-sep { color: var(--border-hover); margin: 0 2px; }
-/* Fecha del partido, debajo de su marcador. En partidos de un solo
-   resultado (grupo por jornada, partido único) va suelta dentro de
-   .rh-vs: como .rh-vs ya es flex-wrap, flex-basis:100% la manda a su
-   propia línea igual que .rh-agg. En partidos con varios legs seguidos
-   (ver .rh-leg-block) va pegada a SU marcador, no a todo el bloque. */
-.rh-date {
-  display: block; flex-basis: 100%; text-align: center;
-  font-size: 10.5px; font-weight: 500; color: var(--text-sub); margin-top: 1px;
-}
-/* Envuelve un leg (marcador + descanso) junto con SU fecha, en columna,
-   para que cuando haya varios legs en la misma línea (separados por
-   rh-leg-sep) cada uno lleve su fecha debajo sin mezclarse con la de los
-   demás. */
-.rh-leg-block { display: inline-flex; flex-direction: column; align-items: center; }
-.rh-leg-block .rh-date { flex-basis: auto; margin-top: 0; }
-/* El marcador global de la eliminatoria va SIEMPRE en su propia línea,
-   debajo de los resultados de ida/vuelta (flex-basis:100% fuerza el salto
-   de línea dentro del contenedor flex .rh-vs, en vez de quedar pegado al
-   lado del último resultado cuando hay hueco). La fecha del global (la de
-   la vuelta, que es la que decide el pase) va a su derecha. */
-.rh-agg {
-  display: block; flex-basis: 100%; text-align: center;
-  font-size: 10.5px; font-weight: 700; color: var(--brand-purple); margin-top: 3px;
-}
-.rh-agg-date { font-size: 10px; font-weight: 500; color: var(--text-sub); margin-left: 5px; }
-/* Partido "de más" en una eliminatoria al mejor de N: se jugó (o al menos
-   aparece en el JSON) después de que la serie ya estuviera matemáticamente
-   decidida, así que no cuenta para el resultado de la serie. Se muestra
-   atenuado y tachado para que se note a simple vista que es un dato raro,
-   sin llegar a ocultarlo del todo (por si hace falta revisarlo). */
-.rh-leg-extra { opacity: 0.5; text-decoration: line-through; cursor: help; }
-.rh-series-warn { font-size: 11px; cursor: help; }
-
-/* Jornadas dentro de la fase de grupos: un sub-bloque por jornada, con un
-   título más discreto que el de la ronda/grupo (para que quede claro que
-   está DENTRO de ese grupo, no al mismo nivel). */
-.rh-jornada { margin-bottom: 14px; }
-.rh-jornada-title {
-  font-size: 11.5px; font-weight: 700; color: var(--text-sub);
-  margin: 0 0 6px 2px; text-transform: uppercase; letter-spacing: 0.3px;
-}
-
-/* Bandera del equipo (alternativa a la abreviatura de país en móvil, ver
-   media query de abajo). */
-.rh-team-flag { display: none; font-size: 13px; margin-left: 3px; line-height: 1; }
-
-/* Clasificación: la celda "Equipo" lleva el chip, así que su fila en móvil
-   (donde las td se convierten en tarjetas) necesita alinear el chip a la
-   izquierda en vez de heredar el text-align:right genérico de las demás
-   celdas numéricas. */
-.rh-standings-team-cell { justify-content: flex-start !important; text-align: left !important; }
-.rh-standings-team-cell .rh-team-chip { padding-left: 0; }
-
-/* Quién gana la eliminatoria */
-.rh-team-winner .rh-team-name { font-weight: 800; color: var(--text-main); }
-.rh-team-loser { opacity: 0.55; }
-.rh-team-loser .rh-team-name { font-weight: 500; }
-.rh-winner-badge {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 15px; height: 15px; border-radius: 50%; background: var(--c-green);
-  color: #fff; font-size: 9px; font-weight: 900; flex: 0 0 auto;
-}
-
-/* Quién clasifica dentro de un grupo */
-.rh-qualify-note { font-size: 11px; font-weight: 700; color: var(--c-green); margin: -4px 0 10px; }
-/* Nota de "clasificación calculada automáticamente" (cuando el JSON no
-   traía ya la tabla final del grupo): se distingue del aviso normal de
-   clasificados con un tono neutro en vez de verde, para dejar claro que es
-   un dato deducido, no el oficial de la fuente. */
-.rh-qualify-note-auto { color: var(--text-sub); }
-.rh-qualified-row { background: var(--c-green-bg); }
-.rh-qualified-row .rh-standings-team-cell .rh-team-chip .rh-team-name { font-weight: 800; }
-/* Columna "Pasa a" (a qué grupo/ronda siguiente va cada equipo), solo
-   aparece cuando TODOS los equipos del grupo pasan de fase. */
-.rh-next-round { font-size: 11.5px; font-weight: 600; color: var(--brand-purple); white-space: nowrap; }
-
-/* Puntos a favor / en contra en la clasificación: color del +/- según sea
-   positivo o negativo (el propio dato de PF/PC va sin colorear). */
-.rh-diff-pos { color: var(--c-green); font-weight: 700; }
-.rh-diff-neg { color: var(--c-red); font-weight: 700; }
-
-@media (max-width: 768px) {
-  .rh-match { grid-template-columns: 1fr; text-align: center; gap: 8px; padding: 14px; }
-  .rh-side { justify-content: center; }
-  .rh-team-name { white-space: normal; }
-  .rh-vs { order: 2; }
-  .rh-home { order: 1; }
-  .rh-away { order: 3; }
-
-  /* Las tarjetas de clasificación pasan de "una al lado de otra" (que se
-     veían aplastadas) a apiladas y a todo el ancho disponible. */
-  .rh-standings-grid { grid-template-columns: 1fr; }
-
-  /* En móvil, la bandera del país ocupa menos y se lee más rápido que la
-     abreviatura de 3 letras — así que se intercambian aquí. */
-  .rh-team-country { display: none; }
-  .rh-team-flag { display: inline; }
-
-  /* PF / PC / +/- de la clasificación: solo en escritorio, ocupan
-     demasiado en la vista "tarjeta" de móvil. */
-  .rh-col-desktop { display: none !important; }
-}
+  <div class="modal-actions">
+    <button class="btn-cancel" onclick="closeModal('modal-r-detail')">Cerrar</button>
+  </div>
+</div>
+</div>
+
+<div class="modal-bg" id="modal-salary-detail" onclick="if(event.target===this)closeModal('modal-salary-detail')">
+<div class="modal" style="max-width:520px;">
+  <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:0.25rem;">
+    <h3 id="sd-team" style="margin:0; font-size:22px; display:flex; align-items:center; gap:8px;"></h3>
+    <span id="sd-total" class="badge" style="background:var(--c-green-bg); color:var(--c-green);"></span>
+  </div>
+  <div id="sd-seasons" style="color:var(--text-sub); font-size:13px; margin-bottom:1.25rem; font-weight:500;"></div>
+
+  <div id="sd-rows" style="max-height:50vh; overflow-y:auto; border:1px solid var(--border); border-radius:8px;"></div>
+
+  <div class="modal-actions">
+    <button class="btn-cancel" onclick="closeModal('modal-salary-detail')">Cerrar</button>
+  </div>
+</div>
+</div>
+
+<div class="modal-bg" id="modal-team-movs-detail" onclick="if(event.target===this)closeModal('modal-team-movs-detail')">
+<div class="modal" style="max-width:520px;">
+  <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:1.25rem;">
+    <h3 id="tmd-team" style="margin:0; font-size:22px; display:flex; align-items:center; gap:8px;"></h3>
+    <span id="tmd-count" class="badge" style="background:var(--c-blue-bg); color:var(--c-blue);"></span>
+  </div>
+
+  <div id="tmd-rows" style="max-height:50vh; overflow-y:auto; border:1px solid var(--border); border-radius:8px;"></div>
+
+  <div class="modal-actions">
+    <button class="btn-cancel" onclick="closeModal('modal-team-movs-detail')">Cerrar</button>
+  </div>
+</div>
+</div>
+
+<div class="modal-bg" id="modal-team-rumors-detail" onclick="if(event.target===this)closeModal('modal-team-rumors-detail')">
+<div class="modal" style="max-width:520px;">
+  <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:1.25rem;">
+    <h3 id="trd-team" style="margin:0; font-size:22px; display:flex; align-items:center; gap:8px;"></h3>
+    <span id="trd-count" class="badge" style="background:var(--c-amber-bg); color:var(--c-amber);"></span>
+  </div>
+
+  <div id="trd-rows" style="max-height:50vh; overflow-y:auto; border:1px solid var(--border); border-radius:8px;"></div>
+
+  <div class="modal-actions">
+    <button class="btn-cancel" onclick="closeModal('modal-team-rumors-detail')">Cerrar</button>
+  </div>
+</div>
+</div>
+
+<div class="modal-bg" id="modal-team-expirantes-detail" onclick="if(event.target===this)closeModal('modal-team-expirantes-detail')">
+<div class="modal" style="max-width:520px;">
+  <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:1.25rem;">
+    <h3 id="ted-team" style="margin:0; font-size:22px; display:flex; align-items:center; gap:8px;"></h3>
+    <span id="ted-count" class="badge" style="background:var(--c-amber-bg); color:var(--c-amber);"></span>
+  </div>
+
+  <div id="ted-rows" style="max-height:50vh; overflow-y:auto; border:1px solid var(--border); border-radius:8px;"></div>
+
+  <div class="modal-actions">
+    <button class="btn-cancel" onclick="closeModal('modal-team-expirantes-detail')">Cerrar</button>
+  </div>
+</div>
+</div>
+
+<div class="modal-bg" id="modal-m" onclick="if(event.target===this)confirmCloseModal('modal-m')">
+<div class="modal">
+  <h3 id="modal-m-title">Añadir Movimiento Oficial</h3>
+  <div class="form-row">
+    <div>
+      <label>Jugador / Nombre *</label>
+      <div style="display:flex; gap:10px; align-items:center;">
+        <input class="form-input" id="m-jugador" placeholder="Nombre completo">
+        <label style="display:flex; align-items:center; gap:4px; margin:0; cursor:pointer; font-size:12px; color:var(--text-main); font-weight:600;">
+          <input type="checkbox" id="m-is-dt" style="width:16px; height:16px; cursor:pointer;"> DT
+        </label>
+      </div>
+    </div>
+    <div><label>Tipo de movimiento *</label>
+      <select class="form-input" id="m-tipo" onchange="onTipoChange()">
+        <option>Alta</option><option>Baja</option><option>Renovación</option><option>Traspaso</option><option>Cesión</option>
+      </select>
+      <div id="baja-options" style="display:none; margin-top:8px; padding:8px 10px; border-radius:8px; background:var(--c-red-bg); border:1px solid var(--c-red); border-opacity:0.3;">
+        <label style="display:flex; align-items:center; gap:7px; margin:0; cursor:pointer; font-size:13px; color:var(--c-red); font-weight:600;">
+          <input type="checkbox" id="m-retiro" style="width:15px; height:15px; cursor:pointer; accent-color:var(--c-red);">
+          🏁 Retiro del jugador (fin de carrera)
+        </label>
+      </div>
+    </div>
+  </div>
+  <div class="form-row">
+    <div><label>Equipo Origen</label><input type="text" class="form-input" id="m-origen" list="team-list" placeholder="Ej. Valencia Basket"></div>
+    <div><label>Equipo Destino</label><input type="text" class="form-input" id="m-destino" list="team-list" placeholder="Ej. Olympiacos"></div>
+  </div>
+  <div class="form-row">
+    <div><label>Contrato</label><input class="form-input" id="m-contrato" placeholder="Ej. 2026+1"></div>
+    <div><label>Salario est.</label><input class="form-input" id="m-salario" placeholder="Ej. ~1.5M €"></div>
+  </div>
+  <div class="form-row full">
+    <div><label>Fecha de confirmación</label><input type="date" class="form-input" id="m-fecha"></div>
+  </div>
+  <!-- NUEVO: Checkbox Estrella -->
+  <div class="form-row full" style="margin-top:-8px; margin-bottom:16px;">
+    <label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-weight:600; color:var(--c-amber); background:var(--c-amber-bg); padding:8px 12px; border-radius:8px; border:1px solid var(--c-amber); width:fit-content;">
+      <input type="checkbox" id="m-estrella" style="width:16px; height:16px; cursor:pointer; accent-color:var(--c-amber);">
+      ⭐ Marcar manualmente como Fichaje Estrella
+    </label>
+  </div>
+  <div class="modal-actions">
+    <button class="btn-cancel" onclick="closeModal('modal-m')">Cancelar</button>
+    <button class="btn-save" id="btn-save-m" onclick="saveMov()">Confirmar Oficial</button>
+  </div>
+</div>
+</div>
+
+<div class="modal-bg" id="modal-p" onclick="if(event.target===this)confirmCloseModal('modal-p')">
+<div class="modal" style="max-width: 400px;">
+  <h3 id="modal-p-title">Editar Jugador</h3>
+  <p id="modal-p-hint" style="font-size: 12px; color: var(--text-sub); margin-top: -10px; margin-bottom: 15px;">*Deja el nombre en blanco para eliminarlo de la plantilla.</p>
+  <div class="form-row full">
+    <div>
+      <label>Nombre del Jugador</label>
+      <div style="display:flex; gap:10px; align-items:center;">
+        <input class="form-input" id="p-jugador" placeholder="Nombre">
+        <label style="display:flex; align-items:center; gap:4px; margin:0; cursor:pointer; font-size:12px; color:var(--text-main); font-weight:600;">
+          <input type="checkbox" id="p-is-dt" style="width:16px; height:16px; cursor:pointer;"> DT
+        </label>
+      </div>
+    </div>
+  </div>
+  <div class="form-row full">
+    <div><label>Contrato (Años)</label><input class="form-input" id="p-contrato" placeholder="Ej. 2026 o 2027+1"></div>
+  </div>
+  <div class="form-row full" id="p-dual-row" style="display:none; margin-top:-4px;">
+    <div>
+      <label>Doble ficha con <span style="font-weight:400; color:var(--text-sub); font-size:11px;">(también aparecerá en la plantilla de ese equipo asociado)</span></label>
+      <select class="form-input" id="p-dual-team">
+        <option value="">No, solo en esta plantilla</option>
+      </select>
+    </div>
+  </div>
+  <div class="modal-actions">
+    <button class="btn-cancel" onclick="closeModal('modal-p')">Cancelar</button>
+    <button class="btn-save" onclick="savePlayer()">Guardar Cambios</button>
+  </div>
+</div>
+</div>
+
+<!-- Modal: Añadir Jugador Retirado / Sin Equipo -->
+<div class="modal-bg" id="modal-fa" onclick="if(event.target===this)confirmCloseModal('modal-fa')">
+<div class="modal" style="max-width: 400px;">
+  <h3>Añadir Jugador Retirado / Sin Equipo</h3>
+  <p style="font-size: 12px; color: var(--text-sub); margin-top: -10px; margin-bottom: 15px;">Para jugadores que no están fichados por ningún equipo ahora mismo (agente libre o retirado).</p>
+  <div class="form-row full">
+    <div>
+      <label>Nombre del Jugador *</label>
+      <div style="display:flex; gap:10px; align-items:center;">
+        <input class="form-input" id="fa-jugador" placeholder="Nombre completo">
+        <label style="display:flex; align-items:center; gap:4px; margin:0; cursor:pointer; font-size:12px; color:var(--text-main); font-weight:600;">
+          <input type="checkbox" id="fa-is-dt" style="width:16px; height:16px; cursor:pointer;"> DT
+        </label>
+      </div>
+    </div>
+  </div>
+  <div class="form-row full">
+    <div>
+      <label>Situación *</label>
+      <select class="form-input" id="fa-status">
+        <option value="fa">🆓 Agente Libre</option>
+        <option value="ret">🏁 Retirado</option>
+      </select>
+    </div>
+  </div>
+  <div class="form-row full">
+    <div><label>Último equipo (opcional)</label><input type="text" class="form-input" id="fa-exteam" list="team-list" placeholder="Ej. Valencia Basket"></div>
+  </div>
+  <div class="modal-actions">
+    <button class="btn-cancel" onclick="closeModal('modal-fa')">Cancelar</button>
+    <button class="btn-save" onclick="saveFaPlayer()">Añadir Jugador</button>
+  </div>
+</div>
+</div>
+
+<!-- Modal: Editar Equipo -->
+<div class="modal-bg" id="modal-eq" onclick="if(event.target===this)confirmCloseModal('modal-eq')">
+<div class="modal" style="max-width: 560px;">
+  <h3 id="modal-eq-title">Editar Equipo</h3>
+
+  <div class="eq-logo-edit">
+    <img id="eq-logo-preview-img" class="eq-logo-preview" style="display:none;">
+    <div id="eq-logo-placeholder" class="eq-logo-placeholder">Sin<br>logo</div>
+    <div style="flex:1;">
+      <label>URL del logo del equipo</label>
+      <div style="display:flex; gap:8px;">
+        <input class="form-input" id="eq-logo-url" placeholder="https://...logo.png" oninput="previewTeamLogo('eq')" style="flex:1;">
+        <button class="btn-secondary" onclick="document.getElementById('eq-logo-file').click()" title="Subir imagen" style="height:40px;">📁</button>
+        <input type="file" id="eq-logo-file" accept="image/*" style="display:none" onchange="handleLogoFileUpload(event,'eq')">
+      </div>
+    </div>
+  </div>
+
+  <div class="form-row full" style="margin-bottom:1rem;">
+    <div>
+      <label>Nombre del equipo</label>
+      <input class="form-input" id="eq-name" placeholder="Nombre del equipo">
+    </div>
+  </div>
+
+  <div class="form-row" style="margin-bottom:0.6rem;">
+    <div><label>Ciudad</label><input class="form-input" id="eq-ciudad" placeholder="Ej. Madrid"></div>
+    <div><label>País</label><input class="form-input" id="eq-pais" list="nacionalidad-list" placeholder="Ej. España"></div>
+  </div>
+  <div class="form-row" style="margin-bottom:0.6rem;">
+    <div><label>Pabellón</label><input class="form-input" id="eq-pabellon" placeholder="Ej. WiZink Center"></div>
+    <div><label>Capacidad</label><input type="number" class="form-input" id="eq-capacidad" placeholder="Ej. 15000"></div>
+  </div>
+  <div class="form-row" style="margin-bottom:0.2rem;">
+    <div><label>Latitud <span style="font-weight:400; color:var(--text-sub); font-size:11px;">(opcional)</span></label><input type="number" step="any" class="form-input" id="eq-lat" placeholder="Auto (por Ciudad/País)"></div>
+    <div><label>Longitud <span style="font-weight:400; color:var(--text-sub); font-size:11px;">(opcional)</span></label><input type="number" step="any" class="form-input" id="eq-lng" placeholder="Auto (por Ciudad/País)"></div>
+  </div>
+  <div style="margin-bottom:0.6rem; display:flex; align-items:center; gap:8px;">
+    <button type="button" class="btn-secondary" style="height:30px; font-size:11px; padding:0 10px;" onclick="testGeocodeEqModal()">📍 Probar ubicación automática</button>
+    <span id="eq-geocode-status" style="font-size:11px; color:var(--text-sub);"></span>
+  </div>
+  <div class="form-row" style="margin-bottom:0.6rem;">
+    <div><label>Presidente</label><input class="form-input" id="eq-presidente" placeholder="Ej. Florentino Pérez"></div>
+    <div><label>Fundación</label><input type="number" class="form-input" id="eq-fundacion" placeholder="Ej. 1931"></div>
+  </div>
+  <div class="form-row" style="margin-bottom:0.6rem;">
+    <div>
+      <label>Año de disolución <span style="font-weight:400; color:var(--text-sub); font-size:11px;">(equipo desaparecido)</span></label>
+      <input type="number" class="form-input" id="eq-disolucion" placeholder="Ej. 2020">
+      <div style="font-weight:400; color:var(--text-sub); font-size:11px; margin-top:2px;">Si se rellena, el equipo deja de aparecer en el Mapa, y para los usuarios normales tampoco en Equipos (el admin sí lo sigue viendo, marcado como disuelto).</div>
+    </div>
+  </div>
+  <div class="form-row" style="margin-bottom:1.25rem;">
+    <div><label>Colores</label><input class="form-input" id="eq-colores" placeholder="Ej. Blanco y morado"></div>
+    <div><label>Web oficial</label><input class="form-input" id="eq-web" placeholder="https://..."></div>
+  </div>
+
+  <div style="margin-bottom:1.25rem;">
+    <label>Competiciones</label>
+    <div class="comp-checkboxes" id="eq-comp-checkboxes"></div>
+    <div class="add-comp-row">
+      <input type="text" id="eq-new-comp" placeholder="Añadir nueva competición (ej. Liga Femenina)">
+      <button onclick="addCustomCompetition('eq')">+ Añadir</button>
+    </div>
+  </div>
+
+  <div style="margin-bottom:1.25rem;">
+    <label>Competiciones y logo por temporada <span style="font-weight:400; color:var(--text-sub); font-size:11px;">(útil si el equipo ha cambiado de categoría, ej. EuroLeague → EuroCup. Rellena "Hasta" solo si quieres aplicar la misma fila a VARIAS temporadas seguidas de una vez, ej. Desde "2010-11" Hasta "2015-16", en vez de añadir una fila por cada temporada. Cada fila es independiente: añadir una fila con intervalo NO borra ni toca las demás filas ya guardadas. Si una temporada no tiene ninguna fila que la cubra, el equipo no aparecerá en ninguna liga para esa temporada. Las filas se reordenan solas de la más reciente a la más antigua)</span></label>
+    <div id="eq-comp-history-list"></div>
+    <div class="add-comp-row">
+      <button type="button" onclick="addTeamCompHistoryRowAuto()" style="width:100%;">+ Añadir temporada</button>
+    </div>
+    <datalist id="eq-comp-datalist"></datalist>
+  </div>
+
+  <div style="margin-bottom:1.25rem;">
+    <label>Escudos anteriores <span style="font-weight:400; color:var(--text-sub); font-size:11px;">(si el equipo ha usado otro escudo en ciertas temporadas — rebranding, patrocinador... — independientemente de las ligas o el nombre de esa época. Rellena "Hasta" solo si el mismo escudo se repite varias temporadas seguidas. Las filas se reordenan solas de la más reciente a la más antigua)</span></label>
+    <div id="eq-logo-history-list"></div>
+    <div class="add-comp-row">
+      <button type="button" onclick="addTeamLogoHistoryRowAuto()" style="width:100%;">+ Añadir escudo</button>
+    </div>
+  </div>
+
+  <div style="margin-bottom:1.25rem;">
+    <label>Nombres anteriores <span style="font-weight:400; color:var(--text-sub); font-size:11px;">(si el equipo se ha llamado de otra forma antes, ej. "Fenerbahçe Beko". Rellena "Desde"/"Hasta" si quieres que ese nombre se use automáticamente al mostrar las temporadas de esa época; déjalo en blanco si no quieres asociarlo a ningún intervalo concreto. Al añadir una etapa a la carrera de un jugador con uno de estos nombres, se asignará automáticamente a este equipo. Las filas con fecha se reordenan solas de la más reciente a la más antigua)</span></label>
+    <div id="eq-alias-list"></div>
+    <div class="add-comp-row">
+      <button type="button" onclick="addTeamAliasRowAuto()" style="width:100%;">+ Añadir nombre anterior</button>
+    </div>
+  </div>
+
+  <div style="margin-bottom:1.25rem;">
+    <label>Equipos asociados <span style="font-weight:400; color:var(--text-sub); font-size:11px;">(equipo B, filiales, categorías de formación... Al fichar a un jugador podrás indicar que tenga doble ficha entre ambos, y su ascenso al primer equipo se marcará automáticamente en su trayectoria)</span></label>
+    <div id="eq-parent-note" style="display:none; font-size:12px; color:var(--text-sub); background:var(--bg-app); border:1px solid var(--border); border-radius:8px; padding:8px 10px; margin-bottom:8px;"></div>
+    <div id="eq-associates-list" style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px;"></div>
+    <div style="display:flex; gap:8px;">
+      <input type="text" class="form-input" id="eq-associate-search" list="team-list" placeholder="🔍 Buscar equipo para añadir..." style="flex:1;" onkeydown="if(event.key==='Enter'){event.preventDefault(); addTeamAssociate();}">
+      <button type="button" onclick="addTeamAssociate()">+ Añadir</button>
+    </div>
+  </div>
+
+  <div>
+    <label>Jugadores en plantilla</label>
+    <div class="eq-player-list" id="eq-player-list"></div>
+  </div>
+
+
+  <div class="modal-actions" style="justify-content:space-between;">
+    <button class="btn-cancel" style="color:var(--c-red); border-color:var(--c-red);" onclick="deleteTeamFromModal()">
+      🗑 Eliminar equipo
+    </button>
+    <div style="display:flex; gap:10px;">
+      <button class="btn-cancel" onclick="closeModal('modal-eq')">Cancelar</button>
+      <button class="btn-save" onclick="saveTeamEdit()">Guardar Cambios</button>
+    </div>
+  </div>
+</div>
+</div>
+
+<!-- Modal: Añadir Equipo Nuevo -->
+<div class="modal-bg" id="modal-neweq" onclick="if(event.target===this)confirmCloseModal('modal-neweq')">
+<div class="modal" style="max-width: 480px;">
+  <h3>Añadir Nuevo Equipo</h3>
+
+  <div class="eq-logo-edit">
+    <img id="neweq-logo-preview-img" class="eq-logo-preview" style="display:none;">
+    <div id="neweq-logo-placeholder" class="eq-logo-placeholder">Sin<br>logo</div>
+    <div style="flex:1;">
+      <label>URL del logo del equipo (opcional)</label>
+      <div style="display:flex; gap:8px;">
+        <input class="form-input" id="neweq-logo-url" placeholder="https://...logo.png" oninput="previewTeamLogo('neweq')" style="flex:1;">
+        <button class="btn-secondary" onclick="document.getElementById('neweq-logo-file').click()" title="Subir imagen" style="height:40px;">📁</button>
+        <input type="file" id="neweq-logo-file" accept="image/*" style="display:none" onchange="handleLogoFileUpload(event,'neweq')">
+      </div>
+    </div>
+  </div>
+
+  <div class="form-row full" style="margin-bottom:1rem;">
+    <div>
+      <label>Nombre del equipo *</label>
+      <input class="form-input" id="neweq-name" placeholder="Ej. Joventut Badalona">
+    </div>
+  </div>
+
+  <div style="margin-bottom:1.25rem;">
+    <label>Competiciones en las que juega</label>
+    <div class="comp-checkboxes" id="neweq-comp-checkboxes"></div>
+    <div class="add-comp-row">
+      <input type="text" id="neweq-new-comp" placeholder="Añadir nueva competición (ej. Liga Femenina)">
+      <button onclick="addCustomCompetition('neweq')">+ Añadir</button>
+    </div>
+  </div>
+
+  <div class="modal-actions">
+    <button class="btn-cancel" onclick="closeModal('modal-neweq')">Cancelar</button>
+    <button class="btn-save" onclick="saveNewTeam()">Crear Equipo</button>
+  </div>
+</div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

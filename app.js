@@ -5246,9 +5246,17 @@ async function loadAndRenderLgpResultados(compKey, seasonYear) {
 // que el fallback de abajo no se llega a usar en ese caso).
 // Devuelve 'home', 'away', o null si no se puede determinar (por ejemplo
 // si algún resultado quedó incompleto).
-function seriesWinner(match) {
+function seriesWinner(match, bestOfN) {
   const legs = match.legs || [];
   if (legs.length === 0) return null;
+  if (bestOfN) {
+    // Al mejor de N: usamos el mismo recorte que en matchScoreLine, para
+    // no dejar que un partido "de más" (jugado después de que la
+    // eliminatoria ya estuviera decidida) cambie quién pasa de ronda.
+    const { homeWins, awayWins } = computeBestOfSeriesScore(legs, bestOfN);
+    if (homeWins !== awayWins) return homeWins > awayWins ? 'home' : 'away';
+    return null;
+  }
   let homeWins = 0, awayWins = 0, homeTotal = 0, awayTotal = 0;
   legs.forEach(l => {
     homeTotal += l.homeScore; awayTotal += l.awayScore;
@@ -5281,7 +5289,62 @@ function roundFormat(round) {
   return 'aggregate';
 }
 
-function matchScoreLine(match, mode) {
+// Averigua el "N" de una eliminatoria al mejor de N partidos (3, 5, 7...),
+// que es lo que hace falta para saber cuántos partidos hay que GANAR para
+// pasar de ronda (mayoría = Math.ceil(N/2)) y así poder detectar
+// resultados que no tienen ningún sentido (ej. un "3-0" en un mejor-de-3,
+// donde el 3er partido nunca se habría llegado a jugar porque la
+// eliminatoria ya estaba decidida 2-0).
+// Se busca primero un número explícito en el propio JSON (campo "bestOf",
+// o dentro del texto de fecha/formato/nombre de la ronda, tipo "Best of 3
+// games" o "al mejor de 3"). Si no aparece por ningún lado, se estima a
+// partir de la eliminatoria más larga que de verdad se ha jugado en esa
+// ronda (ninguna serie puede durar más partidos que el propio N, y como N
+// siempre es impar en este formato, se redondea hacia arriba al siguiente
+// impar si hiciera falta).
+function roundBestOfN(round) {
+  if (round.bestOf) return parseInt(round.bestOf, 10) || null;
+  const raw = `${round.format || ''} ${(round.dates && round.dates.raw) || ''} ${round.round || ''}`;
+  const m = raw.match(/(?:best of|al mejor de)\s+(\d+)/i);
+  if (m) return parseInt(m[1], 10);
+  let maxLegs = 0;
+  (round.matches || []).forEach(match => { maxLegs = Math.max(maxLegs, (match.legs || []).length); });
+  if (maxLegs === 0) return null;
+  return maxLegs % 2 === 0 ? maxLegs + 1 : maxLegs;
+}
+
+// Marcador REAL de una eliminatoria al mejor de N: la serie se acaba en
+// cuanto un equipo llega a la mayoría de partidos que hacen falta para
+// pasar (Math.ceil(N/2)) — nunca puede haber, por ejemplo, un 3-0 en una
+// eliminatoria al mejor de 3, porque el 3er partido no se llega a jugar.
+// Si el JSON trae partidos "de más" después de que la serie ya estuviera
+// decidida (típico error de scraping/datos mal cuadrados), esos partidos
+// se ignoran para el resultado de la serie y se devuelven aparte en
+// "extraLegs", para poder avisar de que ese dato concreto hay que revisar
+// en vez de mostrar un resultado imposible.
+function computeBestOfSeriesScore(legs, bestOfN) {
+  const needed = bestOfN ? Math.ceil(bestOfN / 2) : Infinity;
+  let homeWins = 0, awayWins = 0, decidedAt = -1;
+  for (let i = 0; i < legs.length; i++) {
+    const l = legs[i];
+    if (l.homeScore > l.awayScore) homeWins++;
+    else if (l.awayScore > l.homeScore) awayWins++;
+    if (decidedAt === -1 && (homeWins === needed || awayWins === needed)) decidedAt = i;
+  }
+  if (decidedAt === -1) return { homeWins, awayWins, extraLegs: [] };
+  // Recontamos SOLO hasta el partido que decidió la serie, para no sumar
+  // victorias/derrotas de partidos que, en realidad, no deberían haberse
+  // llegado a jugar.
+  homeWins = 0; awayWins = 0;
+  for (let i = 0; i <= decidedAt; i++) {
+    const l = legs[i];
+    if (l.homeScore > l.awayScore) homeWins++;
+    else if (l.awayScore > l.homeScore) awayWins++;
+  }
+  return { homeWins, awayWins, extraLegs: legs.slice(decidedAt + 1) };
+}
+
+function matchScoreLine(match, mode, bestOfN) {
   const legs = match.legs || [];
   if (legs.length === 0) return '';
   if (legs.length === 1) {
@@ -5294,20 +5357,29 @@ function matchScoreLine(match, mode) {
     // muestran los partidos por separado sin sumar nada.
     return legs.map(l => `<span class="rh-leg">${l.homeScore}-${l.awayScore}${l.halftime ? ` <em>(${l.halftime})</em>` : ''}</span>`).join('<span class="rh-leg-sep">·</span>');
   }
-  const legsHtml = legs.map(l => `<span class="rh-leg">${l.homeScore}-${l.awayScore}${l.halftime ? ` <em>(${l.halftime})</em>` : ''}</span>`).join('<span class="rh-leg-sep">·</span>');
 
   if (mode === 'bestOf') {
     // Al mejor de N: lo que decide el pase son los PARTIDOS ganados, no la
     // suma de puntos — mostrar un "Global" de puntos aquí no tiene ningún
     // sentido (nadie gana una eliminatoria al mejor de 3 por más puntos
-    // totales si ha perdido más partidos).
-    let homeWins = 0, awayWins = 0;
-    legs.forEach(l => { if (l.homeScore > l.awayScore) homeWins++; else if (l.awayScore > l.homeScore) awayWins++; });
-    return `${legsHtml}<span class="rh-agg">Serie: ${homeWins}-${awayWins}</span>`;
+    // totales si ha perdido más partidos). Además, el marcador de la serie
+    // se corta en el partido que la decide de verdad (ver
+    // computeBestOfSeriesScore): así nunca se puede ver un "3-0" en un
+    // mejor-de-3, por ejemplo.
+    const { homeWins, awayWins, extraLegs } = computeBestOfSeriesScore(legs, bestOfN);
+    const legsHtml = legs.map(l => {
+      const isExtra = extraLegs.includes(l);
+      return `<span class="rh-leg${isExtra ? ' rh-leg-extra' : ''}"${isExtra ? ' title="Este partido no debería haberse jugado: la eliminatoria ya estaba decidida antes. Revisa este dato en el JSON."' : ''}>${l.homeScore}-${l.awayScore}${l.halftime ? ` <em>(${l.halftime})</em>` : ''}</span>`;
+    }).join('<span class="rh-leg-sep">·</span>');
+    const warn = extraLegs.length
+      ? ` <span class="rh-series-warn" title="Hay ${extraLegs.length} partido(s) de más para esta eliminatoria: la serie ya estaba decidida antes de jugarlos. Revisa esos datos en el JSON.">⚠️</span>`
+      : '';
+    return `${legsHtml}<span class="rh-agg">Serie: ${homeWins}-${awayWins}</span>${warn}`;
   }
 
   // 'aggregate': eliminatoria a ida/vuelta — aquí sí tiene sentido el
   // marcador global, porque decide quién pasa de ronda.
+  const legsHtml = legs.map(l => `<span class="rh-leg">${l.homeScore}-${l.awayScore}${l.halftime ? ` <em>(${l.halftime})</em>` : ''}</span>`).join('<span class="rh-leg-sep">·</span>');
   let homeTotal = 0, awayTotal = 0;
   legs.forEach(l => { homeTotal += l.homeScore; awayTotal += l.awayScore; });
   return `${legsHtml}<span class="rh-agg">Global: ${homeTotal}-${awayTotal}</span>`;
@@ -5339,13 +5411,13 @@ function buildFutureTeamsPool(rounds) {
 // así — por ejemplo la propia Final, donde no hay ronda futura a la que
 // mirar, o el partido de 3er/4º puesto, cuyos participantes no vuelven a
 // aparecer en ningún sitio — recurrimos al marcador (seriesWinner).
-function eliminatoriaWinner(match, futurePool) {
-  if (!futurePool || futurePool.size === 0) return seriesWinner(match);
+function eliminatoriaWinner(match, futurePool, bestOfN) {
+  if (!futurePool || futurePool.size === 0) return seriesWinner(match, bestOfN);
   const homeIn = futurePool.has(match.home);
   const awayIn = futurePool.has(match.away);
   if (homeIn && !awayIn) return 'home';
   if (awayIn && !homeIn) return 'away';
-  return seriesWinner(match); // ambiguo (los dos o ninguno reaparecen): último recurso
+  return seriesWinner(match, bestOfN); // ambiguo (los dos o ninguno reaparecen): último recurso
 }
 
 // Cuenta, para UNA ronda de fase de grupos, cuántos de sus equipos vuelven a
@@ -5522,17 +5594,18 @@ function renderResultadosHistoricosHtml(data, seasonYear) {
     // (las fases de grupos se llaman siempre "Grupo A", "Grupo B"...).
     const isGroupStage = r.type ? r.type === 'grupo' : /^Grupo\s+/i.test(r.round);
     const mode = isGroupStage ? 'group' : roundFormat(r);
+    const bestOfN = mode === 'bestOf' ? roundBestOfN(r) : null;
 
     const matchesHtml = isGroupStage
       ? renderGroupMatchesByJornada(r.matches, seasonYear)
       : `
       <div class="rh-matches">
         ${r.matches.map(m => {
-          const winner = eliminatoriaWinner(m, futurePools[idx]);
+          const winner = eliminatoriaWinner(m, futurePools[idx], bestOfN);
           return `
           <div class="rh-match">
             <div class="rh-side rh-home">${rhTeamChip(m.home, seasonYear, winner ? winner === 'home' : null)}</div>
-            <span class="rh-vs">${matchScoreLine(m, mode)}</span>
+            <span class="rh-vs">${matchScoreLine(m, mode, bestOfN)}</span>
             <div class="rh-side rh-away">${rhTeamChip(m.away, seasonYear, winner ? winner === 'away' : null)}</div>
           </div>`;
         }).join('')}
@@ -5570,6 +5643,63 @@ function renderResultadosHistoricosHtml(data, seasonYear) {
     : '';
 
   return `${roundsHtml}${leftoverHtml}` || '<div class="pp-empty">Sin datos.</div>';
+}
+
+// Recorre todas las eliminatorias "al mejor de N" de un JSON de resultados
+// y detecta aquellas que traen partidos de más (jugados después de que la
+// serie ya estuviera decidida) — el mismo problema que soluciona
+// computeBestOfSeriesScore al pintar el resultado, pero aquí se usa para
+// avisar en el momento de importar, antes de que el admin tenga que ir a
+// mirar partido a partido en la ficha de Liga.
+function findInvalidBestOfSeries(data) {
+  const issues = [];
+  (data.rounds || []).forEach(r => {
+    const isGroupStage = r.type ? r.type === 'grupo' : /^Grupo\s+/i.test(r.round);
+    if (isGroupStage) return;
+    if (roundFormat(r) !== 'bestOf') return;
+    const bestOfN = roundBestOfN(r);
+    (r.matches || []).forEach(m => {
+      const { extraLegs } = computeBestOfSeriesScore(m.legs || [], bestOfN);
+      if (extraLegs.length) issues.push({ round: r.round, home: m.home, away: m.away, extra: extraLegs.length });
+    });
+  });
+  return issues;
+}
+
+// Saca el conjunto de nombres de equipo que aparecen en un JSON de
+// resultados históricos (tanto en los partidos de "rounds" como en las
+// tablas de "standings", por si algún equipo solo aparece en la
+// clasificación y nunca como local/visitante en el JSON).
+function extractTeamsFromResultadosData(data) {
+  const teams = new Set();
+  (data.rounds || []).forEach(r => (r.matches || []).forEach(m => {
+    if (m.home) teams.add(m.home);
+    if (m.away) teams.add(m.away);
+  }));
+  (data.standings || []).forEach(g => (g.table || []).forEach(row => {
+    if (row.team) teams.add(row.team);
+  }));
+  return teams;
+}
+
+// Da de alta automáticamente, en el historial de cada equipo
+// (TEAM_COMP_HISTORY), la competición+temporada de un JSON de resultados
+// recién importado: así no hace falta repetir a mano, equipo por equipo,
+// una información que ya está en el propio JSON. Devuelve cuántos equipos
+// se han tocado (para poder avisar al usuario).
+function applyResultadosDataToTeamCompHistory(data) {
+  const seasonYear = parseSeasonEndYear(data.season);
+  if (!seasonYear || !data.competition) return 0;
+  const teams = extractTeamsFromResultadosData(data);
+  teams.forEach(team => {
+    // Si el nombre que trae el JSON es un nombre antiguo ya registrado
+    // como alias de otro equipo (por ejemplo, tras un renombrado), lo
+    // llevamos al nombre canónico actual para no crear una entrada
+    // duplicada en el historial.
+    const alias = resolveTeamAlias(team);
+    addTeamToSeasonComp(alias ? alias.canonical : team, data.competition, seasonYear);
+  });
+  return teams.size;
 }
 
 // ── IMPORTADOR (Admin) ──────────────────────────────────────────
@@ -5618,13 +5748,66 @@ async function importResultadosHistoricos() {
     });
     delete _resultadosHistCache[docId]; // fuerza a recargarlo la próxima vez que se pida
     const totalMatches = data.rounds.reduce((sum, r) => sum + r.matches.length, 0);
-    if (statusEl) statusEl.innerHTML = `<span style="color:var(--c-green);">✅ Importado como "${docId}" — ${data.rounds.length} rondas, ${totalMatches} partidos${data.standings ? `, ${data.standings.length} grupo(s) con clasificación` : ''}.</span>`;
+
+    // Da de alta automáticamente esta competición+temporada en el
+    // historial de cada equipo que aparece en el JSON, para no tener que
+    // repetirlo a mano en la pestaña "Ligas".
+    const teamsTouched = applyResultadosDataToTeamCompHistory(data);
+    if (teamsTouched > 0) saveDataDebounced();
+
+    // Aviso (no bloqueante) si alguna eliminatoria "al mejor de N" trae
+    // partidos que no deberían haberse jugado porque la serie ya estaba
+    // decidida — así se detecta el dato raro nada más importarlo.
+    const seriesIssues = findInvalidBestOfSeries(data);
+    const seriesWarn = seriesIssues.length
+      ? ` ⚠️ ${seriesIssues.length} eliminatoria(s) al mejor de N con partidos de más (revísalas en la ficha de Liga: ${seriesIssues.slice(0, 3).map(i => `${i.home} vs ${i.away}`).join(', ')}${seriesIssues.length > 3 ? '...' : ''}).`
+      : '';
+
+    if (statusEl) statusEl.innerHTML = `<span style="color:var(--c-green);">✅ Importado como "${docId}" — ${data.rounds.length} rondas, ${totalMatches} partidos${data.standings ? `, ${data.standings.length} grupo(s) con clasificación` : ''}${teamsTouched ? `. Historial actualizado para ${teamsTouched} equipo(s).` : ''}</span>${seriesWarn ? `<div style="color:var(--c-red); margin-top:4px;">${seriesWarn}</div>` : ''}`;
     if (textarea) textarea.value = '';
     if (qualifyInput) qualifyInput.value = '';
     showToast(`Resultados de ${data.competition} ${data.season} importados`);
   } catch (e) {
     console.error(e);
     if (statusEl) statusEl.innerHTML = `<span style="color:var(--c-red);">Error al subir a Firestore: ${e.message}</span>`;
+  }
+}
+
+// Recorre TODAS las temporadas de resultados históricos ya subidas a
+// Firestore (colección "resultados_historicos") y, para cada una, da de
+// alta en TEAM_COMP_HISTORY a los equipos que falten, exactamente igual
+// que hace importResultadosHistoricos() con una temporada nueva. Es el
+// "modo retroactivo": sirve para rellenar de golpe todo lo que ya se
+// importó antes de tener esta función.
+async function backfillTeamCompHistoryFromResultados() {
+  if (!isAdmin()) return;
+  const statusEl = document.getElementById('admin-resultados-backfill-status');
+  if (!isFirebaseInitialized || !db) {
+    if (statusEl) statusEl.innerHTML = '<span style="color:var(--c-red);">Firebase no está conectado ahora mismo.</span>';
+    return;
+  }
+  if (statusEl) statusEl.innerHTML = 'Revisando temporadas ya importadas...';
+  try {
+    const { collection, getDocs } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+    const snap = await getDocs(collection(db, "resultados_historicos"));
+    let docsCount = 0;
+    let teamsTouchedTotal = 0;
+    snap.forEach(docSnap => {
+      const data = docSnap.data();
+      if (!data || !data.season || !data.competition) return;
+      docsCount++;
+      teamsTouchedTotal += applyResultadosDataToTeamCompHistory(data);
+    });
+    if (docsCount === 0) {
+      if (statusEl) statusEl.innerHTML = 'No hay ninguna temporada importada todavía.';
+      return;
+    }
+    saveDataDebounced();
+    if (statusEl) statusEl.innerHTML = `<span style="color:var(--c-green);">✅ Revisadas ${docsCount} temporada(s) — historial actualizado (${teamsTouchedTotal} entradas equipo/temporada tocadas).</span>`;
+    showToast('Historial de equipos actualizado de forma retroactiva');
+  } catch (e) {
+    console.error(e);
+    if (statusEl) statusEl.innerHTML = `<span style="color:var(--c-red);">Error al leer Firestore: ${e.message}</span>`;
   }
 }
 

@@ -1455,14 +1455,31 @@ body:not(.admin-mode) .player-card.has-edit {
 .rh-leg { font-size: 12.5px; font-weight: 700; }
 .rh-leg em { font-style: normal; font-size: 10.5px; font-weight: 500; color: var(--text-sub); }
 .rh-leg-sep { color: var(--border-hover); margin: 0 2px; }
+/* Fecha del partido, debajo de su marcador. En partidos de un solo
+   resultado (grupo por jornada, partido único) va suelta dentro de
+   .rh-vs: como .rh-vs ya es flex-wrap, flex-basis:100% la manda a su
+   propia línea igual que .rh-agg. En partidos con varios legs seguidos
+   (ver .rh-leg-block) va pegada a SU marcador, no a todo el bloque. */
+.rh-date {
+  display: block; flex-basis: 100%; text-align: center;
+  font-size: 10.5px; font-weight: 500; color: var(--text-sub); margin-top: 1px;
+}
+/* Envuelve un leg (marcador + descanso) junto con SU fecha, en columna,
+   para que cuando haya varios legs en la misma línea (separados por
+   rh-leg-sep) cada uno lleve su fecha debajo sin mezclarse con la de los
+   demás. */
+.rh-leg-block { display: inline-flex; flex-direction: column; align-items: center; }
+.rh-leg-block .rh-date { flex-basis: auto; margin-top: 0; }
 /* El marcador global de la eliminatoria va SIEMPRE en su propia línea,
    debajo de los resultados de ida/vuelta (flex-basis:100% fuerza el salto
    de línea dentro del contenedor flex .rh-vs, en vez de quedar pegado al
-   lado del último resultado cuando hay hueco). */
+   lado del último resultado cuando hay hueco). La fecha del global (la de
+   la vuelta, que es la que decide el pase) va a su derecha. */
 .rh-agg {
   display: block; flex-basis: 100%; text-align: center;
   font-size: 10.5px; font-weight: 700; color: var(--brand-purple); margin-top: 3px;
 }
+.rh-agg-date { font-size: 10px; font-weight: 500; color: var(--text-sub); margin-left: 5px; }
 /* Partido "de más" en una eliminatoria al mejor de N: se jugó (o al menos
    aparece en el JSON) después de que la serie ya estuviera matemáticamente
    decidida, así que no cuenta para el resultado de la serie. Se muestra

@@ -5253,10 +5253,31 @@ async function loadAndRenderLgpResultados(compKey, seasonYear) {
 // legs de índice IMPAR (1, 3, 5...) para que vuelvan a estar orientados
 // siempre a m.home/m.away, sea cual sea el partido de la serie (ida/vuelta,
 // grupo a doble vuelta, o al mejor de N con sede alterna).
+// Formatea una fecha "YYYY-MM-DD" (formato en el que vienen los legs) como
+// "24 sep 1998", para mostrarla junto al marcador de cada partido. Si el
+// string no tiene el formato esperado, se devuelve tal cual en vez de
+// romper el render.
+const RH_MONTHS_ES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+function rhFormatMatchDate(dateStr) {
+  if (!dateStr) return '';
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateStr);
+  if (!m) return dateStr;
+  const day = parseInt(m[3], 10);
+  const monthLabel = RH_MONTHS_ES[parseInt(m[2], 10) - 1] || m[2];
+  return `${day} ${monthLabel} ${m[1]}`;
+}
+
 function normalizedLeg(leg, legIndex) {
   if (!leg) return leg;
   if (legIndex % 2 === 0) return leg;
-  return { ...leg, homeScore: leg.awayScore, awayScore: leg.homeScore };
+  // El parcial al descanso ("halftime": "49-38") viene en el mismo orden
+  // que homeScore-awayScore, así que si se intercambia el marcador también
+  // hay que intercambiar el descanso, o quedaría desincronizado con el
+  // resultado final ya reorientado.
+  const half = leg.halftime && /^\s*\d+\s*-\s*\d+\s*$/.test(leg.halftime)
+    ? leg.halftime.split('-').map(s => s.trim()).reverse().join('-')
+    : leg.halftime;
+  return { ...leg, homeScore: leg.awayScore, awayScore: leg.homeScore, halftime: half };
 }
 
 // Quién gana una ELIMINATORIA (no aplica a fase de grupos, ahí no hay
@@ -5366,12 +5387,22 @@ function computeBestOfSeriesScore(legs, bestOfN) {
   return { homeWins, awayWins, extraLegs };
 }
 
+// Pinta UN leg (ida, vuelta, o partido suelto de un "al mejor de N") con su
+// fecha debajo del marcador — envuelto en rh-leg-block para que la fecha
+// caiga en su propia línea aunque haya varios legs seguidos en la misma
+// .rh-vs (separados por el "·" de rh-leg-sep).
+function rhLegHtml(l, extraClass, extraAttrs) {
+  const dateHtml = l.date ? `<span class="rh-date">${rhFormatMatchDate(l.date)}</span>` : '';
+  return `<span class="rh-leg-block"><span class="rh-leg${extraClass || ''}"${extraAttrs || ''}>${l.homeScore}-${l.awayScore}${l.halftime ? ` <em>(${l.halftime})</em>` : ''}</span>${dateHtml}</span>`;
+}
+
 function matchScoreLine(match, mode, bestOfN) {
   const legs = match.legs || [];
   if (legs.length === 0) return '';
   if (legs.length === 1) {
     const l = legs[0]; // índice 0: nunca hace falta normalizar (ver normalizedLeg)
-    return `<span class="rh-score">${l.homeScore}-${l.awayScore}</span>${l.halftime ? `<span class="rh-half">(${l.halftime})</span>` : ''}`;
+    const dateHtml = l.date ? `<span class="rh-date">${rhFormatMatchDate(l.date)}</span>` : '';
+    return `<span class="rh-score">${l.homeScore}-${l.awayScore}</span>${l.halftime ? `<span class="rh-half">(${l.halftime})</span>` : ''}${dateHtml}`;
   }
   if (mode === 'group') {
     // Fase de grupos (liga): cada resultado es un partido de jornada
@@ -5379,8 +5410,9 @@ function matchScoreLine(match, mode, bestOfN) {
     // muestran los partidos por separado sin sumar nada. Cada leg se
     // normaliza según su índice (ver normalizedLeg) para que el marcador
     // de la vuelta se enseñe orientado a m.home/m.away, no a quien jugara
-    // en casa esa noche.
-    return legs.map((raw, i) => { const l = normalizedLeg(raw, i); return `<span class="rh-leg">${l.homeScore}-${l.awayScore}${l.halftime ? ` <em>(${l.halftime})</em>` : ''}</span>`; }).join('<span class="rh-leg-sep">·</span>');
+    // en casa esa noche. La fecha de cada partido va debajo de su propio
+    // marcador.
+    return legs.map((raw, i) => rhLegHtml(normalizedLeg(raw, i))).join('<span class="rh-leg-sep">·</span>');
   }
 
   if (mode === 'bestOf') {
@@ -5389,12 +5421,14 @@ function matchScoreLine(match, mode, bestOfN) {
     // sentido (nadie gana una eliminatoria al mejor de 3 por más puntos
     // totales si ha perdido más partidos). El "Serie: X-Y" cuenta partidos
     // ganados sobre TODOS los legs disponibles (ver computeBestOfSeriesScore
-    // para el porqué de no intentar recortarla antes de tiempo).
+    // para el porqué de no intentar recortarla antes de tiempo). La fecha
+    // de cada partido va debajo de su propio marcador, igual que en grupos.
     const { homeWins, awayWins, extraLegs } = computeBestOfSeriesScore(legs, bestOfN);
     const legsHtml = legs.map((raw, i) => {
       const isExtra = extraLegs.includes(raw);
       const l = normalizedLeg(raw, i);
-      return `<span class="rh-leg${isExtra ? ' rh-leg-extra' : ''}"${isExtra ? ' title="Este partido sobra: hay más partidos jugados de los que caben en este formato (al mejor de ' + bestOfN + '). Revisa este dato en el JSON."' : ''}>${l.homeScore}-${l.awayScore}${l.halftime ? ` <em>(${l.halftime})</em>` : ''}</span>`;
+      const extraAttrs = isExtra ? ' title="Este partido sobra: hay más partidos jugados de los que caben en este formato (al mejor de ' + bestOfN + '). Revisa este dato en el JSON."' : '';
+      return rhLegHtml(l, isExtra ? ' rh-leg-extra' : '', extraAttrs);
     }).join('<span class="rh-leg-sep">·</span>');
     const warn = extraLegs.length
       ? ` <span class="rh-series-warn" title="Hay ${extraLegs.length} partido(s) de más para esta eliminatoria: no caben en un formato al mejor de ${bestOfN}. Revisa esos datos en el JSON.">⚠️</span>`
@@ -5404,12 +5438,17 @@ function matchScoreLine(match, mode, bestOfN) {
 
   // 'aggregate': eliminatoria a ida/vuelta — aquí sí tiene sentido el
   // marcador global, porque decide quién pasa de ronda. También se
-  // normaliza cada leg según su índice.
+  // normaliza cada leg según su índice. Aquí la fecha NO va debajo de cada
+  // leg (con solo dos partidos ya queda apretado); en su lugar se muestra
+  // una única fecha —la de la vuelta, que es la que decide el pase— a la
+  // derecha del marcador global.
   const normLegs = legs.map((raw, i) => normalizedLeg(raw, i));
   const legsHtml = normLegs.map(l => `<span class="rh-leg">${l.homeScore}-${l.awayScore}${l.halftime ? ` <em>(${l.halftime})</em>` : ''}</span>`).join('<span class="rh-leg-sep">·</span>');
   let homeTotal = 0, awayTotal = 0;
   normLegs.forEach(l => { homeTotal += l.homeScore; awayTotal += l.awayScore; });
-  return `${legsHtml}<span class="rh-agg">Global: ${homeTotal}-${awayTotal}</span>`;
+  const lastDate = normLegs[normLegs.length - 1] && normLegs[normLegs.length - 1].date;
+  const aggDateHtml = lastDate ? `<span class="rh-agg-date">${rhFormatMatchDate(lastDate)}</span>` : '';
+  return `${legsHtml}<span class="rh-agg">Global: ${homeTotal}-${awayTotal}${aggDateHtml}</span>`;
 }
 
 // Devuelve, para cada ronda de "rounds", el conjunto de nombres de equipo
@@ -5514,7 +5553,13 @@ function computeStandingsFromMatches(matches) {
   };
   (matches || []).forEach(m => {
     if (!m.home || !m.away) return;
-    (m.legs || []).forEach(l => {
+    // Cada leg se normaliza según su índice (ver normalizedLeg) antes de
+    // sumarlo: en el partido de vuelta, el JSON trae homeScore/awayScore
+    // orientado a quién jugaba en casa ESA noche, no siempre a m.home — sin
+    // esto, la clasificación calculada sale con las victorias/derrotas (y
+    // por tanto el PF/PC) de media temporada intercambiadas.
+    (m.legs || []).forEach((raw, li) => {
+      const l = normalizedLeg(raw, li);
       if (l.homeScore == null || l.awayScore == null) return;
       const home = ensure(m.home), away = ensure(m.away);
       home.played++; away.played++;
@@ -5598,11 +5643,16 @@ function renderGroupMatchesByJornada(matches, seasonYear) {
         <div class="rh-jornada-title">Jornada ${jornadaNum}</div>
         <div class="rh-matches">
           ${pairsThisRound.map(m => {
-            const leg = m.legs[vuelta];
+            // normalizedLeg reorienta el marcador (y el descanso) a
+            // m.home/m.away: en la vuelta, el JSON lo trae según quién
+            // jugaba en casa esa noche, que normalmente es el equipo que
+            // era visitante en la ida — sin esto, la mitad de los
+            // marcadores de la vuelta se enseñaban intercambiados.
+            const leg = normalizedLeg(m.legs[vuelta], vuelta);
             return `
             <div class="rh-match">
               <div class="rh-side rh-home">${rhTeamChip(m.home, seasonYear, null)}</div>
-              <span class="rh-vs"><span class="rh-score">${leg.homeScore}-${leg.awayScore}</span>${leg.halftime ? `<span class="rh-half">(${leg.halftime})</span>` : ''}</span>
+              <span class="rh-vs"><span class="rh-score">${leg.homeScore}-${leg.awayScore}</span>${leg.halftime ? `<span class="rh-half">(${leg.halftime})</span>` : ''}${leg.date ? `<span class="rh-date">${rhFormatMatchDate(leg.date)}</span>` : ''}</span>
               <div class="rh-side rh-away">${rhTeamChip(m.away, seasonYear, null)}</div>
             </div>`;
           }).join('')}

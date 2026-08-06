@@ -5694,7 +5694,7 @@ function renderResultadosHistoricosHtml(data, seasonYear) {
     return `
         <div class="rh-standings-card">
           ${g.group ? `<div class="rh-round-title">${g.group}</div>` : ''}
-          ${opts.generated ? `<div class="rh-qualify-note rh-qualify-note-auto">ℹ️ Clasificación calculada a partir de los partidos (el JSON no traía la tabla final de este grupo)</div>` : ''}
+          ${opts.generated && isAdmin() ? `<div class="rh-qualify-note rh-qualify-note-auto">ℹ️ Clasificación calculada a partir de los partidos (el JSON no traía la tabla final de este grupo)</div>` : ''}
           ${nextRoundByTeam ? `<div class="rh-qualify-note">✅ Pasan todos los equipos a la siguiente fase</div>` : (g.qualify ? `<div class="rh-qualify-note">✅ Clasifican los ${g.qualify} primeros</div>` : '')}
           <div class="tbl-wrap">
             <table class="rh-standings-table">

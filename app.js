@@ -5863,14 +5863,30 @@ function applyResultadosDataToTeamCompHistory(data) {
   const seasonYear = parseSeasonEndYear(data.season);
   if (!seasonYear || !data.competition) return 0;
   const teams = extractTeamsFromResultadosData(data);
+  const allTeams = getAllTeams();
   teams.forEach(team => {
     // Si el nombre que trae el JSON es un nombre antiguo ya registrado
     // como alias de otro equipo (por ejemplo, tras un renombrado), lo
     // llevamos al nombre canónico actual para no crear una entrada
     // duplicada en el historial.
     const alias = resolveTeamAlias(team);
-    addTeamToSeasonComp(alias ? alias.canonical : team, data.competition, seasonYear);
+    const canonical = alias ? alias.canonical : team;
+    // Si el equipo del JSON todavía no existe como "Equipo" en la base de
+    // datos (getAllTeams), dar de alta SOLO su TEAM_COMP_HISTORY lo deja
+    // con historial pero invisible en todos lados —getTeamsForComp,
+    // Equipos, Ligas, Mapa...— porque esas vistas filtran por getAllTeams.
+    // Por eso primero se crea el equipo (igual que hace "+ Añadir equipo"
+    // a mano en la ficha de Liga), y solo entonces se le asigna la
+    // competición/temporada.
+    if (!allTeams.some(t => t.toLowerCase() === canonical.toLowerCase())) {
+      CUSTOM_TEAMS.push(canonical);
+      ROSTERS[canonical] = ROSTERS[canonical] || [];
+      TEAM_COMPETITIONS[canonical] = TEAM_COMPETITIONS[canonical] || [];
+      allTeams.push(canonical);
+    }
+    addTeamToSeasonComp(canonical, data.competition, seasonYear);
   });
+  CUSTOM_TEAMS.sort();
   return teams.size;
 }
 

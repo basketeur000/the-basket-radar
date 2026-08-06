@@ -15,6 +15,17 @@ function normText(s) {
   return (s === null || s === undefined ? '' : String(s)).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 }
 
+// ── ETIQUETA DE TEMPORADA A PARTIR DEL AÑO DE FIN ──
+// Construye "2024-25" normalmente, pero cuando el año de fin cierra un
+// siglo (ej. 2000, 2100...) usa 4 dígitos ("1999-2000") en vez de 2
+// ("1999-00"), que es ambiguo y además rompía el parseo posterior
+// (parseSeasonEndYear interpretaba mal ese cambio de siglo).
+function seasonEndYearToLabel(endYear) {
+  const startYear = endYear - 1;
+  const endStr = (endYear % 100 === 0) ? String(endYear) : String(endYear).slice(-2);
+  return `${startYear}-${endStr}`;
+}
+
 function getTodayYMD() {
   return new Date().toISOString().split('T')[0];
 }
@@ -1413,7 +1424,7 @@ function populateFpTemporadaSelect() {
 
   const sorted = Array.from(years).filter(y => y && !isNaN(y)).sort((a, b) => b - a);
   sel.innerHTML = `<option value="">Temporada actual</option>` +
-    sorted.map(y => `<option value="${y}">Temporada ${y - 1}-${String(y).slice(2)}</option>`).join('');
+    sorted.map(y => `<option value="${y}">Temporada ${seasonEndYearToLabel(y)}</option>`).join('');
 
   if (cur && sorted.map(String).includes(cur)) sel.value = cur;
 }
@@ -1521,7 +1532,7 @@ function getHistoricalRoster(team, year) {
 // que le hace aparecer ahí, sin tocar el resto de su trayectoria. Se llama
 // desde el botón 🗑 de cada jugador en la vista histórica de Plantillas.
 function removePlayerFromSeasonRoster(playerName, team, year) {
-  const seasonLabel = `${year - 1}-${String(year).slice(2)}`;
+  const seasonLabel = seasonEndYearToLabel(year);
   if (!confirm(`¿Quitar a ${playerName} de la plantilla de ${team} en la temporada ${seasonLabel}?\n\nSe ajustará automáticamente su etapa de carrera correspondiente (recortándola o partiéndola en dos si hace falta), sin tocar el resto de su trayectoria.`)) return;
 
   const data = getCareerData();
@@ -2186,7 +2197,7 @@ function renderPlantillas(){
         </div>
         <div style="display:flex; align-items:center; gap:10px; flex-shrink:0;">
           <div class="eq-counts">
-            ${isHistorical ? `<span class="count-pill" style="background:var(--c-blue-bg); color:var(--c-blue);">📅 Temporada ${seasonYear - 1}-${String(seasonYear).slice(2)}</span>` : ''}
+            ${isHistorical ? `<span class="count-pill" style="background:var(--c-blue-bg); color:var(--c-blue);">📅 Temporada ${seasonEndYearToLabel(seasonYear)}</span>` : ''}
             ${players.length > 0 ? `<span class="count-pill">${players.length} Jugadores</span>` : '<span class="count-pill">Plantilla Vacía</span>'}
             ${expiring > 0 ? `<span class="count-pill warn">${expiring} Exp. 2026</span>` : ''}
             ${teamBajas.length > 0 ? `<span class="count-pill" style="background:var(--c-red-bg); color:var(--c-red)">${teamBajas.length} Bajas</span>` : ''}
@@ -3282,7 +3293,7 @@ function prevSeasonLabel(season) {
   if (!m) return '';
   const startYear = parseInt(m[1], 10);
   const prevStart = startYear - 1;
-  const prevEndStr = m[2].length === 4 ? String(startYear) : String(startYear).slice(-2);
+  const prevEndStr = (m[2].length === 4 || startYear % 100 === 0) ? String(startYear) : String(startYear).slice(-2);
   return `${prevStart}-${prevEndStr}`;
 }
 
@@ -4103,8 +4114,18 @@ function parseSeasonEndYear(str) {
   let start = nums[0];
   let end = nums[1];
   if (start.length === 2) start = '20' + start;
-  if (end.length === 2) end = start.slice(0, 2) + end;
-  return parseInt(end, 10);
+  const startYear = parseInt(start, 10);
+  if (end.length === 4) return parseInt(end, 10);
+  // "end" viene en 2 dígitos (ej. "99-00" o "24-25"): reconstruimos el año
+  // completo usando el siglo del año de inicio, pero si el valor de 2
+  // dígitos es MENOR que los 2 últimos dígitos del año de inicio, es que
+  // la temporada cruza un cambio de siglo (ej. "1999-00" -> 2000, no 1900).
+  const century = Math.floor(startYear / 100) * 100;
+  const startLow2 = startYear % 100;
+  const endLow2 = parseInt(end, 10);
+  let endYear = century + endLow2;
+  if (endLow2 < startLow2) endYear += 100;
+  return endYear;
 }
 
 // Rango de años de FIN de temporada [lo, hi] que cubre una entrada del
@@ -5220,7 +5241,7 @@ async function loadAndRenderLgpResultados(compKey, seasonYear) {
   if (!wrap) return;
   if (!seasonYear) { wrap.style.display = 'none'; return; }
 
-  const seasonLabel = `${seasonYear - 1}-${String(seasonYear).slice(2)}`;
+  const seasonLabel = seasonEndYearToLabel(seasonYear);
   // Evita pintar datos de una temporada vieja si el usuario ya cambió de
   // temporada mientras la petición estaba en marcha.
   const requestToken = `${compKey}__${seasonYear}`;
@@ -6043,7 +6064,10 @@ function seasonLabelForEndYear(sampleSeason, endYear) {
   const m = (sampleSeason || '').trim().match(/^(\d{4})\s*-\s*(\d{2,4})$/);
   const fourDigit = !!(m && m[2].length === 4);
   const startYear = endYear - 1;
-  const endStr = fourDigit ? String(endYear) : String(endYear).slice(-2);
+  // Cambio de siglo (ej. año de fin 2000): siempre 4 dígitos ("1999-2000"),
+  // aunque la temporada de muestra use formato de 2 dígitos, para no
+  // generar "1999-00" (ambiguo y no parseable correctamente).
+  const endStr = (fourDigit || endYear % 100 === 0) ? String(endYear) : String(endYear).slice(-2);
   return `${startYear}-${endStr}`;
 }
 
@@ -6096,7 +6120,7 @@ function populateLgpSeasonSelect(compKey) {
   }));
   const sorted = Array.from(years).sort((a, b) => b - a);
   let opts = '<option value="">Temporada actual</option>';
-  sorted.forEach(y => { opts += `<option value="${y}">${y - 1}-${String(y).slice(2)}</option>`; });
+  sorted.forEach(y => { opts += `<option value="${y}">${seasonEndYearToLabel(y)}</option>`; });
   sel.innerHTML = opts;
   sel.value = lgpSeasonYear || '';
 }
@@ -6167,14 +6191,14 @@ function addTeamToLigaSeason() {
   updateTeamLists();
   renderLigaPage(currentLgpComp);
   renderLigas();
-  const seasonLabel = lgpSeasonYear ? `la temporada ${lgpSeasonYear - 1}-${String(lgpSeasonYear).slice(2)}` : 'la temporada actual';
+  const seasonLabel = lgpSeasonYear ? `la temporada ${seasonEndYearToLabel(lgpSeasonYear)}` : 'la temporada actual';
   showToast(`✅ ${team} añadido a ${seasonLabel} en esta liga`);
 }
 
 function removeTeamFromLigaSeason(team) {
   if (!isAdmin() || !currentLgpComp) return;
   const seasonYear = lgpSeasonYear;
-  const seasonLabel = seasonYear ? `la temporada ${seasonYear - 1}-${String(seasonYear).slice(2)}` : 'la temporada actual';
+  const seasonLabel = seasonYear ? `la temporada ${seasonEndYearToLabel(seasonYear)}` : 'la temporada actual';
   if (!confirm(`¿Quitar a ${team} de ${seasonLabel} en esta liga?\n\nEsto no elimina al equipo de la base de datos, solo su relación con esta competición en esa temporada concreta.`)) return;
   removeTeamFromSeasonComp(team, currentLgpComp, seasonYear);
   saveData();
@@ -6224,7 +6248,7 @@ function renderLigaPage(compKey) {
         ${logo ? `<img class="comp-logo-xl" src="${logo}" alt="${displayName}">` : `<div class="comp-logo-placeholder" style="width:108px; height:108px; font-size:32px;">${displayName[0]}</div>`}
       </div>
       <div class="pj-hero-info">
-        <div class="pj-hero-flags">${isHistorical ? `<span class="pj-flag">📅 Temporada ${lgpSeasonYear - 1}-${String(lgpSeasonYear).slice(2)}</span>` : `<span class="pj-flag">📅 Temporada actual</span>`}</div>
+        <div class="pj-hero-flags">${isHistorical ? `<span class="pj-flag">📅 Temporada ${seasonEndYearToLabel(lgpSeasonYear)}</span>` : `<span class="pj-flag">📅 Temporada actual</span>`}</div>
         <h1 class="pj-hero-name">${displayName}</h1>
         <div class="pj-hero-sub">${teams.length} equipo${teams.length === 1 ? '' : 's'}${countries.size ? ` · ${countries.size} país${countries.size === 1 ? '' : 'es'}` : ''}</div>
       </div>
@@ -6234,7 +6258,7 @@ function renderLigaPage(compKey) {
   document.getElementById('lgp-quickstats').innerHTML = `
     <div class="pj-qs-card"><div class="pj-qs-n">${teams.length}</div><div class="pj-qs-l">Equipos</div></div>
     <div class="pj-qs-card"><div class="pj-qs-n">${countries.size}</div><div class="pj-qs-l">Países</div></div>
-    <div class="pj-qs-card"><div class="pj-qs-n" style="font-size:15px;">${isHistorical ? `${lgpSeasonYear - 1}-${String(lgpSeasonYear).slice(2)}` : 'Actual'}</div><div class="pj-qs-l">Temporada</div></div>`;
+    <div class="pj-qs-card"><div class="pj-qs-n" style="font-size:15px;">${isHistorical ? seasonEndYearToLabel(lgpSeasonYear) : 'Actual'}</div><div class="pj-qs-l">Temporada</div></div>`;
 
   populateLgpSeasonSelect(compKey);
 
@@ -6507,7 +6531,7 @@ function populateEqpSeasonSelect(team) {
   }));
   const sorted = Array.from(years).sort((a, b) => b - a);
   let opts = '<option value="">Temporada actual</option>';
-  sorted.forEach(y => { opts += `<option value="${y}">${y - 1}-${String(y).slice(2)}</option>`; });
+  sorted.forEach(y => { opts += `<option value="${y}">${seasonEndYearToLabel(y)}</option>`; });
   sel.innerHTML = opts;
   sel.value = eqpSeasonYear || '';
 }
@@ -7097,7 +7121,7 @@ function renderPlayerSalaryChart(stints) {
       // Sin desglose por temporada: mostramos la etapa igualmente como "No disponible"
       const to = s.to || (new Date().getFullYear() + 1);
       for (let y = s.from; y < to; y++) {
-        rows.push({ temporada: `${y}-${String(y + 1).slice(2)}`, team: s.team, salario: null, sortKey: y });
+        rows.push({ temporada: seasonEndYearToLabel(y + 1), team: s.team, salario: null, sortKey: y });
       }
     }
   });
@@ -7204,7 +7228,7 @@ function getTeamCompetitionOptions(team) {
 // (ej. "2023-24"), con el mismo criterio que usa el resto de la app.
 function seasonLabelFromEndYear(year) {
   if (!year) return '';
-  return `${year - 1}-${String(year).slice(2)}`;
+  return seasonEndYearToLabel(year);
 }
 
 function updateTrophySeasonPreview() {

@@ -200,6 +200,17 @@ function resolveTeamAlias(name) {
   return null;
 }
 
+// ¿Coincide "team" con el texto de búsqueda "q" (ya pasado por normText,
+// sin tildes y en minúsculas)? Comprueba tanto el nombre ACTUAL del equipo
+// como todos sus nombres anteriores registrados en TEAM_ALIASES, para que
+// buscar por un nombre antiguo (p.ej. "Baskonia" o "TAU Cerámica") también
+// encuentre el equipo aunque hoy se llame de otra forma.
+function teamMatchesSearchQuery(team, q) {
+  if (!q) return true;
+  if (normText(team).includes(q)) return true;
+  return (TEAM_ALIASES[team] || []).some(a => normText(a.nombre || '').includes(q));
+}
+
 // Orden estándar de posiciones para mostrar las plantillas: de bases a
 // pívots. Los jugadores sin posición asignada van al final, justo antes
 // que el entrenador (que siempre se muestra separado, el último de todos).
@@ -2121,8 +2132,8 @@ function renderPlantillas(){
     const teamDisolved = isTeamDisolved(t);
     if (teamDisolved && !isAdmin()) return;
 
-    // 1. Filtro buscador de equipo
-    if(qTeam && !normText(t).includes(qTeam)) return;
+    // 1. Filtro buscador de equipo (nombre actual o cualquier nombre anterior)
+    if(qTeam && !teamMatchesSearchQuery(t, qTeam)) return;
     
     // 2. Filtro de competición
     if(qComp) {
@@ -2416,6 +2427,16 @@ function closeModal(id){
   if(id==='modal-m') clearMForm();
   if(id==='modal-p') editingPlayerInfo = null;
   if(id==='modal-eq' || id==='modal-neweq') editingTeamName = null;
+  // Si este modal de edición de equipo se abrió desde la ficha de un equipo
+  // que a su vez venía de una liga en una temporada concreta, al cerrarlo
+  // (guardando, cancelando, eliminando el equipo o clicando fuera) volvemos
+  // a esa misma liga y temporada en vez de dejar al usuario en el listado
+  // general de Ligas.
+  if (id === 'modal-eq' && pendingTeamEditReturn) {
+    const origin = pendingTeamEditReturn;
+    pendingTeamEditReturn = null;
+    setTimeout(() => openLigaPage(origin.compKey, origin.seasonYear), 300);
+  }
 }
 
 const createTeamLinks = (str) => {
@@ -3928,7 +3949,7 @@ function renderAgentes() {
   // Jugadores con contrato expirante en sus equipos actuales
   Object.entries(ROSTERS).forEach(([team, players]) => {
     if (team === 'AGENTES LIBRES' || team === 'RETIRADOS') return;
-    if (fe && !normText(team).includes(fe)) return;
+    if (fe && !teamMatchesSearchQuery(team, fe)) return;
     players.forEach(p => {
       if (!playerMatchesYear(p, faYear)) return;
       if (q && !normText(p.n).includes(q) && !normText(team).includes(q)) return;
@@ -4884,6 +4905,14 @@ let currentEqpTeam = null;
 let eqpSeasonYear = null; // null = temporada actual
 let currentLgpComp = null; // clave de la liga abierta en la página dedicada
 let lgpSeasonYear = null; // null = temporada actual, en la página de liga
+// Liga+temporada desde la que se ha abierto la ficha de equipo actualmente
+// visible (si se llegó desde una página de liga en una temporada concreta).
+// Se usa para poder volver exactamente ahí al editar el equipo desde su ficha.
+let teamPageOrigin = null; // {compKey, seasonYear} | null
+// Snapshot de "teamPageOrigin" tomado en el momento de pulsar "Editar" desde
+// la ficha de equipo, para saber a qué liga/temporada volver al cerrar el
+// modal de edición (independiente de otras formas de abrir ese mismo modal).
+let pendingTeamEditReturn = null;
 
 // NOTA: función legacy que empuja a la pestaña "Equipos" con el filtro
 // puesto en el equipo indicado. Se mantiene para el flujo de administración
@@ -6033,12 +6062,12 @@ function loadResultadosFileIntoTextarea(event) {
   reader.readAsText(file);
 }
 
-function openLigaPage(compKey) {
+function openLigaPage(compKey, seasonYear) {
   if (!compKey) return;
   const overlay = document.getElementById('liga-page');
   if (!overlay) return;
   currentLgpComp = compKey;
-  lgpSeasonYear = null;
+  lgpSeasonYear = (typeof seasonYear === 'number') ? seasonYear : null;
   renderLigaPage(compKey);
   overlay.classList.add('open');
   document.body.style.overflow = 'hidden';
@@ -6272,7 +6301,7 @@ function renderLigaPage(compKey) {
           ${excludedByFoundation.map(e => `
             <span class="lgp-foundation-chip">
               ${e.team} · fundado en ${e.foundation}
-              <button class="card-action-btn edit" onclick="closeLigaPage(); openEditTeamModal('${e.team.replace(/'/g, "\\'")}')" title="Corregir año de fundación o competiciones de ${e.team}">✏️</button>
+              <button class="card-action-btn edit" onclick="editTeamFromLigaPage('${e.team.replace(/'/g, "\\'")}')" title="Corregir año de fundación o competiciones de ${e.team}">✏️</button>
             </span>`).join('')}
         </div>
       </div>` : '';
@@ -6287,9 +6316,9 @@ function renderLigaPage(compKey) {
     const escTeam = t.replace(/'/g, "\\'");
     const displayTeamName = isHistorical ? getTeamNameForYear(t, lgpSeasonYear) : t;
     return `
-    <div class="pj-related-card lgp-team-card" onclick="closeLigaPage(); showTeamPage('${escTeam}')">
+    <div class="pj-related-card lgp-team-card" onclick="closeLigaPage(); showTeamPage('${escTeam}', ${isHistorical ? lgpSeasonYear : 'null'}, {compKey:'${compKey}', seasonYear: ${isHistorical ? lgpSeasonYear : 'null'}})">
       <div class="card-actions">
-        <button class="card-action-btn edit" onclick="event.stopPropagation(); closeLigaPage(); openEditTeamModal('${escTeam}')" title="Editar equipo">
+        <button class="card-action-btn edit" onclick="event.stopPropagation(); editTeamFromLigaPage('${escTeam}')" title="Editar equipo">
           <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
         </button>
         <button class="card-action-btn del" onclick="event.stopPropagation(); removeTeamFromLigaSeason('${escTeam}')" title="Quitar equipo de esta temporada">
@@ -6358,7 +6387,7 @@ function addLigaMapMarker(team, lat, lng, tinfo, comps, seasonYear) {
       <div class="mapa-popup-name">${displayName}</div>
       <div class="mapa-popup-lugar">${lugar || 'Ubicación sin especificar'}</div>
       <div class="mapa-popup-comps">${badges}</div>
-      <button class="btn-primary" style="width:100%; margin-top:8px; height:32px; font-size:12px;" onclick="closeLigaPage(); showTeamPage('${escTeam}')">Ver equipo</button>
+      <button class="btn-primary" style="width:100%; margin-top:8px; height:32px; font-size:12px;" onclick="closeLigaPage(); showTeamPage('${escTeam}', ${seasonYear ? seasonYear : 'null'}, {compKey:'${currentLgpComp}', seasonYear: ${seasonYear ? seasonYear : 'null'}})">Ver equipo</button>
     </div>
   `);
   ligaMarkerCluster.addLayer(marker);
@@ -6423,7 +6452,7 @@ function renderLigaMap(teams, seasonYear) {
   updateLgpStatus(located, geocoding, total);
 }
 
-function showTeamPage(teamName, seasonEndYear) {
+function showTeamPage(teamName, seasonEndYear, origin) {
   if (!teamName) return;
   const overlay = document.getElementById('eq-page');
   if (!overlay) { if (typeof goToPlantilla === 'function') goToPlantilla(teamName); return; }
@@ -6434,6 +6463,11 @@ function showTeamPage(teamName, seasonEndYear) {
   // vez de en la temporada actual, para que el roster que se vea coincida
   // con la temporada desde la que se ha pinchado.
   eqpSeasonYear = (typeof seasonEndYear === 'number') ? seasonEndYear : null;
+  // Guardamos de qué liga+temporada venimos (si viene de alguna) para poder
+  // volver exactamente ahí si se edita el equipo desde esta ficha. Si no se
+  // pasa "origin" (p.ej. se entra desde Plantillas, un jugador, etc.) se
+  // limpia, para no arrastrar un origen de una visita anterior.
+  teamPageOrigin = origin || null;
   renderTeamPage(teamName);
   overlay.classList.add('open');
   document.body.style.overflow = 'hidden';
@@ -6449,6 +6483,25 @@ function closeTeamPage() {
   if (/^#\/equipo\//.test(location.hash)) {
     history.pushState(null, '', location.pathname + location.search);
   }
+}
+
+// Botón "Editar" de la ficha de equipo: antes de cerrar la ficha y abrir el
+// modal de edición, guardamos (si existe) la liga+temporada desde la que se
+// había abierto esa ficha, para poder volver exactamente ahí al terminar de
+// editar en vez de acabar en el listado general de Ligas (ver closeModal).
+function editTeamFromTeamPage(team) {
+  pendingTeamEditReturn = teamPageOrigin;
+  closeTeamPage();
+  openEditTeamModal(team);
+}
+
+// Lápiz de edición rápida de un equipo directamente desde el listado de la
+// página de liga (sin pasar por la ficha del equipo): igual que arriba,
+// recordamos la liga+temporada actual para reabrirla al cerrar el modal.
+function editTeamFromLigaPage(team) {
+  pendingTeamEditReturn = currentLgpComp ? { compKey: currentLgpComp, seasonYear: lgpSeasonYear } : null;
+  closeLigaPage();
+  openEditTeamModal(team);
 }
 
 // ════════════════════════════════════════════════════════════════
@@ -6581,7 +6634,7 @@ function renderTeamPage(team) {
       </div>
       <div class="pj-hero-actions">
         <button class="pj-share-btn" onclick="copyTeamLink('${team.replace(/'/g,"\\'")}')" title="Copiar enlace">🔗 Compartir</button>
-        <button class="btn-secondary admin-only-tab" onclick="closeTeamPage(); openEditTeamModal('${team.replace(/'/g,"\\'")}')" title="Editar equipo">✏️ Editar</button>
+        <button class="btn-secondary admin-only-tab" onclick="editTeamFromTeamPage('${team.replace(/'/g,"\\'")}')" title="Editar equipo">✏️ Editar</button>
       </div>
     </div>`;
 
@@ -6828,7 +6881,7 @@ function rhTeamChip(team, seasonYear, isWinner) {
   // se abra directamente con el roster de ESA temporada, no el actual.
   const seasonArg = (typeof seasonYear === 'number') ? seasonYear : 'null';
   return `
-    <span class="rh-team-chip${isWinner === true ? ' rh-team-winner' : ''}${isWinner === false ? ' rh-team-loser' : ''}" onclick="closeLigaPage(); showTeamPage('${escTeam}', ${seasonArg})" title="Ver ficha de ${team}">
+    <span class="rh-team-chip${isWinner === true ? ' rh-team-winner' : ''}${isWinner === false ? ' rh-team-loser' : ''}" onclick="closeLigaPage(); showTeamPage('${escTeam}', ${seasonArg}, {compKey:'${currentLgpComp}', seasonYear: ${seasonArg}})" title="Ver ficha de ${team}">
       <span class="rh-team-logo">${teamLogoHtml(team, 'sm', seasonYear)}</span>
       <span class="rh-team-name">${team}${code ? ` <span class="rh-team-country">${code}</span>` : ''}${flag ? `<span class="rh-team-flag" aria-hidden="true">${flag}</span>` : ''}</span>
       ${isWinner === true ? '<span class="rh-winner-badge" title="Gana la eliminatoria">✔</span>' : ''}

@@ -5940,6 +5940,92 @@ function applyResultadosDataToTeamCompHistory(data) {
   return teams.size;
 }
 
+// ── EXTRACCIÓN DE ESTADÍSTICAS POR JUGADOR ──────────────────────
+async function extractAndUploadPlayerStats(data) {
+  if (!isFirebaseInitialized || !db) return 0;
+  if (!data.rounds) return 0;
+  
+  const season = data.season;
+  const comp = data.competition;
+  const statsByPlayer = {}; 
+
+  // Recolectar todos los partidos y puntos de los boxscores
+  data.rounds.forEach(r => {
+    const roundName = r.round;
+    (r.matches || []).forEach(m => {
+      (m.legs || []).forEach(leg => {
+        const date = leg.date || 'Desconocida';
+        
+        const processPlayers = (players, equipo, rival) => {
+          (players || []).forEach(p => {
+            if (!p.name || /^x{1,2}$/i.test(p.name)) return;
+            
+            if (!statsByPlayer[p.name]) statsByPlayer[p.name] = [];
+            statsByPlayer[p.name].push({
+              fecha: date,
+              ronda: roundName,
+              equipo: equipo,
+              rival: rival,
+              puntos: p.pts !== undefined ? p.pts : null,
+              dnp: p.dnp || false
+            });
+          });
+        };
+
+        processPlayers(leg.homePlayers, m.home, m.away);
+        processPlayers(leg.awayPlayers, m.away, m.home);
+      });
+    });
+  });
+
+  const playerNames = Object.keys(statsByPlayer);
+  if (playerNames.length === 0) return 0;
+
+  // Usamos lotes (Batches) para subir los datos eficientemente
+  const { writeBatch, doc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+  let batch = writeBatch(db);
+  let opCount = 0;
+  let totalUploaded = 0;
+
+  for (const playerName of playerNames) {
+    const safePlayerId = playerName.replace(/\//g, '_'); 
+    const docId = `${season}_${slugifyCompForResultados(comp)}`;
+    
+    // Ruta: jugadores_stats/{nombre_jugador}/stats_temporadas/{temporada_competicion}
+    const docRef = doc(db, "jugadores_stats", safePlayerId, "stats_temporadas", docId);
+    
+    // Ordenar cronológicamente si hay fechas
+    const partidosOrdenados = statsByPlayer[playerName].sort((a, b) => {
+      if (a.fecha === 'Desconocida') return 1;
+      if (b.fecha === 'Desconocida') return -1;
+      return a.fecha.localeCompare(b.fecha);
+    });
+
+    batch.set(docRef, {
+      temporada: season,
+      competicion: comp,
+      equipo: partidosOrdenados[0].equipo, // Asumimos el equipo del primer partido
+      partidos: partidosOrdenados
+    });
+
+    opCount++;
+    totalUploaded++;
+
+    // Firestore permite un máximo de 500 operaciones por lote
+    if (opCount >= 450) {
+      await batch.commit();
+      batch = writeBatch(db);
+      opCount = 0;
+    }
+  }
+
+  if (opCount > 0) {
+    await batch.commit();
+  }
+  
+  return totalUploaded;
+}
+
 // ── IMPORTADOR (Admin) ──────────────────────────────────────────
 async function importResultadosHistoricos() {
   if (!isAdmin()) return;
@@ -5984,6 +6070,10 @@ async function importResultadosHistoricos() {
       ...data,
       importedAt: new Date().toISOString()
     });
+
+    // NUEVO: Extraer y subir las estadísticas a la subcolección de cada jugador
+    const playersTouched = await extractAndUploadPlayerStats(data);
+
     delete _resultadosHistCache[docId]; // fuerza a recargarlo la próxima vez que se pida
     const totalMatches = data.rounds.reduce((sum, r) => sum + r.matches.length, 0);
 
@@ -5994,14 +6084,15 @@ async function importResultadosHistoricos() {
     if (teamsTouched > 0) saveDataDebounced();
 
     // Aviso (no bloqueante) si alguna eliminatoria "al mejor de N" trae
-    // más partidos de los que caben en el formato — así se detecta el dato
-    // raro nada más importarlo.
+    // más partidos de los que caben en el formato
     const seriesIssues = findInvalidBestOfSeries(data);
     const seriesWarn = seriesIssues.length
       ? ` ⚠️ ${seriesIssues.length} eliminatoria(s) al mejor de N con partidos de más (revísalas en la ficha de Liga: ${seriesIssues.slice(0, 3).map(i => `${i.home} vs ${i.away}`).join(', ')}${seriesIssues.length > 3 ? '...' : ''}).`
       : '';
 
-    if (statusEl) statusEl.innerHTML = `<span style="color:var(--c-green);">✅ Importado como "${docId}" — ${data.rounds.length} rondas, ${totalMatches} partidos${data.standings ? `, ${data.standings.length} grupo(s) con clasificación` : ''}${teamsTouched ? `. Historial actualizado para ${teamsTouched} equipo(s).` : ''}</span>${seriesWarn ? `<div style="color:var(--c-red); margin-top:4px;">${seriesWarn}</div>` : ''}`;
+    // Modificado para mostrar los jugadores procesados
+    if (statusEl) statusEl.innerHTML = `<span style="color:var(--c-green);">✅ Importado como "${docId}" — ${data.rounds.length} rondas, ${totalMatches} partidos${data.standings ? `, ${data.standings.length} grupo(s) con clasificación` : ''}${teamsTouched ? `. Historial actualizado para ${teamsTouched} equipo(s).` : ''} <br><b>${playersTouched ? `📊 Estadísticas importadas para ${playersTouched} jugador(es).` : ''}</b></span>${seriesWarn ? `<div style="color:var(--c-red); margin-top:4px;">${seriesWarn}</div>` : ''}`;
+    
     if (textarea) textarea.value = '';
     if (qualifyInput) qualifyInput.value = '';
     showToast(`Resultados de ${data.competition} ${data.season} importados`);

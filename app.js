@@ -5172,13 +5172,26 @@ function renderMapaView() {
       return;
     }
     if (tinfo.ciudad || tinfo.pais || tinfo.pabellon) {
+      // Si ya intentamos geocodificar este equipo hace poco y falló (dirección
+      // no reconocida por Nominatim), no lo reintentamos en cada apertura del
+      // mapa — eso es lo que causaba la sensación de "carga uno a uno" eterna
+      // para equipos cuya ciudad/pabellón nunca se van a resolver tal cual
+      // están escritos. Se reintenta solo pasados 30 días (por si se corrige
+      // el dato del equipo, o Nominatim mejora su cobertura).
+      const GEO_RETRY_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
+      if (tinfo.geoFailedAt && (Date.now() - tinfo.geoFailedAt) < GEO_RETRY_COOLDOWN_MS) {
+        missing++;
+        return;
+      }
       geocoding++;
       queueGeocode(() => geocodeTeamLocation(tinfo), (res) => {
         if (res) {
-          TEAM_INFO[key] = { ...tinfo, lat: res.lat, lng: res.lng };
+          TEAM_INFO[key] = { ...tinfo, lat: res.lat, lng: res.lng, geoFailedAt: undefined };
           addTeamMapMarker(team, res.lat, res.lng, tinfo, comps);
-          saveDataDebounced();
+        } else {
+          TEAM_INFO[key] = { ...tinfo, geoFailedAt: Date.now() };
         }
+        saveDataDebounced();
         geocoding--;
         located++;
         updateMapaStatus(located, geocoding);
@@ -6546,14 +6559,22 @@ function renderLigaMap(teams, seasonYear) {
       return;
     }
     if (tinfo.ciudad || tinfo.pais || tinfo.pabellon) {
+      // Mismo enfriamiento de 30 días que en el Mapa general: si ya falló
+      // hace poco, no lo reintentamos en cada apertura (ver renderMapaView).
+      const GEO_RETRY_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
+      if (tinfo.geoFailedAt && (Date.now() - tinfo.geoFailedAt) < GEO_RETRY_COOLDOWN_MS) {
+        return;
+      }
       geocoding++;
       updateLgpStatus(located, geocoding, total);
       queueGeocode(() => geocodeTeamLocation(tinfo), (res) => {
         if (res) {
-          TEAM_INFO[key] = { ...tinfo, lat: res.lat, lng: res.lng };
+          TEAM_INFO[key] = { ...tinfo, lat: res.lat, lng: res.lng, geoFailedAt: undefined };
           addLigaMapMarker(team, res.lat, res.lng, tinfo, comps, seasonYear);
-          saveDataDebounced();
+        } else {
+          TEAM_INFO[key] = { ...tinfo, geoFailedAt: Date.now() };
         }
+        saveDataDebounced();
         geocoding--;
         located++;
         updateLgpStatus(located, geocoding, total);

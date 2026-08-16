@@ -15,6 +15,18 @@
 
 <div id="toast-container"></div>
 
+<!-- Barra de progreso de subida a Firebase — solo visible para admin (ver
+     updateSaveProgressUI en app.js). Muestra en tiempo real cuántos de los
+     "bloques" de datos (shards) del guardado en curso ya se han confirmado
+     en el servidor, para saber cuándo ha terminado de subir todo. -->
+<div id="save-progress-widget" class="save-progress-widget" style="display:none;">
+  <div class="save-progress-row">
+    <span id="save-progress-icon" class="save-progress-icon">☁️</span>
+    <span id="save-progress-label" class="save-progress-label">Guardando…</span>
+  </div>
+  <div class="save-progress-track"><div id="save-progress-bar" class="save-progress-bar"></div></div>
+</div>
+
 <div class="app">
 <datalist id="team-list"></datalist>
 <datalist id="nacionalidad-list"></datalist>

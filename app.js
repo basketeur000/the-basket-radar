@@ -1138,6 +1138,71 @@ window.addEventListener('beforeunload', (e) => {
   }
 });
 
+// ── BARRA DE PROGRESO DE GUARDADO (solo admin) ──────────────────────────
+// Cada saveData() sube varios "bloques" (shards) en paralelo a Firebase.
+// Estos contadores acumulan el progreso de TODOS los guardados que estén
+// en marcha ahora mismo (puede haber varios solapados si se editan varias
+// cosas seguidas), para poder mostrar una única barra "X/Y bloques
+// guardados" y saber con certeza cuándo ha terminado de subirse todo.
+let _saveProgressTotal = 0;
+let _saveProgressDone = 0;
+let _saveProgressFailed = 0;
+let _saveProgressHideTimer = null;
+
+function saveProgressStart(shardCount) {
+  if (typeof isAdmin !== 'function' || !isAdmin()) return;
+  _saveProgressTotal += shardCount;
+  renderSaveProgressUI();
+}
+function saveProgressTick(ok) {
+  if (typeof isAdmin !== 'function' || !isAdmin()) return;
+  _saveProgressDone++;
+  if (!ok) _saveProgressFailed++;
+  renderSaveProgressUI();
+}
+function renderSaveProgressUI() {
+  const wrap = document.getElementById('save-progress-widget');
+  if (!wrap) return;
+  if (typeof isAdmin !== 'function' || !isAdmin()) { wrap.style.display = 'none'; return; }
+  if (_saveProgressTotal === 0) return;
+
+  const bar = document.getElementById('save-progress-bar');
+  const label = document.getElementById('save-progress-label');
+  const icon = document.getElementById('save-progress-icon');
+  clearTimeout(_saveProgressHideTimer);
+
+  wrap.style.display = 'block';
+  wrap.classList.remove('save-progress-done', 'save-progress-error');
+  const pct = Math.min(100, Math.round((_saveProgressDone / _saveProgressTotal) * 100));
+  bar.style.width = pct + '%';
+
+  if (_pendingSaves > 0) {
+    // Aún hay guardados en marcha (puede que se haya lanzado uno nuevo
+    // mientras tanto): seguimos mostrando el progreso acumulado.
+    icon.textContent = '☁️';
+    label.textContent = `Subiendo cambios… ${_saveProgressDone}/${_saveProgressTotal}`;
+    return;
+  }
+
+  // Ya no queda ningún guardado pendiente: mostramos el resultado final
+  // unos segundos y luego se oculta sola.
+  if (_saveProgressFailed > 0) {
+    wrap.classList.add('save-progress-error');
+    icon.textContent = '⚠️';
+    label.textContent = `Error al guardar ${_saveProgressFailed} de ${_saveProgressTotal} bloques`;
+  } else {
+    wrap.classList.add('save-progress-done');
+    icon.textContent = '✅';
+    label.textContent = `Todo guardado (${_saveProgressTotal}/${_saveProgressTotal})`;
+  }
+  _saveProgressHideTimer = setTimeout(() => {
+    wrap.style.display = 'none';
+    _saveProgressTotal = 0;
+    _saveProgressDone = 0;
+    _saveProgressFailed = 0;
+  }, 2500);
+}
+
 async function saveData() {
   // 1. Guardar en local como respaldo (por si esta llamada viene de otro
   // sitio que no sea saveDataDebounced, nos aseguramos igualmente).
@@ -1153,8 +1218,11 @@ async function saveData() {
       const { doc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
       const shards = buildFirestoreShards();
       const shardNames = Object.keys(shards);
+      saveProgressStart(shardNames.length);
       const results = await Promise.allSettled(
-        shardNames.map(name => setDoc(doc(db, "mercado", name), shards[name]))
+        shardNames.map(name => setDoc(doc(db, "mercado", name), shards[name])
+          .then(r => { saveProgressTick(true); return r; })
+          .catch(e => { saveProgressTick(false); throw e; }))
       );
       const failed = [];
       shardNames.forEach((name, i) => {
@@ -1196,6 +1264,13 @@ async function saveData() {
       showToast(`⚠️ No se ha podido guardar en el servidor${reason}. Tus cambios están a salvo en este navegador y no se sobrescribirán; vuelve a pulsar Guardar para reintentarlo cuando puedas.`, null, 12000);
     } finally {
       _pendingSaves--;
+      // Recalculamos aquí el estado final de la barra: mientras _pendingSaves
+      // seguía siendo > 0 (justo hasta esta línea), cada shard que iba
+      // terminando dejaba la barra en "subiendo…"; ahora que este guardado
+      // concreto ya ha terminado del todo, si no queda ningún otro guardado
+      // solapado en marcha, es el momento de pasar a "✅ Todo guardado" (o al
+      // aviso de error) y arrancar la cuenta atrás para ocultarla.
+      renderSaveProgressUI();
     }
   }
   saveLocalBackupSnapshot();

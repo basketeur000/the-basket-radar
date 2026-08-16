@@ -502,6 +502,19 @@ th.sortable:not(.asc):not(.desc) .sort-icon::after { content: '⇅'; }
 .toast-undo:hover { background: rgba(255,255,255,0.15); }
 .toast-progress { position: absolute; bottom: 0; left: 0; height: 3px; background: rgba(255,255,255,0.35); border-radius: 0 0 10px 10px; transition: width linear; }
 
+/* Barra de progreso de subida a Firebase (solo admin) */
+.save-progress-widget { position: fixed; bottom: 24px; right: 24px; z-index: 9998; background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px; box-shadow: 0 8px 24px rgba(0,0,0,0.18); min-width: 200px; animation: saveProgressIn 0.2s ease; }
+@keyframes saveProgressIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+.save-progress-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.save-progress-icon { font-size: 14px; line-height: 1; }
+.save-progress-label { font-size: 13px; font-weight: 600; color: var(--text-main); white-space: nowrap; }
+.save-progress-track { height: 6px; border-radius: 4px; background: var(--border); overflow: hidden; }
+.save-progress-bar { height: 100%; width: 0%; background: var(--brand-gradient); border-radius: 4px; transition: width 0.25s ease; }
+.save-progress-widget.save-progress-done .save-progress-bar { background: var(--c-green, #16a34a); }
+.save-progress-widget.save-progress-error .save-progress-bar { background: var(--c-red, #dc2626); }
+.save-progress-widget.save-progress-done .save-progress-label,
+.save-progress-widget.save-progress-error .save-progress-label { color: var(--text-main); }
+
 /* ── BÚSQUEDA GLOBAL ── */
 .global-search-wrap { position: relative; margin-bottom: 1.5rem; }
 .global-search-input { width: 100%; height: 46px; font-size: 15px; padding: 0 16px 0 44px; border-radius: 12px; border: 1.5px solid var(--border); background: var(--bg-card); color: var(--text-main); outline: none; transition: border-color 0.2s, box-shadow 0.2s; box-shadow: var(--shadow-sm); }

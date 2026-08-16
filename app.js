@@ -200,6 +200,27 @@ function resolveTeamAlias(name) {
   return null;
 }
 
+// Igual que resolveTeamAlias, pero pensada para normalizar el VALOR de un
+// campo de texto libre (origen/destino de movimientos y rumores, equipo de
+// una etapa...) antes de guardarlo. Admite varios equipos separados por
+// comas (doble ficha, etc.) y sustituye cada nombre antiguo reconocido por
+// el nombre actual del equipo, para que el movimiento/etapa quede
+// relacionado con el equipo real en vez de crear uno nuevo. Si se resuelve
+// algún alias y showFeedback es true, avisa con un toast.
+function normalizeTeamFieldValue(value, showFeedback = true) {
+  if (!value || value === '—') return value;
+  const parts = value.split(',').map(t => t.trim()).filter(Boolean);
+  const resolved = parts.map(p => {
+    const hit = resolveTeamAlias(p);
+    if (hit && hit.canonical !== p) {
+      if (showFeedback) showToast(`ℹ️ "${p}" se ha asignado a ${hit.canonical}`);
+      return hit.canonical;
+    }
+    return p;
+  });
+  return resolved.join(', ');
+}
+
 // ¿Coincide "team" con el texto de búsqueda "q" (ya pasado por normText,
 // sin tildes y en minúsculas)? Comprueba tanto el nombre ACTUAL del equipo
 // como todos sus nombres anteriores registrados en TEAM_ALIASES, para que
@@ -2499,8 +2520,8 @@ function saveRumor(){
   if(!j||!d){alert('El jugador y el contexto son obligatorios');return;}
 
   const isDt = document.getElementById('r-is-dt').checked;
-  const origenVal = document.getElementById('r-origen').value.trim() || '—';
-  const destinoVal = document.getElementById('r-destino').value.trim() || '—';
+  const origenVal = normalizeTeamFieldValue(document.getElementById('r-origen').value.trim() || '—');
+  const destinoVal = normalizeTeamFieldValue(document.getElementById('r-destino').value.trim() || '—');
   
   addNewTeams(origenVal);
   addNewTeams(destinoVal);
@@ -2738,8 +2759,8 @@ function saveMov(){
   const tipoVal = document.getElementById('m-tipo').value;
   const retiroVal = tipoVal === 'Baja' && document.getElementById('m-retiro').checked;
   const estrellaVal = document.getElementById('m-estrella').checked;
-  const origenVal = document.getElementById('m-origen').value.trim() || '—';
-  const destinoVal = document.getElementById('m-destino').value.trim() || '—';
+  const origenVal = normalizeTeamFieldValue(document.getElementById('m-origen').value.trim() || '—');
+  const destinoVal = normalizeTeamFieldValue(document.getElementById('m-destino').value.trim() || '—');
   const contratoVal = document.getElementById('m-contrato').value.trim() || '—';
   
   addNewTeams(origenVal);
@@ -8390,9 +8411,17 @@ function saveQaProfileOnly() {
 
 function saveQuickAdminEntry() {
   const jugador = document.getElementById('qa-jugador').value.trim();
-  const team = document.getElementById('qa-team').value.trim();
+  const teamRaw = document.getElementById('qa-team').value.trim();
   if (!jugador) { alert('Escribe el nombre del jugador.'); return; }
-  if (!team) { alert('Escribe el nombre de un equipo.'); return; }
+  if (!teamRaw) { alert('Escribe el nombre de un equipo.'); return; }
+
+  // Igual que en Carga Rápida de etapas: si el nombre escrito es un nombre
+  // antiguo registrado de algún equipo, la etapa se asigna al equipo actual
+  // para no crear un equipo duplicado ni perder el vínculo con su historial.
+  const aliasHit = resolveTeamAlias(teamRaw);
+  const team = aliasHit ? aliasHit.canonical : teamRaw;
+  if (aliasHit) showToast(`ℹ️ "${teamRaw}" se ha asignado a ${aliasHit.canonical}`);
+
   addNewTeams(team);
 
   const from = document.getElementById('qa-from').value.trim();

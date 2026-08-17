@@ -5135,12 +5135,21 @@ async function geocodeQuery(query) {
   if (mapaGeocodeCache[query] !== undefined) return mapaGeocodeCache[query];
   try {
     const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(query)}`);
+    if (!res.ok) {
+      // Respuesta de error del servidor (p. ej. 429 por límite de peticiones,
+      // mantenimiento...): NO es un "no encontrado" real, así que no lo
+      // cacheamos ni en sesión ni de forma permanente (ver geoFailedAt en
+      // renderMapaView) — se reintentará sin penalización la próxima vez.
+      return { error: true };
+    }
     const json = await res.json();
     const result = (json && json[0]) ? { lat: parseFloat(json[0].lat), lng: parseFloat(json[0].lon) } : null;
     mapaGeocodeCache[query] = result;
     return result;
   } catch (e) {
-    return null;
+    // Fallo de red (sin conexión, CORS puntual...): tampoco es un "no
+    // encontrado" real.
+    return { error: true };
   }
 }
 // Ubica el equipo por su PABELLÓN si lo tenemos (más preciso: coloca el
@@ -5150,6 +5159,7 @@ async function geocodeTeamLocation(tinfo) {
   if (tinfo.pabellon) {
     const q1 = [tinfo.pabellon, tinfo.ciudad, tinfo.pais].filter(Boolean).join(', ');
     const res1 = await geocodeQuery(q1);
+    if (res1 && res1.error) return res1; // fallo transitorio: no seguimos probando, lo reflejamos tal cual
     if (res1) return res1;
   }
   const q2 = [tinfo.ciudad, tinfo.pais].filter(Boolean).join(', ');
@@ -5260,29 +5270,144 @@ function renderMapaView() {
       }
       geocoding++;
       queueGeocode(() => geocodeTeamLocation(tinfo), (res) => {
-        if (res) {
+        if (res && res.error) {
+          // Fallo transitorio (red, límite de peticiones...): no marcamos
+          // geoFailedAt, así que se reintentará normal la próxima vez. No
+          // sumamos a "missing" para no generar falsas alarmas por esto.
+        } else if (res) {
           TEAM_INFO[key] = { ...tinfo, lat: res.lat, lng: res.lng, geoFailedAt: undefined };
           addTeamMapMarker(team, res.lat, res.lng, tinfo, comps);
+          located++;
         } else {
           TEAM_INFO[key] = { ...tinfo, geoFailedAt: Date.now() };
+          missing++;
         }
         saveDataDebounced();
         geocoding--;
-        located++;
-        updateMapaStatus(located, geocoding);
+        updateMapaStatus(located, geocoding, missing);
       });
     } else {
       missing++;
     }
   });
 
-  updateMapaStatus(located, geocoding);
+  updateMapaStatus(located, geocoding, missing);
 }
 
-function updateMapaStatus(located, geocoding) {
+function updateMapaStatus(located, geocoding, missing) {
   const parts = [`📍 ${located} equipo${located === 1 ? '' : 's'} en el mapa`];
   if (geocoding > 0) parts.push(`🔄 localizando ${geocoding}…`);
-  document.getElementById('mapa-status').textContent = parts.join(' · ');
+  const statusEl = document.getElementById('mapa-status');
+  statusEl.textContent = parts.join(' · ');
+  if (isAdmin() && missing > 0) {
+    const btn = document.createElement('button');
+    btn.className = 'btn-secondary';
+    btn.style.cssText = 'height:26px; font-size:11px; padding:0 10px;';
+    btn.textContent = `⚠️ Revisar ${missing} sin ubicar`;
+    btn.onclick = openGeoReviewModal;
+    statusEl.appendChild(btn);
+  }
+}
+
+// ── REVISIÓN DE EQUIPOS SIN UBICAR EN EL MAPA (solo admin) ──────────────
+// Recorre TODOS los equipos (no solo los del filtro activo del Mapa) que
+// tienen ciudad, país o pabellón guardados pero no tienen lat/lng: o bien
+// nunca se ha intentado geocodificarlos, o bien falló la última vez (y
+// puede que aún esté en el margen de 30 días sin reintento automático, ver
+// renderMapaView/renderLigaMap). Deja reintentarlo a mano al momento, sin
+// esperar esos 30 días, y da acceso directo a editar el equipo por si el
+// texto de ciudad/pabellón está mal escrito.
+function getGeoReviewTeams() {
+  return getAllTeams()
+    .filter(team => !isTeamDisolved(team))
+    .map(team => ({ team, key: team.toLowerCase(), tinfo: TEAM_INFO[team.toLowerCase()] || {} }))
+    .filter(({ tinfo }) => (tinfo.ciudad || tinfo.pais || tinfo.pabellon) && (tinfo.lat == null || tinfo.lng == null))
+    .sort((a, b) => a.team.localeCompare(b.team, 'es'));
+}
+
+function timeAgoEs(ts) {
+  const diffMs = Date.now() - ts;
+  const days = Math.floor(diffMs / 86400000);
+  if (days <= 0) return 'hoy';
+  if (days === 1) return 'hace 1 día';
+  return `hace ${days} días`;
+}
+
+function openGeoReviewModal() {
+  renderGeoReviewList();
+  openModal('modal-geo-review');
+}
+
+function renderGeoReviewList() {
+  const items = getGeoReviewTeams();
+  document.getElementById('geo-review-count').textContent =
+    `${items.length} equipo${items.length === 1 ? '' : 's'} sin ubicar`;
+  const list = document.getElementById('geo-review-list');
+  if (!items.length) {
+    list.innerHTML = `<div style="text-align:center; color:var(--text-sub); font-size:13px; padding:20px;">🎉 No queda ningún equipo pendiente por ubicar.</div>`;
+    return;
+  }
+  list.innerHTML = items.map(({ team, tinfo }) => {
+    const escTeam = team.replace(/'/g, "\\'");
+    const lugar = [tinfo.pabellon, [tinfo.ciudad, tinfo.pais].filter(Boolean).join(', ')].filter(Boolean).join(' · ') || '(sin datos de ubicación)';
+    const status = tinfo.geoFailedAt
+      ? `✗ Falló la búsqueda ${timeAgoEs(tinfo.geoFailedAt)}`
+      : '— Todavía no se ha intentado';
+    return `
+      <div class="geo-review-row" id="${geoRowId(team)}" style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 12px; border:1px solid var(--border); border-radius:10px;">
+        <div style="min-width:0;">
+          <div style="font-weight:600; font-size:13px;">${team}</div>
+          <div style="font-size:11px; color:var(--text-sub); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${lugar}</div>
+          <div class="geo-row-status" style="font-size:11px; color:var(--text-sub); margin-top:2px;">${status}</div>
+        </div>
+        <div style="display:flex; gap:6px; flex-shrink:0;">
+          <button class="btn-secondary" style="height:28px; font-size:11px; padding:0 10px;" onclick="retryGeoForTeam('${escTeam}')">🔄 Reintentar</button>
+          <button class="btn-secondary" style="height:28px; font-size:11px; padding:0 10px;" onclick="closeModal('modal-geo-review'); editTeamFromTeamPage('${escTeam}');">✏️ Editar</button>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function geoRowId(team) {
+  return `geo-row-${btoa(unescape(encodeURIComponent(team))).replace(/[^a-zA-Z0-9]/g, '')}`;
+}
+
+async function retryGeoForTeam(team) {
+  const key = team.toLowerCase();
+  const tinfo = TEAM_INFO[key] || {};
+  const row = document.getElementById(geoRowId(team));
+  const statusEl = row ? row.querySelector('.geo-row-status') : null;
+  if (statusEl) statusEl.textContent = '🔄 Buscando…';
+  // Bypass explícito del enfriamiento de 30 días: es un reintento manual.
+  const res = await new Promise(resolve => queueGeocode(() => geocodeTeamLocation(tinfo), resolve));
+  if (res && res.error) {
+    if (statusEl) statusEl.textContent = '⚠️ Fallo de red/servidor al buscar — prueba otra vez en un momento.';
+    return;
+  }
+  if (res) {
+    TEAM_INFO[key] = { ...tinfo, lat: res.lat, lng: res.lng, geoFailedAt: undefined };
+    saveDataDebounced();
+    if (row) row.remove();
+    document.getElementById('geo-review-count').textContent =
+      `${getGeoReviewTeams().length} equipo${getGeoReviewTeams().length === 1 ? '' : 's'} sin ubicar`;
+    if (!getGeoReviewTeams().length) renderGeoReviewList();
+    showToast(`✓ ${team} ubicado en el mapa.`);
+    // Si el Mapa está abierto, lo refrescamos para que aparezca ya.
+    if (document.getElementById('view-mapa').style.display !== 'none') renderMapaView();
+  } else {
+    TEAM_INFO[key] = { ...tinfo, geoFailedAt: Date.now() };
+    saveDataDebounced();
+    if (statusEl) statusEl.textContent = '✗ Sigue sin encontrarse — revisa cómo está escrita la ciudad/pabellón.';
+  }
+}
+
+async function retryAllGeoReview() {
+  const items = getGeoReviewTeams();
+  if (!items.length) return;
+  showToast(`🔄 Reintentando ${items.length} equipos… esto puede tardar un rato (≈1 seg. por equipo).`, null, 4000);
+  for (const { team } of items) {
+    await retryGeoForTeam(team);
+  }
 }
 
 const debouncedRenderMapaView = debounce(() => renderMapaView());
@@ -6643,7 +6768,9 @@ function renderLigaMap(teams, seasonYear) {
       geocoding++;
       updateLgpStatus(located, geocoding, total);
       queueGeocode(() => geocodeTeamLocation(tinfo), (res) => {
-        if (res) {
+        if (res && res.error) {
+          // Fallo transitorio: no marcamos geoFailedAt (ver renderMapaView).
+        } else if (res) {
           TEAM_INFO[key] = { ...tinfo, lat: res.lat, lng: res.lng, geoFailedAt: undefined };
           addLigaMapMarker(team, res.lat, res.lng, tinfo, comps, seasonYear);
         } else {

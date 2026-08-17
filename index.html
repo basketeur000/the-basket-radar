@@ -453,8 +453,28 @@
     </select>
     <input type="text" id="fm-pais" placeholder="🔍 Filtrar por país..." list="nacionalidad-list" oninput="debouncedRenderMapaView()">
   </div>
-  <div id="mapa-status" style="font-size:12px; color:var(--text-sub); margin-bottom:10px;"></div>
+  <div id="mapa-status" style="font-size:12px; color:var(--text-sub); margin-bottom:10px; display:flex; align-items:center; gap:10px; flex-wrap:wrap;"></div>
   <div id="mapa-map" style="height:560px; border-radius:16px; border:1px solid var(--border); overflow:hidden;"></div>
+</div>
+
+<!-- Modal: revisión de equipos con ciudad/pabellón pero sin ubicar en el mapa -->
+<div class="modal-bg" id="modal-geo-review" onclick="if(event.target===this)closeModal('modal-geo-review')">
+<div class="modal" style="max-width: 640px;">
+  <h3>📍 Equipos sin ubicar en el mapa</h3>
+  <p style="font-size:12px; color:var(--text-sub); margin:-8px 0 14px;">
+    Tienen ciudad, país o pabellón guardados, pero no se han podido colocar en el mapa (Nominatim no ha
+    encontrado esa dirección tal cual está escrita, o falló la búsqueda hace poco y todavía no toca
+    reintentarlo solo). Corrige el texto de ciudad/pabellón si hace falta y pulsa "Reintentar".
+  </p>
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+    <span id="geo-review-count" style="font-size:12px; color:var(--text-sub); font-weight:600;"></span>
+    <button class="btn-secondary" style="height:32px; font-size:12px; padding:0 12px;" onclick="retryAllGeoReview()">🔄 Reintentar todos</button>
+  </div>
+  <div id="geo-review-list" style="max-height:60vh; overflow-y:auto; display:flex; flex-direction:column; gap:8px;"></div>
+  <div class="modal-actions" style="margin-top:16px;">
+    <button class="btn-cancel" onclick="closeModal('modal-geo-review')">Cerrar</button>
+  </div>
+</div>
 </div>
 
 <div id="view-admin" class="view-section" style="display:none">

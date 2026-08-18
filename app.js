@@ -510,7 +510,7 @@ const SHARD_LABELS = {
   shard_players: 'fichas de jugadores'
 };
 function buildFirestoreShards() {
-  return {
+  const shards = {
     shard_core: {
       rumors, movements, CUSTOM_TEAMS, HIDDEN_DEFAULT_TEAMS, TEAM_ALIASES,
       EUROLEAGUE_RENAMES, TEAM_COMPETITIONS, CUSTOM_COMPETITIONS,
@@ -525,6 +525,15 @@ function buildFirestoreShards() {
       TROPHIES: JSON.parse(localStorage.getItem('em_trophies') || '{}')
     }
   };
+  // Firestore rechaza el guardado ENTERO del documento si cualquier campo,
+  // por dentro que esté anidado, vale "undefined" (a diferencia de "null",
+  // que sí admite). Es fácil que se cuele sin querer —por ejemplo al borrar
+  // una propiedad con "campo: undefined" en vez de con delete—, y el fallo
+  // resultante es opaco ("Unsupported field value: undefined") y bloquea
+  // TODO el guardado, no solo ese campo. Como red de seguridad, limpiamos
+  // aquí cualquier "undefined" que se haya colado en cualquier punto, de
+  // modo que un guardado nunca se rompa entero por un descuido puntual.
+  return JSON.parse(JSON.stringify(shards));
 }
 // Asigna a las variables globales lo que venga en un documento (sea el
 // antiguo "datos_globales" completo, o uno de los shards nuevos con solo
@@ -5087,9 +5096,20 @@ function ensureMapaMap() {
   mapaLeafletMap = L.map('mapa-map', { worldCopyJump: true, zoomControl: true, attributionControl: true }).setView([48, 12], 4);
   applyMapaTileTheme(isDark);
   mapaMarkerCluster = L.markerClusterGroup({
-    maxClusterRadius: 45,
+    // Antes, a partir de zoom 12 se desactivaba el clúster del todo para
+    // que cada pabellón se viera suelto. El problema: varios equipos de la
+    // MISMA ciudad comparten las mismas coordenadas exactas (cuando no
+    // tenemos el pabellón concreto, usamos el centro de la ciudad), así que
+    // al acercarte quedaban todos superpuestos exactamente uno encima de
+    // otro, sin agrupar ni nada que pinchar — el de arriba tapaba al resto.
+    // Ahora, en vez de apagar el clúster entero, reducimos mucho el radio
+    // de agrupación al acercarte: con 8px de radio, un pin sigue viéndose
+    // suelto salvo que esté literalmente encima de otro, en cuyo caso se
+    // agrupan en una burbuja con el número — pínchala y se separan en
+    // abanico (spiderfy) para poder ver y elegir cada equipo.
+    maxClusterRadius: function (zoom) { return zoom >= 12 ? 8 : 45; },
     spiderfyOnMaxZoom: true,
-    disableClusteringAtZoom: 12, // al acercarte del todo, cada pabellón se ve suelto e individual
+    zoomToBoundsOnClick: true,
     iconCreateFunction: function (cluster) {
       return L.divIcon({
         html: `<div class="mapa-cluster-icon">${cluster.getChildCount()}</div>`,
@@ -5275,7 +5295,9 @@ function renderMapaView() {
           // geoFailedAt, así que se reintentará normal la próxima vez. No
           // sumamos a "missing" para no generar falsas alarmas por esto.
         } else if (res) {
-          TEAM_INFO[key] = { ...tinfo, lat: res.lat, lng: res.lng, geoFailedAt: undefined };
+          const updated = { ...tinfo, lat: res.lat, lng: res.lng };
+          delete updated.geoFailedAt; // Firestore no admite "undefined" como valor de campo
+          TEAM_INFO[key] = updated;
           addTeamMapMarker(team, res.lat, res.lng, tinfo, comps);
           located++;
         } else {
@@ -5385,7 +5407,9 @@ async function retryGeoForTeam(team) {
     return;
   }
   if (res) {
-    TEAM_INFO[key] = { ...tinfo, lat: res.lat, lng: res.lng, geoFailedAt: undefined };
+    const updated = { ...tinfo, lat: res.lat, lng: res.lng };
+    delete updated.geoFailedAt; // Firestore no admite "undefined" como valor de campo
+    TEAM_INFO[key] = updated;
     saveDataDebounced();
     if (row) row.remove();
     document.getElementById('geo-review-count').textContent =
@@ -6676,9 +6700,14 @@ function ensureLigaMap() {
   ligaLeafletMap = L.map('lgp-map', { worldCopyJump: true, zoomControl: true, attributionControl: true }).setView([48, 12], 4);
   applyLigaTileTheme(isDark);
   ligaMarkerCluster = L.markerClusterGroup({
-    maxClusterRadius: 45,
+    // Mismo ajuste que en el Mapa general (ver ensureMapaMap): en vez de
+    // apagar el clúster del todo a partir de cierto zoom, reducimos el
+    // radio de agrupación para que solo se agrupen equipos que comparten
+    // coordenadas prácticamente exactas (misma ciudad sin pabellón
+    // concreto), evitando que se tapen entre sí sin poder verse.
+    maxClusterRadius: function (zoom) { return zoom >= 12 ? 8 : 45; },
     spiderfyOnMaxZoom: true,
-    disableClusteringAtZoom: 12,
+    zoomToBoundsOnClick: true,
     iconCreateFunction: function (cluster) {
       return L.divIcon({ html: `<div class="mapa-cluster-icon">${cluster.getChildCount()}</div>`, className: '', iconSize: [40, 40] });
     }
@@ -6771,7 +6800,9 @@ function renderLigaMap(teams, seasonYear) {
         if (res && res.error) {
           // Fallo transitorio: no marcamos geoFailedAt (ver renderMapaView).
         } else if (res) {
-          TEAM_INFO[key] = { ...tinfo, lat: res.lat, lng: res.lng, geoFailedAt: undefined };
+          const updated = { ...tinfo, lat: res.lat, lng: res.lng };
+          delete updated.geoFailedAt; // Firestore no admite "undefined" como valor de campo
+          TEAM_INFO[key] = updated;
           addLigaMapMarker(team, res.lat, res.lng, tinfo, comps, seasonYear);
         } else {
           TEAM_INFO[key] = { ...tinfo, geoFailedAt: Date.now() };
@@ -7489,6 +7520,123 @@ function renderPlayerPage(playerName) {
       <div class="pj-related-name">${r.name}</div>
       <div class="pj-related-sub">${r.sharedSeasons > 0 ? '🤝 ' + r.sharedSeasons + (r.sharedSeasons === 1 ? ' temporada juntos' : ' temporadas juntos') : (r.team || 'Agente libre') + (r.info.posicion ? ' · ' + r.info.posicion : '')}</div>
     </div>`).join('') : '<div class="pp-empty">No se han encontrado jugadores relacionados.</div>';
+
+  // ── ESTADÍSTICAS PARTIDO A PARTIDO ── (async: no bloquea el resto de la ficha)
+  loadAndRenderPlayerStats(playerName);
+}
+
+// ── ESTADÍSTICAS DE JUGADOR (jugadores_stats, subido por el pipeline de
+// scraping — ver scrape-pearlbasket.js / match-players.js / extractAndUpload
+// PlayerStats). Todo lo que se muestra aquí (medias, máximos) se calcula EN
+// EL MOMENTO a partir de los partidos guardados; no se guarda ninguna media
+// "a mano" que se pudiera desincronizar al importar más temporadas.
+let _currentPlayerStatsSeasons = []; // [{temporada, competicion, equipo, partidos:[...]}] del jugador abierto ahora mismo
+
+// Etiquetas y orden de las estadísticas que sabemos mostrar. Solo se
+// muestran las columnas que realmente existan en los partidos importados
+// (hoy, con el scraper histórico de Pearlbasket, normalmente solo "puntos";
+// si en el futuro se importan box scores completos —p.ej. desde la API
+// oficial de EuroLeague—, las columnas de rebotes/asistencias/etc.
+// aparecerán solas, sin tocar este código).
+const PLAYER_STAT_FIELDS = [
+  { key: 'puntos', label: 'PTS' },
+  { key: 'reb', label: 'REB' },
+  { key: 'ast', label: 'AST' },
+  { key: 'rob', label: 'ROB' },
+  { key: 'tap', label: 'TAP' },
+  { key: 'val', label: 'VAL' },
+  { key: 'min', label: 'MIN' }
+];
+
+async function loadAndRenderPlayerStats(playerName) {
+  const section = document.getElementById('pj-stats-section');
+  if (!section) return;
+  _currentPlayerStatsSeasons = [];
+  if (!isFirebaseInitialized || !db) { section.style.display = 'none'; return; }
+
+  try {
+    const { collection, getDocs } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+    const safePlayerId = playerName.replace(/\//g, '_');
+    const snap = await getDocs(collection(db, "jugadores_stats", safePlayerId, "stats_temporadas"));
+    const seasons = [];
+    snap.forEach(d => seasons.push(d.data()));
+    // Más reciente primero (parseSeasonYear ya existe en la app para esto).
+    seasons.sort((a, b) => (parseSeasonYear(b.temporada) || 0) - (parseSeasonYear(a.temporada) || 0));
+    _currentPlayerStatsSeasons = seasons;
+  } catch (e) {
+    console.error('No se pudieron cargar las estadísticas del jugador:', e);
+    section.style.display = 'none';
+    return;
+  }
+
+  if (!_currentPlayerStatsSeasons.length) { section.style.display = 'none'; return; }
+  section.style.display = '';
+
+  const filterSel = document.getElementById('pj-stats-season-filter');
+  filterSel.innerHTML = '<option value="">Toda la carrera</option>' + _currentPlayerStatsSeasons.map((s, i) =>
+    `<option value="${i}">${s.temporada} · ${s.competicion}${s.equipo ? ' · ' + s.equipo : ''}</option>`
+  ).join('');
+  filterSel.value = '';
+
+  renderPlayerStatsFiltered();
+}
+
+function renderPlayerStatsFiltered() {
+  const filterSel = document.getElementById('pj-stats-season-filter');
+  const idx = filterSel ? filterSel.value : '';
+  const seasons = idx === '' ? _currentPlayerStatsSeasons : [_currentPlayerStatsSeasons[parseInt(idx, 10)]].filter(Boolean);
+
+  // Partidos jugados (excluimos los "dnp": no jugó) de todas las temporadas
+  // seleccionadas, ordenados del más reciente al más antiguo.
+  const partidos = [];
+  seasons.forEach(s => {
+    (s.partidos || []).forEach(p => partidos.push({ ...p, temporada: s.temporada, competicion: s.competicion }));
+  });
+  const jugados = partidos.filter(p => !p.dnp);
+  jugados.sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
+
+  // ── Tarjetas de resumen: partidos jugados + media/máximo de cada
+  // estadística que realmente tenga datos numéricos en este conjunto.
+  const summaryEl = document.getElementById('pj-stats-summary');
+  const cards = [`<div class="pj-qs-card"><div class="pj-qs-n">${jugados.length}</div><div class="pj-qs-l">Partidos jugados</div></div>`];
+  PLAYER_STAT_FIELDS.forEach(({ key, label }) => {
+    const vals = jugados.map(p => p[key]).filter(v => typeof v === 'number' && !isNaN(v));
+    if (!vals.length) return;
+    const avg = (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1);
+    const max = Math.max(...vals);
+    cards.push(`<div class="pj-qs-card"><div class="pj-qs-n">${avg}</div><div class="pj-qs-l">${label} media (máx. ${max})</div></div>`);
+  });
+  summaryEl.innerHTML = cards.join('');
+
+  // ── Log de partidos ──
+  const logEl = document.getElementById('pj-stats-gamelog');
+  if (!jugados.length) {
+    logEl.innerHTML = '<div class="pp-empty">No hay partidos jugados registrados en este filtro (puede que solo haya partidos "no jugó").</div>';
+    return;
+  }
+  const activeFields = PLAYER_STAT_FIELDS.filter(({ key }) => jugados.some(p => typeof p[key] === 'number'));
+  logEl.innerHTML = `
+    <div class="pj-stats-table-wrap" style="overflow-x:auto;">
+      <table class="pj-stats-table" style="width:100%; border-collapse:collapse; font-size:12px;">
+        <thead>
+          <tr style="text-align:left; color:var(--text-sub); border-bottom:1px solid var(--border);">
+            <th style="padding:6px 8px;">Fecha</th>
+            <th style="padding:6px 8px;">Competición</th>
+            <th style="padding:6px 8px;">Rival</th>
+            ${activeFields.map(f => `<th style="padding:6px 8px; text-align:right;">${f.label}</th>`).join('')}
+          </tr>
+        </thead>
+        <tbody>
+          ${jugados.map(p => `
+            <tr style="border-bottom:1px solid var(--border);">
+              <td style="padding:6px 8px; white-space:nowrap;">${p.fecha && p.fecha !== 'Desconocida' ? formatDisplayDate(p.fecha) : '—'}</td>
+              <td style="padding:6px 8px;">${p.competicion || ''}${p.ronda ? ' · ' + p.ronda : ''}</td>
+              <td style="padding:6px 8px;">${p.rival || '—'}</td>
+              ${activeFields.map(f => `<td style="padding:6px 8px; text-align:right; font-weight:600;">${typeof p[f.key] === 'number' ? p[f.key] : '—'}</td>`).join('')}
+            </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>`;
 }
 
 function renderPlayerSalaryChart(stints) {
@@ -8874,8 +9022,59 @@ function openAddFaModal() {
   document.getElementById('fa-is-dt').checked = false;
   document.getElementById('fa-status').value = 'fa';
   document.getElementById('fa-exteam').value = '';
+  document.getElementById('fa-duplicate-warning').innerHTML = '';
   openModal('modal-fa');
   setTimeout(() => document.getElementById('fa-jugador').focus(), 50);
+}
+
+// Mientras se escribe el nombre en "+ Añadir jugador", si ya existe un
+// jugador con ese mismo nombre (en cualquier plantilla, agentes libres,
+// retirados, o con ficha/carrera guardada aunque ahora mismo no esté en
+// ningún roster), se muestra un expandible con sus datos para poder
+// comprobar de un vistazo si es la MISMA persona (y entonces cancelar y
+// editar su ficha ya existente en vez de crear un duplicado) o si de verdad
+// es un homónimo distinto (y entonces seguir adelante con normalidad).
+function checkFaPlayerNameDuplicate() {
+  const el = document.getElementById('fa-duplicate-warning');
+  if (!el) return;
+  const name = document.getElementById('fa-jugador').value.trim();
+  if (!name) { el.innerHTML = ''; return; }
+  const key = name.toLowerCase();
+
+  const inTeams = Object.keys(ROSTERS).filter(t =>
+    (ROSTERS[t] || []).some(p => p.n.toLowerCase() === key)
+  );
+  const career = getPlayerCareerWithIds(name).slice().sort((a, b) => (a.from || 0) - (b.from || 0));
+  const hasInfo = !!PLAYER_INFO[key];
+
+  if (!inTeams.length && !career.length && !hasInfo) { el.innerHTML = ''; return; }
+
+  const info = getPlayerInfo(name);
+  const avatarHtml = info.foto
+    ? `<img src="${info.foto}" alt="${name}" style="width:32px;height:32px;border-radius:50%;object-fit:cover;">`
+    : `<div style="width:32px;height:32px;border-radius:50%;background:var(--bg-app);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--text-sub);">${name.split(' ').slice(0,2).map(w=>w[0]||'').join('').toUpperCase()}</div>`;
+  const quickFacts = [info.posicion, info.nacionalidad, inTeams.length ? `en: ${inTeams.join(', ')}` : null].filter(Boolean).join(' · ');
+
+  el.innerHTML = `
+    <details style="margin-top:8px; padding:8px 10px; background:var(--c-amber-bg, #fef3c7); border:1px solid var(--c-amber, #d97706); border-radius:8px; font-size:12px;">
+      <summary style="cursor:pointer; font-weight:700; color:var(--c-amber, #92400e); display:flex; align-items:center; gap:8px;">
+        ⚠️ Ya existe un jugador llamado "${name}" — pincha para revisar
+      </summary>
+      <div style="margin-top:8px; display:flex; align-items:center; gap:8px;">
+        ${avatarHtml}
+        <div>
+          <div style="font-weight:600;">${name}</div>
+          ${quickFacts ? `<div style="color:var(--text-sub);">${quickFacts}</div>` : ''}
+        </div>
+      </div>
+      ${career.length ? `
+        <div style="margin-top:8px;">
+          ${career.map(s => `<div>🏀 <strong>${s.team}</strong> <span style="color:var(--text-sub);">(${s.from || '?'}–${s.to || 'actual'})</span></div>`).join('')}
+        </div>` : ''}
+      <div style="margin-top:8px; color:var(--text-sub);">
+        Si es la misma persona, cierra esto y edita su ficha en vez de crear un duplicado. Si es un homónimo distinto, puedes seguir con normalidad.
+      </div>
+    </details>`;
 }
 
 // Guardar un jugador nuevo directamente como Agente Libre o Retirado,

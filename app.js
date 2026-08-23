@@ -440,20 +440,52 @@ function cleanOldBugs() {
 }
 
 
-// Recorre todos los movimientos de tipo "Cesión" y garantiza que el jugador
-// siga existiendo en el roster del equipo de ORIGEN (atenuado + etiqueta
+// Devuelve el movimiento MÁS RECIENTE (por fecha y, en caso de empate, por id)
+// de un jugador dado, o null si no tiene ninguno.
+function getLatestMovement(jugador) {
+  if (!jugador || !Array.isArray(movements)) return null;
+  const nameLower = jugador.toLowerCase();
+  let latest = null;
+  movements.forEach(m => {
+    if (m.jugador.toLowerCase() !== nameLower) return;
+    if (!latest) { latest = m; return; }
+    const cmp = movDateValue(m.fecha).localeCompare(movDateValue(latest.fecha));
+    if (cmp > 0 || (cmp === 0 && m.id > latest.id)) latest = m;
+  });
+  return latest;
+}
+
+// Devuelve la Cesión "vigente" (activa) de un jugador: solo cuenta si su
+// movimiento MÁS RECIENTE es precisamente esa Cesión. En cuanto se registra
+// cualquier movimiento posterior (Traspaso, Alta, Renovación, otra Cesión...)
+// la cesión anterior se considera CERRADA automáticamente, aunque el
+// registro siga existiendo en el historial de movimientos.
+function getActiveLoan(jugador) {
+  const latest = getLatestMovement(jugador);
+  if (!latest || latest.tipo !== 'Cesión' || !latest.origen || latest.origen === '—') return null;
+  return latest;
+}
+
+// Recorre los jugadores con una Cesión VIGENTE (ver getActiveLoan) y garantiza
+// que sigan existiendo en el roster del equipo de ORIGEN (atenuado + etiqueta
 // "CEDIDO A ..." en el render). Esto repara datos antiguos/importados donde
 // el jugador ya no estaba en el roster de origen al registrar la cesión.
+// Las cesiones ya cerradas (con un movimiento posterior) se ignoran aquí.
 function reconcileLoanRosters() {
   if (!Array.isArray(movements) || !ROSTERS) return;
+  const seen = new Set();
   movements.forEach(m => {
-    if (m.tipo !== 'Cesión' || !m.origen || m.origen === '—') return;
-    const origens = m.origen.split(',').map(x => x.trim()).filter(Boolean);
+    const key = m.jugador.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    const activeLoan = getActiveLoan(m.jugador);
+    if (!activeLoan) return;
+    const origens = activeLoan.origen.split(',').map(x => x.trim()).filter(Boolean);
     origens.forEach(o => {
       if (!ROSTERS[o]) ROSTERS[o] = [];
-      const exists = ROSTERS[o].find(p => p.n.toLowerCase() === m.jugador.toLowerCase());
+      const exists = ROSTERS[o].find(p => p.n.toLowerCase() === key);
       if (!exists) {
-        ROSTERS[o].push({ n: m.jugador, c: m.contrato && m.contrato !== '—' ? m.contrato : '—' });
+        ROSTERS[o].push({ n: activeLoan.jugador, c: activeLoan.contrato && activeLoan.contrato !== '—' ? activeLoan.contrato : '—' });
       }
     });
   });
@@ -2223,11 +2255,14 @@ function renderPlantillas(){
   // jugador solo hace una consulta directa a ese mapa. ──
   const loanMovementsByPlayer = isHistorical ? null : (() => {
     const map = {};
+    const seen = new Set();
     movements.forEach(m => {
-      if (m.tipo !== 'Cesión' || !m.origen || m.origen === '—') return;
       const key = m.jugador.toLowerCase();
-      if (!map[key]) map[key] = [];
-      map[key].push({ origens: m.origen.split(',').map(x => x.trim()), destino: m.destino });
+      if (seen.has(key)) return;
+      seen.add(key);
+      const activeLoan = getActiveLoan(m.jugador);
+      if (!activeLoan) return;
+      map[key] = [{ origens: activeLoan.origen.split(',').map(x => x.trim()), destino: activeLoan.destino }];
     });
     return map;
   })();

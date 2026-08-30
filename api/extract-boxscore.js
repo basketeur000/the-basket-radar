@@ -15,7 +15,7 @@ Devuelve SOLO JSON (sin texto, sin markdown), con este esquema exacto:
 }
 Reglas:
 - "hora" y "sede" son opcionales: solo rellénalos si el acta los imprime explícitamente (muchas actas no traen ninguno de los dos). No los inventes ni los deduzcas.
-- "min" = minutos EXACTAMENTE como aparecen impresos en el acta, en formato sexagesimal "MM:SS" (ej. "23:21"). NO los conviertas a decimal ni hagas ningún cálculo con ellos, cópialos tal cual estén escritos. Si el acta solo trae minutos enteros sin segundos (ej. "23'" o "23"), usa "23:00". Si no hay minutado para ese jugador, usa null (no "0:00").
+- "min" = minutos EXACTAMENTE como aparecen impresos en el acta, en formato sexagesimal "MM:SS" (ej. "23:21"). NUNCA los conviertas a decimal (mal: "23.4" o "23,4"; bien: "23:21"). Cópialos carácter a carácter tal cual estén escritos en la imagen, sin redondear ni recalcular nada. Si el acta solo trae minutos enteros sin segundos (ej. "23'" o "23"), usa "23:00". Si no hay minutado para ese jugador, usa null (no "0:00").
 - "t2c"/"t2i" = tiros de 2 puntos convertidos/intentados. "t3c"/"t3i" = tiros de 3 convertidos/intentados. "tlc"/"tli" = tiros libres convertidos/intentados. Si el acta solo trae el formato "C/I" (ej. "4/7"), separa convertidos e intentados en esos dos campos.
 - "rebO"/"rebD" = rebotes ofensivos/defensivos. "reb" = rebotes totales (si el acta solo trae el total sin desglose, deja rebO y rebD como null y rellena solo "reb").
 - "per" = pérdidas (columna "PER" o "TO"). "rob" = recuperaciones/robos (columna "REC" o "ROB"). "tap" = tapones a favor (columna "TAP" "Com" o "Fav").
@@ -75,8 +75,42 @@ export default async function handler(req, res) {
     const data = await callGemini(base64, mediaType);
     // Gemini devuelve el JSON en formato string dentro de parts[0].text
     const jsonString = data.candidates[0].content.parts[0].text;
-    return res.status(200).json(JSON.parse(jsonString));
+    const parsed = JSON.parse(jsonString);
+    // El prompt le pide a Gemini que devuelva "min" en "MM:SS" tal cual el
+    // acta, pero en la práctica a veces lo ignora y lo sigue convirtiendo a
+    // decimal por su cuenta. En vez de fiarnos solo del prompt, normalizamos
+    // aquí SIEMPRE el resultado antes de mandarlo al frontend, así el
+    // formato final es consistente pase lo que pase.
+    parsed.homePlayers = normalizeMinutes(parsed.homePlayers);
+    parsed.awayPlayers = normalizeMinutes(parsed.awayPlayers);
+    return res.status(200).json(parsed);
   } catch (err) {
     return res.status(502).json({ error: err.message || 'No se pudo procesar el acta con Gemini' });
   }
+}
+
+// Fuerza el campo "min" de cada jugador a formato sexagesimal "MM:SS",
+// venga como venga de Gemini:
+//  - Si ya es "MM:SS" (o "M:SS"), se deja tal cual: es justo lo que queremos.
+//  - Si es un número o una cadena numérica (decimal con punto o coma, o un
+//    entero), se convierte a "MM:SS". OJO: si Gemini ya redondeó los
+//    minutos originales del acta a decimal (p.ej. "23:21" -> "23.4"), esta
+//    conversión ya no puede recuperar los segundos exactos originales
+//    (23.4 min -> "23:24" en vez de "23:21") — es un apaño para que al
+//    menos el FORMATO sea siempre sexagesimal, no una máquina del tiempo.
+//    El objetivo real (que Gemini no convierta nunca) se persigue con el
+//    prompt; esto es solo la red de seguridad.
+function normalizeMinutes(players) {
+  if (!Array.isArray(players)) return players;
+  return players.map(p => {
+    if (!p || p.min == null || p.min === '') return p;
+    const raw = String(p.min).trim();
+    if (/^\d{1,3}:\d{2}$/.test(raw)) return p; // ya viene bien
+    const num = parseFloat(raw.replace(',', '.'));
+    if (isNaN(num)) return p; // formato irreconocible: lo dejamos tal cual para no perder el dato
+    let mins = Math.floor(num);
+    let secs = Math.round((num - mins) * 60);
+    if (secs === 60) { mins += 1; secs = 0; }
+    return { ...p, min: `${mins}:${String(secs).padStart(2, '0')}` };
+  });
 }

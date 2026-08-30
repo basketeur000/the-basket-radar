@@ -595,6 +595,17 @@
     </div>
     <div id="admin-trophy-review-list"></div>
   </div>
+     
+     <div class="chart-card">
+    <h4 style="border-bottom:none; padding-bottom:0; margin-bottom:1rem;">📸 Importar Acta (PDF/PNG)</h4>
+    <p style="font-size:12px; color:var(--text-sub); margin-top:-10px; margin-bottom:12px;">
+      Sube una imagen o PDF de la hoja de estadísticas. La IA extraerá los datos y te pedirá confirmación antes de emparejarlos con tus jugadores.
+    </p>
+    <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:10px; align-items:center;">
+      <button class="btn-secondary" onclick="document.getElementById('boxscoreInput').click()">📁 Seleccionar archivo y analizar</button>
+      <input type="file" id="boxscoreInput" accept="image/png, image/jpeg, application/pdf" style="display:none" onchange="handleBoxscoreUpload()">
+    </div>
+  </div>
 
   <div class="chart-card">
     <h4 style="border-bottom:none; padding-bottom:0; margin-bottom:1rem;">📊 Importar resultados históricos</h4>
@@ -1326,6 +1337,20 @@
     <button class="btn-save" onclick="saveNewTeam()">Crear Equipo</button>
   </div>
 </div>
+</div>
+
+     <!-- Modal: Revisión de Acta OCR -->
+<div class="modal-bg" id="reviewPanel" style="display:none;" onclick="if(event.target===this)document.getElementById('reviewPanel').style.display='none'">
+  <div class="modal" style="max-width: 600px;">
+    <h3>Revisión de Acta</h3>
+    <div id="reviewContent" style="margin-bottom: 15px; font-size: 14px; color: var(--text-main); max-height: 50vh; overflow-y: auto;">
+      <!-- Aquí se inyectan los resultados del OCR -->
+    </div>
+    <div class="modal-actions">
+      <button class="btn-cancel" onclick="document.getElementById('reviewPanel').style.display='none'">Cancelar</button>
+      <button class="btn-save" id="confirmImportBtn">Confirmar e Importar</button>
+    </div>
+  </div>
 </div>
 
 <script src="app.js"></script>

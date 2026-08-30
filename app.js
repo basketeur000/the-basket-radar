@@ -1855,6 +1855,10 @@ function renderInicio() {
   const updatedEl = document.getElementById('inicio-updated');
   if (updatedEl) updatedEl.textContent = `${activeMovs.length} movimientos · ${rumors.length} rumores activos`;
 
+  // Últimos partidos importados (no bloquea el resto del render: es una
+  // consulta aparte a Firestore).
+  loadLatestMatches();
+
   // NUEVO: Renderizar Movimientos Estrella
   const starMovs = getStarMovements();
   const starContainer = document.getElementById('inicio-estrella');
@@ -2188,6 +2192,12 @@ function renamePlayerEverywhere(oldName, newName) {
   Object.keys(ROSTERS).forEach(team => {
     ROSTERS[team].forEach(p => { if (p.n && p.n.trim().toLowerCase() === oldKey) p.n = newName; });
   });
+
+  // 5. Partidos ya importados (colección "partidos_recientes" de Inicio):
+  // si este jugador salió en algún boxscore reciente, actualiza su nombre
+  // ahí también para que la app "sepa" que ya está en la base de datos y
+  // no se trate como un jugador nuevo al reimportar otro partido suyo.
+  syncPlayerRenameInMatches(oldName, newName);
 }
 
 function savePlayer() {
@@ -3702,6 +3712,14 @@ function renameTeamEverywhere(oldName, newName) {
   Object.keys(ROSTERS).forEach(team => {
     (ROSTERS[team] || []).forEach(p => { if (p.dualTeam === oldName) p.dualTeam = newName; });
   });
+
+  // Partidos ya importados: actualiza el nombre de equipo en "Últimos
+  // Partidos" para que no se quede colgado con el nombre viejo ni se
+  // duplique la próxima vez que se importe un partido suyo (el nombre
+  // viejo ya queda registrado como alias en TEAM_ALIASES, ver saveTeamEdit,
+  // así que matchTeamName también lo reconocerá automáticamente en
+  // futuras importaciones).
+  syncTeamRenameInMatches(oldName, newName);
 }
 
 function saveTeamEdit() {
@@ -10234,6 +10252,141 @@ init();
 // compartido), la abrimos directamente en cuanto los datos estén listos.
 router();
 
+// ── RESINCRONIZAR NOMBRES EN PARTIDOS YA GUARDADOS ──────────────────────
+// Cuando se renombra un equipo o un jugador, estas dos funciones "viajan"
+// por los partidos ya importados en "partidos_recientes" (la vista rápida
+// de Inicio) y actualizan el nombre ahí también, sin crear fichas
+// duplicadas: el id del documento es determinista (equipos+fecha+
+// temporada), así que si el nombre cambia, movemos el documento a su
+// nuevo id en vez de dejarlo huérfano con el nombre antiguo.
+async function syncTeamRenameInMatches(oldName, newName) {
+  if (!isFirebaseInitialized || !db || !oldName || !newName || oldName === newName) return;
+  try {
+    const { collection, getDocs, doc, setDoc, deleteDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+    const snap = await getDocs(collection(db, 'partidos_recientes'));
+    for (const d of snap.docs) {
+      const data = d.data();
+      let changed = false;
+      if (data.homeTeam === oldName) { data.homeTeam = newName; changed = true; }
+      if (data.awayTeam === oldName) { data.awayTeam = newName; changed = true; }
+      if (!changed) continue;
+      const newId = buildMatchDocId(data.homeTeam, data.awayTeam, data.date, data.season);
+      await setDoc(doc(db, 'partidos_recientes', newId), data);
+      if (newId !== d.id) await deleteDoc(doc(db, 'partidos_recientes', d.id));
+    }
+  } catch (e) {
+    console.error('No se pudo resincronizar el nombre del equipo en partidos:', e);
+  }
+}
+
+async function syncPlayerRenameInMatches(oldName, newName) {
+  if (!isFirebaseInitialized || !db || !oldName || !newName || oldName === newName) return;
+  try {
+    const { collection, getDocs, doc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+    const snap = await getDocs(collection(db, 'partidos_recientes'));
+    for (const d of snap.docs) {
+      const data = d.data();
+      let changed = false;
+      ['homePlayers', 'awayPlayers'].forEach(key => {
+        (data[key] || []).forEach(p => { if (p.name === oldName) { p.name = newName; changed = true; } });
+      });
+      if (changed) await setDoc(doc(db, 'partidos_recientes', d.id), data);
+    }
+  } catch (e) {
+    console.error('No se pudo resincronizar el nombre del jugador en partidos:', e);
+  }
+}
+
+// Botón manual de Admin: repasa TODOS los partidos guardados (tanto el
+// histórico completo de "resultados_historicos", que alimenta las
+// estadísticas por jugador, como el índice rápido "partidos_recientes" de
+// Inicio) y corrige cualquier nombre de equipo o jugador que ya no
+// coincida con la base de datos actual — típicamente porque se renombró
+// ANTES de que existiera esta sincronización automática, o porque el
+// scraper trajo una variante que no se emparejó bien en su momento. Usa la
+// misma lógica de coincidencia que la importación (alias exactos primero,
+// similitud de texto después), así que nunca "inventa" una fusión que no
+// esté razonablemente clara.
+async function resyncMatchNamesWithDatabase() {
+  if (!isAdmin() || !isFirebaseInitialized || !db) return;
+  if (!confirm('Esto revisará todos los partidos guardados y actualizará los nombres de equipos/jugadores que ya no coincidan con tu base de datos actual (por ejemplo, tras un renombrado), sin crear duplicados. ¿Continuar?')) return;
+
+  const btn = document.getElementById('admin-resync-matches-btn');
+  const statusEl = document.getElementById('admin-resync-matches-status');
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ Resincronizando...'; }
+  if (statusEl) statusEl.textContent = '';
+
+  let fixedTeams = 0, fixedPlayers = 0, fixedDocs = 0;
+  try {
+    const { collection, getDocs, doc, setDoc, deleteDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+
+    // 1) Fuente de verdad de las estadísticas por jugador.
+    const rhSnap = await getDocs(collection(db, 'resultados_historicos'));
+    for (const d of rhSnap.docs) {
+      const data = d.data();
+      if (!Array.isArray(data.rounds)) continue;
+      let docChanged = false;
+      data.rounds.forEach(r => {
+        (r.matches || []).forEach(m => {
+          const homeMatch = matchTeamName(m.home);
+          const awayMatch = matchTeamName(m.away);
+          if (!homeMatch.unmatched && homeMatch.name !== m.home) { m.home = homeMatch.name; docChanged = true; fixedTeams++; }
+          if (!awayMatch.unmatched && awayMatch.name !== m.away) { m.away = awayMatch.name; docChanged = true; fixedTeams++; }
+          (m.legs || []).forEach(leg => {
+            (leg.homePlayers || []).forEach(p => {
+              const pm = matchPlayerName(p.name, m.home);
+              if (!pm.unmatched && pm.name !== p.name) { p.name = pm.name; docChanged = true; fixedPlayers++; }
+            });
+            (leg.awayPlayers || []).forEach(p => {
+              const pm = matchPlayerName(p.name, m.away);
+              if (!pm.unmatched && pm.name !== p.name) { p.name = pm.name; docChanged = true; fixedPlayers++; }
+            });
+          });
+        });
+      });
+      if (docChanged) {
+        await setDoc(doc(db, 'resultados_historicos', d.id), data);
+        delete _resultadosHistCache[d.id];
+        await extractAndUploadPlayerStats(data); // regenera jugadores_stats con los nombres ya corregidos
+        fixedDocs++;
+      }
+    }
+
+    // 2) Índice rápido de "Últimos partidos" en Inicio.
+    const prSnap = await getDocs(collection(db, 'partidos_recientes'));
+    for (const d of prSnap.docs) {
+      const data = d.data();
+      let changed = false;
+      const homeMatch = matchTeamName(data.homeTeam);
+      const awayMatch = matchTeamName(data.awayTeam);
+      if (!homeMatch.unmatched && homeMatch.name !== data.homeTeam) { data.homeTeam = homeMatch.name; changed = true; }
+      if (!awayMatch.unmatched && awayMatch.name !== data.awayTeam) { data.awayTeam = awayMatch.name; changed = true; }
+      ['homePlayers', 'awayPlayers'].forEach((key, idx) => {
+        const team = idx === 0 ? data.homeTeam : data.awayTeam;
+        (data[key] || []).forEach(p => {
+          const pm = matchPlayerName(p.name, team);
+          if (!pm.unmatched && pm.name !== p.name) { p.name = pm.name; changed = true; }
+        });
+      });
+      if (changed) {
+        const newId = buildMatchDocId(data.homeTeam, data.awayTeam, data.date, data.season);
+        await setDoc(doc(db, 'partidos_recientes', newId), data);
+        if (newId !== d.id) await deleteDoc(doc(db, 'partidos_recientes', d.id));
+      }
+    }
+
+    const msg = `Resincronizado: ${fixedDocs} partido(s) con cambios, ${fixedTeams} nombre(s) de equipo y ${fixedPlayers} de jugador actualizados.`;
+    if (statusEl) statusEl.textContent = msg;
+    showToast('✅ Nombres de partidos resincronizados');
+    loadLatestMatches();
+  } catch (e) {
+    console.error(e);
+    if (statusEl) statusEl.innerHTML = `<span style="color:var(--c-red);">Error: ${e.message}</span>`;
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '🔄 Resincronizar nombres en partidos y stats'; }
+  }
+}
+
 // FUNCIONES DE MATCHING PARA EVITAR DUPLICADOS
 function normalizeForMatch(s) {
   return (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
@@ -10253,8 +10406,17 @@ function nameSimilarity(a, b) {
 }
 
 function matchTeamName(rawTeam) {
-  // Asume que tienes una función getAllTeams() o un array con tus equipos
-  const teams = getAllTeams(); // Ajusta esto a cómo obtengas la lista de equipos en tu app
+  const teams = getAllTeams();
+  if (teams.includes(rawTeam)) return { name: rawTeam, confidence: 1 };
+  // 1) Nombres anteriores registrados (TEAM_ALIASES): cuando un equipo se
+  // renombra desde el editor, su nombre viejo se guarda ahí automáticamente
+  // (ver saveTeamEdit). Si el scraper trae ese nombre viejo, lo resolvemos
+  // al nombre ACTUAL directamente, sin depender de similitud de texto — así
+  // un partido reimportado con el nombre antiguo nunca genera una ficha
+  // duplicada aunque el nombre haya cambiado por completo.
+  const alias = resolveTeamAlias(rawTeam);
+  if (alias && teams.includes(alias.canonical)) return { name: alias.canonical, confidence: 1 };
+  // 2) Si no hay alias exacto, similitud de texto (para erratas del OCR).
   let best = null, bestScore = 0;
   teams.forEach(t => { const s = nameSimilarity(rawTeam, t); if (s > bestScore) { bestScore = s; best = t; } });
   return bestScore >= 0.82 ? { name: best, confidence: bestScore } : { name: rawTeam, confidence: bestScore, unmatched: true };
@@ -10274,7 +10436,7 @@ function matchPlayerName(rawName, resolvedTeam) {
 // PROCESAMIENTO DEL ARCHIVO
 async function importBoxscoreFromPhoto(file) {
   const wrap = document.getElementById('boxscore-review');
-  if (wrap) { wrap.style.display = ''; wrap.innerHTML = '<p style="font-size:12px; color:var(--text-sub);">🔎 Analizando acta con IA, un momento...</p>'; }
+  if (wrap) { wrap.style.display = ''; wrap.innerHTML = '<p style="font-size:12px; color:var(--text-sub);">🔎 Analizando acta con IA (si el modelo está saturado reintenta solo, puede tardar hasta ~15s)...</p>'; }
 
   const base64 = await new Promise((res, rej) => {
     const r = new FileReader();
@@ -10339,13 +10501,55 @@ function _bxrOnTeamChange(side) {
   renderBoxscoreReview(_boxscoreReviewState);
 }
 
+// Etiqueta de temporada "2025-26" por defecto para el importador de actas:
+// usamos la misma convención que el resto de la app (temporada que EMPIEZA
+// en verano), para que un partido "oficial" quede en la temporada correcta
+// y aparezca automáticamente en la ficha de Liga.
+function defaultSeasonLabel() {
+  const now = new Date();
+  const endYear = now.getMonth() >= 6 ? now.getFullYear() + 1 : now.getFullYear();
+  return seasonEndYearToLabel(endYear);
+}
+
+// Al cambiar "Amistoso" ⇄ "Competición Oficial" solo mostramos/ocultamos el
+// selector de competición (sin volver a pintar todo el panel), para no
+// perder marcador/fecha/nombres que el admin ya haya corregido a mano.
+function _bxrOnKindChange() {
+  const kindSel = document.getElementById('bxr-match-kind');
+  const kind = kindSel ? kindSel.value : 'amistoso';
+  const compWrap = document.getElementById('bxr-competition-wrap');
+  if (compWrap) compWrap.style.display = kind === 'oficial' ? '' : 'none';
+  if (_boxscoreReviewState) _boxscoreReviewState.matchKind = kind;
+}
+
 function renderBoxscoreReview(state) {
+  // Conserva la selección de tipo/competición/temporada si ya se había
+  // elegido en un render anterior de este mismo acta (p.ej. al corregir el
+  // equipo local/visitante, que vuelve a llamar a esta función).
+  state.matchKind = state.matchKind || 'amistoso';
+  state.season = state.season || defaultSeasonLabel();
   _boxscoreReviewState = state;
   const wrap = document.getElementById('boxscore-review');
   if (!wrap) { console.error('Falta <div id="boxscore-review"> en index.html'); return; }
   wrap.style.display = '';
 
   const allTeams = getAllTeams();
+  const compOptions = getAllCompetitions().map(c =>
+    `<option value="${c.key}" ${c.key === state.competition ? 'selected' : ''}>${c.label}</option>`
+  ).join('');
+  const matchKindHtml = `
+    <div style="display:flex; gap:16px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
+      <label>Tipo de partido
+        <select id="bxr-match-kind" onchange="_bxrOnKindChange()">
+          <option value="amistoso" ${state.matchKind === 'amistoso' ? 'selected' : ''}>Amistoso / Pretemporada</option>
+          <option value="oficial" ${state.matchKind === 'oficial' ? 'selected' : ''}>Competición Oficial</option>
+        </select>
+      </label>
+      <label id="bxr-competition-wrap" style="${state.matchKind === 'oficial' ? '' : 'display:none;'}">Competición
+        <select id="bxr-competition">${compOptions}</select>
+      </label>
+      <label>Temporada <input type="text" id="bxr-season" value="${state.season}" style="width:90px;" placeholder="2025-26"></label>
+    </div>`;
   const teamSelect = (side, team) => {
     const opts = allTeams.map(t => `<option value="${t.replace(/"/g,'&quot;')}" ${t === team.name ? 'selected' : ''}>${t}</option>`).join('');
     const extra = allTeams.includes(team.name) ? '' : `<option value="${team.name.replace(/"/g,'&quot;')}" selected>${team.name} (sin confirmar)</option>`;
@@ -10360,6 +10564,7 @@ function renderBoxscoreReview(state) {
     </div>`;
 
   wrap.innerHTML = `
+    ${matchKindHtml}
     <div style="display:flex; gap:16px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
       <label>Local ${teamSelect('home', state.home)}</label>
       <input type="number" id="bxr-home-score" value="${state.extracted.homeScore ?? ''}" style="width:60px;" title="Marcador local">
@@ -10399,19 +10604,24 @@ async function confirmBoxscoreImport() {
   const date = document.getElementById('bxr-date').value;
   const statusEl = document.getElementById('boxscore-review-status');
 
-  const season = '2026-2027', comp = 'Amistosos';
+  const matchKind = (document.getElementById('bxr-match-kind') || {}).value || 'amistoso';
+  const compSelect = document.getElementById('bxr-competition');
+  const comp = matchKind === 'oficial' ? ((compSelect && compSelect.value) || '') : 'Amistosos';
+  if (matchKind === 'oficial' && !comp) { if (statusEl) statusEl.innerHTML = '<span style="color:var(--c-red);">Elige una competición.</span>'; return; }
+  const seasonInput = document.getElementById('bxr-season');
+  const season = (seasonInput && seasonInput.value.trim()) || defaultSeasonLabel();
   const docId = resultadosDocId(comp, season);
   if (statusEl) statusEl.textContent = 'Subiendo...';
 
   try {
     const { doc, getDoc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
     const snap = await getDoc(doc(db, "resultados_historicos", docId));
-    const existing = snap.exists() ? snap.data() : { season, competition: comp, rounds: [{ round: 'Pretemporada', matches: [] }] };
-    if (!Array.isArray(existing.rounds) || !existing.rounds.length) existing.rounds = [{ round: 'Pretemporada', matches: [] }];
+    const existing = snap.exists() ? snap.data() : { season, competition: comp, rounds: [{ round: matchKind === 'oficial' ? 'Jornada' : 'Pretemporada', matches: [] }] };
+    if (!Array.isArray(existing.rounds) || !existing.rounds.length) existing.rounds = [{ round: matchKind === 'oficial' ? 'Jornada' : 'Pretemporada', matches: [] }];
 
     const clean = players => players.map(({ name, pts, reb, ast, rob, tap, val, min, dnp }) => ({ name, pts, reb, ast, rob, tap, val, min, dnp: !!dnp }));
     const newMatch = {
-      home: homeName, away: awayName,
+      home: homeName, away: awayName, matchType: matchKind,
       legs: [{ date, homeScore, awayScore, homePlayers: clean(s.homePlayers), awayPlayers: clean(s.awayPlayers) }]
     };
     // Evita duplicar si se reimporta la misma foto dos veces
@@ -10425,11 +10635,128 @@ async function confirmBoxscoreImport() {
     const teamsTouched = applyResultadosDataToTeamCompHistory(existing);
     if (teamsTouched > 0) saveDataDebounced();
 
-    showToast('Amistoso importado correctamente');
+    // Índice ligero para "Últimos partidos" en Inicio (id determinista por
+    // equipos+fecha+temporada: reimportar el mismo partido actualiza su
+    // ficha en vez de duplicarla).
+    await upsertLatestMatchDoc({
+      homeTeam: homeName, awayTeam: awayName, homeScore, awayScore, date,
+      matchType: matchKind, competition: comp, season,
+      homePlayers: s.homePlayers, awayPlayers: s.awayPlayers
+    });
+    loadLatestMatches();
+
+    showToast(matchKind === 'oficial' ? 'Partido oficial importado correctamente' : 'Amistoso importado correctamente');
     document.getElementById('boxscore-review').style.display = 'none';
     _boxscoreReviewState = null;
   } catch (e) {
     console.error(e);
     if (statusEl) statusEl.innerHTML = `<span style="color:var(--c-red);">Error: ${e.message}</span>`;
   }
+}
+
+// ── ÍNDICE DE "ÚLTIMOS PARTIDOS" (colección plana, rápida de leer en
+// Inicio, separada de resultados_historicos que está organizada por
+// competición+temporada y no es práctica de consultar "los 5 más
+// recientes de todos lados" sin leer muchos documentos). ──
+function _slugifyForMatchId(s) {
+  return normalizeForMatch(s).replace(/\s+/g, '-') || 'x';
+}
+// Id determinista: mismo partido (equipos+fecha+temporada) siempre cae en
+// el mismo documento, así reimportar una foto o corregir datos actualiza
+// la ficha existente en vez de crear una tarjeta duplicada en Inicio.
+function buildMatchDocId(home, away, date, season) {
+  return `${_slugifyForMatchId(home)}__${_slugifyForMatchId(away)}__${date || 'sf'}__${_slugifyForMatchId(season)}`;
+}
+
+async function upsertLatestMatchDoc({ homeTeam, awayTeam, homeScore, awayScore, date, matchType, competition, season, homePlayers, awayPlayers }) {
+  if (!isFirebaseInitialized || !db) return;
+  try {
+    const { doc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+    const clean = players => (players || []).map(({ name, pts, reb, ast, rob, tap, val, min, dnp }) => ({ name, pts, reb, ast, rob, tap, val, min, dnp: !!dnp }));
+    const id = buildMatchDocId(homeTeam, awayTeam, date, season);
+    await setDoc(doc(db, 'partidos_recientes', id), {
+      homeTeam, awayTeam,
+      homeScore: Number.isFinite(homeScore) ? homeScore : null,
+      awayScore: Number.isFinite(awayScore) ? awayScore : null,
+      date: date || null, matchType, competition, season,
+      homePlayers: clean(homePlayers), awayPlayers: clean(awayPlayers),
+      updatedAt: new Date().toISOString()
+    });
+  } catch (e) {
+    console.error('No se pudo indexar el partido en "Últimos partidos":', e);
+  }
+}
+
+// Estado en memoria de los últimos partidos cargados en Inicio (para poder
+// abrir el detalle de estadísticas sin volver a pedirlos a Firestore).
+let _latestMatchesCache = [];
+
+async function loadLatestMatches() {
+  const grid = document.getElementById('inicio-partidos');
+  if (!grid) return;
+  if (!isFirebaseInitialized || !db) { grid.innerHTML = ''; return; }
+  try {
+    const { collection, query, orderBy, limit, getDocs } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+    const q = query(collection(db, 'partidos_recientes'), orderBy('date', 'desc'), limit(5));
+    const snap = await getDocs(q);
+    const matches = [];
+    snap.forEach(d => matches.push({ id: d.id, ...d.data() }));
+    _latestMatchesCache = matches;
+
+    if (!matches.length) {
+      grid.innerHTML = '<div class="empty" style="padding:1rem;">Aún no hay partidos importados. Sube un acta desde Admin → Importar Acta.</div>';
+      return;
+    }
+
+    grid.innerHTML = matches.map(m => {
+      const isOficial = m.matchType === 'oficial';
+      const kindLabel = isOficial ? (m.competition || 'Oficial') : 'Amistoso';
+      return `
+      <div class="podio-row match-row" onclick="viewMatchStats('${m.id}')">
+        <div style="flex:1; min-width:0;">
+          <div style="display:flex; align-items:center; gap:6px; margin-bottom:5px;">
+            <span class="match-kind-badge ${isOficial ? 'oficial' : 'amistoso'}">${kindLabel}</span>
+            <span style="font-size:11px; color:var(--text-sub);">${formatDisplayDate(m.date)}</span>
+          </div>
+          <div style="display:flex; align-items:center; gap:6px; font-size:13px; font-weight:600; color:var(--text-main); overflow:hidden;">
+            ${teamLogoHtml(m.homeTeam, 'sm')}
+            <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${m.homeTeam}</span>
+            <span style="color:var(--text-sub); font-weight:400; flex-shrink:0;">vs</span>
+            ${teamLogoHtml(m.awayTeam, 'sm')}
+            <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${m.awayTeam}</span>
+          </div>
+        </div>
+        <span class="podio-val" style="background:var(--bg-card); color:var(--text-main); border:1px solid var(--border); font-size:13px;">${m.homeScore ?? '-'}&nbsp;-&nbsp;${m.awayScore ?? '-'}</span>
+      </div>`;
+    }).join('');
+  } catch (e) {
+    console.error('No se pudieron cargar los últimos partidos:', e);
+    grid.innerHTML = '<div class="empty" style="padding:1rem;">Error cargando los últimos partidos.</div>';
+  }
+}
+
+function viewMatchStats(matchId) {
+  const m = _latestMatchesCache.find(x => x.id === matchId);
+  if (!m) return;
+  const titleEl = document.getElementById('mms-title');
+  const subEl = document.getElementById('mms-sub');
+  const bodyEl = document.getElementById('mms-body');
+  if (!titleEl || !subEl || !bodyEl) return;
+
+  titleEl.textContent = `${m.homeTeam} ${m.homeScore ?? '-'} - ${m.awayScore ?? '-'} ${m.awayTeam}`;
+  subEl.textContent = `${formatDisplayDate(m.date)} · ${m.matchType === 'oficial' ? (m.competition || 'Competición oficial') : 'Amistoso / Pretemporada'}`;
+
+  const playerRows = (players) => (players || []).map(p => `
+    <div class="podio-row" style="cursor:default;">
+      <div class="podio-name">${p.name}${p.dnp ? ' <span style="color:var(--text-sub); font-weight:400;">(DNP)</span>' : ''}</div>
+      <span class="podio-val" style="background:var(--bg-app); color:var(--text-sub); font-weight:600;">PTS ${p.pts ?? '-'} · REB ${p.reb ?? '-'} · AST ${p.ast ?? '-'} · VAL ${p.val ?? '-'}</span>
+    </div>`).join('') || '<div class="empty" style="padding:0.5rem;">Sin datos de jugadores</div>';
+
+  bodyEl.innerHTML = `
+    <div style="font-weight:700; font-size:13px; color:var(--text-main); margin:6px 0 6px; display:flex; align-items:center; gap:6px;">${teamLogoHtml(m.homeTeam, 'sm')} ${m.homeTeam}</div>
+    <div style="display:flex; flex-direction:column; gap:4px; margin-bottom:14px;">${playerRows(m.homePlayers)}</div>
+    <div style="font-weight:700; font-size:13px; color:var(--text-main); margin:6px 0 6px; display:flex; align-items:center; gap:6px;">${teamLogoHtml(m.awayTeam, 'sm')} ${m.awayTeam}</div>
+    <div style="display:flex; flex-direction:column; gap:4px;">${playerRows(m.awayPlayers)}</div>
+  `;
+  openModal('modal-match-stats');
 }

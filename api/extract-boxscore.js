@@ -10,12 +10,12 @@ Devuelve SOLO JSON (sin texto, sin markdown), con este esquema exacto:
   "homeTeam": "nombre tal cual aparece impreso",
   "awayTeam": "nombre tal cual aparece impreso",
   "homeScore": number, "awayScore": number,
-  "homePlayers": [{"name":"Nombre Apellido","min":decimal,"pts":n,"t2c":n,"t2i":n,"t3c":n,"t3i":n,"tlc":n,"tli":n,"rebO":n,"rebD":n,"reb":n,"ast":n,"per":n,"rob":n,"tap":n,"val":n,"dnp":bool}],
+  "homePlayers": [{"name":"Nombre Apellido","min":"MM:SS","pts":n,"t2c":n,"t2i":n,"t3c":n,"t3i":n,"tlc":n,"tli":n,"rebO":n,"rebD":n,"reb":n,"ast":n,"per":n,"rob":n,"tap":n,"val":n,"dnp":bool}],
   "awayPlayers": [ ... mismo formato ... ]
 }
 Reglas:
 - "hora" y "sede" son opcionales: solo rellénalos si el acta los imprime explícitamente (muchas actas no traen ninguno de los dos). No los inventes ni los deduzcas.
-- "min" = minutos en decimal (23:21 -> 23.4).
+- "min" = minutos EXACTAMENTE como aparecen impresos en el acta, en formato sexagesimal "MM:SS" (ej. "23:21"). NO los conviertas a decimal ni hagas ningún cálculo con ellos, cópialos tal cual estén escritos. Si el acta solo trae minutos enteros sin segundos (ej. "23'" o "23"), usa "23:00". Si no hay minutado para ese jugador, usa null (no "0:00").
 - "t2c"/"t2i" = tiros de 2 puntos convertidos/intentados. "t3c"/"t3i" = tiros de 3 convertidos/intentados. "tlc"/"tli" = tiros libres convertidos/intentados. Si el acta solo trae el formato "C/I" (ej. "4/7"), separa convertidos e intentados en esos dos campos.
 - "rebO"/"rebD" = rebotes ofensivos/defensivos. "reb" = rebotes totales (si el acta solo trae el total sin desglose, deja rebO y rebD como null y rellena solo "reb").
 - "per" = pérdidas (columna "PER" o "TO"). "rob" = recuperaciones/robos (columna "REC" o "ROB"). "tap" = tapones a favor (columna "TAP" "Com" o "Fav").

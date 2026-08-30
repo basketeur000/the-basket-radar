@@ -1108,15 +1108,60 @@
 
 <div class="modal-bg" id="modal-match-stats" onclick="if(event.target===this)closeModal('modal-match-stats')">
 <div class="modal" style="max-width:760px;">
-  <div style="margin-bottom:0.25rem;">
-    <h3 id="mms-title" style="margin:0; font-size:19px;"></h3>
-    <div id="mms-sub" style="font-size:12px; color:var(--text-sub); margin-top:2px;"></div>
+  <div style="margin-bottom:0.25rem; display:flex; align-items:flex-start; justify-content:space-between; gap:10px;">
+    <div>
+      <h3 id="mms-title" style="margin:0; font-size:19px;"></h3>
+      <div id="mms-sub" style="font-size:12px; color:var(--text-sub); margin-top:2px;"></div>
+    </div>
+    <button class="action-btn" id="mms-edit-btn" onclick="toggleBoxscoreEditMode()" title="Editar estadísticas del partido" style="flex-shrink:0;">
+      <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+    </button>
   </div>
 
   <div id="mms-body" style="max-height:55vh; overflow-y:auto; margin-top:1rem;"></div>
 
   <div class="modal-actions">
+    <button class="btn-cancel" id="mms-cancel-edit-btn" style="display:none;" onclick="toggleBoxscoreEditMode(false)">Cancelar</button>
+    <button class="btn-save" id="mms-save-edit-btn" style="display:none;" onclick="saveBoxscoreEdit()">Guardar Estadísticas</button>
     <button class="btn-cancel" onclick="closeModal('modal-match-stats')">Cerrar</button>
+  </div>
+</div>
+</div>
+
+<!-- ── EDITAR PARTIDO (solo admin) ── -->
+<div class="modal-bg" id="modal-edit-partido" onclick="if(event.target===this)confirmCloseModal('modal-edit-partido')">
+<div class="modal">
+  <h3>Editar Partido</h3>
+  <div class="form-row">
+    <div><label>Equipo Local *</label><input type="text" class="form-input" id="em-home" list="team-list" placeholder="Ej. Real Madrid"></div>
+    <div><label>Equipo Visitante *</label><input type="text" class="form-input" id="em-away" list="team-list" placeholder="Ej. FC Barcelona"></div>
+  </div>
+  <div class="form-row">
+    <div><label>Marcador Local</label><input type="number" class="form-input" id="em-home-score" placeholder="Ej. 88"></div>
+    <div><label>Marcador Visitante</label><input type="number" class="form-input" id="em-away-score" placeholder="Ej. 82"></div>
+  </div>
+  <div class="form-row">
+    <div><label>Fecha</label><input type="date" class="form-input" id="em-date"></div>
+    <div><label>Hora</label><input type="time" class="form-input" id="em-hora"></div>
+  </div>
+  <div class="form-row">
+    <div><label>Tipo *</label>
+      <select class="form-input" id="em-tipo" onchange="onEmTipoChange()">
+        <option value="oficial">Oficial</option>
+        <option value="amistoso">Amistoso</option>
+      </select>
+    </div>
+    <div id="em-comp-wrap"><label>Competición</label>
+      <select class="form-input" id="em-comp"><option value="">Selecciona…</option></select>
+    </div>
+  </div>
+  <div class="form-row">
+    <div><label>Temporada</label><input type="text" class="form-input" id="em-season" placeholder="Ej. 2025-26"></div>
+    <div><label>Sede (si es distinta a la habitual del local)</label><input type="text" class="form-input" id="em-sede" placeholder="Ej. Final Four Belgrado"></div>
+  </div>
+  <div class="modal-actions">
+    <button class="btn-cancel" onclick="closeModal('modal-edit-partido')">Cancelar</button>
+    <button class="btn-save" id="btn-save-em" onclick="saveMatchEdit()">Guardar Cambios</button>
   </div>
 </div>
 </div>

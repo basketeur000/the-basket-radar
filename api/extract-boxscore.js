@@ -5,6 +5,8 @@ const SCHEMA_PROMPT = `Eres un extractor de actas de baloncesto. Te paso una ima
 Devuelve SOLO JSON (sin texto, sin markdown), con este esquema exacto:
 {
   "date": "YYYY-MM-DD",
+  "hora": "HH:MM" (24h, solo si aparece impresa en el acta; si no, null),
+  "sede": "nombre del pabellón" (solo si aparece impreso en el acta; si no, null),
   "homeTeam": "nombre tal cual aparece impreso",
   "awayTeam": "nombre tal cual aparece impreso",
   "homeScore": number, "awayScore": number,
@@ -12,6 +14,7 @@ Devuelve SOLO JSON (sin texto, sin markdown), con este esquema exacto:
   "awayPlayers": [ ... mismo formato ... ]
 }
 Reglas:
+- "hora" y "sede" son opcionales: solo rellénalos si el acta los imprime explícitamente (muchas actas no traen ninguno de los dos). No los inventes ni los deduzcas.
 - "min" = minutos en decimal (23:21 -> 23.4).
 - "t2c"/"t2i" = tiros de 2 puntos convertidos/intentados. "t3c"/"t3i" = tiros de 3 convertidos/intentados. "tlc"/"tli" = tiros libres convertidos/intentados. Si el acta solo trae el formato "C/I" (ej. "4/7"), separa convertidos e intentados en esos dos campos.
 - "rebO"/"rebD" = rebotes ofensivos/defensivos. "reb" = rebotes totales (si el acta solo trae el total sin desglose, deja rebO y rebD como null y rellena solo "reb").

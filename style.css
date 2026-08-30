@@ -598,6 +598,23 @@ th.sortable:not(.asc):not(.desc) .sort-icon::after { content: '⇅'; }
 .match-kind-badge.oficial { background: var(--c-green-bg); color: var(--c-green); }
 .match-kind-badge.amistoso { background: var(--c-amber-bg); color: var(--c-amber); }
 
+/* Tabla del acta (modal de estadísticas de un partido): scroll horizontal
+   en móvil con la columna del nombre fija, usando las variables de tema
+   de la app (respeta claro/oscuro en vez de colores fijos). */
+.team-header-table { display: flex; align-items: center; gap: 8px; margin: 4px 0 8px; }
+.table-responsive { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; margin-bottom: 20px; background: var(--bg-app); border: 1px solid var(--border); border-radius: 8px; }
+.boxscore-table { width: 100%; min-width: 680px; border-collapse: collapse; color: var(--text-main); font-size: 12.5px; text-align: center; }
+.boxscore-table th { background: var(--bg-card); padding: 8px 7px; font-weight: 700; font-size: 11px; border-bottom: 1px solid var(--border); color: var(--text-sub); white-space: nowrap; }
+.boxscore-table td { padding: 8px 7px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.boxscore-table tr:last-child td { border-bottom: none; }
+.boxscore-table .col-name { text-align: left; position: sticky; left: 0; background: var(--bg-app); z-index: 2; border-right: 1px solid var(--border); min-width: 150px; font-weight: 600; }
+.boxscore-table th.col-name { background: var(--bg-card); }
+.boxscore-table .highlight-stat { font-weight: 700; color: var(--text-main); }
+.boxscore-table .bxt-sub { font-size: 10.5px; color: var(--text-sub); }
+.boxscore-table .dnp-text { color: var(--text-sub); font-style: italic; text-align: left; }
+.boxscore-table .dnp-tag { font-size: 10.5px; color: var(--text-sub); font-weight: 400; margin-left: 4px; }
+.boxscore-table .dnp-row { opacity: 0.65; }
+
 /* Comparador rápido inline */
 .quick-comp-selects { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
 .quick-comp-selects select { flex: 1; height: 34px; font-size: 12px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-main); outline: none; }

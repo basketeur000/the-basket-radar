@@ -1495,6 +1495,7 @@ const debouncedRenderGlobalSearch = debounce(() => renderGlobalSearch());
 const debouncedRenderRumores = debounce(() => renderRumores());
 const debouncedRenderMov = debounce(() => renderMov());
 const debouncedRenderPlantillas = debounce(() => renderPlantillas());
+const debouncedRenderPartidosView = debounce(() => renderPartidosView());
 const debouncedRenderAgentes = debounce(() => renderAgentes());
 
 // === 5. ACTUALIZAR init ===
@@ -1975,11 +1976,12 @@ function setTab(t,el){
   currentTab=t;
   document.querySelectorAll('.tab').forEach(b=>b.classList.remove('on'));
   el.classList.add('on');
-  ['inicio','rumores','movimientos','plantillas','ligas','agentes','stats','mapa','admin'].forEach(v=>{
+  ['inicio','rumores','movimientos','plantillas','ligas','partidos','agentes','stats','mapa','admin'].forEach(v=>{
     document.getElementById('view-'+v).style.display=v===t?'block':'none';
   });
   if(t==='inicio') { renderInicio(); }
   if(t==='ligas') { renderLigas(); }
+  if(t==='partidos') { populatePartidosCompSelect(); loadAllPartidosIfNeeded(); }
   if(t==='agentes') { populateFaNacionalidadSelect(); renderAgentes(); }
   if(t==='stats') { populateStatsLigaSelect(); renderStatsDashboard(); }
   if(t==='movimientos') { populateStatsLigaSelect(); renderMov(); }
@@ -10577,6 +10579,8 @@ function renderBoxscoreReview(state) {
       <input type="number" id="bxr-away-score" value="${state.extracted.awayScore ?? ''}" style="width:60px;" title="Marcador visitante">
       <label>Visitante ${teamSelect('away', state.away)}</label>
       <label>Fecha <input type="date" id="bxr-date" value="${state.extracted.date || ''}"></label>
+      <label>Hora <input type="time" id="bxr-hora" value="${state.extracted.hora || ''}" style="width:100px;" title="Hora del partido (opcional)"></label>
+      <label>Pabellón <input type="text" id="bxr-sede" value="${state.extracted.sede || ''}" placeholder="(vacío = el del local)" style="width:180px;" title="Solo si es distinto al del equipo local (p.ej. sede neutral)"></label>
     </div>
     ${state.flagged.length ? `<p style="color:var(--c-amber); font-size:12px; margin:0 0 8px;">⚠️ ${state.flagged.length} jugador(es) sin coincidencia clara en la plantilla — corrige el nombre a mano (fila en ámbar) antes de importar, o el jugador se creará como ficha nueva sin vincular.</p>` : ''}
     <div style="font-weight:600; margin-bottom:4px;">${state.home.name}</div>
@@ -10607,6 +10611,8 @@ async function confirmBoxscoreImport() {
   const homeScore = parseInt(document.getElementById('bxr-home-score').value, 10);
   const awayScore = parseInt(document.getElementById('bxr-away-score').value, 10);
   const date = document.getElementById('bxr-date').value;
+  const hora = (document.getElementById('bxr-hora') || {}).value || '';
+  const sede = (document.getElementById('bxr-sede') || {}).value || '';
   const statusEl = document.getElementById('boxscore-review-status');
 
   const matchKind = (document.getElementById('bxr-match-kind') || {}).value || 'amistoso';
@@ -10645,11 +10651,12 @@ async function confirmBoxscoreImport() {
     // equipos+fecha+temporada: reimportar el mismo partido actualiza su
     // ficha en vez de duplicarla).
     await upsertLatestMatchDoc({
-      homeTeam: homeName, awayTeam: awayName, homeScore, awayScore, date,
+      homeTeam: homeName, awayTeam: awayName, homeScore, awayScore, date, hora, sede,
       matchType: matchKind, competition: comp, season,
       homePlayers: s.homePlayers, awayPlayers: s.awayPlayers
     });
     loadLatestMatches();
+    if (_allPartidosCache) loadAllPartidosIfNeeded(true); // refresca el listado completo de Partidos si ya se había abierto
 
     showToast(matchKind === 'oficial' ? 'Partido oficial importado correctamente' : 'Amistoso importado correctamente');
     document.getElementById('boxscore-review').style.display = 'none';
@@ -10674,7 +10681,7 @@ function buildMatchDocId(home, away, date, season) {
   return `${_slugifyForMatchId(home)}__${_slugifyForMatchId(away)}__${date || 'sf'}__${_slugifyForMatchId(season)}`;
 }
 
-async function upsertLatestMatchDoc({ homeTeam, awayTeam, homeScore, awayScore, date, matchType, competition, season, homePlayers, awayPlayers }) {
+async function upsertLatestMatchDoc({ homeTeam, awayTeam, homeScore, awayScore, date, hora, sede, matchType, competition, season, homePlayers, awayPlayers }) {
   if (!isFirebaseInitialized || !db) return;
   try {
     const { doc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
@@ -10685,7 +10692,10 @@ async function upsertLatestMatchDoc({ homeTeam, awayTeam, homeScore, awayScore, 
       homeTeam, awayTeam,
       homeScore: Number.isFinite(homeScore) ? homeScore : null,
       awayScore: Number.isFinite(awayScore) ? awayScore : null,
-      date: date || null, matchType, competition, season,
+      date: date || null,
+      hora: (hora || '').trim() || null, // hora del partido, "HH:MM" — sirve para ordenar/desempatar partidos del mismo día
+      sede: (sede || '').trim() || null, // pabellón, solo si es distinto al del equipo local (sede neutral, Final Four...)
+      matchType, competition, season,
       homePlayers: clean(homePlayers), awayPlayers: clean(awayPlayers),
       updatedAt: new Date().toISOString()
     });
@@ -10694,36 +10704,32 @@ async function upsertLatestMatchDoc({ homeTeam, awayTeam, homeScore, awayScore, 
   }
 }
 
-// Estado en memoria de los últimos partidos cargados en Inicio (para poder
-// abrir el detalle de estadísticas sin volver a pedirlos a Firestore).
-let _latestMatchesCache = [];
+// Caché en memoria de partidos ya cargados desde Firestore (índice
+// "partidos_recientes"), por id — la comparten el widget de Inicio (últimos
+// 5), la sección completa de Partidos y el modal de detalle, para no tener
+// que volver a pedir el documento a Firestore solo para abrir sus stats.
+let _partidosCacheById = {};
 
-async function loadLatestMatches() {
-  const grid = document.getElementById('inicio-partidos');
-  if (!grid) return;
-  if (!isFirebaseInitialized || !db) { grid.innerHTML = ''; return; }
-  try {
-    const { collection, query, orderBy, limit, getDocs } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
-    const q = query(collection(db, 'partidos_recientes'), orderBy('date', 'desc'), limit(5));
-    const snap = await getDocs(q);
-    const matches = [];
-    snap.forEach(d => matches.push({ id: d.id, ...d.data() }));
-    _latestMatchesCache = matches;
+// Devuelve el pabellón donde se juega un partido: usa la sede propia del
+// partido si se indicó explícitamente (útil para sedes neutrales, como una
+// Final Four), y si no, el pabellón habitual del equipo local.
+function getMatchVenue(m) {
+  if (m.sede) return m.sede;
+  const tinfo = TEAM_INFO[(m.homeTeam || '').toLowerCase()] || {};
+  return tinfo.pabellon || null;
+}
 
-    if (!matches.length) {
-      grid.innerHTML = '<div class="empty" style="padding:1rem;">Aún no hay partidos importados. Sube un acta desde Admin → Importar Acta.</div>';
-      return;
-    }
-
-    grid.innerHTML = matches.map(m => {
-      const isOficial = m.matchType === 'oficial';
-      const kindLabel = isOficial ? (m.competition || 'Oficial') : 'Amistoso';
-      return `
+function renderPartidoRow(m) {
+  const isOficial = m.matchType === 'oficial';
+  const kindLabel = isOficial ? (m.competition || 'Oficial') : 'Amistoso';
+  const venue = getMatchVenue(m);
+  return `
       <div class="podio-row match-row" onclick="viewMatchStats('${m.id}')">
         <div style="flex:1; min-width:0;">
-          <div style="display:flex; align-items:center; gap:6px; margin-bottom:5px;">
+          <div style="display:flex; align-items:center; gap:6px; margin-bottom:5px; flex-wrap:wrap;">
             <span class="match-kind-badge ${isOficial ? 'oficial' : 'amistoso'}">${kindLabel}</span>
-            <span style="font-size:11px; color:var(--text-sub);">${formatDisplayDate(m.date)}</span>
+            <span style="font-size:11px; color:var(--text-sub);">${formatDisplayDate(m.date)}${m.hora ? ' · ' + m.hora : ''}</span>
+            ${venue ? `<span style="font-size:11px; color:var(--text-sub);">🏟 ${venue}</span>` : ''}
           </div>
           <div style="display:flex; align-items:center; gap:6px; font-size:13px; font-weight:600; color:var(--text-main); overflow:hidden;">
             ${teamLogoHtml(m.homeTeam, 'sm')}
@@ -10735,15 +10741,126 @@ async function loadLatestMatches() {
         </div>
         <span class="podio-val" style="background:var(--bg-card); color:var(--text-main); border:1px solid var(--border); font-size:13px;">${m.homeScore ?? '-'}&nbsp;-&nbsp;${m.awayScore ?? '-'}</span>
       </div>`;
-    }).join('');
+}
+
+async function loadLatestMatches() {
+  const grid = document.getElementById('inicio-partidos');
+  if (!grid) return;
+  if (!isFirebaseInitialized || !db) { grid.innerHTML = ''; return; }
+  try {
+    const { collection, query, orderBy, limit, getDocs } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+    const q = query(collection(db, 'partidos_recientes'), orderBy('date', 'desc'), limit(5));
+    const snap = await getDocs(q);
+    const matches = [];
+    snap.forEach(d => { const m = { id: d.id, ...d.data() }; matches.push(m); _partidosCacheById[m.id] = m; });
+
+    if (!matches.length) {
+      grid.innerHTML = '<div class="empty" style="padding:1rem;">Aún no hay partidos importados. Sube un acta desde Admin → Importar Acta.</div>';
+      return;
+    }
+
+    grid.innerHTML = matches.map(renderPartidoRow).join('');
   } catch (e) {
     console.error('No se pudieron cargar los últimos partidos:', e);
     grid.innerHTML = '<div class="empty" style="padding:1rem;">Error cargando los últimos partidos.</div>';
   }
 }
 
+// ── SECCIÓN "PARTIDOS" (listado completo, con filtros) ──────────────────
+// A diferencia del widget de Inicio (solo los 5 últimos), aquí cargamos
+// todo el índice "partidos_recientes" una vez y filtramos/ordenamos en
+// memoria — igual que Rumores o Movimientos — para que buscar por equipo,
+// competición o día sea instantáneo sin volver a pedir nada a Firestore.
+let _allPartidosCache = null; // null = todavía no se ha cargado
+window.partidosLimit = 20; // Límite inicial de paginación
+
+function populatePartidosCompSelect() {
+  const sel = document.getElementById('fpt-comp');
+  if (!sel || sel.dataset.filled) return;
+  const comps = getAllCompetitions();
+  sel.innerHTML = '<option value="">Todas las competiciones</option>'
+    + comps.map(c => `<option value="${c.key}">${c.label}</option>`).join('')
+    + '<option value="Amistosos">Amistosos</option>';
+  sel.dataset.filled = '1';
+}
+
+async function loadAllPartidosIfNeeded(force) {
+  if (_allPartidosCache && !force) { renderPartidosView(); return; }
+  const listEl = document.getElementById('partidos-list');
+  if (listEl) listEl.innerHTML = '<div class="empty">Cargando partidos…</div>';
+  if (!isFirebaseInitialized || !db) { _allPartidosCache = []; renderPartidosView(); return; }
+  try {
+    const { collection, query, orderBy, limit, getDocs } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+    // orderBy('date','desc') ya nos trae lo más reciente primero desde
+    // Firestore; el desempate fino por hora dentro del mismo día se hace
+    // luego en renderPartidosView, en memoria.
+    const q = query(collection(db, 'partidos_recientes'), orderBy('date', 'desc'), limit(500));
+    const snap = await getDocs(q);
+    const arr = [];
+    snap.forEach(d => { const m = { id: d.id, ...d.data() }; arr.push(m); _partidosCacheById[m.id] = m; });
+    _allPartidosCache = arr;
+  } catch (e) {
+    console.error('No se pudieron cargar los partidos:', e);
+    _allPartidosCache = [];
+  }
+  renderPartidosView();
+}
+
+function renderPartidosView() {
+  if (!_allPartidosCache) { loadAllPartidosIfNeeded(); return; }
+  const searchEl = document.getElementById('spt-equipo');
+  const rolEl = document.getElementById('fpt-rol');
+  const compEl = document.getElementById('fpt-comp');
+  const diaEl = document.getElementById('fpt-dia');
+  if (!searchEl || !rolEl || !compEl || !diaEl) return;
+
+  const q = normText(searchEl.value);
+  const rol = rolEl.value; // '', 'local', 'visitante'
+  const fcomp = compEl.value;
+  const fdia = diaEl.value;
+
+  let list = _allPartidosCache.filter(m => {
+    if (fcomp) {
+      const compVal = m.matchType === 'oficial' ? (m.competition || '') : 'Amistosos';
+      if (compVal !== fcomp) return false;
+    }
+    if (fdia && m.date !== fdia) return false;
+    if (q) {
+      const home = normText(m.homeTeam || '');
+      const away = normText(m.awayTeam || '');
+      if (rol === 'local' && !home.includes(q)) return false;
+      if (rol === 'visitante' && !away.includes(q)) return false;
+      if (!rol && !home.includes(q) && !away.includes(q)) return false;
+    }
+    return true;
+  });
+
+  // Orden por más actual: fecha y, a igualdad de fecha, hora del partido.
+  list = list.slice().sort((a, b) => {
+    const ka = `${a.date || ''}T${a.hora || '00:00'}`;
+    const kb = `${b.date || ''}T${b.hora || '00:00'}`;
+    return kb.localeCompare(ka);
+  });
+
+  const countEl = document.getElementById('partidos-count');
+  if (countEl) countEl.textContent = `(${list.length})`;
+
+  const el = document.getElementById('partidos-list');
+  if (!el) return;
+  if (!list.length) { el.innerHTML = '<div class="empty">No hay partidos que coincidan con la búsqueda.</div>'; return; }
+
+  const toShow = list.slice(0, window.partidosLimit); // Paginación
+  let html = toShow.map(renderPartidoRow).join('');
+  if (list.length > window.partidosLimit) {
+    html += `<button class="load-more-btn" style="margin:10px auto 0; width:auto; padding:0 20px;" onclick="window.partidosLimit += 20; renderPartidosView()">
+      ⬇ Cargar más partidos (${list.length - window.partidosLimit} restantes)
+    </button>`;
+  }
+  el.innerHTML = html;
+}
+
 function viewMatchStats(matchId) {
-  const m = _latestMatchesCache.find(x => x.id === matchId);
+  const m = _partidosCacheById[matchId];
   if (!m) return;
   const titleEl = document.getElementById('mms-title');
   const subEl = document.getElementById('mms-sub');
@@ -10751,7 +10868,8 @@ function viewMatchStats(matchId) {
   if (!titleEl || !subEl || !bodyEl) return;
 
   titleEl.textContent = `${m.homeTeam} ${m.homeScore ?? '-'} - ${m.awayScore ?? '-'} ${m.awayTeam}`;
-  subEl.textContent = `${formatDisplayDate(m.date)} · ${m.matchType === 'oficial' ? (m.competition || 'Competición oficial') : 'Amistoso / Pretemporada'}`;
+  const venue = getMatchVenue(m);
+  subEl.textContent = `${formatDisplayDate(m.date)}${m.hora ? ' · ' + m.hora : ''} · ${m.matchType === 'oficial' ? (m.competition || 'Competición oficial') : 'Amistoso / Pretemporada'}${venue ? ' · 🏟 ' + venue : ''}`;
 
   // Columnas de la tabla del acta: {key, label, tipo}. "tipo:'shot'" junta
   // dos campos (convertidos/intentados) en una sola celda "C/I". Solo se

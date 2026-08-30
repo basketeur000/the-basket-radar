@@ -6260,6 +6260,12 @@ async function extractAndUploadPlayerStats(data) {
               equipo: equipo,
               rival: rival,
               puntos: p.pts !== undefined ? p.pts : null,
+              reb: p.reb,
+              ast: p.ast,
+              rob: p.rob,
+              tap: p.tap,
+              val: p.val,
+              min: p.min,
               dnp: p.dnp || false
             });
           });
@@ -10267,6 +10273,9 @@ function matchPlayerName(rawName, resolvedTeam) {
 
 // PROCESAMIENTO DEL ARCHIVO
 async function importBoxscoreFromPhoto(file) {
+  const wrap = document.getElementById('boxscore-review');
+  if (wrap) { wrap.style.display = ''; wrap.innerHTML = '<p style="font-size:12px; color:var(--text-sub);">🔎 Analizando acta con IA, un momento...</p>'; }
+
   const base64 = await new Promise((res, rej) => {
     const r = new FileReader();
     r.onload = () => res(r.result.split(',')[1]);
@@ -10281,12 +10290,15 @@ async function importBoxscoreFromPhoto(file) {
   });
   
   const extracted = await response.json();
-  if (extracted.error) { alert('Error leyendo la imagen: ' + extracted.error); return; }
+  if (extracted.error) {
+    if (wrap) wrap.innerHTML = `<p style="color:var(--c-red); font-size:12px;">Error leyendo la imagen: ${extracted.error}</p>`;
+    return;
+  }
 
   const home = matchTeamName(extracted.homeTeam);
   const away = matchTeamName(extracted.awayTeam);
   
-  const resolvePlayers = (players, team) => players.map(p => ({ ...p, ...matchPlayerName(p.name, team.name) }));
+  const resolvePlayers = (players, team) => players.map(p => ({ ...p, _raw: p.name, ...matchPlayerName(p.name, team.name) }));
   const homePlayers = resolvePlayers(extracted.homePlayers, home);
   const awayPlayers = resolvePlayers(extracted.awayPlayers, away);
   
@@ -10294,4 +10306,130 @@ async function importBoxscoreFromPhoto(file) {
   
   // Aquí llamamos a la UI para revisar
   renderBoxscoreReview({ extracted, home, away, homePlayers, awayPlayers, flagged });
+}
+
+// Conector del <input id="boxscoreInput"> del panel admin (faltaba: el
+// onchange del HTML llamaba a esta función pero no existía).
+function handleBoxscoreUpload() {
+  const input = document.getElementById('boxscoreInput');
+  const file = input && input.files[0];
+  if (file) importBoxscoreFromPhoto(file);
+  if (input) input.value = '';
+}
+
+// Estado en memoria del acta que se está revisando (se vuelca a Firestore
+// solo cuando el admin pulsa "Confirmar e importar").
+let _boxscoreReviewState = null;
+
+// Si el admin corrige a mano el equipo (Local/Visitante) porque el
+// auto-match falló, hay que re-emparejar los nombres de esa columna contra
+// LA PLANTILLA DEL NUEVO EQUIPO (si no, seguiría comparando contra el
+// roster equivocado).
+function _bxrOnTeamChange(side) {
+  const sel = document.getElementById(`bxr-${side}-team`);
+  const teamName = sel.value;
+  const players = side === 'home' ? _boxscoreReviewState.homePlayers : _boxscoreReviewState.awayPlayers;
+  players.forEach(p => {
+    const m = matchPlayerName(p._raw || p.name, teamName);
+    p.name = m.name; p.unmatched = m.unmatched; p.confidence = m.confidence;
+  });
+  if (side === 'home') _boxscoreReviewState.home = { name: teamName };
+  else _boxscoreReviewState.away = { name: teamName };
+  _boxscoreReviewState.flagged = [..._boxscoreReviewState.homePlayers, ..._boxscoreReviewState.awayPlayers].filter(p => p.unmatched);
+  renderBoxscoreReview(_boxscoreReviewState);
+}
+
+function renderBoxscoreReview(state) {
+  _boxscoreReviewState = state;
+  const wrap = document.getElementById('boxscore-review');
+  if (!wrap) { console.error('Falta <div id="boxscore-review"> en index.html'); return; }
+  wrap.style.display = '';
+
+  const allTeams = getAllTeams();
+  const teamSelect = (side, team) => {
+    const opts = allTeams.map(t => `<option value="${t.replace(/"/g,'&quot;')}" ${t === team.name ? 'selected' : ''}>${t}</option>`).join('');
+    const extra = allTeams.includes(team.name) ? '' : `<option value="${team.name.replace(/"/g,'&quot;')}" selected>${team.name} (sin confirmar)</option>`;
+    return `<select id="bxr-${side}-team" onchange="_bxrOnTeamChange('${side}')" style="max-width:220px;">${extra}${opts}</select>`;
+  };
+
+  const playerRow = (p, side, i) => `
+    <div style="display:flex; gap:8px; align-items:center; padding:4px 6px; border-radius:6px; ${p.unmatched ? 'background:var(--c-amber-bg);' : ''}">
+      <input type="text" value="${(p.name || '').replace(/"/g,'&quot;')}" data-side="${side}" data-i="${i}" class="bxr-name-input" style="flex:1; min-width:140px;">
+      <span style="font-size:11px; color:var(--text-sub); width:100px; white-space:nowrap;">${p.unmatched ? '⚠️ sin match' : `✓ ${Math.round((p.confidence||0)*100)}%`}${p.dnp ? ' · DNP' : ''}</span>
+      <span style="font-size:11px; color:var(--text-sub); width:170px; white-space:nowrap;">PTS ${p.pts ?? '-'} · REB ${p.reb ?? '-'} · AST ${p.ast ?? '-'} · VAL ${p.val ?? '-'}</span>
+    </div>`;
+
+  wrap.innerHTML = `
+    <div style="display:flex; gap:16px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
+      <label>Local ${teamSelect('home', state.home)}</label>
+      <input type="number" id="bxr-home-score" value="${state.extracted.homeScore ?? ''}" style="width:60px;" title="Marcador local">
+      <span>—</span>
+      <input type="number" id="bxr-away-score" value="${state.extracted.awayScore ?? ''}" style="width:60px;" title="Marcador visitante">
+      <label>Visitante ${teamSelect('away', state.away)}</label>
+      <label>Fecha <input type="date" id="bxr-date" value="${state.extracted.date || ''}"></label>
+    </div>
+    ${state.flagged.length ? `<p style="color:var(--c-amber); font-size:12px; margin:0 0 8px;">⚠️ ${state.flagged.length} jugador(es) sin coincidencia clara en la plantilla — corrige el nombre a mano (fila en ámbar) antes de importar, o el jugador se creará como ficha nueva sin vincular.</p>` : ''}
+    <div style="font-weight:600; margin-bottom:4px;">${state.home.name}</div>
+    <div style="display:flex; flex-direction:column; gap:2px; margin-bottom:10px;">${state.homePlayers.map((p,i)=>playerRow(p,'home',i)).join('')}</div>
+    <div style="font-weight:600; margin-bottom:4px;">${state.away.name}</div>
+    <div style="display:flex; flex-direction:column; gap:2px;">${state.awayPlayers.map((p,i)=>playerRow(p,'away',i)).join('')}</div>
+    <div style="margin-top:14px; display:flex; gap:10px; align-items:center;">
+      <button class="pp-career-save" onclick="confirmBoxscoreImport()">✅ Confirmar e importar</button>
+      <button class="btn-secondary" onclick="document.getElementById('boxscore-review').style.display='none'; _boxscoreReviewState=null;">Cancelar</button>
+      <span id="boxscore-review-status" style="font-size:12px;"></span>
+    </div>`;
+}
+
+// Guarda el acta revisada/corregida en Firestore. Acumula sobre el
+// documento "Amistosos" ya existente (en vez de sobrescribirlo) y luego
+// recalcula TODOS los partidos acumulados con extractAndUploadPlayerStats,
+// para no perder amistosos importados en sesiones anteriores.
+async function confirmBoxscoreImport() {
+  const s = _boxscoreReviewState;
+  if (!s || !isAdmin() || !isFirebaseInitialized || !db) return;
+
+  document.querySelectorAll('.bxr-name-input').forEach(inp => {
+    const arr = inp.dataset.side === 'home' ? s.homePlayers : s.awayPlayers;
+    arr[parseInt(inp.dataset.i, 10)].name = inp.value.trim();
+  });
+  const homeName = document.getElementById('bxr-home-team').value;
+  const awayName = document.getElementById('bxr-away-team').value;
+  const homeScore = parseInt(document.getElementById('bxr-home-score').value, 10);
+  const awayScore = parseInt(document.getElementById('bxr-away-score').value, 10);
+  const date = document.getElementById('bxr-date').value;
+  const statusEl = document.getElementById('boxscore-review-status');
+
+  const season = '2026-2027', comp = 'Amistosos';
+  const docId = resultadosDocId(comp, season);
+  if (statusEl) statusEl.textContent = 'Subiendo...';
+
+  try {
+    const { doc, getDoc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+    const snap = await getDoc(doc(db, "resultados_historicos", docId));
+    const existing = snap.exists() ? snap.data() : { season, competition: comp, rounds: [{ round: 'Pretemporada', matches: [] }] };
+    if (!Array.isArray(existing.rounds) || !existing.rounds.length) existing.rounds = [{ round: 'Pretemporada', matches: [] }];
+
+    const clean = players => players.map(({ name, pts, reb, ast, rob, tap, val, min, dnp }) => ({ name, pts, reb, ast, rob, tap, val, min, dnp: !!dnp }));
+    const newMatch = {
+      home: homeName, away: awayName,
+      legs: [{ date, homeScore, awayScore, homePlayers: clean(s.homePlayers), awayPlayers: clean(s.awayPlayers) }]
+    };
+    // Evita duplicar si se reimporta la misma foto dos veces
+    existing.rounds[0].matches = (existing.rounds[0].matches || [])
+      .filter(m => !(m.home === newMatch.home && m.away === newMatch.away && m.legs[0] && m.legs[0].date === date))
+      .concat(newMatch);
+
+    await setDoc(doc(db, "resultados_historicos", docId), { ...existing, importedAt: new Date().toISOString() });
+    await extractAndUploadPlayerStats(existing);
+    delete _resultadosHistCache[docId];
+    const teamsTouched = applyResultadosDataToTeamCompHistory(existing);
+    if (teamsTouched > 0) saveDataDebounced();
+
+    showToast('Amistoso importado correctamente');
+    document.getElementById('boxscore-review').style.display = 'none';
+    _boxscoreReviewState = null;
+  } catch (e) {
+    console.error(e);
+    if (statusEl) statusEl.innerHTML = `<span style="color:var(--c-red);">Error: ${e.message}</span>`;
+  }
 }

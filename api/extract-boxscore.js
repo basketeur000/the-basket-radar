@@ -15,16 +15,19 @@ Reglas: "rob" = columna REC (recuperaciones). "tap" = tapones a favor (columna T
 "min" = minutos en decimal (23:21 -> 23.4). Si un jugador no jugó (Min "--:--" o 00:00), dnp:true y el resto de campos null.
 Usa Mayúscula inicial normal para los nombres (no TODO MAYÚSCULAS), respeta acentos.`;
 
-export default async function handler(req, res) {
-  if (req.method !== 'POST') return res.status(405).end();
-  const { base64, mediaType } = req.body; // 'image/png', 'image/jpeg' o 'application/pdf'
-  
-  try {
-    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent?key=${process.env.GEMINI_API_KEY}`, {
+// gemini-2.5-flash acabó descontinuado; a día de hoy el vigente es este.
+// Si vuelve a pasar, revisa en Google AI Studio qué modelo tienes disponible.
+const MODEL = 'gemini-3.6-flash';
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+async function callGemini(base64, mediaType) {
+  const maxAttempts = 4;
+  let lastError;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${process.env.GEMINI_API_KEY}`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         contents: [{
           parts: [
@@ -32,23 +35,39 @@ export default async function handler(req, res) {
             { inlineData: { mimeType: mediaType, data: base64 } }
           ]
         }],
-        generationConfig: {
-          responseMimeType: "application/json"
-        }
+        generationConfig: { responseMimeType: "application/json" }
       })
     });
 
     const data = await response.json();
-    
-    if (data.error) {
-      return res.status(502).json({ error: data.error.message });
-    }
 
+    // 503 (modelo saturado) y 429 (rate limit) son transitorios: merece la
+    // pena reintentar con espera creciente en vez de fallar a la primera.
+    // Un 404/400 (modelo mal escrito, API key inválida, etc.) no se
+    // arregla reintentando, así que ahí se corta enseguida.
+    const status = data.error && data.error.code;
+    if (status === 503 || status === 429) {
+      lastError = data.error.message;
+      if (attempt < maxAttempts) { await sleep(attempt * 1500); continue; }
+      throw new Error(`Modelo saturado tras ${maxAttempts} intentos: ${lastError}`);
+    }
+    if (data.error) throw new Error(data.error.message);
+
+    return data;
+  }
+  throw new Error(lastError || 'Error desconocido llamando a Gemini');
+}
+
+export default async function handler(req, res) {
+  if (req.method !== 'POST') return res.status(405).end();
+  const { base64, mediaType } = req.body; // 'image/png', 'image/jpeg' o 'application/pdf'
+
+  try {
+    const data = await callGemini(base64, mediaType);
     // Gemini devuelve el JSON en formato string dentro de parts[0].text
     const jsonString = data.candidates[0].content.parts[0].text;
-    
     return res.status(200).json(JSON.parse(jsonString));
   } catch (err) {
-    return res.status(502).json({ error: 'No se pudo procesar el acta con Gemini', raw: err.message });
+    return res.status(502).json({ error: err.message || 'No se pudo procesar el acta con Gemini' });
   }
 }

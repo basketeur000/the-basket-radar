@@ -593,6 +593,11 @@ th.sortable:not(.asc):not(.desc) .sort-icon::after { content: '⇅'; }
 .podio-name { flex: 1; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .podio-val { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 6px; white-space: nowrap; }
 
+.match-row { cursor: pointer; }
+.match-kind-badge { font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 5px; white-space: nowrap; text-transform: uppercase; letter-spacing: 0.3px; }
+.match-kind-badge.oficial { background: var(--c-green-bg); color: var(--c-green); }
+.match-kind-badge.amistoso { background: var(--c-amber-bg); color: var(--c-amber); }
+
 /* Comparador rápido inline */
 .quick-comp-selects { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
 .quick-comp-selects select { flex: 1; height: 34px; font-size: 12px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-main); outline: none; }

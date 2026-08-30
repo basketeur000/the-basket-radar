@@ -6278,8 +6278,13 @@ async function extractAndUploadPlayerStats(data) {
               equipo: equipo,
               rival: rival,
               puntos: p.pts !== undefined ? p.pts : null,
+              t2c: p.t2c, t2i: p.t2i,
+              t3c: p.t3c, t3i: p.t3i,
+              tlc: p.tlc, tli: p.tli,
+              rebO: p.rebO, rebD: p.rebD,
               reb: p.reb,
               ast: p.ast,
+              per: p.per,
               rob: p.rob,
               tap: p.tap,
               val: p.val,
@@ -10619,7 +10624,8 @@ async function confirmBoxscoreImport() {
     const existing = snap.exists() ? snap.data() : { season, competition: comp, rounds: [{ round: matchKind === 'oficial' ? 'Jornada' : 'Pretemporada', matches: [] }] };
     if (!Array.isArray(existing.rounds) || !existing.rounds.length) existing.rounds = [{ round: matchKind === 'oficial' ? 'Jornada' : 'Pretemporada', matches: [] }];
 
-    const clean = players => players.map(({ name, pts, reb, ast, rob, tap, val, min, dnp }) => ({ name, pts, reb, ast, rob, tap, val, min, dnp: !!dnp }));
+    const clean = players => players.map(({ name, min, pts, t2c, t2i, t3c, t3i, tlc, tli, rebO, rebD, reb, ast, per, rob, tap, val, dnp }) =>
+      ({ name, min, pts, t2c, t2i, t3c, t3i, tlc, tli, rebO, rebD, reb, ast, per, rob, tap, val, dnp: !!dnp }));
     const newMatch = {
       home: homeName, away: awayName, matchType: matchKind,
       legs: [{ date, homeScore, awayScore, homePlayers: clean(s.homePlayers), awayPlayers: clean(s.awayPlayers) }]
@@ -10672,7 +10678,8 @@ async function upsertLatestMatchDoc({ homeTeam, awayTeam, homeScore, awayScore, 
   if (!isFirebaseInitialized || !db) return;
   try {
     const { doc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
-    const clean = players => (players || []).map(({ name, pts, reb, ast, rob, tap, val, min, dnp }) => ({ name, pts, reb, ast, rob, tap, val, min, dnp: !!dnp }));
+    const clean = players => (players || []).map(({ name, min, pts, t2c, t2i, t3c, t3i, tlc, tli, rebO, rebD, reb, ast, per, rob, tap, val, dnp }) =>
+      ({ name, min, pts, t2c, t2i, t3c, t3i, tlc, tli, rebO, rebD, reb, ast, per, rob, tap, val, dnp: !!dnp }));
     const id = buildMatchDocId(homeTeam, awayTeam, date, season);
     await setDoc(doc(db, 'partidos_recientes', id), {
       homeTeam, awayTeam,
@@ -10746,17 +10753,80 @@ function viewMatchStats(matchId) {
   titleEl.textContent = `${m.homeTeam} ${m.homeScore ?? '-'} - ${m.awayScore ?? '-'} ${m.awayTeam}`;
   subEl.textContent = `${formatDisplayDate(m.date)} · ${m.matchType === 'oficial' ? (m.competition || 'Competición oficial') : 'Amistoso / Pretemporada'}`;
 
-  const playerRows = (players) => (players || []).map(p => `
-    <div class="podio-row" style="cursor:default;">
-      <div class="podio-name">${p.name}${p.dnp ? ' <span style="color:var(--text-sub); font-weight:400;">(DNP)</span>' : ''}</div>
-      <span class="podio-val" style="background:var(--bg-app); color:var(--text-sub); font-weight:600;">PTS ${p.pts ?? '-'} · REB ${p.reb ?? '-'} · AST ${p.ast ?? '-'} · VAL ${p.val ?? '-'}</span>
-    </div>`).join('') || '<div class="empty" style="padding:0.5rem;">Sin datos de jugadores</div>';
+  // Columnas de la tabla del acta: {key, label, tipo}. "tipo:'shot'" junta
+  // dos campos (convertidos/intentados) en una sola celda "C/I". Solo se
+  // muestran las columnas que realmente tengan algún dato en ESTE partido
+  // (el scraper no siempre saca tiros/rebotes O-D si el acta no los trae),
+  // igual que ya hace la tabla de estadísticas de temporada del jugador.
+  const COLS = [
+    { label: 'MIN', tipo: 'num', key: 'min' },
+    { label: 'PTS', tipo: 'num', key: 'pts', destacar: true },
+    { label: 'T2', tipo: 'shot', c: 't2c', i: 't2i' },
+    { label: 'T3', tipo: 'shot', c: 't3c', i: 't3i' },
+    { label: 'TL', tipo: 'shot', c: 'tlc', i: 'tli' },
+    { label: 'REB', tipo: 'reb' },
+    { label: 'AST', tipo: 'num', key: 'ast' },
+    { label: 'PER', tipo: 'num', key: 'per' },
+    { label: 'ROB', tipo: 'num', key: 'rob' },
+    { label: 'TAP', tipo: 'num', key: 'tap' },
+    { label: 'VAL', tipo: 'num', key: 'val', destacar: true },
+  ];
+  const hasAny = (players, pred) => (players || []).some(p => !p.dnp && pred(p));
+  const colHasData = (col, allPlayers) => {
+    if (col.tipo === 'shot') return hasAny(allPlayers, p => p[col.c] != null || p[col.i] != null);
+    if (col.tipo === 'reb') return hasAny(allPlayers, p => p.reb != null || p.rebO != null || p.rebD != null);
+    return hasAny(allPlayers, p => p[col.key] != null);
+  };
 
-  bodyEl.innerHTML = `
-    <div style="font-weight:700; font-size:13px; color:var(--text-main); margin:6px 0 6px; display:flex; align-items:center; gap:6px;">${teamLogoHtml(m.homeTeam, 'sm')} ${m.homeTeam}</div>
-    <div style="display:flex; flex-direction:column; gap:4px; margin-bottom:14px;">${playerRows(m.homePlayers)}</div>
-    <div style="font-weight:700; font-size:13px; color:var(--text-main); margin:6px 0 6px; display:flex; align-items:center; gap:6px;">${teamLogoHtml(m.awayTeam, 'sm')} ${m.awayTeam}</div>
-    <div style="display:flex; flex-direction:column; gap:4px;">${playerRows(m.awayPlayers)}</div>
-  `;
+  const teamTable = (teamName, players) => {
+    const allPlayers = players || [];
+    const activeCols = COLS.filter(c => colHasData(c, allPlayers));
+    if (!activeCols.length) {
+      return `<div class="empty" style="padding:0.75rem; margin-bottom:14px;">Sin estadísticas detalladas para ${teamName}</div>`;
+    }
+    const cell = (col, p) => {
+      if (p.dnp) return '';
+      if (col.tipo === 'shot') {
+        const c = p[col.c], i = p[col.i];
+        if (c == null && i == null) return '—';
+        return `${c ?? '-'}/${i ?? '-'}`;
+      }
+      if (col.tipo === 'reb') {
+        if (p.rebO == null && p.rebD == null) return p.reb ?? '—';
+        return `${p.reb ?? ((p.rebO || 0) + (p.rebD || 0))} <span class="bxt-sub">(${p.rebO ?? '-'}+${p.rebD ?? '-'})</span>`;
+      }
+      const v = p[col.key];
+      return v == null ? '—' : v;
+    };
+    return `
+      <div class="team-header-table">
+        ${teamLogoHtml(teamName, 'sm')}
+        <h4 style="margin:0; font-size:14px; color:var(--text-main);">${teamName}</h4>
+      </div>
+      <div class="table-responsive">
+        <table class="boxscore-table">
+          <thead>
+            <tr>
+              <th class="col-name">Jugador</th>
+              ${activeCols.map(c => `<th>${c.label}</th>`).join('')}
+            </tr>
+          </thead>
+          <tbody>
+            ${allPlayers.map(p => p.dnp ? `
+              <tr class="player-row dnp-row">
+                <td class="col-name">${p.name} <span class="dnp-tag">(DNP)</span></td>
+                <td colspan="${activeCols.length}" class="dnp-text">No jugó</td>
+              </tr>` : `
+              <tr class="player-row">
+                <td class="col-name">${p.name}</td>
+                ${activeCols.map(c => `<td class="${c.destacar ? 'highlight-stat' : ''}">${cell(c, p)}</td>`).join('')}
+              </tr>`
+            ).join('')}
+          </tbody>
+        </table>
+      </div>`;
+  };
+
+  bodyEl.innerHTML = teamTable(m.homeTeam, m.homePlayers) + teamTable(m.awayTeam, m.awayPlayers);
   openModal('modal-match-stats');
 }

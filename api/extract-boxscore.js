@@ -8,12 +8,18 @@ Devuelve SOLO JSON (sin texto, sin markdown), con este esquema exacto:
   "homeTeam": "nombre tal cual aparece impreso",
   "awayTeam": "nombre tal cual aparece impreso",
   "homeScore": number, "awayScore": number,
-  "homePlayers": [{"name":"Nombre Apellido","pts":n,"reb":n,"ast":n,"rob":n,"tap":n,"val":n,"min":decimal,"dnp":bool}],
+  "homePlayers": [{"name":"Nombre Apellido","min":decimal,"pts":n,"t2c":n,"t2i":n,"t3c":n,"t3i":n,"tlc":n,"tli":n,"rebO":n,"rebD":n,"reb":n,"ast":n,"per":n,"rob":n,"tap":n,"val":n,"dnp":bool}],
   "awayPlayers": [ ... mismo formato ... ]
 }
-Reglas: "rob" = columna REC (recuperaciones). "tap" = tapones a favor (columna TAP "Com"). "reb" = rebotes totales.
-"min" = minutos en decimal (23:21 -> 23.4). Si un jugador no jugó (Min "--:--" o 00:00), dnp:true y el resto de campos null.
-Usa Mayúscula inicial normal para los nombres (no TODO MAYÚSCULAS), respeta acentos.`;
+Reglas:
+- "min" = minutos en decimal (23:21 -> 23.4).
+- "t2c"/"t2i" = tiros de 2 puntos convertidos/intentados. "t3c"/"t3i" = tiros de 3 convertidos/intentados. "tlc"/"tli" = tiros libres convertidos/intentados. Si el acta solo trae el formato "C/I" (ej. "4/7"), separa convertidos e intentados en esos dos campos.
+- "rebO"/"rebD" = rebotes ofensivos/defensivos. "reb" = rebotes totales (si el acta solo trae el total sin desglose, deja rebO y rebD como null y rellena solo "reb").
+- "per" = pérdidas (columna "PER" o "TO"). "rob" = recuperaciones/robos (columna "REC" o "ROB"). "tap" = tapones a favor (columna "TAP" "Com" o "Fav").
+- "val" = valoración (columna "VAL" o "EFF"), si aparece impresa; si no, deja null.
+- Si un campo no aparece impreso en el acta, usa null (no inventes ceros).
+- Si un jugador no jugó (Min "--:--" o 00:00), dnp:true y el resto de campos numéricos null.
+- Usa Mayúscula inicial normal para los nombres (no TODO MAYÚSCULAS), respeta acentos.`;
 
 // gemini-2.5-flash acabó descontinuado; a día de hoy el vigente es este.
 // Si vuelve a pasar, revisa en Google AI Studio qué modelo tienes disponible.

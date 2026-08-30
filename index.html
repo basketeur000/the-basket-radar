@@ -147,6 +147,17 @@
       <div id="inicio-salarios" class="podio-wrap"></div>
     </div>
 
+    <!-- Últimos Partidos -->
+    <div class="dash-widget kpi-style-widget" style="--kpi-accent:var(--brand-blue); --kpi-accent-bg:var(--brand-blue-bg);">
+      <div class="dash-widget-title" style="justify-content:space-between;">
+        <span>Últimos Partidos</span>
+        <div class="dash-widget-icon">
+          <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M12 6v6l4 2"></path></svg>
+        </div>
+      </div>
+      <div id="inicio-partidos" class="podio-wrap"></div>
+    </div>
+
   </div>
 
   <footer class="site-footer">
@@ -583,6 +594,16 @@
       </button>
     </div>
     <div id="admin-duplicates-list" style="font-size: 13px; color: var(--text-sub);"></div>
+
+    <p style="font-size:12px; color:var(--text-sub); margin: 14px 0 8px; padding-top:12px; border-top:1px solid var(--border);">
+      Si has renombrado un equipo o jugador, la app ya intenta re-emparejar los partidos guardados automáticamente. Usa esto solo si algo se quedó desactualizado (por ejemplo, un renombrado hecho antes de tener esta función): revisa TODOS los partidos y actas importadas y corrige los nombres que ya no coincidan con tu base de datos actual, sin crear duplicados.
+    </p>
+    <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+      <button id="admin-resync-matches-btn" class="btn-secondary" onclick="resyncMatchNamesWithDatabase()" style="border-color: var(--c-green); color: var(--c-green);">
+        🔄 Resincronizar nombres en partidos y stats
+      </button>
+      <span id="admin-resync-matches-status" style="font-size:12px; color:var(--text-sub);"></span>
+    </div>
   </div>
 
   <div class="chart-card">
@@ -1058,6 +1079,21 @@
 
   <div class="modal-actions">
     <button class="btn-cancel" onclick="closeModal('modal-team-expirantes-detail')">Cerrar</button>
+  </div>
+</div>
+</div>
+
+<div class="modal-bg" id="modal-match-stats" onclick="if(event.target===this)closeModal('modal-match-stats')">
+<div class="modal" style="max-width:520px;">
+  <div style="margin-bottom:0.25rem;">
+    <h3 id="mms-title" style="margin:0; font-size:19px;"></h3>
+    <div id="mms-sub" style="font-size:12px; color:var(--text-sub); margin-top:2px;"></div>
+  </div>
+
+  <div id="mms-body" style="max-height:55vh; overflow-y:auto; margin-top:1rem;"></div>
+
+  <div class="modal-actions">
+    <button class="btn-cancel" onclick="closeModal('modal-match-stats')">Cerrar</button>
   </div>
 </div>
 </div>

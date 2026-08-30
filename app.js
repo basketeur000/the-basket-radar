@@ -10758,6 +10758,11 @@ async function upsertLatestMatchDoc({ homeTeam, awayTeam, homeScore, awayScore, 
 // que volver a pedir el documento a Firestore solo para abrir sus stats.
 let _partidosCacheById = {};
 
+// Estado del modal de detalle de partido (ver viewMatchStats más abajo):
+// qué partido está abierto y si está en modo edición de estadísticas.
+let _mmsCurrentMatchId = null;
+let _mmsEditMode = false;
+
 // Devuelve el pabellón donde se juega un partido: usa la sede propia del
 // partido si se indicó explícitamente (útil para sedes neutrales, como una
 // Final Four), y si no, el pabellón habitual del equipo local.
@@ -10788,10 +10793,99 @@ function renderPartidoRow(m) {
           </div>
         </div>
         <span class="podio-val" style="background:var(--bg-card); color:var(--text-main); border:1px solid var(--border); font-size:13px; flex-shrink:0;">${m.homeScore ?? '-'}&nbsp;-&nbsp;${m.awayScore ?? '-'}</span>
+        <button class="card-action-btn edit" style="flex-shrink:0;" title="Editar partido" onclick="event.stopPropagation(); openEditMatchModal('${m.id}')">
+          <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+        </button>
         <button class="card-action-btn del" style="flex-shrink:0;" title="Eliminar partido" onclick="event.stopPropagation(); deleteMatch('${m.id}')">
           <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 6h18M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"></path></svg>
         </button>
       </div>`;
+}
+
+// Solo isAdmin() ve el botón de editar (misma regla que el de eliminar, ver
+// arriba): abre el modal con los datos del partido ya cargados y, al
+// guardar, hace setDoc (merge) sobre el mismo documento de
+// "partidos_recientes" — así conserva homePlayers/awayPlayers (el acta
+// detallada) tal cual estaban, aunque el formulario solo edite los datos
+// básicos del partido (equipos, marcador, fecha, competición...).
+let _editingMatchId = null;
+
+function onEmTipoChange() {
+  const tipo = document.getElementById('em-tipo').value;
+  document.getElementById('em-comp-wrap').style.display = tipo === 'oficial' ? '' : 'none';
+}
+
+function openEditMatchModal(matchId) {
+  if (!isAdmin()) return;
+  const m = _partidosCacheById[matchId];
+  if (!m) return;
+  _editingMatchId = matchId;
+
+  document.getElementById('em-home').value = m.homeTeam || '';
+  document.getElementById('em-away').value = m.awayTeam || '';
+  document.getElementById('em-home-score').value = m.homeScore ?? '';
+  document.getElementById('em-away-score').value = m.awayScore ?? '';
+  document.getElementById('em-date').value = m.date || '';
+  document.getElementById('em-hora').value = m.hora || '';
+  document.getElementById('em-season').value = m.season || '';
+  document.getElementById('em-sede').value = m.sede || '';
+
+  const compSel = document.getElementById('em-comp');
+  compSel.innerHTML = '<option value="">Selecciona…</option>'
+    + getAllCompetitions().map(c => `<option value="${c.key}">${c.label}</option>`).join('');
+
+  const tipoSel = document.getElementById('em-tipo');
+  tipoSel.value = m.matchType === 'amistoso' ? 'amistoso' : 'oficial';
+  compSel.value = m.competition || '';
+  onEmTipoChange();
+
+  openModal('modal-edit-partido');
+}
+
+async function saveMatchEdit() {
+  if (!isAdmin() || !_editingMatchId) return;
+  const homeTeam = document.getElementById('em-home').value.trim();
+  const awayTeam = document.getElementById('em-away').value.trim();
+  if (!homeTeam || !awayTeam) { showToast('❌ Faltan los equipos'); return; }
+
+  const tipo = document.getElementById('em-tipo').value;
+  const homeScoreRaw = document.getElementById('em-home-score').value;
+  const awayScoreRaw = document.getElementById('em-away-score').value;
+
+  const data = {
+    homeTeam, awayTeam,
+    homeScore: homeScoreRaw === '' ? null : Number(homeScoreRaw),
+    awayScore: awayScoreRaw === '' ? null : Number(awayScoreRaw),
+    date: document.getElementById('em-date').value || null,
+    hora: document.getElementById('em-hora').value || null,
+    sede: document.getElementById('em-sede').value.trim() || null,
+    matchType: tipo,
+    competition: tipo === 'oficial' ? (document.getElementById('em-comp').value || null) : null,
+    season: document.getElementById('em-season').value.trim() || null,
+    updatedAt: new Date().toISOString()
+  };
+
+  try {
+    const { doc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+    // merge:true para no perder homePlayers/awayPlayers (el acta detallada,
+    // si se importó), que este formulario no toca.
+    await setDoc(doc(db, 'partidos_recientes', _editingMatchId), data, { merge: true });
+
+    _partidosCacheById[_editingMatchId] = { ..._partidosCacheById[_editingMatchId], ...data };
+    if (_allPartidosCache) {
+      const idx = _allPartidosCache.findIndex(x => x.id === _editingMatchId);
+      if (idx !== -1) _allPartidosCache[idx] = { ..._allPartidosCache[idx], ...data };
+    }
+
+    closeModal('modal-edit-partido');
+    _editingMatchId = null;
+    renderPartidosView();
+    loadLatestMatches();
+    showToast('✅ Partido actualizado');
+  } catch (e) {
+    console.error('No se pudo guardar el partido:', e);
+    showToast('❌ No se pudo guardar el partido');
+  }
 }
 
 // Solo isAdmin() ve este botón: la propia clase "card-action-btn" ya está
@@ -10935,89 +11029,229 @@ function renderPartidosView() {
 function viewMatchStats(matchId) {
   const m = _partidosCacheById[matchId];
   if (!m) return;
+  _mmsCurrentMatchId = matchId;
+  _mmsEditMode = false;
+  renderMatchStatsHeader(m);
+  renderMatchStatsBody();
+  openModal('modal-match-stats');
+}
+
+function renderMatchStatsHeader(m) {
   const titleEl = document.getElementById('mms-title');
   const subEl = document.getElementById('mms-sub');
-  const bodyEl = document.getElementById('mms-body');
-  if (!titleEl || !subEl || !bodyEl) return;
-
+  if (!titleEl || !subEl) return;
   titleEl.textContent = `${m.homeTeam} ${m.homeScore ?? '-'} - ${m.awayScore ?? '-'} ${m.awayTeam}`;
   const venue = getMatchVenue(m);
   subEl.textContent = `${formatDisplayDate(m.date)}${m.hora ? ' · ' + m.hora : ''} · ${m.matchType === 'oficial' ? (m.competition || 'Competición oficial') : 'Amistoso / Pretemporada'}${venue ? ' · 🏟 ' + venue : ''}`;
+}
 
-  // Columnas de la tabla del acta: {key, label, tipo}. "tipo:'shot'" junta
-  // dos campos (convertidos/intentados) en una sola celda "C/I". Solo se
-  // muestran las columnas que realmente tengan algún dato en ESTE partido
-  // (el scraper no siempre saca tiros/rebotes O-D si el acta no los trae),
-  // igual que ya hace la tabla de estadísticas de temporada del jugador.
-  const COLS = [
-    { label: 'MIN', tipo: 'num', key: 'min' },
-    { label: 'PTS', tipo: 'num', key: 'pts', destacar: true },
-    { label: 'T2', tipo: 'shot', c: 't2c', i: 't2i' },
-    { label: 'T3', tipo: 'shot', c: 't3c', i: 't3i' },
-    { label: 'TL', tipo: 'shot', c: 'tlc', i: 'tli' },
-    { label: 'REB', tipo: 'reb' },
-    { label: 'AST', tipo: 'num', key: 'ast' },
-    { label: 'PER', tipo: 'num', key: 'per' },
-    { label: 'ROB', tipo: 'num', key: 'rob' },
-    { label: 'TAP', tipo: 'num', key: 'tap' },
-    { label: 'VAL', tipo: 'num', key: 'val', destacar: true },
-  ];
-  const hasAny = (players, pred) => (players || []).some(p => !p.dnp && pred(p));
-  const colHasData = (col, allPlayers) => {
-    if (col.tipo === 'shot') return hasAny(allPlayers, p => p[col.c] != null || p[col.i] != null);
-    if (col.tipo === 'reb') return hasAny(allPlayers, p => p.reb != null || p.rebO != null || p.rebD != null);
-    return hasAny(allPlayers, p => p[col.key] != null);
+// Columnas de la tabla del acta en modo LECTURA: {key, label, tipo}. "tipo:
+// 'shot'" junta dos campos (convertidos/intentados) en una sola celda "C/I".
+// Solo se muestran las columnas que realmente tengan algún dato en ESTE
+// partido (el scraper no siempre saca tiros/rebotes O-D si el acta no los
+// trae), igual que ya hace la tabla de estadísticas de temporada del jugador.
+const MMS_VIEW_COLS = [
+  { label: 'MIN', tipo: 'num', key: 'min' },
+  { label: 'PTS', tipo: 'num', key: 'pts', destacar: true },
+  { label: 'T2', tipo: 'shot', c: 't2c', i: 't2i' },
+  { label: 'T3', tipo: 'shot', c: 't3c', i: 't3i' },
+  { label: 'TL', tipo: 'shot', c: 'tlc', i: 'tli' },
+  { label: 'REB', tipo: 'reb' },
+  { label: 'AST', tipo: 'num', key: 'ast' },
+  { label: 'PER', tipo: 'num', key: 'per' },
+  { label: 'ROB', tipo: 'num', key: 'rob' },
+  { label: 'TAP', tipo: 'num', key: 'tap' },
+  { label: 'VAL', tipo: 'num', key: 'val', destacar: true },
+];
+
+// Mismas claves que MMS_VIEW_COLS pero "aplanadas" (sin pares C/I ni REB
+// combinado) — son las columnas que se editan una a una en modo edición.
+const MMS_EDIT_COLS = [
+  { key: 'min', label: 'MIN' },
+  { key: 'pts', label: 'PTS' },
+  { key: 't2c', label: 'T2 C' }, { key: 't2i', label: 'T2 I' },
+  { key: 't3c', label: 'T3 C' }, { key: 't3i', label: 'T3 I' },
+  { key: 'tlc', label: 'TL C' }, { key: 'tli', label: 'TL I' },
+  { key: 'rebO', label: 'REB-O' }, { key: 'rebD', label: 'REB-D' },
+  { key: 'ast', label: 'AST' }, { key: 'per', label: 'PER' },
+  { key: 'rob', label: 'ROB' }, { key: 'tap', label: 'TAP' },
+  { key: 'val', label: 'VAL' },
+];
+
+function renderMatchStatsBody() {
+  const m = _partidosCacheById[_mmsCurrentMatchId];
+  const bodyEl = document.getElementById('mms-body');
+  if (!m || !bodyEl) return;
+
+  const editBtn = document.getElementById('mms-edit-btn');
+  const saveBtn = document.getElementById('mms-save-edit-btn');
+  const cancelBtn = document.getElementById('mms-cancel-edit-btn');
+  const showEdit = isAdmin() && !_mmsEditMode;
+  if (editBtn) editBtn.style.display = isAdmin() ? (showEdit ? '' : 'none') : 'none';
+  if (saveBtn) saveBtn.style.display = _mmsEditMode ? '' : 'none';
+  if (cancelBtn) cancelBtn.style.display = _mmsEditMode ? '' : 'none';
+
+  const table = (side) => {
+    const teamName = side === 'home' ? m.homeTeam : m.awayTeam;
+    const players = side === 'home' ? m.homePlayers : m.awayPlayers;
+    return _mmsEditMode ? editableTeamTable(teamName, players, side) : readonlyTeamTable(teamName, players);
   };
+  bodyEl.innerHTML = table('home') + table('away');
+}
 
-  const teamTable = (teamName, players) => {
-    const allPlayers = players || [];
-    const activeCols = COLS.filter(c => colHasData(c, allPlayers));
-    if (!activeCols.length) {
-      return `<div class="empty" style="padding:0.75rem; margin-bottom:14px;">Sin estadísticas detalladas para ${teamName}</div>`;
+// ── Tabla en modo LECTURA: solo columnas con datos, nombre clickable para
+// ir directamente a la ficha del jugador. ──
+function readonlyTeamTable(teamName, players) {
+  const allPlayers = players || [];
+  const activeCols = MMS_VIEW_COLS.filter(c => {
+    const hasAny = (pred) => allPlayers.some(p => !p.dnp && pred(p));
+    if (c.tipo === 'shot') return hasAny(p => p[c.c] != null || p[c.i] != null);
+    if (c.tipo === 'reb') return hasAny(p => p.reb != null || p.rebO != null || p.rebD != null);
+    return hasAny(p => p[c.key] != null);
+  });
+  if (!activeCols.length) {
+    return `<div class="empty" style="padding:0.75rem; margin-bottom:14px;">Sin estadísticas detalladas para ${teamName}</div>`;
+  }
+  const cell = (col, p) => {
+    if (p.dnp) return '';
+    if (col.tipo === 'shot') {
+      const c = p[col.c], i = p[col.i];
+      if (c == null && i == null) return '—';
+      return `${c ?? '-'}/${i ?? '-'}`;
     }
-    const cell = (col, p) => {
-      if (p.dnp) return '';
-      if (col.tipo === 'shot') {
-        const c = p[col.c], i = p[col.i];
-        if (c == null && i == null) return '—';
-        return `${c ?? '-'}/${i ?? '-'}`;
-      }
-      if (col.tipo === 'reb') {
-        if (p.rebO == null && p.rebD == null) return p.reb ?? '—';
-        return `${p.reb ?? ((p.rebO || 0) + (p.rebD || 0))} <span class="bxt-sub">(${p.rebO ?? '-'}+${p.rebD ?? '-'})</span>`;
-      }
-      const v = p[col.key];
-      return v == null ? '—' : v;
-    };
-    return `
-      <div class="team-header-table">
-        ${teamLogoHtml(teamName, 'sm')}
-        <h4 style="margin:0; font-size:14px; color:var(--text-main);">${teamName}</h4>
-      </div>
-      <div class="table-responsive">
-        <table class="boxscore-table">
-          <thead>
-            <tr>
-              <th class="col-name">Jugador</th>
-              ${activeCols.map(c => `<th>${c.label}</th>`).join('')}
-            </tr>
-          </thead>
-          <tbody>
-            ${allPlayers.map(p => p.dnp ? `
+    if (col.tipo === 'reb') {
+      if (p.rebO == null && p.rebD == null) return p.reb ?? '—';
+      return `${p.reb ?? ((p.rebO || 0) + (p.rebD || 0))} <span class="bxt-sub">(${p.rebO ?? '-'}+${p.rebD ?? '-'})</span>`;
+    }
+    const v = p[col.key];
+    return v == null ? '—' : v;
+  };
+  return `
+    <div class="team-header-table">
+      ${teamLogoHtml(teamName, 'sm')}
+      <h4 style="margin:0; font-size:14px; color:var(--text-main);">${teamName}</h4>
+    </div>
+    <div class="table-responsive">
+      <table class="boxscore-table">
+        <thead>
+          <tr>
+            <th class="col-name">Jugador</th>
+            ${activeCols.map(c => `<th>${c.label}</th>`).join('')}
+          </tr>
+        </thead>
+        <tbody>
+          ${allPlayers.map(p => {
+            const safeName = (p.name || '').replace(/'/g, "\\'");
+            const nameHtml = `<span class="mms-player-link" onclick="closeModal('modal-match-stats'); showPlayerPage('${safeName}')" title="Ver ficha del jugador">${p.name}</span>`;
+            return p.dnp ? `
               <tr class="player-row dnp-row">
-                <td class="col-name">${p.name} <span class="dnp-tag">(DNP)</span></td>
+                <td class="col-name">${nameHtml} <span class="dnp-tag">(DNP)</span></td>
                 <td colspan="${activeCols.length}" class="dnp-text">No jugó</td>
               </tr>` : `
               <tr class="player-row">
-                <td class="col-name">${p.name}</td>
+                <td class="col-name">${nameHtml}</td>
                 ${activeCols.map(c => `<td class="${c.destacar ? 'highlight-stat' : ''}">${cell(c, p)}</td>`).join('')}
-              </tr>`
-            ).join('')}
-          </tbody>
-        </table>
-      </div>`;
+              </tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>`;
+}
+
+// ── Tabla en modo EDICIÓN (solo admin): todas las columnas siempre
+// visibles como inputs (para poder rellenar datos que faltaban), con fila
+// para añadir/quitar jugadores. El guardado (saveBoxscoreEdit) lee estos
+// inputs directamente del DOM, así que no hace falta mantener un estado
+// aparte sincronizado. ──
+function editableTeamTable(teamName, players, side) {
+  const rows = (players || []).map(p => bxeRowHtml(side, p)).join('');
+  return `
+    <div class="team-header-table">
+      ${teamLogoHtml(teamName, 'sm')}
+      <h4 style="margin:0; font-size:14px; color:var(--text-main);">${teamName}</h4>
+    </div>
+    <div class="table-responsive">
+      <table class="boxscore-table bxe-table">
+        <thead>
+          <tr>
+            <th class="col-name">Jugador</th>
+            <th>DNP</th>
+            ${MMS_EDIT_COLS.map(c => `<th>${c.label}</th>`).join('')}
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="bxe-tbody-${side}">${rows}</tbody>
+      </table>
+    </div>
+    <button class="btn-secondary bxe-add-row-btn" style="height:32px; font-size:12px; margin:8px 0 14px;" onclick="addBoxscoreRow('${side}')">+ Añadir jugador</button>`;
+}
+
+function bxeRowHtml(side, p) {
+  p = p || {};
+  const safeName = (p.name || '').replace(/"/g, '&quot;');
+  return `<tr class="bxe-row" data-side="${side}">
+    <td class="col-name"><input type="text" class="bxe-input bxe-name-input" value="${safeName}" placeholder="Nombre del jugador"></td>
+    <td><input type="checkbox" class="bxe-dnp" ${p.dnp ? 'checked' : ''}></td>
+    ${MMS_EDIT_COLS.map(c => `<td><input type="number" class="bxe-input" data-key="${c.key}" value="${p[c.key] ?? ''}"></td>`).join('')}
+    <td><button class="action-btn del bxe-row-del" title="Quitar jugador" onclick="this.closest('tr').remove()">✕</button></td>
+  </tr>`;
+}
+
+function addBoxscoreRow(side) {
+  const tbody = document.getElementById('bxe-tbody-' + side);
+  if (!tbody) return;
+  tbody.insertAdjacentHTML('beforeend', bxeRowHtml(side, {}));
+  const lastInput = tbody.lastElementChild.querySelector('.bxe-name-input');
+  if (lastInput) lastInput.focus();
+}
+
+// Entra/sale del modo edición del acta. Al salir sin guardar (cancelar) se
+// descarta cualquier cambio hecho en los inputs, porque se vuelve a pintar
+// la tabla desde _partidosCacheById (los datos tal y como estaban en el
+// último guardado real).
+function toggleBoxscoreEditMode(forceOn) {
+  if (!isAdmin()) return;
+  _mmsEditMode = typeof forceOn === 'boolean' ? forceOn : !_mmsEditMode;
+  renderMatchStatsBody();
+}
+
+async function saveBoxscoreEdit() {
+  if (!isAdmin() || !_mmsCurrentMatchId) return;
+  const readSide = (side) => {
+    const rows = Array.from(document.querySelectorAll(`.bxe-row[data-side="${side}"]`));
+    return rows.map(row => {
+      const name = row.querySelector('.bxe-name-input').value.trim();
+      const dnp = row.querySelector('.bxe-dnp').checked;
+      const p = { name, dnp };
+      row.querySelectorAll('.bxe-input[data-key]').forEach(inp => {
+        const v = inp.value;
+        p[inp.dataset.key] = v === '' ? null : Number(v);
+      });
+      // Total de rebotes derivado de O+D si se rellenó alguno de los dos.
+      if (p.rebO != null || p.rebD != null) p.reb = (p.rebO || 0) + (p.rebD || 0);
+      return sanitizePlayerStatFields(p);
+    }).filter(p => p.name); // descarta filas sin nombre (fila vacía sin usar)
   };
 
-  bodyEl.innerHTML = teamTable(m.homeTeam, m.homePlayers) + teamTable(m.awayTeam, m.awayPlayers);
-  openModal('modal-match-stats');
+  const homePlayers = readSide('home');
+  const awayPlayers = readSide('away');
+
+  try {
+    const { doc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+    await setDoc(doc(db, 'partidos_recientes', _mmsCurrentMatchId), {
+      homePlayers, awayPlayers, updatedAt: new Date().toISOString()
+    }, { merge: true });
+
+    _partidosCacheById[_mmsCurrentMatchId] = { ..._partidosCacheById[_mmsCurrentMatchId], homePlayers, awayPlayers };
+    if (_allPartidosCache) {
+      const idx = _allPartidosCache.findIndex(x => x.id === _mmsCurrentMatchId);
+      if (idx !== -1) _allPartidosCache[idx] = { ..._allPartidosCache[idx], homePlayers, awayPlayers };
+    }
+
+    toggleBoxscoreEditMode(false);
+    showToast('✅ Estadísticas guardadas');
+  } catch (e) {
+    console.error('No se pudieron guardar las estadísticas del partido:', e);
+    showToast('❌ No se pudieron guardar las estadísticas');
+  }
 }

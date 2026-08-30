@@ -10227,3 +10227,71 @@ init();
 // Al cargar, si la URL ya apunta a un jugador/equipo/competición (enlace
 // compartido), la abrimos directamente en cuanto los datos estén listos.
 router();
+
+// FUNCIONES DE MATCHING PARA EVITAR DUPLICADOS
+function normalizeForMatch(s) {
+  return (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function nameSimilarity(a, b) {
+  a = normalizeForMatch(a); b = normalizeForMatch(b);
+  if (a === b) return 1;
+  const m = a.length, n = b.length;
+  const dp = Array.from({length:m+1},()=>new Array(n+1).fill(0));
+  for (let i=0;i<=m;i++) dp[i][0]=i;
+  for (let j=0;j<=n;j++) dp[0][j]=j;
+  for (let i=1;i<=m;i++) for (let j=1;j<=n;j++)
+    dp[i][j] = a[i-1]===b[j-1] ? dp[i-1][j-1] : 1+Math.min(dp[i-1][j],dp[i][j-1],dp[i-1][j-1]);
+  return 1 - dp[m][n]/Math.max(m,n);
+}
+
+function matchTeamName(rawTeam) {
+  // Asume que tienes una función getAllTeams() o un array con tus equipos
+  const teams = getAllTeams(); // Ajusta esto a cómo obtengas la lista de equipos en tu app
+  let best = null, bestScore = 0;
+  teams.forEach(t => { const s = nameSimilarity(rawTeam, t); if (s > bestScore) { bestScore = s; best = t; } });
+  return bestScore >= 0.82 ? { name: best, confidence: bestScore } : { name: rawTeam, confidence: bestScore, unmatched: true };
+}
+
+function matchPlayerName(rawName, resolvedTeam) {
+  // ROSTERS debe ser el objeto/array donde guardas la plantilla actual
+  const roster = ROSTERS[resolvedTeam] || []; 
+  let best = null, bestScore = 0;
+  roster.forEach(p => { const s = nameSimilarity(rawName, p.n || p.name); if (s > bestScore) { bestScore = s; best = p.n || p.name; } });
+  
+  return bestScore >= 0.78
+    ? { name: best, confidence: bestScore }
+    : { name: rawName, confidence: bestScore, unmatched: true };
+}
+
+// PROCESAMIENTO DEL ARCHIVO
+async function importBoxscoreFromPhoto(file) {
+  const base64 = await new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(r.result.split(',')[1]);
+    r.onerror = rej; r.readAsDataURL(file);
+  });
+
+  // Llamada al backend que acabamos de crear
+  const response = await fetch('/api/extract-boxscore', {
+    method: 'POST', 
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ base64, mediaType: file.type })
+  });
+  
+  const extracted = await response.json();
+  if (extracted.error) { alert('Error leyendo la imagen: ' + extracted.error); return; }
+
+  const home = matchTeamName(extracted.homeTeam);
+  const away = matchTeamName(extracted.awayTeam);
+  
+  const resolvePlayers = (players, team) => players.map(p => ({ ...p, ...matchPlayerName(p.name, team.name) }));
+  const homePlayers = resolvePlayers(extracted.homePlayers, home);
+  const awayPlayers = resolvePlayers(extracted.awayPlayers, away);
+  
+  const flagged = [...homePlayers, ...awayPlayers].filter(p => p.unmatched);
+  
+  // Aquí llamamos a la UI para revisar
+  renderBoxscoreReview({ extracted, home, away, homePlayers, awayPlayers, flagged });
+}

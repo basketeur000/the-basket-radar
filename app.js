@@ -10739,8 +10739,33 @@ function renderPartidoRow(m) {
             <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${m.awayTeam}</span>
           </div>
         </div>
-        <span class="podio-val" style="background:var(--bg-card); color:var(--text-main); border:1px solid var(--border); font-size:13px;">${m.homeScore ?? '-'}&nbsp;-&nbsp;${m.awayScore ?? '-'}</span>
+        <span class="podio-val" style="background:var(--bg-card); color:var(--text-main); border:1px solid var(--border); font-size:13px; flex-shrink:0;">${m.homeScore ?? '-'}&nbsp;-&nbsp;${m.awayScore ?? '-'}</span>
+        <button class="card-action-btn del" style="flex-shrink:0;" title="Eliminar partido" onclick="event.stopPropagation(); deleteMatch('${m.id}')">
+          <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 6h18M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"></path></svg>
+        </button>
       </div>`;
+}
+
+// Solo isAdmin() ve este botón: la propia clase "card-action-btn" ya está
+// oculta globalmente para quien no sea admin (ver body:not(.admin-mode) en
+// style.css), igual que los botones de editar/borrar de Rumores y Mercado.
+async function deleteMatch(matchId) {
+  if (!isAdmin() || !isFirebaseInitialized || !db) return;
+  const m = _partidosCacheById[matchId];
+  const label = m ? `${m.homeTeam} ${m.homeScore ?? '-'} - ${m.awayScore ?? '-'} ${m.awayTeam} (${formatDisplayDate(m.date)})` : matchId;
+  if (!confirm(`¿Eliminar el partido "${label}"?\n\nEsto solo borra su ficha del listado de Partidos (el acta con las estadísticas detalladas, si se importó, no se toca). Esta acción no se puede deshacer.`)) return;
+  try {
+    const { doc, deleteDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+    await deleteDoc(doc(db, 'partidos_recientes', matchId));
+    delete _partidosCacheById[matchId];
+    if (_allPartidosCache) _allPartidosCache = _allPartidosCache.filter(x => x.id !== matchId);
+    renderPartidosView();
+    loadLatestMatches();
+    showToast('🗑 Partido eliminado');
+  } catch (e) {
+    console.error('No se pudo eliminar el partido:', e);
+    showToast('❌ No se pudo eliminar el partido');
+  }
 }
 
 async function loadLatestMatches() {

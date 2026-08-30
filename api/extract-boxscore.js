@@ -26,7 +26,7 @@ Reglas:
 
 // gemini-2.5-flash acabó descontinuado; a día de hoy el vigente es este.
 // Si vuelve a pasar, revisa en Google AI Studio qué modelo tienes disponible.
-const MODEL = 'gemini-3.1-flash-lite';
+const MODEL = 'gemini-2.0-flash';
 
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 

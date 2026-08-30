@@ -41,6 +41,22 @@ function formatDisplayDate(d) {
   return d;
 }
 
+// Los minutos de un jugador se guardan tal cual salen en el acta, en
+// sexagesimal "MM:SS" (ver extract-boxscore.js) — así se muestran igual que
+// en el papel. Esta función SOLO se usa puntualmente para poder calcular la
+// MEDIA de minutos por partido (que si tiene sentido en decimal, tipo "28.4
+// min/partido"); acepta también el formato decimal antiguo por si hay
+// partidos importados antes de este cambio.
+function minToDecimal(v) {
+  if (v == null || v === '') return null;
+  if (typeof v === 'number') return isNaN(v) ? null : v;
+  const s = String(v).trim();
+  const sex = s.match(/^(\d{1,3}):(\d{2})$/);
+  if (sex) return parseInt(sex[1], 10) + parseInt(sex[2], 10) / 60;
+  const n = parseFloat(s.replace(',', '.'));
+  return isNaN(n) ? null : n;
+}
+
 function sortDataByDate() {
   // Las fechas 'Hoy' o vacías antiguas se asumen como 1 de Enero de 2024 para no alterar el orden de lo nuevo
   const parseDate = (d) => (!d || d==='Hoy' || d==='Reciente') ? '2024-01-01' : d;
@@ -7666,11 +7682,16 @@ function renderPlayerStatsFiltered() {
   const summaryEl = document.getElementById('pj-stats-summary');
   const cards = [`<div class="pj-qs-card"><div class="pj-qs-n">${jugados.length}</div><div class="pj-qs-l">Partidos jugados</div></div>`];
   PLAYER_STAT_FIELDS.forEach(({ key, label }) => {
-    const vals = jugados.map(p => p[key]).filter(v => typeof v === 'number' && !isNaN(v));
+    // "min" se guarda como texto "MM:SS" (tal cual en el acta), así que para
+    // poder calcular su media hay que pasarlo antes a decimal; el resto de
+    // estadísticas ya son numéricas de por sí.
+    const vals = key === 'min'
+      ? jugados.map(p => minToDecimal(p[key])).filter(v => typeof v === 'number' && !isNaN(v))
+      : jugados.map(p => p[key]).filter(v => typeof v === 'number' && !isNaN(v));
     if (!vals.length) return;
     const avg = (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1);
     const max = Math.max(...vals);
-    cards.push(`<div class="pj-qs-card"><div class="pj-qs-n">${avg}</div><div class="pj-qs-l">${label} media (máx. ${max})</div></div>`);
+    cards.push(`<div class="pj-qs-card"><div class="pj-qs-n">${avg}</div><div class="pj-qs-l">${label} media (máx. ${key === 'min' ? max.toFixed(1) : max})</div></div>`);
   });
   summaryEl.innerHTML = cards.join('');
 
@@ -7680,7 +7701,10 @@ function renderPlayerStatsFiltered() {
     logEl.innerHTML = '<div class="pp-empty">No hay partidos jugados registrados en este filtro (puede que solo haya partidos "no jugó").</div>';
     return;
   }
-  const activeFields = PLAYER_STAT_FIELDS.filter(({ key }) => jugados.some(p => typeof p[key] === 'number'));
+  // "min" es texto ("MM:SS"), no number, así que no puede exigirse
+  // typeof === 'number' para decidir si la columna tiene datos — con eso
+  // nunca se le mostraría. Basta con que el valor no sea null/undefined.
+  const activeFields = PLAYER_STAT_FIELDS.filter(({ key }) => jugados.some(p => p[key] != null));
   logEl.innerHTML = `
     <div class="pj-stats-table-wrap" style="overflow-x:auto;">
       <table class="pj-stats-table" style="width:100%; border-collapse:collapse; font-size:12px;">
@@ -7698,7 +7722,7 @@ function renderPlayerStatsFiltered() {
               <td style="padding:6px 8px; white-space:nowrap;">${p.fecha && p.fecha !== 'Desconocida' ? formatDisplayDate(p.fecha) : '—'}</td>
               <td style="padding:6px 8px;">${p.competicion || ''}${p.ronda ? ' · ' + p.ronda : ''}</td>
               <td style="padding:6px 8px;">${p.rival || '—'}</td>
-              ${activeFields.map(f => `<td style="padding:6px 8px; text-align:right; font-weight:600;">${typeof p[f.key] === 'number' ? p[f.key] : '—'}</td>`).join('')}
+              ${activeFields.map(f => `<td style="padding:6px 8px; text-align:right; font-weight:600;">${p[f.key] != null ? p[f.key] : '—'}</td>`).join('')}
             </tr>`).join('')}
         </tbody>
       </table>

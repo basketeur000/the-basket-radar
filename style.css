@@ -614,6 +614,16 @@ th.sortable:not(.asc):not(.desc) .sort-icon::after { content: '⇅'; }
 .boxscore-table .dnp-text { color: var(--text-sub); font-style: italic; text-align: left; }
 .boxscore-table .dnp-tag { font-size: 10.5px; color: var(--text-sub); font-weight: 400; margin-left: 4px; }
 .boxscore-table .dnp-row { opacity: 0.65; }
+.mms-player-link { cursor: pointer; color: var(--c-blue); }
+.mms-player-link:hover { text-decoration: underline; }
+
+/* Edición de estadísticas (acta) de un partido, solo admin */
+.bxe-table th, .bxe-table td { white-space: nowrap; }
+.bxe-input { width: 46px; padding: 4px 3px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg-card); color: var(--text-main); font-size: 12px; text-align: center; }
+.bxe-name-input { width: 150px; text-align: left; }
+.bxe-table .col-name { background: var(--bg-app); }
+.bxe-row-del { color: var(--c-red); }
+.bxe-add-row-btn { display: inline-flex; }
 
 /* Comparador rápido inline */
 .quick-comp-selects { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }

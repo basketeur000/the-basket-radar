@@ -63,6 +63,10 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
       <span>Ligas</span>
     </button>
+    <button class="tab" onclick="setTab('partidos',this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"></circle><path d="M12 6v6l4 2"></path></svg>
+      <span>Partidos</span>
+    </button>
     <button class="tab" onclick="setTab('agentes',this)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="5"/><path d="M3 21v-2a7 7 0 0 1 14 0v2M21 15l-3-3m0 0l-3 3"/></svg>
       <span>Jugadores</span>
@@ -296,6 +300,25 @@
     <input type="text" id="lg-search" placeholder="🔍 Buscar liga..." oninput="renderLigas()">
   </div>
   <div class="ligas-grid" id="ligas-list"></div>
+</div>
+
+<!-- ── PARTIDOS ── -->
+<div id="view-partidos" class="view-section" style="display:none">
+  <div class="filters">
+    <input type="text" id="spt-equipo" list="team-list" placeholder="🔍 Buscar equipo..." oninput="debouncedRenderPartidosView()">
+    <select id="fpt-rol" onchange="renderPartidosView()">
+      <option value="">Local o visitante</option>
+      <option value="local">Como local</option>
+      <option value="visitante">Como visitante</option>
+    </select>
+    <select id="fpt-comp" onchange="renderPartidosView()"><option value="">Todas las competiciones</option></select>
+    <input type="date" id="fpt-dia" onchange="renderPartidosView()">
+    <button class="btn-secondary" style="height:38px;" onclick="document.getElementById('spt-equipo').value=''; document.getElementById('fpt-rol').value=''; document.getElementById('fpt-comp').value=''; document.getElementById('fpt-dia').value=''; window.partidosLimit=20; renderPartidosView();">✕ Limpiar</button>
+  </div>
+  <div class="section-head">
+    <span>Partidos <span id="partidos-count" style="font-size:14px; font-weight:400; color:var(--text-sub); margin-left:8px;"></span></span>
+  </div>
+  <div id="partidos-list"></div>
 </div>
 
 <!-- ── AGENTES LIBRES ── -->

@@ -57,6 +57,21 @@ function minToDecimal(v) {
   return isNaN(n) ? null : n;
 }
 
+// Campos estadísticos opcionales de un jugador extraído de un acta: si
+// Gemini no imprime alguno (p.ej. esa columna no venía en la foto), o se
+// deja vacío al revisar el acta, ese campo puede llegar como "undefined" en
+// vez de "null". Firestore RECHAZA cualquier campo con valor undefined —
+// falla el guardado ENTERO, no solo ese jugador — así que hay que
+// normalizarlo a null explícito antes de escribir nada. Esta función lo
+// hace de una sola vez para un jugador.
+const PLAYER_STAT_FIELD_KEYS = ['min', 'pts', 't2c', 't2i', 't3c', 't3i', 'tlc', 'tli', 'rebO', 'rebD', 'reb', 'ast', 'per', 'rob', 'tap', 'val'];
+function sanitizePlayerStatFields(p) {
+  if (!p) return p;
+  const out = { ...p };
+  PLAYER_STAT_FIELD_KEYS.forEach(k => { if (out[k] === undefined) out[k] = null; });
+  return out;
+}
+
 function sortDataByDate() {
   // Las fechas 'Hoy' o vacías antiguas se asumen como 1 de Enero de 2024 para no alterar el orden de lo nuevo
   const parseDate = (d) => (!d || d==='Hoy' || d==='Reciente') ? '2024-01-01' : d;
@@ -6295,18 +6310,18 @@ async function extractAndUploadPlayerStats(data) {
               ronda: roundName,
               equipo: equipo,
               rival: rival,
-              puntos: p.pts !== undefined ? p.pts : null,
-              t2c: p.t2c, t2i: p.t2i,
-              t3c: p.t3c, t3i: p.t3i,
-              tlc: p.tlc, tli: p.tli,
-              rebO: p.rebO, rebD: p.rebD,
-              reb: p.reb,
-              ast: p.ast,
-              per: p.per,
-              rob: p.rob,
-              tap: p.tap,
-              val: p.val,
-              min: p.min,
+              puntos: p.pts ?? null,
+              t2c: p.t2c ?? null, t2i: p.t2i ?? null,
+              t3c: p.t3c ?? null, t3i: p.t3i ?? null,
+              tlc: p.tlc ?? null, tli: p.tli ?? null,
+              rebO: p.rebO ?? null, rebD: p.rebD ?? null,
+              reb: p.reb ?? null,
+              ast: p.ast ?? null,
+              per: p.per ?? null,
+              rob: p.rob ?? null,
+              tap: p.tap ?? null,
+              val: p.val ?? null,
+              min: p.min ?? null,
               dnp: p.dnp || false
             });
           });
@@ -10490,7 +10505,16 @@ async function importBoxscoreFromPhoto(file) {
 
   const home = matchTeamName(extracted.homeTeam);
   const away = matchTeamName(extracted.awayTeam);
-  
+
+  // Normaliza aquí mismo, nada más recibir el acta: si a Gemini se le olvidó
+  // alguna columna para algún jugador, que quede como null desde el
+  // principio (no como "undefined"), así todo lo que se construya después
+  // a partir de este objeto —revisión en pantalla, guardado en
+  // resultados_historicos, índice de Partidos, medias del jugador— parte
+  // ya de un dato limpio.
+  extracted.homePlayers = (extracted.homePlayers || []).map(sanitizePlayerStatFields);
+  extracted.awayPlayers = (extracted.awayPlayers || []).map(sanitizePlayerStatFields);
+
   const resolvePlayers = (players, team) => players.map(p => ({ ...p, _raw: p.name, ...matchPlayerName(p.name, team.name) }));
   const homePlayers = resolvePlayers(extracted.homePlayers, home);
   const awayPlayers = resolvePlayers(extracted.awayPlayers, away);
@@ -10655,7 +10679,7 @@ async function confirmBoxscoreImport() {
     if (!Array.isArray(existing.rounds) || !existing.rounds.length) existing.rounds = [{ round: matchKind === 'oficial' ? 'Jornada' : 'Pretemporada', matches: [] }];
 
     const clean = players => players.map(({ name, min, pts, t2c, t2i, t3c, t3i, tlc, tli, rebO, rebD, reb, ast, per, rob, tap, val, dnp }) =>
-      ({ name, min, pts, t2c, t2i, t3c, t3i, tlc, tli, rebO, rebD, reb, ast, per, rob, tap, val, dnp: !!dnp }));
+      sanitizePlayerStatFields({ name, min, pts, t2c, t2i, t3c, t3i, tlc, tli, rebO, rebD, reb, ast, per, rob, tap, val, dnp: !!dnp }));
     const newMatch = {
       home: homeName, away: awayName, matchType: matchKind,
       legs: [{ date, homeScore, awayScore, homePlayers: clean(s.homePlayers), awayPlayers: clean(s.awayPlayers) }]
@@ -10710,7 +10734,7 @@ async function upsertLatestMatchDoc({ homeTeam, awayTeam, homeScore, awayScore, 
   try {
     const { doc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
     const clean = players => (players || []).map(({ name, min, pts, t2c, t2i, t3c, t3i, tlc, tli, rebO, rebD, reb, ast, per, rob, tap, val, dnp }) =>
-      ({ name, min, pts, t2c, t2i, t3c, t3i, tlc, tli, rebO, rebD, reb, ast, per, rob, tap, val, dnp: !!dnp }));
+      sanitizePlayerStatFields({ name, min, pts, t2c, t2i, t3c, t3i, tlc, tli, rebO, rebD, reb, ast, per, rob, tap, val, dnp: !!dnp }));
     const id = buildMatchDocId(homeTeam, awayTeam, date, season);
     await setDoc(doc(db, 'partidos_recientes', id), {
       homeTeam, awayTeam,

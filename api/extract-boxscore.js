@@ -1,7 +1,7 @@
 // api/extract-boxscore.js
 export const config = { api: { bodyParser: { sizeLimit: '10mb' } } };
 
-const SCHEMA_PROMPT = `Eres un extractor de actas de baloncesto. Te paso una imagen de una hoja de estadísticas.
+const SCHEMA_PROMPT = `Eres un extractor de actas de baloncesto. Te paso una imagen o PDF de una hoja de estadísticas.
 Devuelve SOLO JSON (sin texto, sin markdown), con este esquema exacto:
 {
   "date": "YYYY-MM-DD",
@@ -17,32 +17,38 @@ Usa Mayúscula inicial normal para los nombres (no TODO MAYÚSCULAS), respeta ac
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).end();
-  const { base64, mediaType } = req.body; 
-  
-  const contentBlock = mediaType === 'application/pdf'
-    ? { type: 'document', source: { type: 'base64', media_type: mediaType, data: base64 } }
-    : { type: 'image', source: { type: 'base64', media_type: mediaType, data: base64 } };
-
-  const r = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'x-api-key': process.env.ANTHROPIC_API_KEY,
-      'anthropic-version': '2023-06-01',
-      'content-type': 'application/json'
-    },
-    body: JSON.stringify({
-      model: 'claude-3-5-sonnet-20240620',
-      max_tokens: 4000,
-      messages: [{ role: 'user', content: [contentBlock, { type: 'text', text: SCHEMA_PROMPT }] }]
-    })
-  });
-
-  const data = await r.json();
-  const text = (data.content || []).map(b => b.text || '').join('').replace(/```json|```/g, '').trim();
+  const { base64, mediaType } = req.body; // 'image/png', 'image/jpeg' o 'application/pdf'
   
   try {
-    return res.status(200).json(JSON.parse(text));
-  } catch {
-    return res.status(502).json({ error: 'No se pudo parsear la respuesta', raw: text });
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-pro:generateContent?key=${process.env.GEMINI_API_KEY}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        contents: [{
+          parts: [
+            { text: SCHEMA_PROMPT },
+            { inlineData: { mimeType: mediaType, data: base64 } }
+          ]
+        }],
+        generationConfig: {
+          responseMimeType: "application/json"
+        }
+      })
+    });
+
+    const data = await response.json();
+    
+    if (data.error) {
+      return res.status(502).json({ error: data.error.message });
+    }
+
+    // Gemini devuelve el JSON en formato string dentro de parts[0].text
+    const jsonString = data.candidates[0].content.parts[0].text;
+    
+    return res.status(200).json(JSON.parse(jsonString));
+  } catch (err) {
+    return res.status(502).json({ error: 'No se pudo procesar el acta con Gemini', raw: err.message });
   }
 }

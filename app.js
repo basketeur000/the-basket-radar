@@ -11138,7 +11138,12 @@ function renderMatchStatsHeader(m) {
   const titleEl = document.getElementById('mms-title');
   const subEl = document.getElementById('mms-sub');
   if (!titleEl || !subEl) return;
-  titleEl.textContent = `${m.homeTeam} ${m.homeScore ?? '-'} - ${m.awayScore ?? '-'} ${m.awayTeam}`;
+  // Escudos junto a cada nombre en el marcador de cabecera.
+  titleEl.innerHTML = `
+    <span class="mms-title-team">${teamLogoHtml(m.homeTeam, 'sm')}<span>${m.homeTeam}</span></span>
+    <span class="mms-title-score">${m.homeScore ?? '-'}&nbsp;-&nbsp;${m.awayScore ?? '-'}</span>
+    <span class="mms-title-team">${teamLogoHtml(m.awayTeam, 'sm')}<span>${m.awayTeam}</span></span>
+  `;
   const venue = getMatchVenue(m);
   subEl.textContent = `${formatDisplayDate(m.date)}${m.hora ? ' · ' + m.hora : ''} · ${m.matchType === 'oficial' ? (m.competition || 'Competición oficial') : 'Amistoso / Pretemporada'}${venue ? ' · 🏟 ' + venue : ''}`;
 }
@@ -11151,6 +11156,7 @@ function renderMatchStatsHeader(m) {
 const MMS_VIEW_COLS = [
   { label: 'MIN', tipo: 'num', key: 'min' },
   { label: 'PTS', tipo: 'num', key: 'pts', destacar: true },
+  { label: 'TC', tipo: 'tc' },
   { label: 'T2', tipo: 'shot', c: 't2c', i: 't2i' },
   { label: 'T3', tipo: 'shot', c: 't3c', i: 't3i' },
   { label: 'TL', tipo: 'shot', c: 'tlc', i: 'tli' },
@@ -11159,8 +11165,33 @@ const MMS_VIEW_COLS = [
   { label: 'PER', tipo: 'num', key: 'per' },
   { label: 'ROB', tipo: 'num', key: 'rob' },
   { label: 'TAP', tipo: 'num', key: 'tap' },
-  { label: 'VAL', tipo: 'num', key: 'val', destacar: true },
+  { label: 'VAL', tipo: 'val', key: 'val', destacar: true },
 ];
+
+// "C/I (pct%)" para una celda de tiro, con el porcentaje siempre visible.
+function formatShotCell(c, i) {
+  c = c || 0; i = i || 0;
+  if (i === 0) return `${c}/${i} <span class="stat-pct muted">(0.0%)</span>`;
+  return `${c}/${i} <span class="stat-pct">(${((c / i) * 100).toFixed(1)}%)</span>`;
+}
+
+// Aproximación del PIR oficial cuando el acta no trae la columna de
+// valoración: puntos + rebotes + asistencias + robos + tapones a favor,
+// menos tiros fallados (T2+T3+TL) y pérdidas. Esta hoja de estadísticas no
+// registra faltas cometidas/recibidas ni tapones en contra, así que el
+// resultado es una aproximación, no el PIR exacto de la FEB/Euroliga.
+function calcularValoracionAprox(p) {
+  const pts = p.pts || 0;
+  const reb = p.reb != null ? p.reb : ((p.rebO || 0) + (p.rebD || 0));
+  const ast = p.ast || 0;
+  const rob = p.rob || 0;
+  const tap = p.tap || 0;
+  const fallosT2 = Math.max(0, (p.t2i || 0) - (p.t2c || 0));
+  const fallosT3 = Math.max(0, (p.t3i || 0) - (p.t3c || 0));
+  const fallosTL = Math.max(0, (p.tli || 0) - (p.tlc || 0));
+  const per = p.per || 0;
+  return (pts + reb + ast + rob + tap) - (fallosT2 + fallosT3 + fallosTL + per);
+}
 
 // Mismas claves que MMS_VIEW_COLS pero "aplanadas" (sin pares C/I ni REB
 // combinado) — son las columnas que se editan una a una en modo edición.
@@ -11200,8 +11231,8 @@ function renderMatchStatsBody() {
   // actual (por defecto "ambos", igual que se veía antes de tener pestañas).
   const tabHome = document.getElementById('mms-tab-home');
   const tabAway = document.getElementById('mms-tab-away');
-  if (tabHome) tabHome.textContent = m.homeTeam || 'Local';
-  if (tabAway) tabAway.textContent = m.awayTeam || 'Visitante';
+  if (tabHome) tabHome.innerHTML = `${teamLogoHtml(m.homeTeam, 'sm')}<span>${m.homeTeam || 'Local'}</span>`;
+  if (tabAway) tabAway.innerHTML = `${teamLogoHtml(m.awayTeam, 'sm')}<span>${m.awayTeam || 'Visitante'}</span>`;
   setMmsTab(_mmsCurrentTab || 'ambos');
 }
 
@@ -11225,8 +11256,10 @@ function readonlyTeamTable(teamName, players) {
   const allPlayers = players || [];
   const activeCols = MMS_VIEW_COLS.filter(c => {
     const hasAny = (pred) => allPlayers.some(p => !p.dnp && pred(p));
+    if (c.tipo === 'tc') return hasAny(p => p.t2c != null || p.t2i != null || p.t3c != null || p.t3i != null);
     if (c.tipo === 'shot') return hasAny(p => p[c.c] != null || p[c.i] != null);
     if (c.tipo === 'reb') return hasAny(p => p.reb != null || p.rebO != null || p.rebD != null);
+    if (c.tipo === 'val') return true; // si falta en el acta, se calcula solo
     return hasAny(p => p[c.key] != null);
   });
   if (!activeCols.length) {
@@ -11234,14 +11267,22 @@ function readonlyTeamTable(teamName, players) {
   }
   const cell = (col, p) => {
     if (p.dnp) return '';
+    if (col.tipo === 'tc') {
+      if (p.t2c == null && p.t2i == null && p.t3c == null && p.t3i == null) return '—';
+      return formatShotCell((p.t2c || 0) + (p.t3c || 0), (p.t2i || 0) + (p.t3i || 0));
+    }
     if (col.tipo === 'shot') {
       const c = p[col.c], i = p[col.i];
       if (c == null && i == null) return '—';
-      return `${c ?? '-'}/${i ?? '-'}`;
+      return formatShotCell(c, i);
     }
     if (col.tipo === 'reb') {
       if (p.rebO == null && p.rebD == null) return p.reb ?? '—';
       return `${p.reb ?? ((p.rebO || 0) + (p.rebD || 0))} <span class="bxt-sub">(${p.rebO ?? '-'}+${p.rebD ?? '-'})</span>`;
+    }
+    if (col.tipo === 'val') {
+      if (p.val != null) return p.val;
+      return `<span class="val-auto" title="Valoración calculada automáticamente: no venía en el acta">${calcularValoracionAprox(p)}&nbsp;*</span>`;
     }
     const v = p[col.key];
     return v == null ? '—' : v;

@@ -2620,6 +2620,12 @@ function closeModal(id){
     pendingTeamEditReturn = null;
     setTimeout(() => openLigaPage(origin.compKey, origin.seasonYear), 300);
   }
+  // Al cerrar la vista a pantalla completa del partido (botón "Volver",
+  // click fuera o Escape) quitamos el hash "#partido-..." si seguía puesto,
+  // para no dejar la URL apuntando a una vista que ya no está abierta.
+  if (id === 'modal-match-stats' && window.location.hash.startsWith('#partido-')) {
+    history.pushState('', document.title, window.location.pathname + window.location.search);
+  }
 }
 
 const createTeamLinks = (str) => {
@@ -11098,10 +11104,35 @@ function viewMatchStats(matchId) {
   if (!m) return;
   _mmsCurrentMatchId = matchId;
   _mmsEditMode = false;
+  _mmsCurrentTab = 'ambos';
   renderMatchStatsHeader(m);
   renderMatchStatsBody();
   openModal('modal-match-stats');
+  // Asocia esta vista a un hash en la URL para que el botón "Atrás" del
+  // móvil o del navegador la cierre de forma natural, como una pantalla más.
+  if (!window.location.hash.startsWith('#partido-')) {
+    window.location.hash = `partido-${matchId}`;
+  }
 }
+
+// Si el hash cambia (botón Atrás del navegador/móvil) y ya no apunta a un
+// partido, cerramos la vista a pantalla completa sin volver a tocar el hash
+// (closeModal ya no necesita limpiarlo: el propio cambio de hash es lo que
+// dispara este cierre).
+// Cerrar la vista a pantalla completa del partido con Escape (igual que el
+// resto de paneles/páginas dedicadas de la app).
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  const modal = document.getElementById('modal-match-stats');
+  if (modal && modal.classList.contains('active')) closeModal('modal-match-stats');
+});
+
+window.addEventListener('hashchange', () => {
+  const modal = document.getElementById('modal-match-stats');
+  if (modal && modal.classList.contains('active') && !window.location.hash.startsWith('#partido-')) {
+    closeModal('modal-match-stats');
+  }
+});
 
 function renderMatchStatsHeader(m) {
   const titleEl = document.getElementById('mms-title');
@@ -11163,7 +11194,29 @@ function renderMatchStatsBody() {
     const players = side === 'home' ? m.homePlayers : m.awayPlayers;
     return _mmsEditMode ? editableTeamTable(teamName, players, side) : readonlyTeamTable(teamName, players);
   };
-  bodyEl.innerHTML = table('home') + table('away');
+  bodyEl.innerHTML = `<div id="mms-side-home">${table('home')}</div><div id="mms-side-away">${table('away')}</div>`;
+
+  // Pestañas Local / Visitante / Ambos: nombres de los botones y estado
+  // actual (por defecto "ambos", igual que se veía antes de tener pestañas).
+  const tabHome = document.getElementById('mms-tab-home');
+  const tabAway = document.getElementById('mms-tab-away');
+  if (tabHome) tabHome.textContent = m.homeTeam || 'Local';
+  if (tabAway) tabAway.textContent = m.awayTeam || 'Visitante';
+  setMmsTab(_mmsCurrentTab || 'ambos');
+}
+
+// Alterna qué tabla(s) se ven dentro de mms-body: solo local, solo
+// visitante, o ambas a la vez (como antes de añadir las pestañas).
+let _mmsCurrentTab = 'ambos';
+function setMmsTab(side) {
+  _mmsCurrentTab = side;
+  document.querySelectorAll('#mms-tabs .mms-tab-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.side === side);
+  });
+  const home = document.getElementById('mms-side-home');
+  const away = document.getElementById('mms-side-away');
+  if (home) home.style.display = (side === 'home' || side === 'ambos') ? '' : 'none';
+  if (away) away.style.display = (side === 'away' || side === 'ambos') ? '' : 'none';
 }
 
 // ── Tabla en modo LECTURA: solo columnas con datos, nombre clickable para

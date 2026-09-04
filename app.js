@@ -1,1694 +1,11418 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
-
-* { box-sizing: border-box; margin: 0; padding: 0; }
-:root {
-  /* Modo Claro */
-  --c-green: #15803d; --c-green-bg: #dcfce7;
-  --c-red: #b91c1c; --c-red-bg: #fee2e2;
-  --c-blue: #1d4ed8; --c-blue-bg: #dbeafe;
-  --c-amber: #b45309; --c-amber-bg: #fef3c7;
-  --c-purple: #6d28d9; --c-purple-bg: #ede9fe;
-  --c-gray: #475569; --c-gray-bg: #f1f5f9;
-  /* Tonos extra para diferenciar competiciones con colores de marca reales
-     muy parecidos entre sí (varias ligas usan azul o naranja/dorado). */
-  --c-navy: #1e3a8a; --c-navy-bg: #e0e7ff;
-  --c-cyan: #0e7490; --c-cyan-bg: #cffafe;
-  --c-gold: #a16207; --c-gold-bg: #fef9c3;
-
-  /* ── Identidad de marca ──────────────────────────────────────
-     Inspirada en las competiciones: naranja (EuroLeague), morado
-     (rebranding reciente de EuroLeague) y azul (EuroCup). Se usan
-     para botones principales, pestaña activa, enlaces e iconos
-     destacados — NO sustituyen a los colores "de significado" de
-     arriba (verde=alta, rojo=baja, etc.), que se quedan igual. */
-  --brand-orange: #F2600C; --brand-orange-bg: #fef0e6;
-  --brand-purple: #7C2CD6; --brand-purple-bg: #f3e8ff;
-  --brand-blue: #0057B8; --brand-blue-bg: #e6f0fb;
-  --brand-gradient: linear-gradient(135deg, var(--brand-orange), var(--brand-purple));
-
-  --bg-app: #f8fafc;
-  --bg-card: #ffffff;
-  --border: #e2e8f0;
-  --border-hover: #cbd5e1;
-  --text-main: #0f172a;
-  --text-sub: #64748b;
-  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.05);
-  --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.1);
-  --radius-md: 12px;
-  --radius-lg: 16px;
+// === MOTOR DE FECHAS ===
+// ── RENDIMIENTO: debounce genérico para no repintar listas grandes en
+//    cada pulsación de tecla al buscar/filtrar (esto es lo que más
+//    notaba el usuario al escribir rápido en los buscadores). ──
+function debounce(fn, delay = 180) {
+  let t = null;
+  return function (...args) {
+    clearTimeout(t);
+    t = setTimeout(() => fn.apply(this, args), delay);
+  };
 }
 
-/* Modo Oscuro */
-body.dark-theme {
-  --bg-app: #05080f;
-  --bg-card: #0d1117;
-  --border: #1e2736;
-  --border-hover: #2d3d52;
-  --text-main: #e2e8f0;
-  --text-sub: #64748b;
+// ── BÚSQUEDA SIN TILDES (normaliza acentos para que "monaco" encuentre "Mónaco") ──
+function normText(s) {
+  return (s === null || s === undefined ? '' : String(s)).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
+// ── ETIQUETA DE TEMPORADA A PARTIR DEL AÑO DE FIN ──
+// Construye "2024-25" normalmente, pero cuando el año de fin cierra un
+// siglo (ej. 2000, 2100...) usa 4 dígitos ("1999-2000") en vez de 2
+// ("1999-00"), que es ambiguo y además rompía el parseo posterior
+// (parseSeasonEndYear interpretaba mal ese cambio de siglo).
+function seasonEndYearToLabel(endYear) {
+  const startYear = endYear - 1;
+  const endStr = (endYear % 100 === 0) ? String(endYear) : String(endYear).slice(-2);
+  return `${startYear}-${endStr}`;
+}
+
+function getTodayYMD() {
+  return new Date().toISOString().split('T')[0];
+}
+
+function formatDisplayDate(d) {
+  if (!d) return '—';
+  if (d === 'Hoy' || d === 'Reciente') return d;
+  // Convierte de YYYY-MM-DD a DD/MM/YYYY
+  if (d.includes('-')) {
+    const p = d.split('-');
+    if(p.length === 3) return `${p[2]}/${p[1]}/${p[0]}`;
+  }
+  return d;
+}
+
+// Los minutos de un jugador se guardan tal cual salen en el acta, en
+// sexagesimal "MM:SS" (ver extract-boxscore.js) — así se muestran igual que
+// en el papel. Esta función SOLO se usa puntualmente para poder calcular la
+// MEDIA de minutos por partido (que si tiene sentido en decimal, tipo "28.4
+// min/partido"); acepta también el formato decimal antiguo por si hay
+// partidos importados antes de este cambio.
+function minToDecimal(v) {
+  if (v == null || v === '') return null;
+  if (typeof v === 'number') return isNaN(v) ? null : v;
+  const s = String(v).trim();
+  const sex = s.match(/^(\d{1,3}):(\d{2})$/);
+  if (sex) return parseInt(sex[1], 10) + parseInt(sex[2], 10) / 60;
+  const n = parseFloat(s.replace(',', '.'));
+  return isNaN(n) ? null : n;
+}
+
+// Campos estadísticos opcionales de un jugador extraído de un acta: si
+// Gemini no imprime alguno (p.ej. esa columna no venía en la foto), o se
+// deja vacío al revisar el acta, ese campo puede llegar como "undefined" en
+// vez de "null". Firestore RECHAZA cualquier campo con valor undefined —
+// falla el guardado ENTERO, no solo ese jugador — así que hay que
+// normalizarlo a null explícito antes de escribir nada. Esta función lo
+// hace de una sola vez para un jugador.
+const PLAYER_STAT_FIELD_KEYS = ['min', 'pts', 't2c', 't2i', 't3c', 't3i', 'tlc', 'tli', 'rebO', 'rebD', 'reb', 'ast', 'per', 'rob', 'tap', 'val'];
+function sanitizePlayerStatFields(p) {
+  if (!p) return p;
+  const out = { ...p };
+  PLAYER_STAT_FIELD_KEYS.forEach(k => { if (out[k] === undefined) out[k] = null; });
+  return out;
+}
+
+function sortDataByDate() {
+  // Las fechas 'Hoy' o vacías antiguas se asumen como 1 de Enero de 2024 para no alterar el orden de lo nuevo
+  const parseDate = (d) => (!d || d==='Hoy' || d==='Reciente') ? '2024-01-01' : d;
+  rumors.sort((a, b) => parseDate(b.fecha).localeCompare(parseDate(a.fecha)));
+  movements.sort((a, b) => parseDate(b.fecha).localeCompare(parseDate(a.fecha)));
+}
+const EUROLEAGUE_TEAMS = [
+  "Partizan", "Anadolu Efes","AS Monaco","Crvena Zvezda","Dubai Basketball","EA7 Olimpia Milan",
+  "FC Barcelona","FC Bayern Munich","Fenerbahçe","Hapoel Tel Aviv","Baskonia",
+  "LDLC ASVEL","Maccabi Tel Aviv","Olympiacos","Panathinaikos","Paris Basketball",
+  "Real Madrid","Valencia Basket","Virtus Bologna","Zalgiris Kaunas"
+];
+let CUSTOM_TEAMS = [];
+// EUROLEAGUE_TEAMS es un array hardcodeado (const) que se recrea igual en cada
+// carga de página, así que nunca se puede "editar" de forma permanente. Cuando
+// un equipo de esa lista se renombra o se borra, en vez de mutar EUROLEAGUE_TEAMS
+// (que no sirve de nada, se resetea al recargar) guardamos su nombre aquí para
+// que quede oculto para siempre, incluso tras recargar o resincronizar.
+let HIDDEN_DEFAULT_TEAMS = [];
+// { "EA7 Olimpia Milan": "Olimpia Milano" } — cuando un equipo de
+// EUROLEAGUE_TEAMS se renombra, en vez de "ocultar" el nombre viejo y meter
+// el nuevo al final de CUSTOM_TEAMS (que era lo que hacía que el equipo se
+// "perdiera" al fondo de la lista), guardamos aquí qué nombre nuevo le
+// corresponde a esa plaza fija. Así el equipo se sigue mostrando exactamente
+// en su misma posición dentro del bloque de los 20 de Euroliga, solo que con
+// el nombre actualizado.
+let EUROLEAGUE_RENAMES = {};
+// Comprueba si "name" es un equipo de Euroliga, tanto si conserva su nombre
+// original de EUROLEAGUE_TEAMS como si se ha renombrado (en cuyo caso
+// EUROLEAGUE_TEAMS ya no lo reconocería por su nombre nuevo).
+function isEuroleagueTeam(name) {
+  if (EUROLEAGUE_TEAMS.includes(name)) return true;
+  return Object.values(EUROLEAGUE_RENAMES).includes(name);
+}
+// { "Fenerbahçe": [ {nombre:"Fenerbahçe Beko", logo:"https://..."} , ... ] }
+// Nombres que un equipo ha tenido antes del actual, con su escudo de la época
+// (opcional). Sirve para que, al añadir una etapa a la carrera de un jugador
+// con el nombre antiguo, se redirija automáticamente al equipo actual (para
+// estadísticas/filtros) sin perder el nombre/escudo con el que se jugó allí.
+let TEAM_ALIASES = {};
+
+const ALL_COMPETITIONS = [
+  { key: "EuroLeague", label: "EuroLeague", cls: "euroleague" },
+  { key: "EuroCup",    label: "EuroCup",    cls: "eurocup" },
+  { key: "BCL",        label: "BCL",        cls: "bcl" },
+  { key: "ACB",        label: "ACB",        cls: "acb" },
+  { key: "ABA League", label: "ABA League", cls: "aba" },
+  { key: "LNB Pro A",  label: "LNB Pro A",  cls: "lnb" },
+  { key: "BSL",        label: "BSL",        cls: "domestic" },
+  { key: "LBA",        label: "LBA",        cls: "lba" },
+  { key: "GBL",        label: "GBL",        cls: "gbl" },
+  { key: "BBL",        label: "BBL",        cls: "domestic" },
+  { key: "LKL",        label: "LKL",        cls: "lkl" },
+  { key: "Winner League", label: "Winner League", cls: "winner" },
+];
+
+let editingTeamName = null; // nombre original del equipo que se está editando
+let CUSTOM_COMPETITIONS = []; // competiciones añadidas por el usuario: [{key,label}]
+let TEAM_LOGOS = {}; // { "Real Madrid": "https://..." }
+let COMPETITION_LOGOS = {}; // { "EuroLeague": "https://..." } - logo ACTUAL de cada competición
+
+function getAllCompetitions() {
+  return [...ALL_COMPETITIONS, ...CUSTOM_COMPETITIONS];
+}
+
+// Mapeo de competiciones para los filtros
+// Puedes editar o añadir más a mano aquí según lo necesites.
+let TEAM_COMPETITIONS = {
+  "Partizan": ["EuroLeague", "ABA League"],
+  "Anadolu Efes": ["EuroLeague", "BSL"],
+  "AS Monaco": ["EuroLeague", "LNB Pro A"],
+  "Crvena Zvezda": ["EuroLeague", "ABA League"],
+  "Dubai Basketball": ["EuroLeague","ABA League"],
+  "EA7 Olimpia Milan": ["EuroLeague", "LBA"],
+  "FC Barcelona": ["EuroLeague", "ACB"],
+  "FC Bayern Munich": ["EuroLeague", "BBL"],
+  "Fenerbahçe": ["EuroLeague", "BSL"],
+  "Hapoel Tel Aviv": ["EuroLeague", "Winner League"],
+  "Baskonia": ["EuroLeague", "ACB"],
+  "LDLC ASVEL": ["EuroLeague", "LNB Pro A"],
+  "Maccabi Tel Aviv": ["EuroLeague", "Winner League"],
+  "Olympiacos": ["EuroLeague", "GBL"],
+  "Panathinaikos": ["EuroLeague", "GBL"],
+  "Paris Basketball": ["EuroLeague", "LNB Pro A"],
+  "Real Madrid": ["EuroLeague", "ACB"],
+  "Valencia Basket": ["EuroLeague", "ACB"],
+  "Virtus Bologna": ["EuroLeague", "LBA"],
+  "Zalgiris Kaunas": ["EuroLeague", "LKL"]
+};
+
+function getAllTeams() {
+  const set = new Set();
+  EUROLEAGUE_TEAMS.forEach(t => {
+    // Si este equipo se renombró, mostramos el nombre nuevo pero SIN mover su
+    // posición: sigue contando como uno de los 20 equipos fijos de Euroliga.
+    const renamed = EUROLEAGUE_RENAMES[t];
+    if (renamed) { set.add(renamed); return; }
+    if (!HIDDEN_DEFAULT_TEAMS.includes(t)) set.add(t);
+  });
+  CUSTOM_TEAMS.forEach(t => set.add(t));
+  // Red de seguridad: si un equipo tiene plantilla o competiciones asignadas
+  // (es decir, datos reales) pero por lo que sea no está en las listas de
+  // arriba —por ejemplo, tras un renombrado antiguo mal sincronizado—, se
+  // sigue mostrando igualmente. Así un equipo con datos nunca "desaparece".
+  Object.keys(ROSTERS).forEach(t => set.add(t));
+  Object.keys(TEAM_COMPETITIONS).forEach(t => set.add(t));
+  return Array.from(set);
+}
+
+// ── EQUIPOS ASOCIADOS (filiales / cantera) ──────────────────────────────
+// Devuelve los equipos asociados (filiales, equipo B, categorías de
+// formación...) de "team", si "team" actúa como equipo padre.
+function getAssociatedTeams(team) {
+  return TEAM_ASSOCIATES[team] || [];
+}
+
+// Devuelve el nombre del equipo "padre" de "team", si "team" es un asociado
+// de alguno. Si "team" no es filial de nadie, devuelve null.
+function getParentTeam(team) {
+  return Object.keys(TEAM_ASSOCIATES).find(parent => (TEAM_ASSOCIATES[parent] || []).includes(team)) || null;
+}
+
+// true si "a" y "b" están relacionados directamente como padre-filial (en
+// cualquiera de los dos sentidos).
+function areAssociatedTeams(a, b) {
+  if (!a || !b || a === b) return false;
+  if ((TEAM_ASSOCIATES[a] || []).includes(b)) return true;
+  if ((TEAM_ASSOCIATES[b] || []).includes(a)) return true;
+  return false;
+}
+
+// Para un equipo dado, devuelve la lista de equipos con los que puede
+// compartir "doble ficha" de jugador: su equipo padre (si "team" es un
+// filial) y sus propios equipos asociados (si "team" es el padre). Se usa
+// para rellenar el desplegable de "doble ficha" al añadir/editar un jugador.
+function getRelatedTeamsForDualRoster(team) {
+  const set = new Set();
+  const parent = getParentTeam(team);
+  if (parent) set.add(parent);
+  getAssociatedTeams(team).forEach(t => set.add(t));
+  return Array.from(set);
+}
+
+// Si "name" coincide con un nombre antiguo registrado para algún equipo,
+// devuelve { canonical } (el nombre actual del equipo). Si no hay
+// coincidencia, devuelve null. El escudo de esa época (si lo hay) se
+// resuelve aparte, por año, con findTeamLogoHistoryEntry/getTeamLogoForYear
+// — el histórico de nombres y el de escudos son independientes.
+function resolveTeamAlias(name) {
+  if (!name) return null;
+  const norm = name.trim().toLowerCase();
+  for (const [canonical, aliases] of Object.entries(TEAM_ALIASES)) {
+    if (!aliases) continue;
+    const hit = aliases.find(a => (a.nombre || '').trim().toLowerCase() === norm);
+    if (hit) return { canonical };
+  }
+  return null;
+}
+
+// Igual que resolveTeamAlias, pero pensada para normalizar el VALOR de un
+// campo de texto libre (origen/destino de movimientos y rumores, equipo de
+// una etapa...) antes de guardarlo. Admite varios equipos separados por
+// comas (doble ficha, etc.) y sustituye cada nombre antiguo reconocido por
+// el nombre actual del equipo, para que el movimiento/etapa quede
+// relacionado con el equipo real en vez de crear uno nuevo. Si se resuelve
+// algún alias y showFeedback es true, avisa con un toast.
+function normalizeTeamFieldValue(value, showFeedback = true) {
+  if (!value || value === '—') return value;
+  const parts = value.split(',').map(t => t.trim()).filter(Boolean);
+  const resolved = parts.map(p => {
+    const hit = resolveTeamAlias(p);
+    if (hit && hit.canonical !== p) {
+      if (showFeedback) showToast(`ℹ️ "${p}" se ha asignado a ${hit.canonical}`);
+      return hit.canonical;
+    }
+    return p;
+  });
+  return resolved.join(', ');
+}
+
+// ¿Coincide "team" con el texto de búsqueda "q" (ya pasado por normText,
+// sin tildes y en minúsculas)? Comprueba tanto el nombre ACTUAL del equipo
+// como todos sus nombres anteriores registrados en TEAM_ALIASES, para que
+// buscar por un nombre antiguo (p.ej. "Baskonia" o "TAU Cerámica") también
+// encuentre el equipo aunque hoy se llame de otra forma.
+function teamMatchesSearchQuery(team, q) {
+  if (!q) return true;
+  if (normText(team).includes(q)) return true;
+  return (TEAM_ALIASES[team] || []).some(a => normText(a.nombre || '').includes(q));
+}
+
+// Orden estándar de posiciones para mostrar las plantillas: de bases a
+// pívots. Los jugadores sin posición asignada van al final, justo antes
+// que el entrenador (que siempre se muestra separado, el último de todos).
+const POSITION_ORDER = ['Base', 'Escolta', 'Alero', 'Ala-Pívot', 'Pívot'];
+function sortPlayersByPosition(players) {
+  return [...players].sort((a, b) => {
+    const posA = (getPlayerInfo(a.n) || {}).posicion || '';
+    const posB = (getPlayerInfo(b.n) || {}).posicion || '';
+    let iA = POSITION_ORDER.indexOf(posA); if (iA === -1) iA = POSITION_ORDER.length;
+    let iB = POSITION_ORDER.indexOf(posB); if (iB === -1) iB = POSITION_ORDER.length;
+    return iA - iB;
+  });
+}
+// Igual que sortPlayersByPosition, pero para listas de plantilla que
+// todavía incluyen al entrenador mezclado: lo manda siempre al final.
+function sortRosterList(list) {
+  const isCoachEntry = p => (p.c && p.c.startsWith('DT')) || p.isCoach;
+  const coaches = list.filter(isCoachEntry);
+  const rest = sortPlayersByPosition(list.filter(p => !isCoachEntry(p)));
+  return [...rest, ...coaches];
+}
+
+const ROSTERS_INITIAL = {
+  "Partizan":[
+    {n:"Carlik Jones",c:"2028"},{n:"Mitar Bosnjakovic",c:"—"},{n:"Dylan Osetkowski",c:"2026"},{n:"Uros Mijailovic",c:"—"},
+    {n:"Aleksa Radanov",c:"2026"},{n:"Shake Milton",c:"2027"},{n:"Nick Calathes",c:"2026"},{n:"Mario Nakic",c:"—"},
+    {n:"Aleksej Pokusevski",c:"2027"},{n:"Issac Bonga",c:"2027"},{n:"Duane Washington",c:"2026+1"},{n:"Miikka Muurinen",c:"2028"},
+    {n:"Vanja Marinkovic",c:"2026"},{n:"Sterling Brown",c:"2027"},{n:"Arijan Lakic",c:"2027"}
+  ],
+  "Anadolu Efes":[
+    {n:"Shane Larkin",c:"2028"},{n:"Isaiah Cordinier",c:"2027"},{n:"Rodrigue Beaubois",c:"2026"},{n:"Rolands Smits",c:"2026+1"},
+    {n:"Georgios Papagiannis",c:"2027+1"},{n:"Brice Dessert",c:"2029"},{n:"Jordan Loyd",c:"2026"},{n:"Nick Weiler-Babb",c:"2028"},
+    {n:"PJ Dozier",c:"2027"},{n:"Cole Swider",c:"2026"},{n:"Vicent Poirier",c:"2027"},{n:"Saben Lee",c:"2026"},
+    {n:"Sehmus Hazer",c:"2026+1"},{n:"Ercan Osmani",c:"2027"},{n:"Erkan Yilmaz",c:"2027"},{n:"Kai Jones",c:"2026"},
+    {n:"Pablo Laso",c:"DT 2027"}
+  ],
+  "AS Monaco":[
+    {n:"Nemanja Nedovic",c:"2026"},{n:"Matthew Strazel",c:"2027"},{n:"Alpha Diallo",c:"2028"},{n:"Daniel Theis",c:"2026"},
+    {n:"Mike James",c:"2026"},{n:"Terry Tarpey",c:"2026"},{n:"Jaron Blossomgame",c:"2026"},{n:"Nikola Mirotic",c:"2027"},
+    {n:"Elie Okobo",c:"2026"},{n:"David Michineau",c:"2026"},{n:"Juhann Begarin",c:"2027"},{n:"Kevarrius Hayes",c:"2027"},
+    {n:"Manuchar Markoishvili",c:"—"}
+  ],
+  "Crvena Zvezda":[
+    {n:"Codi Miller-McIntyre",c:"2026"},{n:"Jared Butler",c:"2027"},{n:"Nikola Kalinic",c:"2027"},{n:"Semi Ojeleye",c:"2027"},
+    {n:"Ebuka Izundu",c:"2028"},{n:"Andrej Kostic",c:"2028"},{n:"Stefan Miljenovic",c:"—"},{n:"Tyson Carter",c:"2027"},
+    {n:"Ognjen Dobric",c:"2027"},{n:"Chima Moneke",c:"2027"},{n:"Donatas Motiejunas",c:"2026"},{n:"Isaiah Canaan",c:"2026"},
+    {n:"Dejan Davidovac",c:"2026"},{n:"Jordan Nwora",c:"2026+1"},{n:"Jasiel Rivero",c:"—"},{n:"Joel Bolomboy",c:"2026"},
+    {n:"Sasa Obradovic",c:"DT 2026"}
+  ],
+  "Dubai Basketball":[
+    {n:"Nate Mason",c:"2026"},{n:"Kosta Kondic",c:"2028"},{n:"Nemanja Dangubic",c:"2027"},{n:"Davis Bertans",c:"2027"},
+    {n:"Filip Petrusev",c:"2028"},{n:"Mam Jaiteh",c:"2028"},{n:"Aleksa Avramovic",c:"2028"},{n:"Dzanan Musa",c:"2028"},
+    {n:"Dwayne Bacon",c:"2026+1"},{n:"Justin Anderson",c:"2026"},{n:"Kenan Kamenjas",c:"2027"},{n:"Klemen Prepelic",c:"2027"},
+    {n:"McKinley Wright IV",c:"2027"},{n:"Awudu Abass",c:"—"},{n:"Mfiondu Kabengele",c:"2027"},{n:"Bruno Caboclo",c:"2026"}
+  ],
+  "EA7 Olimpia Milan":[
+    {n:"Niccolo Mannion",c:"2026+1"},{n:"Stefano Tonut",c:"2026"},{n:"Marko Guduric",c:"2027+1"},{n:"Shavon Shields",c:"2026"},
+    {n:"Ousmane Diop",c:"2026"},{n:"Lorenzo Brown",c:"2026+1"},{n:"Leandro Bolmaro",c:"2028"},{n:"Zach Leday",c:"2026"},
+    {n:"Nathan Sestina",c:"2026"},{n:"Josh Nebo",c:"2026+1"},{n:"Quinn Ellis",c:"—"},{n:"Armoni Brooks",c:"2026"},
+    {n:"Giampaolo Ricci",c:"2027"},{n:"Devin Booker",c:"2026+1"},{n:"Bryant Dunston",c:"2026"},{n:"Giuseppe Poeta",c:"DT 2028"}
+  ],
+  "FC Barcelona":[
+    {n:"Kevin Punter",c:"2028"},{n:"Tomas Satoransky",c:"2026"},{n:"Myles Cale",c:"2026"},{n:"Joel Parra",c:"2028"},
+    {n:"Youssoupha Fall",c:"2026"},{n:"Juani Marcos",c:"2027"},{n:"Juan Nuñez",c:"2027"},{n:"Miles Norris",c:"2026"},
+    {n:"Jan Vesely",c:"2026"},{n:"Tornike Shengelia",c:"2028"},{n:"Dario Brizuela",c:"2028"},{n:"Nicolas Laprovittola",c:"2026"},
+    {n:"Will Clyburn",c:"2026+1"},{n:"Willy Hernangómez",c:"2026"},{n:"Xavi Pascual",c:"DT 2028"}
+  ],
+  "FC Bayern Munich":[
+    {n:"Neno Dimitrijevic",c:"2026"},{n:"Andreas Obst",c:"2029"},{n:"Oscar Da Silva",c:"2027"},{n:"Isaias Mike",c:"2027"},
+    {n:"Elias Harris",c:"2026"},{n:"Rokas Jokubaitis",c:"2028"},{n:"Xavier Rathan-Mayes",c:"2026"},{n:"Stefan Jovic",c:"2026"},
+    {n:"Niels Giffey",c:"2027"},{n:"Johannes Voigtmann",c:"2027"},{n:"Wenyen Gabriel",c:"2027"},{n:"Justinian Jessup",c:"2028"},
+    {n:"Kamar Baldwin",c:"2027+1"},{n:"Vladimir Lucic",c:"2027"},{n:"Leon Kratzer",c:"2026"},{n:"David McCormack",c:"2026"},
+    {n:"Svetislav Pesic",c:"DT —"}
+  ],
+  "Fenerbahçe":[
+    {n:"Wade Baldwin IV",c:"2026+1"},{n:"Brandon Boston Jr.",c:"2026"},{n:"Arturs Zagars",c:"2026"},{n:"Tarik Biberovic",c:"2028"},
+    {n:"Jilson Bango",c:"2026+1"},{n:"Armando Bacot Jr.",c:"2026"},{n:"Talen Horton-Tucker",c:"—"},{n:"Nando de Colo",c:"2026"},
+    {n:"Metecan Birsen",c:"2026"},{n:"Onuralp Bitim",c:"2027+1"},{n:"Khem Birch",c:"2026"},{n:"Chris Silva",c:"2026+1"},
+    {n:"Melih Mahmutoglu",c:"2026"},{n:"Devon Hall",c:"2026"},{n:"Nicolo Melli",c:"2026"},{n:"Mikael Jantunen",c:"2027"},
+    {n:"Bonzie Colson",c:"2026+1"},{n:"Sarunas Jasikevicius",c:"DT 2026"}
+  ],
+  "Hapoel Tel Aviv":[
+    {n:"Chris Jones",c:"2026"},{n:"Guy Palatin",c:"2027"},{n:"Yam Madar",c:"2027"},{n:"Levi Randolph",c:"2027"},
+    {n:"Johnathan Motley",c:"2026"},{n:"Dan Oturu",c:"2028"},{n:"Antonio Blakeney",c:"2027"},{n:"Bar Timor",c:"2026"},
+    {n:"Kessler Edwards",c:"2026"},{n:"Ish Wainright",c:"2026"},{n:"Itay Segev",c:"2028"},{n:"Tyler Ennis",c:"2027"},
+    {n:"Elijah Bryant",c:"2028"},{n:"Vasilije Micic",c:"2028"},{n:"Collin Malcolm",c:"2027"},{n:"Tomer Ginat",c:"2027"},
+    {n:"Tai Odiase",c:"2027"},{n:"Dimitris Itoudis",c:"DT 2027"}
+  ],
+  "Baskonia":[
+    {n:"Markus Howard",c:"2028"},{n:"Rafael Villar",c:"2028"},{n:"Gytis Radzevicius",c:"2026+1"},{n:"Timothe Luwawu-Cabarrot",c:"2026"},
+    {n:"Eugene Omoruyi",c:"2026"},{n:"Kobi Simmons",c:"2026+1"},{n:"Matteo Spagnolo",c:"2028"},{n:"Rodions Kurucs",c:"2028"},
+    {n:"Clement Frisch",c:"2028"},{n:"Khalifa Diop",c:"—"},{n:"Markquis Nowell",c:"2026"},{n:"Trent Forrest",c:"2026"},
+    {n:"Tadas Sedekerskis",c:"2029"},{n:"Mamadi Diakite",c:"2027"},{n:"Stefan Joksimovic",c:"—"},{n:"Paolo Galbiati",c:"DT 2027"}
+  ],
+  "LDLC ASVEL":[
+    {n:"Thomas Heurtel",c:"2026"},{n:"Shaquille Harrison",c:"2026"},{n:"Bodian Massa",c:"2027"},{n:"Paul Eboua",c:"2026"},
+    {n:"Bastien Vautier",c:"2027"},{n:"Glynn Watson",c:"2026"},{n:"Braian Angola",c:"2026"},{n:"Edwin Jackson",c:"2026"},
+    {n:"Zachary Seljaas",c:"2026"},{n:"Armel Traore",c:"2027"},{n:"Adam Atamna",c:"—"},{n:"Melvin Ajinca",c:"2026"},
+    {n:"David Lighty",c:"2026"},{n:"Mbaye Ndiaye",c:"2026"},{n:"Pierric Poupet",c:"DT —"}
+  ],
+  "Maccabi Tel Aviv":[
+    {n:"Iffe Lundberg",c:"2026"},{n:"John DiBartolomeo",c:"2026"},{n:"Jaylen Hoard",c:"2028"},{n:"William Rayman",c:"2026"},
+    {n:"Zachary Hankins",c:"2026"},{n:"Gur Lavi",c:"—"},{n:"Jimmy Clark III",c:"2027"},{n:"Jeffrey Dowtin Jr",c:"2027"},
+    {n:"Roman Sorkin",c:"2029"},{n:"TJ Leaf",c:"2028"},{n:"Tamir Gold",c:"—"},{n:"Lonnie Walker III",c:"2028"},
+    {n:"Tamir Blatt",c:"2026"},{n:"O'Shae Brisset",c:"2027"},{n:"Marcio Santos",c:"2028"},{n:"Amit Ebo",c:"—"},
+    {n:"Oded Kattash",c:"DT 2026"}
+  ],
+  "Olympiacos":[
+    {n:"Thomas Walkup",c:"2026+1"},{n:"Monte Morris",c:"2026"},{n:"Shaquielle McKissic",c:"2026"},{n:"Kostas Papanikolaou",c:"2026"},
+    {n:"Moustapha Fall",c:"2027"},{n:"Tyrique Jones",c:"2026"},{n:"Frank Ntilikina",c:"2027"},{n:"Tyler Dorsey",c:"2027"},
+    {n:"Tyson Ward",c:"2027"},{n:"Alec Peters",c:"2026"},{n:"Nikola Milutinov",c:"2028"},{n:"Giannoulis Larentzakis",c:"2026"},
+    {n:"Cory Joseph",c:"2026"},{n:"Sasha Vezenkov",c:"2029"},{n:"Evan Fournier",c:"2028"},{n:"Donta Hall",c:"2028"},
+    {n:"Georgios Bartzokas",c:"DT 2026"}
+  ],
+  "Panathinaikos":[
+    {n:"TJ Shorts",c:"2027"},{n:"Jerian Grant",c:"2028"},{n:"Marius Grigonis",c:"2027"},{n:"Nikolaos Rogkavopoulos",c:"2029"},
+    {n:"Konstantinos Mitoglou",c:"2026"},{n:"Panagiotis Kalaitzakis",c:"2027+1"},{n:"Kendrick Nunn",c:"2028"},{n:"Cedi Osman",c:"2027"},
+    {n:"Alexandros Samodurov",c:"2028"},{n:"Mathias Lessort",c:"2028"},{n:"Kostas Sloukas",c:"2026"},{n:"Vassilis Toliopoulos",c:"2028"},
+    {n:"Nigel Hayes-Davis",c:"—"},{n:"Juancho Hernangómez",c:"2026"},{n:"Kenneth Faried",c:"2026"},{n:"Ergin Ataman",c:"DT 2026"}
+  ],
+  "Paris Basketball":[
+    {n:"Nadir Hifi",c:"2026"},{n:"Jared Rhoden",c:"2026"},{n:"Leopold Cavaliere",c:"2026"},{n:"Amath M'Baye",c:"—"},
+    {n:"Allan Dokossi",c:"—"},{n:"Justin Robinson",c:"2026"},{n:"Joel Ayayi",c:"2026"},{n:"Lamar Stevens",c:"2026"},
+    {n:"Daulton Hommes",c:"2026"},{n:"Mouhamed Faye",c:"—"},{n:"Sebastian Herrera",c:"2027"},{n:"Yakuba Ouattara",c:"2026"},
+    {n:"Jeremy Morgan",c:"2026"},{n:"Derek Willis",c:"2027"},{n:"Enzo Shahrvin",c:"—"},{n:"Julius Thomas",c:"DT —"}
+  ],
+  "Real Madrid":[
+    {n:"Facundo Campazzo",c:"2027"},{n:"Andres Feliz",c:"2027"},{n:"Alberto Abalde",c:"2027"},{n:"Izan Almansa",c:"2029"},
+    {n:"Usman Garuba",c:"2027"},{n:"Theo Maledon",c:"2027"},{n:"Trey Lyles",c:"2026"},{n:"Gabriel Procida",c:"2028"},
+    {n:"Gabriel Deck",c:"2028"},{n:"Walter Tavares",c:"2029"},{n:"Sergio Llull",c:"2026"},{n:"David Kramer",c:"2026+1"},
+    {n:"Mario Hezonja",c:"2029"},{n:"Chuma Okeke",c:"2027"},{n:"Alex Len",c:"2027"},{n:"Sergio Scariolo",c:"DT 2028"}
+  ],
+  "Valencia Basket":[
+    {n:"Brancou Badio",c:"2027"},{n:"Xabi Lopez-Arostegui",c:"2027"},{n:"Darius Thompson",c:"2028"},{n:"Nathan Reuvers",c:"2028"},
+    {n:"Neal Sako",c:"2027"},{n:"Josep Puerto",c:"2027"},{n:"Jean Montero",c:"2027"},{n:"Isaac Nogues",c:"—"},
+    {n:"Braxton Key",c:"2026"},{n:"Matthew Costello",c:"2026"},{n:"Sergio de Larrea",c:"2028"},{n:"Omari Moore",c:"2027"},
+    {n:"Kameron Taylor",c:"2027"},{n:"Jaime Pradilla",c:"2027"},{n:"Yankuba Sima",c:"2028"},{n:"Pedro Martinez",c:"DT —"}
+  ],
+  "Virtus Bologna":[
+    {n:"Luca Vildoza",c:"2026"},{n:"Daniel Hackett",c:"2026"},{n:"Alen Smailagic",c:"2027+1"},{n:"Karim Jallow",c:"2026+1"},
+    {n:"Mouhamet Diouf",c:"2026"},{n:"Carsen Edwards",c:"2026"},{n:"Matthew Morgan",c:"2026"},{n:"Derrick Alston Jr.",c:"2026+1"},
+    {n:"Nicola Akele",c:"2026"},{n:"Yago dos Santos",c:"2026+1"},{n:"Alessandro Pajola",c:"2026"},{n:"Saliou Niang",c:"2027+1"},
+    {n:"Francesco Ferrari",c:"2029"},{n:"Aliou Diarra",c:"—"},{n:"Nenad Jakovljevic",c:"DT 2026"}
+  ],
+  "Zalgiris Kaunas":[
+    {n:"Nigel Williams-Goss",c:"2027+1"},{n:"Maodo Lo",c:"2026"},{n:"Azuolas Tubelis",c:"2027+1"},{n:"Edgaras Ulanovas",c:"2027"},
+    {n:"Mantas Rubstavicius",c:"—"},{n:"Sylvain Francisco",c:"2026+1"},{n:"Deividas Sirvydis",c:"2027+1"},{n:"Dustin Sleva",c:"2028"},
+    {n:"Moses Wright",c:"2026"},{n:"Dovydas Giedraitis",c:"2026+1"},{n:"Ignas Brazdeikis",c:"2026"},{n:"Arnas Butkevicius",c:"2026"},
+    {n:"Laurynas Birutis",c:"2026"},{n:"Tomas Masiulis",c:"DT 2027"}
+  ]
+};
+
+const MOVEMENTS_INITIAL = [
+  {id: 201, jugador: "Jean Montero", tipo: "Traspaso", origen: "Valencia Basket", destino: "Olympiacos", contrato: "Mejora salarial", fecha: "Reciente", salario: "2M €"},
+  {id: 202, jugador: "Codi Miller-McIntyre", tipo: "Traspaso", origen: "Crvena Zvezda", destino: "Olympiacos", contrato: "Varias temporadas", fecha: "Reciente", salario: ""},
+  {id: 203, jugador: "Davion Mintz", tipo: "Alta", origen: "Otros - NBA", destino: "Dubai Basketball", contrato: "1+1 años", fecha: "Reciente", salario: ""},
+  {id: 204, jugador: "Rasheed Bello", tipo: "Alta", origen: "Otros - NBA", destino: "Virtus Bologna", contrato: "—", fecha: "Reciente", salario: ""},
+  {id: 205, jugador: "Xavi Pascual", isDt: true, tipo: "Baja", origen: "FC Barcelona", destino: "—", contrato: "Rescisión", fecha: "Reciente", salario: ""},
+  {id: 206, jugador: "Azuolas Tubelis", tipo: "Renovación", origen: "Zalgiris Kaunas", destino: "Zalgiris Kaunas", contrato: "Hasta 2028", fecha: "Reciente", salario: "~1M €"}
+];
+
+const RUMORS_INITIAL = [
+  {id:101, jugador: "Timothé Luwawu-Cabarrot", origen: "Baskonia", destino: "LDLC ASVEL, Partizan, Fenerbahçe", fiabilidad: "Alta", desc: "Oferta de 2 años y 7M€. Partizan y Fenerbahçe también pujaron.", fuente: "Encestando", url: "", fecha: "Reciente"},
+  {id:102, jugador: "Armoni Brooks", origen: "EA7 Olimpia Milan", destino: "LDLC ASVEL", fiabilidad: "Alta", desc: "Casi cerrado por 2 años y 4,6M€, superando la oferta de Partizan.", fuente: "Varios", url: "", fecha: "Reciente"},
+  {id:103, jugador: "Terry Tarpey", origen: "AS Monaco", destino: "Paris Basketball", fiabilidad: "Alta", desc: "Cerca de cerrar acuerdo debido a los problemas económicos del Mónaco.", fuente: "Basket News", url: "", fecha: "Reciente"},
+  {id:104, jugador: "Maozinha Pereira", origen: "Otros - NBA", destino: "Paris Basketball", fiabilidad: "Alta", desc: "Ala-pívot procedente del Manisa Basket, acuerdo muy cercano.", fuente: "Basket News", url: "", fecha: "Reciente"},
+  {id:105, jugador: "TJ Shorts", origen: "Panathinaikos", destino: "Valencia Basket", fiabilidad: "Media", desc: "Valencia busca sustituto para Jean Montero y se fija en él.", fuente: "Mundo Deportivo", url: "", fecha: "Reciente"},
+  {id:106, jugador: "Sylvain Francisco", origen: "Zalgiris Kaunas", destino: "LDLC ASVEL, FC Barcelona", fiabilidad: "Media", desc: "ASVEL ofrece 7M€ por 2 temporadas. FC Barcelona también interesado.", fuente: "Basket News, Andrea Calzoni", url: "", fecha: "Reciente"},
+  {id:107, jugador: "Frank Ntilikina", origen: "Olympiacos", destino: "LDLC ASVEL", fiabilidad: "Media", desc: "Interesa al megaproyecto liderado por Tony Parker en Villeurbanne.", fuente: "Basket News", url: "", fecha: "Reciente"},
+  {id:108, jugador: "Marius Grigonis", origen: "Panathinaikos", destino: "Zalgiris Kaunas", fiabilidad: "Alta", desc: "Cerca de volver al equipo lituano tras su paso por Atenas.", fuente: "Basket News", url: "", fecha: "Reciente"},
+  {id:109, jugador: "Marcus Bingham Jr.", origen: "Otros - NBA", destino: "Baskonia", fiabilidad: "Alta", desc: "Pívot de 25 años del UNICS Kazan, fichaje casi cerrado.", fuente: "Basket News", url: "", fecha: "Reciente"},
+  {id:110, jugador: "Davide Cesarin", origen: "Otros - NBA", destino: "Virtus Bologna", fiabilidad: "Alta", desc: "Acuerdo casi hecho con el base italiano procedente del Vanoli Cremona.", fuente: "Basket News", url: "", fecha: "Reciente"},
+  {id:111, jugador: "Trey Lyles", origen: "Real Madrid", destino: "Hapoel Tel Aviv, Fenerbahçe", fiabilidad: "Media", desc: "Hapoel ofrece casi 4M€ para convencerle. Termina contrato y Fenerbahçe también vigila.", fuente: "Andrea Calzoni, Encestando", url: "", fecha: "Reciente"},
+  {id:112, jugador: "Brancou Badio", origen: "Valencia Basket", destino: "Panathinaikos", fiabilidad: "Media", desc: "En conversaciones con los griegos, negociando su salida del Valencia.", fuente: "Andrea Calzoni", url: "", fecha: "Reciente"},
+  {id:113, jugador: "Xavi Pascual", isDt: true, origen: "FC Barcelona", destino: "Dubai Basketball", fiabilidad: "Alta", desc: "Tras confirmar su salida del Barça, presumiblemente firmará con Dubai un gran contrato.", fuente: "Varios", url: "", fecha: "Reciente"},
+  {id:114, jugador: "Dwayne Bacon", origen: "Dubai Basketball", destino: "Dubai Basketball", fiabilidad: "Alta", desc: "Cerca de renovar por 5M€ para dos temporadas.", fuente: "Sotiris Vetakis", url: "", fecha: "Reciente"},
+  {id:115, jugador: "Braxton Key", origen: "Valencia Basket", destino: "Olympiacos", fiabilidad: "Media", desc: "El ala-pívot está en el radar del equipo griego.", fuente: "Varios", url: "", fecha: "Reciente"}
+];
+
+let ROSTERS = {};
+let rumors = [];
+let movements = [];
+let PLAYER_INFO = {}; // { [nombreLower]: { posicion, altura, nacionalidad, foto } }
+let TEAM_COMP_HISTORY = {}; // { equipo: [ {season:"2024-25", seasonTo, comps:["EuroLeague","ACB"]} ] }
+let TEAM_LOGO_HISTORY = {}; // { equipo: [ {season:"2024-25", seasonTo, logo:"https://..."} ] } - escudo por intervalo de temporadas, independiente de las competiciones y del nombre de esa época
+let COMPETITION_LOGO_HISTORY = {}; // { "ACB": [ {season:"2015-16", logo:"https://..."} ] } - logo por temporada (rebrandings)
+let TEAM_INFO = {}; // { [equipoLower]: { ciudad, pais, pabellon, capacidad, presidente, fundacion, disolucion, colores, web, lat, lng } }
+// "disolucion": año en que el equipo desapareció/se disolvió (opcional). Si tiene valor:
+//  - Nunca aparece en el Mapa (renderMapaView), sea quien sea el usuario.
+//  - No aparece en Equipos (renderPlantillas) para usuarios normales; el admin SÍ lo ve, con aviso.
+function isTeamDisolved(team) {
+  const tinfo = TEAM_INFO[(team || '').toLowerCase()] || {};
+  return !!(tinfo.disolucion && String(tinfo.disolucion).trim());
+}
+// TEAM_ASSOCIATES: { "Equipo Padre": ["Equipo Filial 1", "Equipo B", "Cadete", ...] }
+// La relación se define siempre desde el equipo "padre": al editarlo, se eligen
+// qué equipos son sus asociados (equipo B, categorías de formación, etc.).
+let TEAM_ASSOCIATES = {};
+let currentTab = 'inicio';
+let editingMovId = null;
+let editingRumorId = null;
+let editingPlayerInfo = null;
+
+function cleanOldBugs() {
+  CUSTOM_TEAMS = CUSTOM_TEAMS.filter(t => t !== 'NBA)' && t !== '—(Otro' && t !== '—(Otro/NBA)');
+}
+
+
+// Devuelve el movimiento MÁS RECIENTE (por fecha y, en caso de empate, por id)
+// de un jugador dado, o null si no tiene ninguno.
+function getLatestMovement(jugador) {
+  if (!jugador || !Array.isArray(movements)) return null;
+  const nameLower = jugador.toLowerCase();
+  let latest = null;
+  movements.forEach(m => {
+    if (m.jugador.toLowerCase() !== nameLower) return;
+    if (!latest) { latest = m; return; }
+    const cmp = movDateValue(m.fecha).localeCompare(movDateValue(latest.fecha));
+    if (cmp > 0 || (cmp === 0 && m.id > latest.id)) latest = m;
+  });
+  return latest;
+}
+
+// Devuelve la Cesión "vigente" (activa) de un jugador: solo cuenta si su
+// movimiento MÁS RECIENTE es precisamente esa Cesión. En cuanto se registra
+// cualquier movimiento posterior (Traspaso, Alta, Renovación, otra Cesión...)
+// la cesión anterior se considera CERRADA automáticamente, aunque el
+// registro siga existiendo en el historial de movimientos.
+function getActiveLoan(jugador) {
+  const latest = getLatestMovement(jugador);
+  if (!latest || latest.tipo !== 'Cesión' || !latest.origen || latest.origen === '—') return null;
+  return latest;
+}
+
+// Recorre los jugadores con una Cesión VIGENTE (ver getActiveLoan) y garantiza
+// que sigan existiendo en el roster del equipo de ORIGEN (atenuado + etiqueta
+// "CEDIDO A ..." en el render). Esto repara datos antiguos/importados donde
+// el jugador ya no estaba en el roster de origen al registrar la cesión.
+// Las cesiones ya cerradas (con un movimiento posterior) se ignoran aquí.
+function reconcileLoanRosters() {
+  if (!Array.isArray(movements) || !ROSTERS) return;
+  const seen = new Set();
+  movements.forEach(m => {
+    const key = m.jugador.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    const activeLoan = getActiveLoan(m.jugador);
+    if (!activeLoan) return;
+    const origens = activeLoan.origen.split(',').map(x => x.trim()).filter(Boolean);
+    origens.forEach(o => {
+      if (!ROSTERS[o]) ROSTERS[o] = [];
+      const exists = ROSTERS[o].find(p => p.n.toLowerCase() === key);
+      if (!exists) {
+        ROSTERS[o].push({ n: activeLoan.jugador, c: activeLoan.contrato && activeLoan.contrato !== '—' ? activeLoan.contrato : '—' });
+      }
+    });
+  });
+}
+
+
+
+function initTheme() {
+  const savedTheme = localStorage.getItem('theme');
+  const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+  if (savedTheme === 'dark' || (!savedTheme && prefersDark)) {
+    document.body.classList.add('dark-theme');
+  }
+}
+
+function toggleTheme() {
+  const body = document.body;
+  body.classList.toggle('dark-theme');
+  const isDark = body.classList.contains('dark-theme');
+  localStorage.setItem('theme', isDark ? 'dark' : 'light');
+  // Vuelve a pintar el gráfico activo (algunos usan una paleta distinta en
+  // modo oscuro) para que el cambio se refleje al instante.
+  if (typeof renderChart === 'function') renderChart();
+  // Si el mapa de equipos ya está creado, cambia sus tiles (claro/oscuro) al instante.
+  if (mapaLeafletMap) applyMapaTileTheme(isDark);
+}
+
+// === 1. NUEVAS VARIABLES DE FIREBASE ===
+let db;
+let firebaseApp;
+let isFirebaseInitialized = false;
+let _writingOwnData = false; // evita repintar toda la app cuando el "eco" de nuestro propio guardado vuelve desde Firebase
+
+// ── REPARTO EN VARIOS DOCUMENTOS ("SHARDS") ─────────────────────
+// Firestore tiene un límite DURO de 1 MiB (1.048.576 bytes) por documento.
+// Antes, todos los datos de la app vivían en un único documento
+// "mercado/datos_globales", y con el tiempo (sobre todo por escudos/fotos
+// subidas como archivo, que se guardan como texto base64 muy pesado en vez
+// de un simple enlace) ese documento llegó a superar el límite. A partir de
+// ahí, CUALQUIER guardado fallaba —incluso cambios diminutos o sin fotos—
+// porque Firestore siempre reescribe el documento COMPLETO, nunca solo lo
+// nuevo.
+// Repartimos los datos en varios documentos más pequeños agrupados por lo
+// que suele crecer junto, para tener mucho más margen (cada uno con su
+// propio límite de 1 MiB). Si en el futuro alguno de estos vuelve a
+// acercarse al límite, lo primero a revisar son los escudos/fotos: usar
+// siempre un ENLACE (URL) a la imagen, como acabas de hacer con el escudo
+// del Hapoel, en vez de subir el archivo directamente (eso genera un texto
+// base64 de cientos de KB por cada imagen).
+const SHARD_LABELS = {
+  shard_core: 'datos generales (rumores, mercado, competiciones)',
+  shard_rosters: 'plantillas de jugadores',
+  shard_team_media: 'escudos e información de equipos',
+  shard_players: 'fichas de jugadores'
+};
+function buildFirestoreShards() {
+  const shards = {
+    shard_core: {
+      rumors, movements, CUSTOM_TEAMS, HIDDEN_DEFAULT_TEAMS, TEAM_ALIASES,
+      EUROLEAGUE_RENAMES, TEAM_COMPETITIONS, CUSTOM_COMPETITIONS,
+      COMPETITION_LOGOS, COMPETITION_LOGO_HISTORY, TEAM_ASSOCIATES
+    },
+    shard_rosters: { ROSTERS },
+    shard_team_media: { TEAM_LOGOS, TEAM_COMP_HISTORY, TEAM_LOGO_HISTORY, TEAM_INFO },
+    shard_players: {
+      PLAYER_INFO,
+      PLAYER_NOTES: JSON.parse(localStorage.getItem('em_player_notes') || '{}'),
+      PLAYER_CAREER: JSON.parse(localStorage.getItem('em_player_career') || '{}'),
+      TROPHIES: JSON.parse(localStorage.getItem('em_trophies') || '{}')
+    }
+  };
+  // Firestore rechaza el guardado ENTERO del documento si cualquier campo,
+  // por dentro que esté anidado, vale "undefined" (a diferencia de "null",
+  // que sí admite). Es fácil que se cuele sin querer —por ejemplo al borrar
+  // una propiedad con "campo: undefined" en vez de con delete—, y el fallo
+  // resultante es opaco ("Unsupported field value: undefined") y bloquea
+  // TODO el guardado, no solo ese campo. Como red de seguridad, limpiamos
+  // aquí cualquier "undefined" que se haya colado en cualquier punto, de
+  // modo que un guardado nunca se rompa entero por un descuido puntual.
+  return JSON.parse(JSON.stringify(shards));
+}
+// Asigna a las variables globales lo que venga en un documento (sea el
+// antiguo "datos_globales" completo, o uno de los shards nuevos con solo
+// una parte de los campos: los que no vengan en "data" simplemente no se
+// tocan).
+function applyFirestoreShardData(data) {
+  if (!data) return;
+  if (data.rumors) rumors = data.rumors;
+  if (data.movements) movements = data.movements;
+  if (data.ROSTERS) ROSTERS = data.ROSTERS;
+  if (data.CUSTOM_TEAMS) CUSTOM_TEAMS = data.CUSTOM_TEAMS;
+  if (data.HIDDEN_DEFAULT_TEAMS) HIDDEN_DEFAULT_TEAMS = data.HIDDEN_DEFAULT_TEAMS;
+  if (data.TEAM_ALIASES) TEAM_ALIASES = data.TEAM_ALIASES;
+  if (data.TEAM_COMPETITIONS) TEAM_COMPETITIONS = data.TEAM_COMPETITIONS;
+  if (data.CUSTOM_COMPETITIONS) CUSTOM_COMPETITIONS = data.CUSTOM_COMPETITIONS;
+  if (data.TEAM_LOGOS) TEAM_LOGOS = data.TEAM_LOGOS;
+  if (data.COMPETITION_LOGOS) COMPETITION_LOGOS = data.COMPETITION_LOGOS;
+  if (data.COMPETITION_LOGO_HISTORY) COMPETITION_LOGO_HISTORY = data.COMPETITION_LOGO_HISTORY;
+  if (data.PLAYER_INFO) PLAYER_INFO = data.PLAYER_INFO;
+  if (data.TEAM_COMP_HISTORY) TEAM_COMP_HISTORY = data.TEAM_COMP_HISTORY;
+  if (data.TEAM_LOGO_HISTORY) TEAM_LOGO_HISTORY = data.TEAM_LOGO_HISTORY;
+  if (data.TEAM_INFO) TEAM_INFO = data.TEAM_INFO;
+  if (data.TEAM_ASSOCIATES) TEAM_ASSOCIATES = data.TEAM_ASSOCIATES;
+  if (data.EUROLEAGUE_RENAMES) EUROLEAGUE_RENAMES = data.EUROLEAGUE_RENAMES;
+  if (data.PLAYER_NOTES) localStorage.setItem('em_player_notes', JSON.stringify(data.PLAYER_NOTES));
+  if (data.PLAYER_CAREER) localStorage.setItem('em_player_career', JSON.stringify(data.PLAYER_CAREER));
+  if (data.TROPHIES) localStorage.setItem('em_trophies', JSON.stringify(data.TROPHIES));
+}
+// Varios documentos pueden llegar casi a la vez (sobre todo al cargar la
+// página, con 4 listeners arrancando juntos): agrupamos los repintados en
+// uno solo con un pequeño margen, en vez de repintar la app entera 4 veces
+// seguidas.
+let _snapshotRepaintTimer = null;
+function scheduleSnapshotRepaint() {
+  if (_writingOwnData) return;
+  clearTimeout(_snapshotRepaintTimer);
+  _snapshotRepaintTimer = setTimeout(() => {
+    reconcileLoanRosters();
+    reconcileMovements();
+    updateTeamLists();
+    updatePlantillasCompSelect();
+    updateStats();
+    renderInicio();
+    renderRumores();
+    renderMov();
+    renderPlantillas();
+    if (currentTab === 'agentes') renderAgentes();
+    if (currentTab === 'stats') renderStatsDashboard();
+  }, 150);
+}
+
+// === 2. INICIALIZAR FIREBASE Y ESCUCHAR CAMBIOS ===
+async function initFirebase() {
+  // Importación dinámica para no romper tus funciones actuales
+  const { initializeApp } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js");
+  const { getFirestore, doc, setDoc, onSnapshot, getDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+
+  // ⚠️ PEGA AQUÍ EL FIREBASECONFIG QUE TE DA FIREBASE AL REGISTRAR LA APP ⚠️
+  // For Firebase JS SDK v7.20.0 and later, measurementId is optional
+// For Firebase JS SDK v7.20.0 and later, measurementId is optional
+const firebaseConfig = {
+  apiKey: "AIzaSyDjox28BBwj96-9C8ibzdiGdFBYXvnKIx0",
+  authDomain: "mercado-euroliga.firebaseapp.com",
+  projectId: "mercado-euroliga",
+  storageBucket: "mercado-euroliga.firebasestorage.app",
+  messagingSenderId: "60852144640",
+  appId: "1:60852144640:web:d19b91098ad672db1066e5",
+  measurementId: "G-8KF3K6B6PQ"
+};
+
+  const app = initializeApp(firebaseConfig);
+  firebaseApp = app;
+  db = getFirestore(app);
+  isFirebaseInitialized = true;
+  initPremiumAuth(); // arranca en paralelo, no bloquea el resto de la carga
+
+  // MIGRACIÓN de una sola vez desde el documento único antiguo
+  // ("datos_globales"): puede seguir teniendo datos válidos (los que
+  // hubiera antes de que se repartieran en varios documentos), así que los
+  // leemos una vez por si algún shard nuevo todavía no existe. Es una
+  // simple LECTURA (no tiene el límite de escritura), así que no falla
+  // aunque el documento antiguo pese más de 1 MiB.
+  // Si este navegador tiene cambios locales todavía sin confirmar en el
+  // servidor (de esta sesión o de una anterior que se cerró antes de
+  // terminar de subir), NO tocamos nada con esta migración antigua: podría
+  // sobrescribir justo lo que estamos intentando guardar.
+  if (_dirtyShards.size === 0) {
+    try {
+      const legacySnap = await getDoc(doc(db, "mercado", "datos_globales"));
+      if (legacySnap.exists()) applyFirestoreShardData(legacySnap.data());
+    } catch (e) {
+      console.error('No se pudo leer el documento antiguo de Firebase:', e);
+    }
+  }
+
+  // Si al cargar la página ya había cambios pendientes de subir (de la
+  // sesión anterior, p.ej. porque se cerró la pestaña o falló la subida),
+  // los reintentamos ahora mismo en cuanto nos conectamos, en vez de
+  // esperar a que el usuario vuelva a tocar algo.
+  if (_dirtyShards.size > 0) {
+    showToast('🔄 Se han encontrado cambios de tu última sesión sin subir al servidor. Reintentando ahora...', null, 6000);
+    saveData();
+  }
+
+  // Escuchar cada documento ("shard") en tiempo real
+  Object.keys(SHARD_LABELS).forEach(shardName => {
+    onSnapshot(doc(db, "mercado", shardName), (snapshot) => {
+      if (!snapshot.exists()) return;
+      // Si ESTE shard concreto tiene cambios locales sin confirmar todavía,
+      // ignoramos lo que llegue del servidor para no sobrescribirlos: en
+      // cuanto consigamos subir con éxito, el shard deja de estar "sucio"
+      // y volverá a aceptar snapshots con normalidad.
+      if (isShardDirty(shardName)) return;
+      applyFirestoreShardData(snapshot.data());
+      repairEuroleagueRenamePositions();
+      repairGhostDefaultTeams();
+      // Si este cambio viene de un guardado nuestro (eco), ya tenemos la
+      // interfaz actualizada localmente: nos ahorramos repintar TODO otra
+      // vez (esto era una causa importante de lag al escribir).
+      scheduleSnapshotRepaint();
+    });
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════
+// ── ACCESO PREMIUM (salarios) ────────────────────────────────────
+// Los salarios son de pago. El control de acceso funciona así:
+//   1) El usuario inicia sesión con su cuenta de Google (Firebase Auth).
+//   2) Comprobamos si su email está en la colección "premiumUsers" de
+//      Firestore (un documento por email, con { activo: true }).
+//   3) Tú añades el email a esa colección A MANO (o con un pequeño script)
+//      cuando la persona te paga (Bizum, PayPal, Stripe Payment Link... lo
+//      que prefieras) — no hace falta programar ningún cobro automático
+//      para empezar. Puedes automatizarlo más adelante si hace falta.
+// El admin ve siempre los salarios, sin necesidad de tener "premium",
+// porque los necesita para poder editarlos.
+// ═══════════════════════════════════════════════════════════════
+let firebaseAuth = null;
+let currentAuthUser = null;
+let isPremiumFlag = false;
+let premiumCheckDone = false;
+
+// ═══════════════════════════════════════════════════════════════
+// ── ACCESO ADMIN ──────────────────────────────────────────────
+// Antes el admin se activaba con una URL "secreta" (?admin=admin1).
+// Eso NO era seguro: esa contraseña estaba escrita en texto plano en
+// este mismo archivo, público para cualquiera que abriera "Ver código
+// fuente". Ahora el admin se identifica con su cuenta de Google real,
+// con el MISMO botón de "Iniciar sesión" que ya usabas para el acceso
+// premium: si el email con el que entra está en ADMIN_EMAILS, es admin.
+//
+// ⚠️ MUY IMPORTANTE — esto por sí solo NO es suficiente:
+// Cualquier comprobación hecha aquí, en el navegador, se puede saltar
+// (basta con abrir las DevTools y ejecutar cualquier función a mano).
+// Esta lista solo decide qué ve la INTERFAZ (qué botones aparecen).
+// La protección de verdad tiene que estar en las REGLAS DE SEGURIDAD
+// de Firestore (Firebase Console → Firestore Database → Rules), que son
+// las que de verdad deciden quién puede ESCRIBIR en la base de datos,
+// pase lo que pase en esta página. Sin esas reglas, aunque esta lista
+// esté bien puesta, cualquiera podría seguir escribiendo directamente
+// desde la consola del navegador saltándose la interfaz por completo.
+// ═══════════════════════════════════════════════════════════════
+const ADMIN_EMAILS = [
+  "victoryebra2006@gmail.com",
+  "basketeur000@gmail.com"
+];
+
+function isAdminEmail(email) {
+  return !!email && ADMIN_EMAILS.map(e => e.toLowerCase()).includes(email.toLowerCase());
+}
+
+function isAdmin() {
+  return document.body.classList.contains('admin-mode');
+}
+
+// Fuente de verdad única para saber si hay que mostrar el salario real.
+function isPremiumUser() {
+  return isAdmin() || isPremiumFlag;
+}
+
+async function initPremiumAuth() {
+  if (!firebaseApp) return;
+  try {
+    const { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } =
+      await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js");
+    const { getFirestore, doc, getDoc } =
+      await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+
+    firebaseAuth = getAuth(firebaseApp);
+    window._premiumGoogleProvider = new GoogleAuthProvider();
+    window._premiumSignIn = () => signInWithPopup(firebaseAuth, window._premiumGoogleProvider);
+    window._premiumSignOut = () => signOut(firebaseAuth);
+
+    onAuthStateChanged(firebaseAuth, async (user) => {
+      currentAuthUser = user || null;
+      isPremiumFlag = false;
+
+      // Admin: se decide por el email real de la cuenta de Google con la
+      // que se ha iniciado sesión, no por una URL. Guardamos si ya estaba
+      // en modo admin para saber si hay que refrescar la interfaz entera
+      // (aparecen/desaparecen botones de editar, pestaña Admin, etc.).
+      const wasAdmin = isAdmin();
+      const nowAdmin = isAdminEmail(user && user.email);
+      document.body.classList.toggle('admin-mode', nowAdmin);
+
+      if (user && user.email) {
+        try {
+          const snap = await getDoc(doc(getFirestore(firebaseApp), 'apremiumUsers', user.email.toLowerCase()));
+          isPremiumFlag = !!(snap.exists() && snap.data().activo);
+        } catch (e) {
+          console.error('No se pudo comprobar el acceso premium:', e);
+        }
+      }
+      premiumCheckDone = true;
+      updatePremiumButton();
+      refreshSalaryViews();
+
+      // Si el estado de admin acaba de cambiar (se ha identificado como
+      // admin, o ha cerrado sesión), repintamos las vistas principales para
+      // que los botones de edición aparezcan/desaparezcan sin recargar.
+      if (wasAdmin !== nowAdmin) {
+        renderInicio();
+        renderRumores();
+        renderMov();
+        renderPlantillas();
+        if (typeof updateTeamLists === 'function') updateTeamLists();
+        if (currentTab === 'agentes' && typeof renderAgentes === 'function') renderAgentes();
+        if (currentTab === 'stats' && typeof renderStatsDashboard === 'function') renderStatsDashboard();
+        showToast(nowAdmin ? '✓ Sesión de admin activada' : 'Sesión de admin cerrada');
+      }
+    });
+  } catch (e) {
+    console.error('No se pudo inicializar el login premium:', e);
+  }
+}
+
+function updatePremiumButton() {
+  const btn = document.getElementById('premium-btn');
+  if (!btn) return;
+  btn.style.display = 'flex';
+
+  const avatar = document.getElementById('premium-btn-avatar');
+  const titleEl = document.getElementById('premium-btn-title');
+  const subEl = document.getElementById('premium-btn-sub');
+
+  const personIcon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>';
+  const checkIcon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>';
+
+  btn.classList.remove('is-premium', 'is-noaccess');
+
+  if (isAdmin()) {
+    btn.classList.add('is-premium');
+    avatar.innerHTML = '⚙️';
+    titleEl.textContent = 'Admin';
+    subEl.textContent = currentAuthUser ? currentAuthUser.email : '';
+    btn.title = `Sesión de admin iniciada como ${currentAuthUser ? currentAuthUser.email : ''}. Pulsa para cerrar sesión.`;
+  } else if (currentAuthUser && isPremiumFlag) {
+    btn.classList.add('is-premium');
+    avatar.innerHTML = checkIcon;
+    titleEl.textContent = 'Premium activo';
+    subEl.textContent = currentAuthUser.email;
+    btn.title = `Sesión iniciada como ${currentAuthUser.email}`;
+  } else if (currentAuthUser) {
+    btn.classList.add('is-noaccess');
+    const initial = (currentAuthUser.email || '?').charAt(0).toUpperCase();
+    avatar.innerHTML = initial;
+    titleEl.textContent = 'Sin acceso premium';
+    subEl.textContent = currentAuthUser.email;
+    btn.title = `${currentAuthUser.email} no tiene acceso premium todavía`;
+  } else {
+    avatar.innerHTML = personIcon;
+    titleEl.textContent = 'Iniciar sesión';
+    subEl.textContent = 'Salarios premium';
+    btn.title = 'Inicia sesión para desbloquear los salarios';
+  }
+}
+
+async function handlePremiumButtonClick() {
+  if (!firebaseAuth) { showToast('Cargando el acceso premium, prueba en un segundo…'); return; }
+  if (currentAuthUser) {
+    if (isAdmin()) {
+      if (!confirm(`Sesión de admin iniciada como ${currentAuthUser.email}. ¿Cerrar sesión?`)) return;
+      await window._premiumSignOut();
+      showToast('Sesión cerrada');
+    } else if (isPremiumFlag) {
+      if (!confirm(`Sesión iniciada como ${currentAuthUser.email} (premium). ¿Cerrar sesión?`)) return;
+      await window._premiumSignOut();
+      showToast('Sesión cerrada');
+    } else {
+      await requestPremiumAccess();
+    }
+    return;
+  }
+  try {
+    await window._premiumSignIn();
+    showToast('✓ Sesión iniciada');
+  } catch (e) {
+    console.error(e);
+    showToast('No se pudo iniciar sesión');
+  }
+}
+
+// Registra una solicitud de acceso premium cuando alguien inicia sesión sin
+// tenerlo todavía, y avisa al admin por email (a través de la colección
+// "mail" que usa la extensión de Firebase "Trigger Email"; ver notas de
+// configuración más abajo). Evita mandar varias solicitudes seguidas del
+// mismo email el mismo día.
+async function requestPremiumAccess() {
+  if (!currentAuthUser || !currentAuthUser.email) return;
+  const email = currentAuthUser.email.toLowerCase();
+  try {
+    const { getFirestore, doc, getDoc, setDoc, collection, addDoc, Timestamp } =
+      await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+    const fs = getFirestore(firebaseApp);
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const reqRef = doc(fs, 'premiumRequests', `${email}_${todayKey}`);
+    const existing = await getDoc(reqRef);
+    if (existing.exists()) {
+      alert(`Ya has solicitado acceso premium hoy con ${email}.\n\nEn cuanto el admin lo active podrás ver los salarios.`);
+      return;
+    }
+    await setDoc(reqRef, { email, fecha: todayKey, creado: Timestamp.now() });
+    await addDoc(collection(fs, 'mail'), {
+      to: ['basketeur000@gmail.com'],
+      message: {
+        subject: 'Basket Radar — Nueva solicitud de acceso premium',
+        text: `El usuario ${email} ha solicitado acceso premium a los salarios en Basket Radar.\n\nActívalo creando/editando el documento "${email}" en la colección "apremiumUsers" con el campo activo: true.`
+      }
+    });
+    alert(`Solicitud enviada. Te avisaremos en cuanto tengas acceso premium a los salarios (${email}).`);
+  } catch (e) {
+    console.error('No se pudo registrar la solicitud de premium:', e);
+    alert(`Has iniciado sesión como ${email}, pero esa cuenta todavía no tiene acceso premium.\n\nEscríbenos a basketeur000@gmail.com para activarlo.`);
+  }
+}
+
+// Vuelve a pintar las vistas que puedan tener salarios visibles ahora mismo,
+// para que el desbloqueo/bloqueo se note al instante sin recargar la página.
+function refreshSalaryViews() {
+  renderInicio();
+  renderMov();
+  if (currentTab === 'plantillas') renderPlantillas();
+  if (currentTab === 'stats' && typeof renderChart === 'function') renderChart();
+  if (currentPanelPlayer && document.getElementById('pj-page')?.classList.contains('open')) {
+    renderPlayerPage(currentPanelPlayer);
+  }
+}
+
+// Sustituye un valor de salario por un aviso de "premium" cuando el usuario
+// no tiene acceso. Para usar EN LÍNEA (dentro de tablas, tarjetas, chips...).
+function maskSalary(rawValue) {
+  if (!rawValue) return rawValue;
+  if (isPremiumUser()) return rawValue;
+  return `<span class="salary-locked" onclick="handlePremiumButtonClick()" title="Solo para usuarios premium — clic para desbloquear">🔒 Premium</span>`;
+}
+
+// Bloque grande para sustituir una sección/gráfico ENTERO dedicado a
+// salarios (p.ej. la pestaña "Inversión salarial" en Datos).
+function salaryGateHtml(mensaje) {
+  return `<div class="salary-gate">
+    <div class="salary-gate-icon">🔒</div>
+    <div class="salary-gate-title">${mensaje || 'Esta sección es solo para usuarios premium'}</div>
+    <div style="font-size:12px;">Los datos de salarios son de pago. Inicia sesión para comprobar tu acceso.</div>
+    <button class="salary-gate-btn" onclick="handlePremiumButtonClick()">🔓 Desbloquear salarios</button>
+  </div>`;
+}
+
+// === 3. REESCRIBIR loadData (Carga inicial offline rápida) ===
+function loadData() {
+  const storedRumors = localStorage.getItem('em_rumors');
+  const storedMovements = localStorage.getItem('em_movements');
+  const storedRosters = localStorage.getItem('em_rosters');
+  const storedCustomTeams = localStorage.getItem('em_custom_teams');
+  const storedHiddenDefaultTeams = localStorage.getItem('em_hidden_default_teams');
+  const storedTeamComps = localStorage.getItem('em_team_comps');
+  const storedCustomComps = localStorage.getItem('em_custom_comps');
+  const storedTeamLogos = localStorage.getItem('em_team_logos');
+  const storedCompLogos = localStorage.getItem('em_comp_logos');
+  const storedCompLogoHistory = localStorage.getItem('em_comp_logo_history');
+  const storedPlayerInfo = localStorage.getItem('em_player_info');
+  const storedTeamCompHistory = localStorage.getItem('em_team_comp_history');
+  const storedTeamLogoHistory = localStorage.getItem('em_team_logo_history');
+  const storedTeamInfo = localStorage.getItem('em_team_info');
+  const storedTeamAliases = localStorage.getItem('em_team_aliases');
+  const storedEuroleagueRenames = localStorage.getItem('em_euroleague_renames');
+  const storedTeamAssociates = localStorage.getItem('em_team_associates');
+
+  if(storedRumors) rumors = JSON.parse(storedRumors);
+  else rumors = JSON.parse(JSON.stringify(RUMORS_INITIAL));
+
+  if(storedMovements) movements = JSON.parse(storedMovements);
+  else movements = JSON.parse(JSON.stringify(MOVEMENTS_INITIAL));
+
+  if(storedRosters) ROSTERS = JSON.parse(storedRosters);
+  else ROSTERS = JSON.parse(JSON.stringify(ROSTERS_INITIAL));
+
+  if(storedCustomTeams) {
+    CUSTOM_TEAMS = JSON.parse(storedCustomTeams);
+    cleanOldBugs();
+  }
+
+  if(storedHiddenDefaultTeams) {
+    HIDDEN_DEFAULT_TEAMS = JSON.parse(storedHiddenDefaultTeams);
+  }
+
+  if(storedTeamAliases) {
+    TEAM_ALIASES = JSON.parse(storedTeamAliases);
+  }
+
+  if(storedEuroleagueRenames) {
+    EUROLEAGUE_RENAMES = JSON.parse(storedEuroleagueRenames);
+  }
+
+  if(storedTeamAssociates) {
+    TEAM_ASSOCIATES = JSON.parse(storedTeamAssociates);
+  }
+
+  if(storedTeamComps) {
+    // Reemplazo completo, no merge: si se hiciera Object.assign sobre el objeto
+    // hardcodeado por defecto, un equipo borrado/renombrado (que ya no está en
+    // "saved") nunca desaparecería de verdad, porque su entrada original volvería
+    // a colarse desde los valores por defecto en cada carga de página.
+    TEAM_COMPETITIONS = JSON.parse(storedTeamComps);
+  }
+
+  if(storedCustomComps) {
+    CUSTOM_COMPETITIONS = JSON.parse(storedCustomComps);
+  }
+
+  if(storedTeamLogos) {
+    TEAM_LOGOS = JSON.parse(storedTeamLogos);
+  }
+
+  if(storedCompLogos) {
+    COMPETITION_LOGOS = JSON.parse(storedCompLogos);
+  }
+
+  if(storedCompLogoHistory) {
+    COMPETITION_LOGO_HISTORY = JSON.parse(storedCompLogoHistory);
+  }
+
+  if(storedPlayerInfo) {
+    PLAYER_INFO = JSON.parse(storedPlayerInfo);
+  }
+
+  if(storedTeamCompHistory) {
+    TEAM_COMP_HISTORY = JSON.parse(storedTeamCompHistory);
+  }
+
+  if(storedTeamLogoHistory) {
+    TEAM_LOGO_HISTORY = JSON.parse(storedTeamLogoHistory);
+  }
+
+  if(storedTeamInfo) {
+    TEAM_INFO = JSON.parse(storedTeamInfo);
+  }
+
+  repairEuroleagueRenamePositions();
+  repairGhostDefaultTeams();
+
+  reconcileLoanRosters();
+  sortDataByDate();
+}
+
+// Auto-reparación: un equipo "de serie" (EUROLEAGUE_TEAMS) sin plantilla
+// propia en ROSTERS solo puede significar que se renombró o se borró en el
+// pasado. Antes, por un bug de sincronización (merge en vez de reemplazo
+// completo al cargar TEAM_COMPETITIONS), esa entrada fantasma volvía a
+// aparecer vacía en cada recarga o sincronización con Firebase. Aquí la
+// ocultamos y limpiamos sus restos para que no vuelva a salir. Se llama
+// tanto tras la carga local como tras cada sincronización con la nube, por
+// si el documento en la nube todavía tiene la entrada fantasma guardada.
+function repairEuroleagueRenamePositions() {
+  let changed = false;
+  HIDDEN_DEFAULT_TEAMS.slice().forEach(hiddenOld => {
+    if (!EUROLEAGUE_TEAMS.includes(hiddenOld)) return;
+    if (EUROLEAGUE_RENAMES[hiddenOld]) return; // ya migrado
+    // Al renombrar, el nombre anterior se guardaba automáticamente como
+    // "alias" del equipo nuevo (ver saveTeamEdit). Lo usamos para saber a
+    // qué nombre actual corresponde esta plaza fija de Euroliga.
+    const match = Object.keys(TEAM_ALIASES).find(canonical =>
+      (TEAM_ALIASES[canonical] || []).some(a => (a.nombre || '').toLowerCase() === hiddenOld.toLowerCase())
+    );
+    if (match) {
+      EUROLEAGUE_RENAMES[hiddenOld] = match;
+      const idx = HIDDEN_DEFAULT_TEAMS.indexOf(hiddenOld);
+      if (idx !== -1) HIDDEN_DEFAULT_TEAMS.splice(idx, 1);
+      const cidx = CUSTOM_TEAMS.indexOf(match);
+      if (cidx !== -1) CUSTOM_TEAMS.splice(cidx, 1);
+      changed = true;
+    }
+  });
+  if (changed) saveData();
+}
+
+function repairGhostDefaultTeams() {
+  let didAutoRepair = false;
+  EUROLEAGUE_TEAMS.forEach(t => {
+    if (EUROLEAGUE_RENAMES[t]) return; // no es un fantasma: se renombró a mano y sigue teniendo plantilla bajo el nombre nuevo
+    if (HIDDEN_DEFAULT_TEAMS.includes(t)) return;
+    if (!ROSTERS[t]) {
+      HIDDEN_DEFAULT_TEAMS.push(t);
+      delete TEAM_COMPETITIONS[t];
+      delete TEAM_COMP_HISTORY[t];
+      delete TEAM_LOGOS[t];
+      didAutoRepair = true;
+    }
+  });
+  if (didAutoRepair) saveData();
+}
+
+// === 4. REESCRIBIR saveData (Sube los datos a la nube) ===
+// Versión "debounced" de saveData: en vez de subir TODO a Firebase en cada
+// tecla que se pulsa (lo cual generaba mucho lag al escribir notas, altura,
+// nacionalidad, etc.), esperamos a que el usuario pare de escribir un
+// momento antes de sincronizar con el SERVIDOR. El guardado en ESTE
+// ORDENADOR (localStorage) ya NO espera ese margen: se hace al instante,
+// en cuanto llamas a saveDataDebounced(), para que un cierre de pestaña
+// justo después de escribir algo no se lleve el cambio por delante.
+//
+// ── POR QUÉ SE PERDÍAN DATOS ANTES (equipos, temporadas...) ──────────
+// Los datos se reparten en varios documentos ("shards") de Firestore.
+// Antes, en cuanto llegaba CUALQUIER actualización en tiempo real
+// (onSnapshot) de un shard —incluida la version vieja de un shard que
+// se había quedado a medio subir, o la que trae otra pestaña/sesión—
+// se aplicaba SIEMPRE, sin comprobar si este navegador tenía cambios
+// propios de ese mismo shard todavía sin confirmar en el servidor. Si tu
+// última subida a Firebase fallaba (por tamaño, por red...) o se quedaba a
+// medias al cerrar/recargar la página, la siguiente vez que llegaba un
+// snapshot de ESE shard, se sobrescribía en memoria (y de ahí, en el
+// siguiente guardado, también en el servidor) con la versión antigua,
+// borrando lo añadido sin avisar.
+// Ahora cada shard lleva la cuenta de si tiene cambios locales SIN
+// CONFIRMAR ("sucio"), guardada también en localStorage para que
+// sobreviva a un cierre/recarga de página. Mientras un shard esté
+// "sucio", los snapshots que lleguen de ESE shard se ignoran (no
+// sobrescriben lo que tienes escrito) hasta que consigamos subirlo con
+// éxito al servidor.
+const DIRTY_SHARDS_KEY = 'em_dirty_shards';
+function _loadDirtyShards() {
+  try { return new Set(JSON.parse(localStorage.getItem(DIRTY_SHARDS_KEY) || '[]')); }
+  catch (e) { return new Set(); }
+}
+let _dirtyShards = _loadDirtyShards();
+function _persistDirtyShards() {
+  try { localStorage.setItem(DIRTY_SHARDS_KEY, JSON.stringify(Array.from(_dirtyShards))); } catch (e) {}
+}
+function markAllShardsDirty() {
+  Object.keys(SHARD_LABELS).forEach(name => _dirtyShards.add(name));
+  _persistDirtyShards();
+}
+function clearShardDirty(name) {
+  _dirtyShards.delete(name);
+  _persistDirtyShards();
+}
+function isShardDirty(name) {
+  return _dirtyShards.has(name);
+}
+
+// Guarda SOLO en este ordenador (localStorage), de forma síncrona e
+// inmediata. Es la parte que antes vivía dentro de saveData() y que
+// esperaba al debounce; ahora se ejecuta nada más llamar a
+// saveDataDebounced(), para no depender de que el usuario espere 700ms
+// con la pestaña abierta.
+function persistLocalState() {
+  localStorage.setItem('em_rumors', JSON.stringify(rumors));
+  localStorage.setItem('em_movements', JSON.stringify(movements));
+  localStorage.setItem('em_rosters', JSON.stringify(ROSTERS));
+  localStorage.setItem('em_custom_teams', JSON.stringify(CUSTOM_TEAMS));
+  localStorage.setItem('em_hidden_default_teams', JSON.stringify(HIDDEN_DEFAULT_TEAMS));
+  localStorage.setItem('em_team_aliases', JSON.stringify(TEAM_ALIASES));
+  localStorage.setItem('em_euroleague_renames', JSON.stringify(EUROLEAGUE_RENAMES));
+  localStorage.setItem('em_team_comps', JSON.stringify(TEAM_COMPETITIONS));
+  localStorage.setItem('em_custom_comps', JSON.stringify(CUSTOM_COMPETITIONS));
+  localStorage.setItem('em_team_logos', JSON.stringify(TEAM_LOGOS));
+  localStorage.setItem('em_comp_logos', JSON.stringify(COMPETITION_LOGOS));
+  localStorage.setItem('em_comp_logo_history', JSON.stringify(COMPETITION_LOGO_HISTORY));
+  localStorage.setItem('em_player_info', JSON.stringify(PLAYER_INFO));
+  localStorage.setItem('em_team_comp_history', JSON.stringify(TEAM_COMP_HISTORY));
+  localStorage.setItem('em_team_logo_history', JSON.stringify(TEAM_LOGO_HISTORY));
+  localStorage.setItem('em_team_info', JSON.stringify(TEAM_INFO));
+  localStorage.setItem('em_team_associates', JSON.stringify(TEAM_ASSOCIATES));
+}
+
+let _saveDataDebounceTimer = null;
+function saveDataDebounced(delay = 700) {
+  // 1. En local, YA (sin esperar): esto es lo que evita perder el cambio
+  //    si cierras la pestaña en los siguientes segundos.
+  persistLocalState();
+  markAllShardsDirty();
+  // 2. Subida a Firebase, con margen para no ir guardando en cada tecla.
+  clearTimeout(_saveDataDebounceTimer);
+  _saveDataDebounceTimer = setTimeout(() => { saveData(); }, delay);
+}
+
+// Nº de guardados hacia Firebase que están en marcha ahora mismo (subida al
+// servidor todavía sin confirmar). Mientras sea > 0, avisamos si el usuario
+// intenta cerrar o recargar la página: si lo hace demasiado pronto, esa
+// subida puede quedarse a medias y perderse, y al recargar la página se
+// vuelve a traer la versión ANTERIOR (la que había en el servidor antes de
+// este guardado) sobrescribiendo el cambio recién hecho — dando la
+// sensación de que "no se guardó nada" o "se borró lo añadido". Ahora,
+// aunque eso pase, el shard se queda marcado como "sucio" (ver arriba) y
+// el propio localStorage ya tiene el cambio a salvo, así que no se pierde.
+let _pendingSaves = 0;
+window.addEventListener('beforeunload', (e) => {
+  if (_pendingSaves > 0) {
+    e.preventDefault();
+    e.returnValue = '';
+    return '';
+  }
+});
+
+// ── BARRA DE PROGRESO DE GUARDADO (solo admin) ──────────────────────────
+// Cada saveData() sube varios "bloques" (shards) en paralelo a Firebase.
+// Estos contadores acumulan el progreso de TODOS los guardados que estén
+// en marcha ahora mismo (puede haber varios solapados si se editan varias
+// cosas seguidas), para poder mostrar una única barra "X/Y bloques
+// guardados" y saber con certeza cuándo ha terminado de subirse todo.
+let _saveProgressTotal = 0;
+let _saveProgressDone = 0;
+let _saveProgressFailed = 0;
+let _saveProgressHideTimer = null;
+
+function saveProgressStart(shardCount) {
+  if (typeof isAdmin !== 'function' || !isAdmin()) return;
+  _saveProgressTotal += shardCount;
+  renderSaveProgressUI();
+}
+function saveProgressTick(ok) {
+  if (typeof isAdmin !== 'function' || !isAdmin()) return;
+  _saveProgressDone++;
+  if (!ok) _saveProgressFailed++;
+  renderSaveProgressUI();
+}
+function renderSaveProgressUI() {
+  const wrap = document.getElementById('save-progress-widget');
+  if (!wrap) return;
+  if (typeof isAdmin !== 'function' || !isAdmin()) { wrap.style.display = 'none'; return; }
+  if (_saveProgressTotal === 0) return;
+
+  const bar = document.getElementById('save-progress-bar');
+  const label = document.getElementById('save-progress-label');
+  const icon = document.getElementById('save-progress-icon');
+  clearTimeout(_saveProgressHideTimer);
+
+  wrap.style.display = 'block';
+  wrap.classList.remove('save-progress-done', 'save-progress-error');
+  const pct = Math.min(100, Math.round((_saveProgressDone / _saveProgressTotal) * 100));
+  bar.style.width = pct + '%';
+
+  if (_pendingSaves > 0) {
+    // Aún hay guardados en marcha (puede que se haya lanzado uno nuevo
+    // mientras tanto): seguimos mostrando el progreso acumulado.
+    icon.textContent = '☁️';
+    label.textContent = `Subiendo cambios… ${_saveProgressDone}/${_saveProgressTotal}`;
+    return;
+  }
+
+  // Ya no queda ningún guardado pendiente: mostramos el resultado final
+  // unos segundos y luego se oculta sola.
+  if (_saveProgressFailed > 0) {
+    wrap.classList.add('save-progress-error');
+    icon.textContent = '⚠️';
+    label.textContent = `Error al guardar ${_saveProgressFailed} de ${_saveProgressTotal} bloques`;
+  } else {
+    wrap.classList.add('save-progress-done');
+    icon.textContent = '✅';
+    label.textContent = `Todo guardado (${_saveProgressTotal}/${_saveProgressTotal})`;
+  }
+  _saveProgressHideTimer = setTimeout(() => {
+    wrap.style.display = 'none';
+    _saveProgressTotal = 0;
+    _saveProgressDone = 0;
+    _saveProgressFailed = 0;
+  }, 2500);
+}
+
+async function saveData() {
+  // 1. Guardar en local como respaldo (por si esta llamada viene de otro
+  // sitio que no sea saveDataDebounced, nos aseguramos igualmente).
+  persistLocalState();
+
+  // 2. Subir a Firebase si está inicializado — repartido en varios
+  // documentos ("shards") en paralelo, en vez de uno solo, para no toparse
+  // con el límite de 1 MiB de Firestore (ver SHARD_LABELS más arriba).
+  if (isFirebaseInitialized && db) {
+    _writingOwnData = true;
+    _pendingSaves++;
+    try {
+      const { doc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+      const shards = buildFirestoreShards();
+      const shardNames = Object.keys(shards);
+      saveProgressStart(shardNames.length);
+      const results = await Promise.allSettled(
+        shardNames.map(name => setDoc(doc(db, "mercado", name), shards[name])
+          .then(r => { saveProgressTick(true); return r; })
+          .catch(e => { saveProgressTick(false); throw e; }))
+      );
+      const failed = [];
+      shardNames.forEach((name, i) => {
+        if (results[i].status === 'rejected') {
+          failed.push({ name, result: results[i] });
+        } else {
+          // Este shard concreto ya está confirmado en el servidor: deja de
+          // estar "sucio", así que a partir de ahora vuelve a aceptar
+          // snapshots entrantes de otras sesiones para ese shard.
+          clearShardDirty(name);
+        }
+      });
+
+      if (failed.length) {
+        // Si esto falla, ese trozo de los datos se ha quedado SOLO en local
+        // (localStorage de este navegador): no ha llegado al servidor
+        // compartido, así que si recargas la página se traerá la versión
+        // antigua de ESE trozo y el cambio "desaparecerá". Avisamos
+        // claramente, indicando cuál de los grupos de datos ha fallado (y
+        // el motivo exacto de Firebase) en vez de fallar en silencio. Los
+        // demás grupos que sí se hayan podido guardar quedan a salvo. Los
+        // que han fallado SIGUEN marcados como "sucios" (no se limpian
+        // arriba), así que quedan protegidos frente a sobrescrituras.
+        failed.forEach(f => console.error(`Error guardando "${f.name}" en Firebase:`, f.result.reason));
+        _writingOwnData = false;
+        const first = failed[0].result.reason;
+        const reason = (first && (first.code || first.message)) ? ` [${first.code || ''} ${first.message || ''}]`.trim() : '';
+        const names = failed.map(f => SHARD_LABELS[f.name] || f.name).join(', ');
+        showToast(`⚠️ No se ha podido guardar en el servidor: ${names}${reason}. Tus cambios están a salvo en este navegador y no se sobrescribirán; vuelve a pulsar Guardar para reintentarlo cuando puedas.`, null, 14000);
+      } else {
+        // Pequeño margen para que el "eco" de este mismo guardado llegue por
+        // onSnapshot antes de volver a permitir repintados por snapshot.
+        setTimeout(() => { _writingOwnData = false; }, 1500);
+      }
+    } catch (err) {
+      console.error('Error guardando en Firebase:', err);
+      _writingOwnData = false;
+      const reason = (err && (err.code || err.message)) ? ` [${err.code || ''} ${err.message || ''}]`.trim() : '';
+      showToast(`⚠️ No se ha podido guardar en el servidor${reason}. Tus cambios están a salvo en este navegador y no se sobrescribirán; vuelve a pulsar Guardar para reintentarlo cuando puedas.`, null, 12000);
+    } finally {
+      _pendingSaves--;
+      // Recalculamos aquí el estado final de la barra: mientras _pendingSaves
+      // seguía siendo > 0 (justo hasta esta línea), cada shard que iba
+      // terminando dejaba la barra en "subiendo…"; ahora que este guardado
+      // concreto ya ha terminado del todo, si no queda ningún otro guardado
+      // solapado en marcha, es el momento de pasar a "✅ Todo guardado" (o al
+      // aviso de error) y arrancar la cuenta atrás para ocultarla.
+      renderSaveProgressUI();
+    }
+  }
+  saveLocalBackupSnapshot();
+}
+
+// ── COPIAS DE SEGURIDAD PERIÓDICAS (cada 5 minutos + en cada guardado) ──
+// Ademas del guardado normal (que sobrescribe siempre las MISMAS claves de
+// localStorage), guardamos aparte unas pocas "fotos" completas con fecha,
+// por si algún día algo se sobrescribe mal (un shard corrupto, un fallo de
+// sincronización, un despiste) y hace falta volver a una versión de hace
+// unos minutos. Se guardan solo 6 (las últimas ~30 min si hay cambios cada
+// 5 min) para no llenar el localStorage del navegador.
+//
+// FALLO DETECTADO: si algún escudo o foto se subió como archivo (en vez de
+// URL), se guarda como texto base64 dentro de TEAM_LOGOS/PLAYER_INFO/etc.,
+// y eso puede pesar mucho. Al guardar 6 copias completas con esas imágenes
+// dentro, se llenaba la cuota de localStorage del navegador (~5-10MB) al
+// cabo de pocas copias — y como el error saltaba ANTES de borrar la copia
+// más vieja para hacer sitio, se quedaba atascado para siempre a partir de
+// ahí (por eso se guardaban las primeras y luego dejaban de guardarse).
+// Solución: 1) las imágenes en base64 no se duplican en estas copias
+// (ya están a salvo en el guardado normal de todos modos, así que no hace
+// falta guardarlas 6 veces más); 2) si aun así falla por cuota llena, en
+// vez de rendirse, se van borrando copias antiguas una a una y
+// reintentando hasta que quepa.
+const BACKUP_LIST_KEY = 'em_backups_list';
+const BACKUP_MAX = 6;
+
+// Reemplaza cualquier imagen guardada como base64 (data:...) por un aviso
+// corto, dejando intactas las URLs normales (http/https), que ya son
+// ligeras de por sí. No se pierde nada de verdad: la imagen original sigue
+// guardada tal cual en el guardado normal (localStorage + Firebase); esto
+// solo evita duplicarla 6 veces más en las copias de seguridad periódicas.
+function stripBase64ForBackup(value) {
+  if (typeof value === 'string') {
+    return value.startsWith('data:') ? '[imagen local — ver guardado normal]' : value;
+  }
+  if (Array.isArray(value)) return value.map(stripBase64ForBackup);
+  if (value && typeof value === 'object') {
+    const out = {};
+    for (const k in value) out[k] = stripBase64ForBackup(value[k]);
+    return out;
+  }
+  return value;
+}
+
+function saveLocalBackupSnapshot() {
+  let list = [];
+  try { list = JSON.parse(localStorage.getItem(BACKUP_LIST_KEY) || '[]'); } catch (e) { list = []; }
+
+  let payload;
+  try {
+    const snapshot = {
+      rumors, movements, ROSTERS, CUSTOM_TEAMS, HIDDEN_DEFAULT_TEAMS,
+      TEAM_ALIASES, EUROLEAGUE_RENAMES, TEAM_COMPETITIONS, CUSTOM_COMPETITIONS,
+      TEAM_LOGOS, COMPETITION_LOGOS, COMPETITION_LOGO_HISTORY, PLAYER_INFO,
+      TEAM_COMP_HISTORY, TEAM_LOGO_HISTORY, TEAM_INFO, TEAM_ASSOCIATES
+    };
+    payload = JSON.stringify(stripBase64ForBackup(snapshot));
+  } catch (e) {
+    console.warn('No se ha podido preparar la copia de seguridad periódica:', e);
+    return;
+  }
+
+  const ts = Date.now();
+  const key = `em_backup_${ts}`;
+
+  // Intenta guardar; si el navegador dice que ya no queda sitio, en vez de
+  // rendirse borra la copia MÁS ANTIGUA que tengamos y lo vuelve a
+  // intentar, hasta que quepa o no queden copias que liberar.
+  let saved = false;
+  while (!saved) {
+    try {
+      localStorage.setItem(key, payload);
+      saved = true;
+    } catch (e) {
+      if (!list.length) {
+        console.warn('No se ha podido guardar la copia de seguridad periódica (sin espacio en este navegador y sin copias antiguas que liberar):', e);
+        return;
+      }
+      const old = list.shift();
+      localStorage.removeItem(old.key);
+    }
+  }
+
+  list.push({ ts, key });
+  while (list.length > BACKUP_MAX) {
+    const old = list.shift();
+    localStorage.removeItem(old.key);
+  }
+  try {
+    localStorage.setItem(BACKUP_LIST_KEY, JSON.stringify(list));
+  } catch (e) {
+    console.warn('No se ha podido actualizar la lista de copias de seguridad:', e);
+  }
+}
+// Repasa una vez si quedan copias de seguridad "huérfanas" en localStorage
+// (claves em_backup_... que ya no están en la lista, por ejemplo restos de
+// una versión anterior con el fallo de guardado descrito arriba) y las
+// borra, para recuperar el espacio que estaban ocupando sin necesidad.
+function cleanupOrphanedBackups() {
+  try {
+    const list = JSON.parse(localStorage.getItem(BACKUP_LIST_KEY) || '[]');
+    const validKeys = new Set(list.map(b => b.key));
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('em_backup_') && !validKeys.has(k)) {
+        localStorage.removeItem(k);
+      }
+    }
+  } catch (e) {
+    console.warn('No se pudo comprobar si había copias de seguridad huérfanas:', e);
+  }
+}
+function getLocalBackupList() {
+  try { return JSON.parse(localStorage.getItem(BACKUP_LIST_KEY) || '[]').sort((a, b) => b.ts - a.ts); }
+  catch (e) { return []; }
+}
+function renderBackupsList() {
+  const el = document.getElementById('admin-backups-list');
+  if (!el) return;
+  const list = getLocalBackupList();
+  if (!list.length) {
+    el.innerHTML = '<p style="font-size:12px;">Todavía no hay copias guardadas en este navegador.</p>';
+    return;
+  }
+  el.innerHTML = list.map(b => {
+    const d = new Date(b.ts);
+    const fecha = d.toLocaleString('es-ES');
+    return `<div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 0; border-bottom:1px solid var(--border);">
+      <span>${fecha}</span>
+      <button class="btn-secondary" style="border-color: var(--c-red); color: var(--c-red); font-size:12px; padding:4px 10px;" onclick="restoreLocalBackup('${b.key}','${fecha}')">Restaurar esta copia</button>
+    </div>`;
+  }).join('');
+}
+function restoreLocalBackup(key, fecha) {
+  if (!confirm(`¿Restaurar la copia de las ${fecha}? Esto reemplazará TODOS los equipos, temporadas, rumores y plantillas actuales por los de esa copia, y lo subirá al servidor. Esta acción no se puede deshacer.`)) return;
+  let snap;
+  try { snap = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { snap = null; }
+  if (!snap) { showToast('No se ha podido leer esa copia de seguridad.'); return; }
+  if (snap.rumors) rumors = snap.rumors;
+  if (snap.movements) movements = snap.movements;
+  if (snap.ROSTERS) ROSTERS = snap.ROSTERS;
+  if (snap.CUSTOM_TEAMS) CUSTOM_TEAMS = snap.CUSTOM_TEAMS;
+  if (snap.HIDDEN_DEFAULT_TEAMS) HIDDEN_DEFAULT_TEAMS = snap.HIDDEN_DEFAULT_TEAMS;
+  if (snap.TEAM_ALIASES) TEAM_ALIASES = snap.TEAM_ALIASES;
+  if (snap.EUROLEAGUE_RENAMES) EUROLEAGUE_RENAMES = snap.EUROLEAGUE_RENAMES;
+  if (snap.TEAM_COMPETITIONS) TEAM_COMPETITIONS = snap.TEAM_COMPETITIONS;
+  if (snap.CUSTOM_COMPETITIONS) CUSTOM_COMPETITIONS = snap.CUSTOM_COMPETITIONS;
+  if (snap.TEAM_LOGOS) TEAM_LOGOS = snap.TEAM_LOGOS;
+  if (snap.COMPETITION_LOGOS) COMPETITION_LOGOS = snap.COMPETITION_LOGOS;
+  if (snap.COMPETITION_LOGO_HISTORY) COMPETITION_LOGO_HISTORY = snap.COMPETITION_LOGO_HISTORY;
+  if (snap.PLAYER_INFO) PLAYER_INFO = snap.PLAYER_INFO;
+  if (snap.TEAM_COMP_HISTORY) TEAM_COMP_HISTORY = snap.TEAM_COMP_HISTORY;
+  if (snap.TEAM_LOGO_HISTORY) TEAM_LOGO_HISTORY = snap.TEAM_LOGO_HISTORY;
+  if (snap.TEAM_INFO) TEAM_INFO = snap.TEAM_INFO;
+  if (snap.TEAM_ASSOCIATES) TEAM_ASSOCIATES = snap.TEAM_ASSOCIATES;
+  markAllShardsDirty();
+  persistLocalState();
+  saveData();
+  updateTeamLists();
+  updateStats();
+  renderInicio();
+  renderRumores();
+  renderMov();
+  renderPlantillas();
+  showToast('✅ Copia restaurada y subida al servidor.');
+}
+// Copia de seguridad automática cada 5 minutos, además de la que ya se
+// hace en cada guardado normal — así hay una foto reciente aunque hayas
+// pasado un buen rato sin tocar nada que dispare un guardado.
+setInterval(saveLocalBackupSnapshot, 5 * 60 * 1000);
+
+// ── RENDIMIENTO: versiones "debounced" de los renders que se disparan
+//    al escribir en un buscador. Evitan repintar listas enteras (a
+//    veces cientos de tarjetas/filas) en cada pulsación de tecla, que
+//    era la causa principal de que la página se notara "trabada" al
+//    escribir rápido, sobre todo con otras apps (p.ej. un vídeo)
+//    compitiendo por CPU. ──
+const debouncedRenderGlobalSearch = debounce(() => renderGlobalSearch());
+const debouncedRenderRumores = debounce(() => renderRumores());
+const debouncedRenderMov = debounce(() => renderMov());
+const debouncedRenderPlantillas = debounce(() => renderPlantillas());
+const debouncedRenderPartidosView = debounce(() => renderPartidosView());
+const debouncedRenderAgentes = debounce(() => renderAgentes());
+
+// === 5. ACTUALIZAR init ===
+async function init(){
+  // El admin ya NO se activa por URL (era inseguro: la "contraseña" estaba
+  // escrita en el código público). Ahora se activa solo al iniciar sesión
+  // con una cuenta de Google incluida en ADMIN_EMAILS (ver más arriba,
+  // junto a initPremiumAuth), con el botón de "Iniciar sesión" de arriba.
+  updatePremiumButton();
+  loadData(); // Carga rápida local primero
+  cleanupOrphanedBackups(); // Libera espacio de copias de seguridad huérfanas de versiones anteriores
+  reconcileMovements();
+  initTheme();
+  updateTeamLists();
+  populateAllPlayerList();
+  updateStats();
+  renderInicio();
+  renderRumores();
+  renderMov();
+  renderPlantillas();
   
-  --c-green: #4ade80; --c-green-bg: rgba(74, 222, 128, 0.12);
-  --c-red: #f87171; --c-red-bg: rgba(248, 113, 113, 0.12);
-  --c-blue: #3b82f6; --c-blue-bg: rgba(59, 130, 246, 0.14);
-  --c-amber: #fbbf24; --c-amber-bg: rgba(251, 191, 36, 0.12);
-  --c-purple: #a78bfa; --c-purple-bg: rgba(167, 139, 250, 0.12);
-  --c-gray: #94a3b8; --c-gray-bg: rgba(148, 163, 184, 0.12);
-  --c-navy: #818cf8; --c-navy-bg: rgba(129, 140, 248, 0.14);
-  --c-cyan: #22d3ee; --c-cyan-bg: rgba(34, 211, 238, 0.14);
-  --c-gold: #eab308; --c-gold-bg: rgba(234, 179, 8, 0.14);
-
-  --brand-orange: #FF7A24; --brand-orange-bg: rgba(255, 122, 36, 0.14);
-  --brand-purple: #A855F7; --brand-purple-bg: rgba(168, 85, 247, 0.14);
-  --brand-blue: #4C9AFF; --brand-blue-bg: rgba(76, 154, 255, 0.14);
-  --brand-gradient: linear-gradient(135deg, var(--brand-orange), var(--brand-purple));
-
-  --shadow-sm: 0 1px 3px 0 rgb(0 0 0 / 0.6);
-  --shadow-md: 0 4px 10px -1px rgb(0 0 0 / 0.7);
+  // Conectar a la base de datos (y refrescar cuando lleguen datos)
+  await initFirebase();
 }
 
-body { font-family: 'Inter', system-ui, sans-serif; background: var(--bg-app); color: var(--text-main); line-height: 1.6; padding: 1.75rem; transition: background-color 0.3s, color 0.3s; }
-.app { max-width: 1040px; margin: 0 auto; }
-
-/* Navegación */
-.nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 2.5rem; flex-wrap: wrap; gap: 1rem; }
-.nav-header-group { display: flex; flex-direction: column; gap: 5px; }
-.nav-title-row { display: flex; align-items: center; gap: 12px; }
-.nav-title { font-size: 25px; font-weight: 800; letter-spacing: -0.6px; }
-.nav-sub { font-size: 14px; color: var(--text-sub); letter-spacing: 0.1px; }
-
-.theme-toggle { background: var(--bg-card); border: 1px solid var(--border); color: var(--text-main); width: 34px; height: 34px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease; }
-.theme-toggle:hover { background: var(--bg-app); border-color: var(--border-hover); }
-
-.premium-toggle { background: var(--bg-card); border: 1px solid var(--border); color: var(--text-sub); height: auto; padding: 6px 10px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: flex-start; gap: 10px; font-size: 12px; font-weight: 700; white-space: nowrap; text-align: left; transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease; }
-.premium-toggle:hover { background: var(--bg-app); border-color: var(--border-hover); }
-.premium-toggle.is-premium { background: var(--c-amber-bg); border-color: transparent; color: var(--c-amber); }
-.premium-btn-avatar { width: 28px; height: 28px; border-radius: 50%; background: var(--bg-app); display: flex; align-items: center; justify-content: center; flex-shrink: 0; font-weight: 700; font-size: 12px; color: var(--text-sub); }
-.premium-btn-text { display: flex; flex-direction: column; overflow: hidden; gap: 1px; }
-.premium-btn-title { font-size: 12px; font-weight: 700; color: var(--text-main); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.premium-btn-sub { font-size: 11px; font-weight: 500; color: var(--text-sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.premium-toggle.is-premium .premium-btn-avatar { background: rgba(255,255,255,0.5); color: var(--c-amber); }
-.premium-toggle.is-premium .premium-btn-title { color: var(--c-amber); }
-.premium-toggle.is-noaccess .premium-btn-avatar { background: var(--c-red-bg); color: var(--c-red); }
-
-.nav-footer { margin-top: 12px; }
-.nav-footer .premium-toggle { width: 100%; }
-
-/* Placeholder que sustituye a un dato de salario cuando el usuario no tiene
-   acceso premium. Se usa en línea (dentro de tablas, tarjetas, gráficos...)
-   en vez de mostrar la cifra real. */
-.salary-locked { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 700; color: var(--text-sub); background: var(--bg-app); border: 1px dashed var(--border); border-radius: 6px; padding: 2px 8px; cursor: pointer; white-space: nowrap; }
-.salary-locked:hover { border-color: var(--border-hover); color: var(--text-main); }
-
-/* Bloque grande que sustituye a un gráfico/sección entera de salarios. */
-.salary-gate { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; padding: 40px 20px; border: 1px dashed var(--border); border-radius: var(--radius-md); background: var(--bg-app); color: var(--text-sub); }
-.salary-gate .salary-gate-icon { font-size: 28px; }
-.salary-gate .salary-gate-title { font-size: 14px; font-weight: 700; color: var(--text-main); }
-.salary-gate .salary-gate-btn { margin-top: 4px; background: var(--c-amber-bg); color: var(--c-amber); border: none; border-radius: 8px; padding: 8px 16px; font-size: 13px; font-weight: 700; cursor: pointer; }
-body.dark-theme .icon-moon { display: none; }
-body.dark-theme .icon-sun { display: block !important; }
-
-/* Estilos para el Navegador de PC (Horizontal) */
-.tabs { 
-  display: flex; 
-  background: var(--bg-card); 
-  border: 1px solid var(--border); 
-  border-radius: 12px; 
-  padding: 5px; 
-  box-shadow: var(--shadow-sm); 
-  gap: 4px; 
-}
-.tab { 
-  display: flex; 
-  align-items: center; 
-  justify-content: center; 
-  gap: 8px; 
-  padding: 9px 17px; 
-  border-radius: 8px; 
-  font-size: 14px; 
-  cursor: pointer; 
-  border: none; 
-  background: transparent; 
-  color: var(--text-sub); 
-  font-weight: 600; 
-  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease; 
-}
-.tab svg { 
-  width: 18px; 
-  height: 18px; 
-  flex-shrink: 0; 
-}
-.tab span { 
-  display: inline; 
-  white-space: nowrap; 
-}
-.tab:hover { color: var(--text-main); }
-.tab.on { background: var(--brand-gradient); color: #fff; box-shadow: 0 2px 10px -2px rgba(124, 44, 214, 0.45); }
-.tab.on svg { filter: drop-shadow(0 2px 4px rgba(124, 44, 214, 0.4)); }
-body.dark-theme .tab.on { color: #fff; }
-body.dark-theme .tab.on svg { filter: drop-shadow(0 2px 4px rgba(168, 85, 247, 0.4)); }
-
-/* ── SIDEBAR EN ESCRITORIO (pantallas grandes) ── */
-@media (min-width: 1024px) {
-  body { padding: 0; }
-  .app { max-width: none; margin: 0; display: flex; align-items: flex-start; }
-  .nav {
-    flex-direction: column;
-    align-items: stretch;
-    justify-content: flex-start;
-    width: 240px;
-    flex-shrink: 0;
-    position: sticky;
-    top: 0;
-    height: 100vh;
-    padding: 1.85rem 1.3rem;
-    border-right: 1px solid var(--border);
-    background: var(--bg-card);
-    margin-bottom: 0;
-    gap: 2rem;
-    overflow-y: auto;
-  }
-  .nav-header-group { gap: 6px; }
-  .nav-title { font-size: 20px; }
-  .tabs {
-    flex-direction: column;
-    background: transparent;
-    border: none;
-    box-shadow: none;
-    padding: 0;
-    gap: 5px;
-  }
-  .tab {
-    justify-content: flex-start;
-    padding: 11px 14px;
-    font-size: 14px;
-  }
-  .app-content {
-    flex: 1;
-    min-width: 0;
-    padding: 2.25rem 3rem;
-    max-width: 1150px;
-    margin: 0 auto;
-  }
-  .nav-footer {
-    margin-top: auto;
-    padding-top: 1.25rem;
-    border-top: 1px solid var(--border);
-  }
-}
-
-/* Estadísticas */
-.stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1.1rem; margin-bottom: 2.5rem; }
-.sc { position: relative; overflow: hidden; background-color: var(--bg-card); background-image: linear-gradient(150deg, var(--sc-accent-bg, transparent) 0%, transparent 60%); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 1.4rem 1.3rem; text-align: center; box-shadow: var(--shadow-sm); transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease; }
-.sc::before { content:''; position:absolute; top:0; left:0; right:0; height:3px; background: var(--sc-accent, transparent); }
-.sc-accent-green { --sc-accent: var(--c-green); --sc-accent-bg: var(--c-green-bg); }
-.sc-accent-red { --sc-accent: var(--c-red); --sc-accent-bg: var(--c-red-bg); }
-.sc-accent-blue { --sc-accent: var(--c-blue); --sc-accent-bg: var(--c-blue-bg); }
-.sc-accent-amber { --sc-accent: var(--c-amber); --sc-accent-bg: var(--c-amber-bg); }
-.sc:hover { transform: translateY(-3px); box-shadow: var(--shadow-md); border-color: var(--border-hover); }
-.sc-n { font-size: 29px; font-weight: 800; line-height: 1; margin-bottom: 5px; }
-.sc-l { font-size: 13px; color: var(--text-sub); font-weight: 500; letter-spacing: 0.1px; }
-
-/* Filtros */
-.filters { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 1.75rem; background: var(--bg-card); padding: 14px; border-radius: var(--radius-md); border: 1px solid var(--border); }
-.filters input, .filters select { height: 38px; font-size: 14px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-main); outline: none; transition: border-color 0.2s; }
-.filters input:focus, .filters select:focus { border-color: var(--brand-orange); }
-.filters input { flex: 1; min-width: 160px; }
-.filters select { min-width: 140px; }
-optgroup { font-weight: 600; color: var(--text-sub); }
-
-.section-head { font-size: 19px; font-weight: 700; letter-spacing: -0.2px; margin-bottom: 1.25rem; display: flex; align-items: center; justify-content: space-between; }
-.add-btn { height: 38px; padding: 0 18px; border-radius: 9px; border: none; background: var(--brand-gradient); color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; transition: transform 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease; display: flex; align-items: center; gap: 6px; box-shadow: 0 3px 10px -2px rgba(124, 44, 214, 0.4); }
-.add-btn:hover { transform: translateY(-1px); box-shadow: 0 5px 14px -2px rgba(124, 44, 214, 0.5); opacity: 1; }
-
-/* Badges */
-.badge { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 20px; font-size: 12px; font-weight: 600; white-space: nowrap; }
-.b-alta { background: var(--c-green-bg); color: var(--c-green); }
-.b-baja { background: var(--c-red-bg); color: var(--c-red); }
-.b-fa { background: var(--c-red-bg); color: var(--c-red); }
-.b-ret { background: var(--c-gray-bg); color: var(--text-sub); }
-.b-renovacion { background: var(--c-blue-bg); color: var(--c-blue); }
-.b-rumor { background: var(--c-amber-bg); color: var(--c-amber); }
-.b-traspaso { background: var(--c-purple-bg); color: var(--c-purple); }
-.b-falta { background: var(--c-gray-bg); color: var(--c-gray); }
-.b-cesion { background: var(--c-amber-bg); color: var(--c-amber); }
-/* Rumores */
-.rumor-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 1.4rem; margin-bottom: 1.1rem; position: relative; box-shadow: var(--shadow-sm); transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease; cursor: pointer; }
-.rumor-card:hover { border-color: var(--border-hover); box-shadow: var(--shadow-md); transform: translateY(-2px); }
-.rh { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; margin-bottom: 8px; padding-right: 4rem; }
-.rplayer { font-weight: 600; font-size: 16px; display:flex; align-items:center; gap:6px; }
-.rteams { font-size: 13px; color: var(--text-sub); margin-top: 2px; font-weight: 500; }
-.rdesc { font-size: 14px; color: var(--text-main); line-height: 1.6; margin-bottom: 12px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.rfooter { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; border-top: 1px solid var(--border); padding-top: 12px; }
-.rdate { font-size: 12px; color: var(--text-sub); }
-
-.card-actions { position: absolute; top: 12px; right: 12px; display: flex; gap: 6px; opacity: 0; transition: opacity 0.2s; z-index: 2; }
-.rumor-card:hover .card-actions { opacity: 1; }
-.card-action-btn { background: var(--bg-app); color: var(--text-sub); border: 1px solid var(--border); cursor: pointer; width: 28px; height: 28px; border-radius: 6px; font-size: 14px; display: flex; align-items: center; justify-content: center; transition: background-color 0.2s, border-color 0.2s, color 0.2s, transform 0.2s, box-shadow 0.2s, opacity 0.2s; }
-.card-action-btn:hover { background: var(--border); color: var(--text-main); }
-.card-action-btn.edit:hover { background: var(--c-blue-bg); color: var(--c-blue); border-color: var(--c-blue); }
-.card-action-btn.del:hover { background: var(--c-red-bg); color: var(--c-red); border-color: var(--c-red); }
-
-/* Tablas */
-.tbl-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-card); box-shadow: var(--shadow-sm); }
-table { width: 100%; border-collapse: collapse; font-size: 14px; }
-thead tr { background: var(--bg-app); border-bottom: 1px solid var(--border); }
-th { padding: 12px 16px; text-align: left; font-weight: 600; font-size: 12px; color: var(--text-sub); text-transform: uppercase; letter-spacing: 0.5px; white-space: nowrap; }
-td { padding: 12px 16px; border-bottom: 1px solid var(--border); vertical-align: middle; }
-tr:last-child td { border-bottom: none; }
-tr:hover td { background: var(--bg-app); }
-.link-btn { display: inline-flex; align-items: center; gap: 4px; color: var(--c-blue); font-size: 13px; font-weight: 500; text-decoration: none; padding: 4px 10px; border-radius: 6px; background: var(--c-blue-bg); transition: background 0.2s; }
-.link-btn:hover { background: #bfdbfe; }
-body.dark-theme .link-btn:hover { background: rgba(96, 165, 250, 0.25); }
-
-.player-cell { display: flex; align-items: center; gap: 10px; }
-.av { width: 32px; height: 32px; border-radius: 50%; background: var(--c-gray-bg); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; color: var(--c-gray); flex-shrink: 0; }
-
-.action-btn { background: none; border: none; color: var(--text-sub); cursor: pointer; padding: 4px; border-radius: 4px; transition: background-color 0.2s, border-color 0.2s, color 0.2s, transform 0.2s, box-shadow 0.2s, opacity 0.2s; display: inline-flex; align-items: center; justify-content: center; }
-.action-btn:hover { background: var(--border); color: var(--text-main); }
-.action-btn.del:hover { background: var(--c-red-bg); color: var(--c-red); }
-.td-actions { display: flex; gap: 4px; align-items: center; }
-
-/* Plantillas */
-.eq-section { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); margin-bottom: 1.1rem; overflow: hidden; box-shadow: var(--shadow-sm); transition: border-color 0.2s, box-shadow 0.2s; }
-.eq-section:hover { border-color: var(--border-hover); box-shadow: var(--shadow-md); }
-.eq-header { display: flex; align-items: center; justify-content: space-between; padding: 14px 18px; cursor: pointer; list-style: none; background: var(--bg-card); transition: background 0.2s; }
-.eq-header::-webkit-details-marker { display: none; }
-.eq-header:hover { background: var(--bg-app); }
-.eq-title-group { display: flex; align-items: center; gap: 12px; }
-.eq-name { font-weight: 600; font-size: 16px; }
-.eq-counts { display: flex; gap: 8px; align-items: center; }
-.count-pill { background: var(--c-gray-bg); color: var(--text-sub); font-size: 12px; padding: 4px 10px; border-radius: 20px; font-weight: 500; }
-.count-pill.warn { background: var(--c-amber-bg); color: var(--c-amber); }
-details[open] .eq-header { border-bottom: 1px solid var(--border); background: var(--bg-app); }
-details[open] .chevron { transform: rotate(180deg); }
-.chevron { transition: transform 0.3s ease; color: var(--text-sub); }
-
-.roster-wrapper { padding: 16px; background: var(--bg-card); }
-.roster-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
-.player-card { background: linear-gradient(135deg, var(--bg-card), var(--brand-purple-bg)); border: 1px solid var(--border); border-radius: 9px; padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; transition: border-color 0.2s ease, color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease; position: relative; }
-.player-card.has-edit { padding-right: 36px; }
-.player-card:hover { transform: translateY(-2px); border-color: var(--border-hover); box-shadow: var(--shadow-sm); }
-.pc-info { display: flex; flex-direction: column; gap: 2px; }
-.pc-name { font-size: 14px; font-weight: 600; color: var(--text-main); display:flex; align-items:center; gap:4px; }
-.pc-type { font-size: 11px; color: var(--text-sub); text-transform: uppercase; letter-spacing: 0.5px; }
-.pc-cont { font-size: 12px; font-weight: 500; padding: 3px 8px; border-radius: 6px; background: var(--c-gray-bg); color: var(--text-sub); }
-.pc-cont.expiring { background: var(--c-amber-bg); color: var(--c-amber); }
-
-.pc-edit-btn { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 26px; height: 26px; opacity: 0; background: var(--bg-app); border: 1px solid var(--border); border-radius: 6px; color: var(--text-sub); display: flex; align-items: center; justify-content: center; cursor: pointer; transition: background-color 0.2s, border-color 0.2s, color 0.2s, transform 0.2s, box-shadow 0.2s, opacity 0.2s; }
-.pc-edit-btn:hover { background: var(--c-blue-bg); color: var(--c-blue); border-color: var(--c-blue); }
-.player-card:hover .pc-edit-btn { opacity: 1; }
-
-.add-player-btn { margin-top: 12px; width: 100%; justify-content: center; background: var(--bg-app); color: var(--text-sub); border: 1px dashed var(--border); box-shadow: none; font-weight: 500; }
-.add-player-btn:hover { background: var(--bg-card); color: var(--text-main); border-color: var(--border-hover); opacity: 1; }
-
-.team-link { color: var(--c-blue); text-decoration: none; font-weight: 600; transition: color 0.2s; padding: 2px 4px; border-radius: 4px; }
-.team-link:hover { background: var(--c-blue-bg); color: var(--c-blue); }
-body.dark-theme .team-link:hover { color: #bfdbfe; }
-
-/* Competición badges en cabecera equipo */
-.comp-badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 10px; font-size: 10px; font-weight: 700; white-space: nowrap; background: var(--brand-purple-bg); color: var(--brand-purple); border: 1px solid transparent; }
-.comp-badge.euroleague { background: var(--brand-orange-bg); color: var(--brand-orange); }
-.comp-badge.eurocup { background: var(--brand-purple-bg); color: var(--brand-purple); }
-.comp-badge.bcl { background: var(--brand-purple-bg); color: var(--brand-purple); }
-.comp-badge.acb { background: var(--brand-orange-bg); color: var(--brand-orange); }
-.comp-badge.aba { background: var(--brand-purple-bg); color: var(--brand-purple); }
-.comp-badge.lnb { background: var(--brand-purple-bg); color: var(--brand-purple); }
-.comp-badge.lba { background: var(--brand-orange-bg); color: var(--brand-orange); }
-.comp-badge.gbl { background: var(--brand-purple-bg); color: var(--brand-purple); }
-.comp-badge.lkl { background: var(--brand-purple-bg); color: var(--brand-purple); }
-.comp-badge.winner { background: var(--brand-orange-bg); color: var(--brand-orange); }
-.comp-badge.domestic { background: var(--brand-purple-bg); color: var(--brand-purple); }
-.comp-badges-row { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
-.comp-badge-logo { width: 12px; height: 12px; border-radius: 3px; object-fit: contain; flex-shrink: 0; }
-.comp-logo, .comp-logo-sm, .comp-logo-lg { object-fit: contain; background: var(--bg-app); border: 1px solid var(--border); border-radius: 6px; flex-shrink: 0; vertical-align: middle; }
-.comp-logo { width: 18px; height: 18px; }
-.comp-logo-sm { width: 14px; height: 14px; border-radius: 4px; }
-.comp-logo-lg { width: 32px; height: 32px; border-radius: 8px; }
-.comp-logo-placeholder { display: flex; align-items: center; justify-content: center; background: var(--bg-app); border: 1px solid var(--border); border-radius: 8px; color: var(--text-sub); font-size: 12px; font-weight: 700; flex-shrink: 0; }
-
-/* Botones de acción en cabecera equipo */
-.eq-header-actions { display: flex; gap: 6px; align-items: center; flex-shrink: 0; }
-.eq-action-btn { width: 28px; height: 28px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-sub); cursor: pointer; display: flex; align-items: center; justify-content: center; transition: background-color 0.2s, border-color 0.2s, color 0.2s, transform 0.2s, box-shadow 0.2s, opacity 0.2s; flex-shrink: 0; }
-.eq-action-btn:hover { background: var(--c-blue-bg); color: var(--c-blue); border-color: var(--c-blue); }
-.eq-action-btn.del-team:hover { background: var(--c-red-bg); color: var(--c-red); border-color: var(--c-red); }
-
-/* Modal de edición de equipo */
-.comp-checkboxes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
-.comp-check-label { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--border); transition: background-color 0.15s, border-color 0.15s, color 0.15s, transform 0.15s, box-shadow 0.15s, opacity 0.15s; }
-.comp-check-label:hover { background: var(--bg-app); border-color: var(--border-hover); }
-.comp-check-label input[type=checkbox] { width: 15px; height: 15px; cursor: pointer; accent-color: var(--c-blue); }
-.comp-check-label.checked { background: var(--c-blue-bg); border-color: var(--c-blue); color: var(--c-blue); }
-
-/* Lista de jugadores en modal equipo */
-.eq-player-list { max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; margin-top: 8px; border: 1px solid var(--border); border-radius: 10px; padding: 8px; background: var(--bg-app); }
-.eq-player-row { display: flex; align-items: center; gap: 8px; padding: 7px 10px; background: var(--bg-card); border-radius: 8px; border: 1px solid var(--border); font-size: 13px; }
-.eq-player-row .pname { flex: 1; font-weight: 600; }
-.eq-player-row .pcont { font-size: 11px; color: var(--text-sub); background: var(--bg-app); border-radius: 5px; padding: 2px 7px; border: 1px solid var(--border); }
-.eq-player-row .del-player-btn { width: 24px; height: 24px; border-radius: 5px; border: none; background: transparent; cursor: pointer; color: var(--text-sub); display: flex; align-items: center; justify-content: center; transition: background-color 0.15s, border-color 0.15s, color 0.15s, transform 0.15s, box-shadow 0.15s, opacity 0.15s; flex-shrink: 0; }
-.eq-player-row .del-player-btn:hover { background: var(--c-red-bg); color: var(--c-red); }
-
-/* Barra superior plantillas con botones adicionales */
-.plantillas-toolbar { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 1rem; flex-wrap: wrap; }
-.toolbar-left { display: flex; gap: 8px; align-items: center; }
-.btn-secondary { height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-card); color: var(--text-main); font-size: 13px; font-weight: 500; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: background-color 0.2s, border-color 0.2s, color 0.2s, transform 0.2s, box-shadow 0.2s, opacity 0.2s; }
-.btn-secondary:hover { background: var(--bg-app); border-color: var(--border-hover); }
-.btn-secondary.danger:hover { background: var(--c-red-bg); color: var(--c-red); border-color: var(--c-red); }
-.load-more-btn { height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-card); color: var(--text-main); font-size: 13px; font-weight: 500; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: background-color 0.2s, border-color 0.2s, color 0.2s, transform 0.2s, box-shadow 0.2s, opacity 0.2s; }
-.load-more-btn:hover { background: var(--bg-app); border-color: var(--border-hover); }
-
-/* Modales */
-.modal-bg { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.7); display: flex; align-items: center; justify-content: center; z-index: 300; padding: 1rem; opacity: 0; pointer-events: none; transition: opacity 0.3s ease; }
-.modal-bg.active { opacity: 1; pointer-events: all; backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
-.modal { position: relative; background: var(--bg-card); border-radius: var(--radius-lg); padding: 2.25rem; width: 100%; max-width: 500px; box-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.3); transform: translateY(20px); transition: transform 0.3s ease; max-height: 90vh; overflow-y: auto; }
-.modal::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 4px; background: var(--brand-gradient); border-radius: var(--radius-lg) var(--radius-lg) 0 0; z-index: 10; }
-.modal-bg.active .modal { transform: translateY(0); }
-.modal h3 { font-size: 19px; font-weight: 700; letter-spacing: -0.2px; margin-bottom: 1.6rem; color: var(--text-main); }
-
-/* ── VISTA A PANTALLA COMPLETA: estadísticas de un partido ──
-   Reutiliza el mismo sistema de modal (.modal-bg / .modal / openModal /
-   closeModal) pero, para ESTE modal en concreto, ocupa toda la pantalla en
-   vez de aparecer como una ventana centrada estrecha: una tabla de
-   baloncesto completa (MIN, PTS, T2, T3, TL, REB, AST, PER, ROB, TAP, VAL)
-   necesita mucho ancho para no apretujarse. */
-.modal-bg.match-fullscreen-bg { padding: 0; align-items: stretch; }
-.modal-bg.match-fullscreen-bg .modal.match-fullscreen-modal {
-  width: 100vw; max-width: 100vw; height: 100vh; max-height: 100vh;
-  border-radius: 0; padding: 0; margin: 0;
-  display: flex; flex-direction: column;
-}
-.match-fullscreen-header {
-  display: flex; align-items: center; gap: 12px;
-  padding: 14px 20px; border-bottom: 1px solid var(--border);
-  background: var(--bg-card); position: sticky; top: 0; z-index: 5; flex-shrink: 0;
-}
-.btn-volver-partido {
-  background: var(--bg-app); color: var(--text-main); border: 1px solid var(--border);
-  padding: 8px 16px; border-radius: 8px; font-weight: 600; font-size: 13px;
-  cursor: pointer; transition: background 0.15s; flex-shrink: 0; white-space: nowrap;
-}
-.btn-volver-partido:hover { background: var(--brand-purple-bg); }
-.mms-tabs {
-  display: flex; justify-content: center; gap: 8px;
-  padding: 12px 20px 0; flex-shrink: 0;
-}
-.mms-tab-btn {
-  background: var(--bg-app); color: var(--text-sub); border: 1px solid var(--border);
-  padding: 8px 16px; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 13px;
-  transition: all 0.15s; display: inline-flex; align-items: center; gap: 6px;
-}
-.mms-tab-btn.active { background: var(--brand-purple); color: #fff; border-color: var(--brand-purple); }
-.mms-fullscreen-body {
-  flex: 1; overflow-y: auto; padding: 16px 20px 24px; margin-top: 0.5rem;
-}
-
-/* Escudos junto a los nombres en la cabecera del marcador */
-#mms-title { display: flex; align-items: center; justify-content: center; gap: 14px; flex-wrap: wrap; }
-.mms-title-team { display: inline-flex; align-items: center; gap: 8px; }
-.mms-title-score { font-weight: 800; color: var(--text-main); flex-shrink: 0; }
-
-/* Porcentajes de tiro en la tabla de estadísticas */
-.stat-pct { font-size: 11px; color: var(--brand-blue); margin-left: 2px; }
-.stat-pct.muted { color: var(--text-sub); }
-
-/* Valoración calculada automáticamente cuando el acta no la trae */
-.val-auto { cursor: help; border-bottom: 1px dashed var(--text-sub); }
-
-@media (max-width: 640px) {
-  .match-fullscreen-header { padding: 10px 14px; }
-  .mms-tabs { padding: 10px 14px 0; }
-  .mms-fullscreen-body { padding: 10px 14px 20px; }
-}
-.form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 1.15rem; }
-.form-row.full { grid-template-columns: 1fr; }
-label { font-size: 13px; color: var(--text-main); display: block; margin-bottom: 6px; font-weight: 600; }
-.form-input { width: 100%; height: 40px; font-size: 14px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-main); transition: border-color 0.2s; outline: none; }
-.form-input:focus { border-color: var(--brand-orange); background: var(--bg-card); }
-textarea.form-input { height: 90px; padding: 12px; resize: vertical; }
-.modal-actions { display: flex; gap: 12px; justify-content: flex-end; margin-top: 2.25rem; }
-.btn-cancel { height: 40px; padding: 0 20px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-card); color: var(--text-main); font-size: 14px; font-weight: 500; cursor: pointer; transition: background 0.2s; }
-.btn-cancel:hover { background: var(--bg-app); }
-.btn-save { height: 40px; padding: 0 22px; border-radius: 8px; border: none; background: var(--brand-gradient); color: #fff; font-size: 14px; cursor: pointer; font-weight: 600; transition: transform 0.2s ease, box-shadow 0.2s ease; box-shadow: 0 3px 10px -2px rgba(124, 44, 214, 0.4); }
-.btn-save:hover { transform: translateY(-1px); box-shadow: 0 5px 14px -2px rgba(124, 44, 214, 0.5); }
-.empty { text-align: center; padding: 3rem 1rem; color: var(--text-sub); font-size: 14px; background: var(--bg-card); border-radius: var(--radius-md); border: 1px dashed var(--border); }
-
-/* ── LOGOS DE EQUIPO ── */
-.team-logo { width: 28px; height: 28px; border-radius: 7px; object-fit: contain; background: var(--bg-app); border: 1px solid var(--border); flex-shrink: 0; }
-.team-logo-sm { width: 20px; height: 20px; border-radius: 5px; object-fit: contain; background: var(--bg-app); border: 1px solid var(--border); flex-shrink: 0; vertical-align: middle; }
-.team-logo-placeholder { width: 28px; height: 28px; border-radius: 7px; background: var(--bg-app); border: 1px solid var(--border); flex-shrink: 0; display: flex; align-items: center; justify-content: center; color: var(--text-sub); font-size: 12px; font-weight: 700; }
-.eq-logo-edit { display: flex; align-items: center; gap: 12px; margin-bottom: 1rem; }
-.eq-logo-preview { width: 56px; height: 56px; border-radius: 12px; object-fit: contain; background: var(--bg-app); border: 1px solid var(--border); flex-shrink: 0; }
-.eq-logo-placeholder { width: 56px; height: 56px; border-radius: 12px; background: var(--bg-app); border: 1px dashed var(--border); display: flex; align-items: center; justify-content: center; color: var(--text-sub); font-size: 11px; text-align: center; flex-shrink: 0; }
-
-/* ── AÑADIR COMPETICIÓN PERSONALIZADA ── */
-.add-comp-row { display: flex; gap: 8px; margin-top: 10px; }
-.add-comp-row input { flex: 1; height: 36px; font-size: 13px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-main); outline: none; }
-.add-comp-row button { height: 36px; padding: 0 14px; border-radius: 8px; border: none; background: var(--c-blue); color: #fff; font-size: 13px; font-weight: 600; cursor: pointer; flex-shrink: 0; }
-.add-comp-row button:hover { opacity: 0.9; }
-.comp-check-label .del-comp-btn { margin-left: auto; width: 18px; height: 18px; border-radius: 4px; border: none; background: transparent; color: var(--text-sub); cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; opacity: 0.5; transition: opacity 0.15s; }
-.comp-check-label .del-comp-btn:hover { opacity: 1; color: var(--c-red); }
-
-/* ── PANEL LATERAL JUGADOR ── */
-.player-panel-overlay { position: fixed; inset: 0; background: rgba(15,23,42,0.5); z-index: 200; opacity: 0; pointer-events: none; transition: opacity 0.3s; }
-.player-panel-overlay.open { opacity: 1; pointer-events: all; backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); }
-.player-panel { position: fixed; top: 0; right: 0; width: 420px; max-width: 100vw; height: 100vh; background: var(--bg-card); border-left: 1px solid var(--border); z-index: 201; transform: translateX(100%); transition: transform 0.35s cubic-bezier(.16,1,.3,1); overflow-y: auto; display: flex; flex-direction: column; box-shadow: -8px 0 32px rgba(0,0,0,0.2); }
-.player-panel::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 4px; background: var(--brand-gradient); z-index: 10; }
-.player-panel.open { transform: translateX(0); }
-.pp-header { padding: 1.5rem; border-bottom: 1px solid var(--border); display: flex; align-items: flex-start; gap: 14px; position: sticky; top: 0; background: var(--bg-card); z-index: 1; }
-.pp-avatar { width: 52px; height: 52px; border-radius: 14px; background: var(--c-blue-bg); color: var(--c-blue); font-size: 18px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.pp-name { font-size: 20px; font-weight: 700; line-height: 1.2; }
-.pp-team { font-size: 13px; color: var(--text-sub); margin-top: 3px; }
-.pp-close { margin-left: auto; width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--border); background: transparent; color: var(--text-sub); cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0; transition: background-color 0.15s, border-color 0.15s, color 0.15s, transform 0.15s, box-shadow 0.15s, opacity 0.15s; }
-.pp-close:hover { background: var(--c-red-bg); color: var(--c-red); border-color: var(--c-red); }
-.pp-body { padding: 1.25rem 1.5rem; flex: 1; }
-.pp-section { margin-bottom: 1.5rem; }
-.pp-section-title { font-size: 11px; font-weight: 700; color: var(--text-sub); text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 10px; }
-.pp-stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.pp-stat { background: var(--bg-app); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
-.pp-stat-label { font-size: 11px; color: var(--text-sub); margin-bottom: 3px; }
-.pp-stat-val { font-size: 15px; font-weight: 700; color: var(--text-main); }
-.pp-timeline { display: flex; flex-direction: column; gap: 8px; }
-.pp-timeline-item { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; background: var(--bg-app); border: 1px solid var(--border); border-radius: 10px; cursor: pointer; transition: background 0.15s; }
-.pp-timeline-item:hover { background: var(--bg-card); border-color: var(--border-hover); }
-.pp-tl-dot { width: 28px; height: 28px; border-radius: 8px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 12px; }
-.pp-tl-main { font-size: 13px; font-weight: 600; }
-.pp-tl-sub { font-size: 12px; color: var(--text-sub); margin-top: 2px; }
-.pp-empty { font-size: 13px; color: var(--text-sub); text-align: center; padding: 16px; background: var(--bg-app); border-radius: 8px; border: 1px dashed var(--border); }
-.pp-tl-actions { display: flex; gap: 4px; margin-left: auto; flex-shrink: 0; }
-.pp-tl-action-btn { width: 24px; height: 24px; border-radius: 6px; border: none; background: transparent; color: var(--text-sub); cursor: pointer; display: flex; align-items: center; justify-content: center; transition: background-color 0.15s, border-color 0.15s, color 0.15s, transform 0.15s, box-shadow 0.15s, opacity 0.15s; flex-shrink: 0; }
-.pp-tl-action-btn:hover { background: var(--c-blue-bg); color: var(--c-blue); }
-.pp-tl-action-btn.del:hover { background: var(--c-red-bg); color: var(--c-red); }
-.pp-add-mov-btn { width: 100%; height: 38px; border-radius: 8px; border: 1px dashed var(--border); background: transparent; color: var(--text-sub); font-size: 13px; font-weight: 600; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 6px; transition: background-color 0.15s, border-color 0.15s, color 0.15s, transform 0.15s, box-shadow 0.15s, opacity 0.15s; margin-top: 8px; }
-.pp-add-mov-btn:hover { border-color: var(--c-blue); color: var(--c-blue); background: var(--c-blue-bg); }
-.pp-notes-textarea { width: 100%; min-height: 80px; font-size: 13px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-main); outline: none; resize: vertical; font-family: inherit; transition: border-color 0.2s; }
-.pp-notes-textarea:focus { border-color: var(--brand-orange); background: var(--bg-card); }
-.pp-notes-saved { font-size: 11px; color: var(--c-green); margin-top: 6px; opacity: 0; transition: opacity 0.3s; height: 14px; }
-.pp-notes-saved.show { opacity: 1; }
-
-/* ── HISTORIAL DE CARRERA (ETAPAS POR CLUB) ── */
-/* ── HISTORIAL DE CARRERA (ETAPAS POR CLUB) ── */
-.pp-career-row { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; background: var(--bg-app); border: 1px solid var(--border); border-radius: 10px; }
-.pcr-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.pcr-move-buttons { display: flex; flex-direction: column; gap: 2px; flex-shrink: 0; margin-left: -4px; }
-.pcr-move-btn { display: flex; align-items: center; justify-content: center; width: 20px; height: 15px; padding: 0; border: none; background: var(--bg-card); color: var(--text-sub); border-radius: 4px; cursor: pointer; }
-.pcr-move-btn:hover:not(:disabled) { color: var(--text-main); background: var(--border); }
-.pcr-move-btn:disabled { opacity: 0.3; cursor: default; }
-.pp-career-row .pcr-team { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; font-weight: 600; font-size: 14px; }
-.pp-career-row .pcr-team span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-main); }
-.pp-career-actions { display: flex; gap: 4px; flex-shrink: 0; }
-.pcr-bottom { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-left: 28px; }
-.pp-career-row .pcr-years { font-size: 11px; color: var(--text-sub); background: var(--bg-card); border: 1px solid var(--border); border-radius: 6px; padding: 2px 6px; white-space: nowrap; font-weight: 500; }
-.pp-career-row .pcr-cont { font-size: 11px; color: var(--c-blue); background: var(--c-blue-bg); padding: 2px 6px; border-radius: 6px; white-space: nowrap; font-weight: 600; }
-
-.pp-career-form { display: grid; grid-template-columns: 1fr 64px 64px 1fr 1fr; gap: 6px; margin-top: 10px; align-items: end; }
-.pp-career-form label { font-size: 10px; margin-bottom: 3px; color: var(--text-sub); }
-.pp-career-form input, .pp-career-form select { width: 100%; height: 34px; font-size: 12px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-main); outline: none; }
-.pp-career-form input:focus, .pp-career-form select:focus { border-color: var(--brand-orange); background: var(--bg-card); }
-.pp-career-form-actions { grid-column: 1 / -1; display: flex; gap: 8px; margin-top: 4px; }
-.pp-career-form-actions button { flex: 1; height: 32px; border-radius: 7px; border: none; font-size: 12px; font-weight: 600; cursor: pointer; }
-.pp-career-save { background: var(--c-blue); color: #fff; }
-.pp-career-save:hover { opacity: 0.9; }
-.pp-career-cancel { background: var(--bg-card); border: 1px solid var(--border) !important; color: var(--text-sub); }
-.pp-career-cancel:hover { background: var(--bg-app); }
-
-/* Campos extra del Salario Dinámico */
-.pcf-salaries-wrap { grid-column: 1 / -1; background: var(--bg-card); border: 1px dashed var(--border); border-radius: 8px; padding: 10px; margin-top: 4px; }
-.pcf-salary-row { display: flex; gap: 8px; margin-top: 6px; align-items: center; }
-.pcf-salary-row input { height: 32px; font-size: 12px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-main); outline:none; }
-.pcf-btn-add-salary { background: var(--c-blue-bg); color: var(--c-blue); border: none; padding: 6px 12px; border-radius: 6px; font-size: 11px; cursor: pointer; font-weight: 600; margin-top: 8px; display:inline-block; transition:opacity 0.2s; }
-.pcf-btn-add-salary:hover { opacity: 0.8; }
-.tch-row { display: flex; gap: 8px; margin-top: 6px; align-items: center; flex-wrap: wrap; }
-.tch-row input { height: 32px; font-size: 12px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-main); outline:none; }
-.tch-row input.tch-season { width: 100px; flex-shrink: 0; }
-.tch-row input.tch-season-to { width: 100px; flex-shrink: 0; }
-.tch-row input.tch-comps { flex: 1; min-width: 140px; }
-
-.tlh-row { display: flex; gap: 8px; margin-top: 6px; align-items: center; flex-wrap: wrap; }
-.tlh-row input { height: 32px; font-size: 12px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-main); outline:none; }
-.tlh-row input.tlh-season { width: 100px; flex-shrink: 0; }
-.tlh-row input.tlh-season-to { width: 100px; flex-shrink: 0; }
-.tlh-row input.tlh-logo { flex: 1; min-width: 140px; }
-.tlh-row img.tlh-logo-preview { width: 24px; height: 24px; border-radius: 6px; object-fit: contain; background: var(--bg-app); border: 1px solid var(--border); flex-shrink: 0; }
-
-/* ── Gestión de competiciones (Admin) ── */
-.admin-comp-row { margin-bottom: 10px; }
-.admin-comp-body { padding: 14px 18px 18px; }
-.acl-hist-row input.acl-season { width: 130px; flex-shrink: 0; }
-.acl-hist-row input.acl-name { width: 190px; flex-shrink: 0; }
-.acl-hist-row input.acl-logo { flex: 1; min-width: 140px; }
-
-.ta-row { display: flex; gap: 8px; margin-top: 6px; align-items: center; flex-wrap: wrap; }
-.ta-row input { height: 32px; font-size: 12px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-main); outline:none; }
-.ta-row input.ta-season { width: 100px; flex-shrink: 0; }
-.ta-row input.ta-season-to { width: 100px; flex-shrink: 0; }
-.ta-row input.ta-nombre { flex: 1; min-width: 140px; }
-
-/* ── SORTABLE TABLE HEADERS ── */
-th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
-th.sortable:hover { background: var(--bg-app); color: var(--c-blue); }
-th.sortable .sort-icon { display: inline-block; margin-left: 4px; opacity: 0.35; font-size: 10px; transition: opacity 0.15s; }
-th.sortable.asc .sort-icon, th.sortable.desc .sort-icon { opacity: 1; color: var(--c-blue); }
-th.sortable.asc .sort-icon::after { content: '▲'; }
-th.sortable.desc .sort-icon::after { content: '▼'; }
-th.sortable:not(.asc):not(.desc) .sort-icon::after { content: '⇅'; }
-#toast-container { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 9999; display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; }
-.toast { background: var(--text-main); color: var(--bg-card); padding: 12px 20px; border-radius: 10px; font-size: 14px; font-weight: 500; display: flex; align-items: center; gap: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.25); pointer-events: all; opacity: 0; transform: translateY(12px); transition: opacity 0.25s, transform 0.25s; min-width: 260px; }
-.toast.show { opacity: 1; transform: translateY(0); }
-.toast-undo { background: transparent; border: 1.5px solid var(--bg-card); color: var(--bg-card); border-radius: 6px; padding: 4px 12px; font-size: 13px; font-weight: 600; cursor: pointer; transition: background 0.15s; flex-shrink: 0; }
-.toast-undo:hover { background: rgba(255,255,255,0.15); }
-.toast-progress { position: absolute; bottom: 0; left: 0; height: 3px; background: rgba(255,255,255,0.35); border-radius: 0 0 10px 10px; transition: width linear; }
-
-/* Barra de progreso de subida a Firebase (solo admin) */
-.save-progress-widget { position: fixed; bottom: 24px; right: 24px; z-index: 9998; background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px; box-shadow: 0 8px 24px rgba(0,0,0,0.18); min-width: 200px; animation: saveProgressIn 0.2s ease; }
-@keyframes saveProgressIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
-.save-progress-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
-.save-progress-icon { font-size: 14px; line-height: 1; }
-.save-progress-label { font-size: 13px; font-weight: 600; color: var(--text-main); white-space: nowrap; }
-.save-progress-track { height: 6px; border-radius: 4px; background: var(--border); overflow: hidden; }
-.save-progress-bar { height: 100%; width: 0%; background: var(--brand-gradient); border-radius: 4px; transition: width 0.25s ease; }
-.save-progress-widget.save-progress-done .save-progress-bar { background: var(--c-green, #16a34a); }
-.save-progress-widget.save-progress-error .save-progress-bar { background: var(--c-red, #dc2626); }
-.save-progress-widget.save-progress-done .save-progress-label,
-.save-progress-widget.save-progress-error .save-progress-label { color: var(--text-main); }
-
-/* ── BÚSQUEDA GLOBAL ── */
-.global-search-wrap { position: relative; margin-bottom: 1.5rem; }
-.global-search-input { width: 100%; height: 46px; font-size: 15px; padding: 0 16px 0 44px; border-radius: 12px; border: 1.5px solid var(--border); background: var(--bg-card); color: var(--text-main); outline: none; transition: border-color 0.2s, box-shadow 0.2s; box-shadow: var(--shadow-sm); }
-.global-search-input:focus { border-color: var(--brand-orange); box-shadow: 0 0 0 3px var(--brand-orange-bg); }
-.global-search-icon { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--text-sub); pointer-events: none; }
-.global-search-kbd { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-size: 11px; color: var(--text-sub); background: var(--bg-app); border: 1px solid var(--border); border-radius: 5px; padding: 2px 7px; pointer-events: none; }
-.search-results-panel { background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-md); overflow: hidden; }
-.search-section-title { font-size: 11px; font-weight: 700; color: var(--text-sub); text-transform: uppercase; letter-spacing: 0.6px; padding: 10px 16px 6px; background: var(--bg-app); border-bottom: 1px solid var(--border); }
-.search-result-item { display: flex; align-items: center; gap: 12px; padding: 11px 16px; cursor: pointer; transition: background 0.15s; border-bottom: 1px solid var(--border); }
-.search-result-item:last-child { border-bottom: none; }
-.search-result-item:hover { background: var(--bg-app); }
-.sri-icon { width: 32px; height: 32px; border-radius: 8px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; font-size: 14px; }
-.sri-icon.rumor { background: var(--c-amber-bg); color: var(--c-amber); }
-.sri-icon.mov { background: var(--c-green-bg); color: var(--c-green); }
-.sri-icon.player { background: var(--c-blue-bg); color: var(--c-blue); }
-.sri-main { font-size: 14px; font-weight: 600; flex: 1; }
-.sri-sub { font-size: 12px; color: var(--text-sub); margin-top: 1px; }
-.sri-tag { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 5px; flex-shrink: 0; }
-
-/* ── AGENTES LIBRES ── */
-#view-agentes .section-head { margin-bottom: 1rem; }
-.fa-filter-row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 1.25rem; background: var(--bg-card); padding: 12px; border-radius: var(--radius-md); border: 1px solid var(--border); align-items: center; }
-.fa-filter-row input, .fa-filter-row select { height: 38px; font-size: 14px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-main); outline: none; }
-.fa-filter-row input { flex: 1; min-width: 160px; }
-.fa-filter-row select { min-width: 140px; }
-.fa-year-toggle { display: flex; gap: 4px; background: var(--bg-app); border: 1px solid var(--border); border-radius: 8px; padding: 3px; }
-.fa-year-btn { padding: 4px 12px; border-radius: 5px; font-size: 13px; font-weight: 600; border: none; background: transparent; color: var(--text-sub); cursor: pointer; transition: background-color 0.15s, border-color 0.15s, color 0.15s, transform 0.15s, box-shadow 0.15s, opacity 0.15s; }
-.fa-year-btn.on { background: var(--c-amber-bg); color: var(--c-amber); }
-
-/* ── DASHBOARD KPIs (v2) ── */
-.kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 1.5rem; }
-.kpi-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 1.3rem 1.4rem 1.05rem; box-shadow: var(--shadow-sm); display: flex; flex-direction: column; gap: 3px; transition: transform 0.2s, box-shadow 0.2s; position: relative; overflow: hidden; }
-.kpi-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); border-color: var(--border-hover); }
-.kpi-card::before { content:''; position:absolute; top:0; left:0; right:0; height:3px; background: var(--kpi-accent, var(--brand-gradient)); border-radius: var(--radius-md) var(--radius-md) 0 0; }
-.kpi-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-.kpi-icon { width:30px; height:30px; border-radius:8px; background: var(--kpi-accent-bg, var(--c-blue-bg)); color: var(--kpi-accent, var(--c-blue)); display:flex; align-items:center; justify-content:center; flex-shrink:0; }
-.kpi-title { font-size: 11px; color: var(--text-sub); font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; }
-.kpi-value { font-size: 30px; font-weight: 800; color: var(--text-main); line-height: 1.1; margin-bottom: 4px; }
-.kpi-sparkline { height: 28px; margin: 4px 0 6px; }
-.kpi-sparkline svg { width:100%; height:100%; }
-.kpi-sub { font-size: 11px; color: var(--text-sub); padding-top: 7px; border-top: 1px dashed var(--border); display: flex; align-items: center; justify-content: space-between; }
-.kpi-trend { display:inline-flex; align-items:center; gap:3px; font-size:11px; font-weight:700; padding:2px 6px; border-radius:5px; }
-.kpi-trend.up { background: var(--c-green-bg); color: var(--c-green); }
-.kpi-trend.down { background: var(--c-red-bg); color: var(--c-red); }
-.kpi-trend.neutral { background: var(--c-gray-bg); color: var(--c-gray); }
-
-/* ── CAPA 1: GRID DE WIDGETS (Donut + Podio + Comparador rápido) ── */
-.dash-widgets-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-bottom: 1.75rem; }
-.dash-widget { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 1.5rem; box-shadow: var(--shadow-sm); }
-.dash-widget-title { font-size: 12px; font-weight: 700; color: var(--text-sub); text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 1.15rem; display:flex; align-items:center; gap:6px; }
-
-/* Widgets con estilo de las tarjetas KPI (barra de acento + icono en caja de color) */
-.dash-widget.kpi-style-widget { position: relative; overflow: hidden; background-color: var(--bg-card); background-image: linear-gradient(150deg, var(--kpi-accent-bg, transparent) 0%, transparent 55%); transition: transform 0.2s, box-shadow 0.2s; }
-.dash-widget.kpi-style-widget:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); border-color: var(--border-hover); }
-.dash-widget.kpi-style-widget::before { content:''; position:absolute; top:0; left:0; right:0; height:3px; background: var(--kpi-accent, var(--brand-gradient)); border-radius: var(--radius-md) var(--radius-md) 0 0; }
-.dash-widget.kpi-style-widget .dash-widget-title { text-transform: uppercase; letter-spacing: 0.5px; }
-.dash-widget-icon { width:30px; height:30px; border-radius:8px; background: var(--kpi-accent-bg, var(--c-blue-bg)); color: var(--kpi-accent, var(--c-blue)); display:flex; align-items:center; justify-content:center; flex-shrink:0; }
-
-/* Donut SVG */
-.donut-wrap { display: flex; align-items: center; gap: 16px; }
-.donut-svg { flex-shrink: 0; }
-.donut-legend { display: flex; flex-direction: column; gap: 6px; flex: 1; }
-.donut-item { display: flex; align-items: center; gap: 7px; font-size: 12px; }
-.donut-dot { width:10px; height:10px; border-radius:3px; flex-shrink:0; }
-.donut-label { color: var(--text-sub); flex: 1; }
-.donut-val { font-weight: 700; color: var(--text-main); }
-
-/* Podio Top 3 */
-.podio-wrap { display: flex; flex-direction: column; gap: 7px; }
-.podio-tab { display: flex; gap: 6px; background: var(--bg-app); border: 1px solid var(--border); border-radius: 8px; padding: 3px; margin-bottom: 10px; }
-.podio-tab-btn { flex:1; padding: 4px; border-radius: 6px; font-size: 11px; font-weight: 600; border: none; background: transparent; color: var(--text-sub); cursor: pointer; transition: background-color 0.15s, border-color 0.15s, color 0.15s, transform 0.15s, box-shadow 0.15s, opacity 0.15s; }
-.podio-tab-btn.on { background: var(--bg-card); color: var(--text-main); box-shadow: var(--shadow-sm); }
-.podio-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--border); background: var(--bg-app); transition: background 0.15s; }
-.podio-row:hover { background: var(--bg-card); }
-.podio-medal { font-size: 16px; width: 22px; text-align: center; flex-shrink:0; }
-.podio-name { flex: 1; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.podio-val { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 6px; white-space: nowrap; }
-
-.match-row { cursor: pointer; }
-.match-kind-badge { font-size: 10px; font-weight: 700; padding: 2px 7px; border-radius: 5px; white-space: nowrap; text-transform: uppercase; letter-spacing: 0.3px; }
-.match-kind-badge.oficial { background: var(--c-green-bg); color: var(--c-green); }
-.match-kind-badge.amistoso { background: var(--c-amber-bg); color: var(--c-amber); }
-
-/* Tabla del acta (modal de estadísticas de un partido): scroll horizontal
-   en móvil con la columna del nombre fija, usando las variables de tema
-   de la app (respeta claro/oscuro en vez de colores fijos). */
-.team-header-table { display: flex; align-items: center; gap: 8px; margin: 4px 0 8px; }
-.table-responsive { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; margin-bottom: 20px; background: var(--bg-app); border: 1px solid var(--border); border-radius: 8px; }
-.boxscore-table { width: 100%; min-width: 680px; border-collapse: collapse; color: var(--text-main); font-size: 12.5px; text-align: center; }
-.boxscore-table th { background: var(--bg-card); padding: 8px 7px; font-weight: 700; font-size: 11px; border-bottom: 1px solid var(--border); color: var(--text-sub); white-space: nowrap; }
-.boxscore-table td { padding: 8px 7px; border-bottom: 1px solid var(--border); white-space: nowrap; }
-.boxscore-table tr:last-child td { border-bottom: none; }
-.boxscore-table .col-name { text-align: left; position: sticky; left: 0; background: var(--bg-app); z-index: 2; border-right: 1px solid var(--border); min-width: 150px; font-weight: 600; }
-.boxscore-table th.col-name { background: var(--bg-card); }
-.boxscore-table .highlight-stat { font-weight: 700; color: var(--text-main); }
-.boxscore-table .bxt-sub { font-size: 10.5px; color: var(--text-sub); }
-.boxscore-table .dnp-text { color: var(--text-sub); font-style: italic; text-align: left; }
-.boxscore-table .dnp-tag { font-size: 10.5px; color: var(--text-sub); font-weight: 400; margin-left: 4px; }
-.boxscore-table .dnp-row { opacity: 0.65; }
-.mms-player-link { cursor: pointer; color: var(--c-blue); }
-.mms-player-link:hover { text-decoration: underline; }
-
-/* Edición de estadísticas (acta) de un partido, solo admin */
-.bxe-table th, .bxe-table td { white-space: nowrap; }
-.bxe-input { width: 46px; padding: 4px 3px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg-card); color: var(--text-main); font-size: 12px; text-align: center; }
-.bxe-name-input { width: 150px; text-align: left; }
-.bxe-table .col-name { background: var(--bg-app); }
-.bxe-row-del { color: var(--c-red); }
-.bxe-add-row-btn { display: inline-flex; }
-
-/* Comparador rápido inline */
-.quick-comp-selects { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
-.quick-comp-selects select { flex: 1; height: 34px; font-size: 12px; padding: 0 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg-app); color: var(--text-main); outline: none; }
-.quick-comp-vs { font-size: 12px; font-weight: 800; color: var(--text-sub); flex-shrink:0; }
-.quick-comp-stats { display: flex; flex-direction: column; gap: 6px; }
-.qcs-row { display: grid; grid-template-columns: 1fr auto 1fr; gap: 6px; align-items: center; font-size: 12px; }
-.qcs-val-a { font-weight: 700; text-align: right; }
-.qcs-label { color: var(--text-sub); font-size: 10px; text-align: center; text-transform: uppercase; letter-spacing: 0.4px; background: var(--bg-app); border-radius: 4px; padding: 2px 5px; white-space: nowrap; }
-.qcs-val-b { font-weight: 700; text-align: left; }
-.qcs-val-a.win, .qcs-val-b.win { color: var(--c-green); }
-.qcs-val-a.lose, .qcs-val-b.lose { color: var(--c-red); }
-
-/* ── CAPA 2: PESTAÑAS DETALLADAS ── */
-.stat-toggle { display: inline-flex; background: var(--bg-app); border: 1px solid var(--border); border-radius: 10px; padding: 4px; margin-bottom: 1.5rem; flex-wrap: wrap; gap: 4px; }
-.stat-toggle-btn { padding: 6px 16px; border-radius: 8px; font-size: 13px; font-weight: 600; border: 1px solid transparent; background: transparent; color: var(--text-sub); cursor: pointer; transition: background-color 0.2s, border-color 0.2s, color 0.2s, transform 0.2s, box-shadow 0.2s, opacity 0.2s; white-space: nowrap; }
-.stat-toggle-btn:hover { color: var(--text-main); }
-.stat-toggle-btn.on { background: var(--brand-gradient); color: #fff; box-shadow: 0 2px 10px -2px rgba(124, 44, 214, 0.45); border-color: transparent; }
-body.dark-theme .stat-toggle-btn.on { color: #fff; }
-
-@media (max-width: 768px) {
-  .dash-widgets-grid { grid-template-columns: 1fr; }
-}
-
-/* ── GRÁFICOS DE BARRAS MODERNOS ── */
-  /* Logos tamaño grande (40px) */
-.team-logo-lg { width: 52px; height: 52px; border-radius: 12px; object-fit: contain; background: var(--bg-card); border: 1px solid var(--border); flex-shrink: 0; box-shadow: var(--shadow-sm); }
-.team-logo-xl { width: 104px; height: 104px; border-radius: 16px; object-fit: contain; background: var(--bg-card); flex-shrink: 0; }
-
-/* Gráfico Vertical (Especial para Salarios) */
-.vertical-chart-wrap { width: 100%; overflow-x: auto; padding-bottom: 15px; scroll-snap-type: x mandatory; cursor: grab; }
-.vertical-chart-wrap::-webkit-scrollbar { display: none; }
-.vertical-chart-wrap.dragging { cursor: grabbing; scroll-snap-type: none; user-select: none; }
-.vertical-chart-wrap.dragging .v-bar-col { pointer-events: none; }
-.vertical-bar-chart { display: flex; align-items: flex-end; justify-content: center; gap: 22px; height: 280px; min-width: max-content; margin: 0 auto; padding: 0 10px; }
-.v-bar-col { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; width: 84px; gap: 8px; scroll-snap-align: center; }
-.v-bar-val { font-size: 16px; font-weight: 800; color: var(--c-green); background: var(--c-green-bg); padding: 4px 10px; border-radius: 8px; }
-.v-bar-track { width: 100%; max-width: 64px; background: var(--bg-app); border-radius: 8px 8px 4px 4px; border: 1px solid var(--border); position: relative; display: flex; align-items: flex-end; overflow: hidden; }
-.v-bar-fill { width: 100%; background: linear-gradient(0deg, var(--c-green) 0%, #4ade80 100%); border-radius: 8px 8px 0 0; transition: height 0.8s cubic-bezier(0.22, 1, 0.36, 1); box-shadow: inset 0 2px 4px rgba(255,255,255,0.3); }
-.v-bar-label { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 6px; margin-top: 4px; }
-.v-bar-team-name { font-size: 13px; font-weight: 800; color: var(--text-main); width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chart-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 1.5rem; margin-bottom: 1.25rem; box-shadow: var(--shadow-sm); }
-.chart-card h4 { font-size: 15px; font-weight: 700; margin-bottom: 1.5rem; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--bg-app); padding-bottom: 12px; }
-
-.bar-chart { display: flex; flex-direction: column; gap: 16px; }
-.bar-row { display: flex; flex-direction: column; gap: 6px; }
-.bar-header { display: flex; justify-content: space-between; align-items: flex-end; font-size: 13px; }
-.bar-label { font-weight: 600; color: var(--text-main); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 8px; }
-.bar-val { font-weight: 700; color: var(--text-sub); font-variant-numeric: tabular-nums; }
-.bar-track { width: 100%; height: 8px; background: var(--bg-app); border-radius: 8px; overflow: hidden; border: 1px solid var(--border); }
-.bar-fill { height: 100%; border-radius: 8px; transition: width 0.8s cubic-bezier(0.22, 1, 0.36, 1); }
-
-/* ── 1. TRANSICIONES SUAVES ── */
-.view-section { animation: fadeIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
-@keyframes fadeIn {
-  0% { opacity: 0; transform: translateY(10px); }
-  100% { opacity: 1; transform: translateY(0); }
-}
-
-/* ── 2. COMPARADOR DE EQUIPOS ── */
-.comp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 1rem; }
-.comp-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 1.5rem; text-align: center; box-shadow: var(--shadow-sm); }
-.comp-vs { display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 20px; color: var(--text-sub); }
-.comp-stat-row { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px dashed var(--bg-app); font-size: 14px; }
-.comp-stat-row:last-child { border-bottom: none; }
-.comp-stat-label { color: var(--text-sub); font-weight: 500; text-align: left; }
-.comp-stat-val { font-weight: 700; color: var(--text-main); }
-.comp-stat-val.win { color: var(--c-green); }
-.comp-stat-val.lose { color: var(--c-red); }
-
-/* ── 3. ADAPTACIÓN A MÓVILES (TABLAS A TARJETAS) ── */
-@media (max-width: 768px) {
-  body { padding: 1rem; }
-  .nav { flex-direction: column; align-items: flex-start; }
-
-  /* Cabeceras de sección (título + botón "Añadir..."): en pantallas
-     estrechas, si no caben en la misma línea, que bajen de línea en vez
-     de desbordar la página hacia los lados. */
-  .section-head { flex-wrap: wrap; row-gap: 10px; }
-  .chart-card { padding: 1.1rem; }
-
-  /* Conversión de Tablas a Tarjetas */
-  .tbl-wrap { border: none; background: transparent; box-shadow: none; overflow: visible; }
-  table, thead, tbody, th, td, tr { display: block; }
-  thead tr { display: none; } /* Ocultar cabeceras en móvil */
-  tr { background: var(--bg-card); margin-bottom: 12px; border-radius: 12px; border: 1px solid var(--border); box-shadow: var(--shadow-sm); padding: 6px 0; position: relative; }
-  td { border: none; border-bottom: 1px solid var(--bg-app); position: relative; padding: 10px 16px 10px 45%; min-height: 42px; display: flex; align-items: center; justify-content: flex-end; text-align: right; }
-  td:last-child { border-bottom: none; }
-  /* La magia: inyecta el nombre de la columna a la izquierda */
-  td::before { content: attr(data-label); position: absolute; left: 16px; width: 40%; white-space: nowrap; font-size: 11px; text-transform: uppercase; font-weight: 700; color: var(--text-sub); text-align: left; }
-  
-  .player-cell { justify-content: flex-end; text-align: right; }
-  .td-actions { width: 100%; justify-content: flex-end; }
-  .comp-grid { grid-template-columns: 1fr; } /* Comparador apilado en móvil */
-  .comp-vs { display: none; }
-
-  /* Bottom Navigation (Barra de app inferior) */
-  /* ── Barra Inferior Estilo App (SÓLO MÓVIL) ── */
-  .app { padding-bottom: 90px; }
-  .nav { margin-bottom: 1rem; }
-  .tabs { 
-    position: fixed; 
-    bottom: 0; 
-    left: 0; 
-    right: 0; 
-    z-index: 999; 
-    display: flex;
-    flex-direction: row;
-    justify-content: space-around;
-    border-radius: 20px 20px 0 0; 
-    border: none;
-    border-top: 1px solid rgba(255, 255, 255, 0.3);
-    padding: 10px 5px calc(10px + env(safe-area-inset-bottom)) 5px; 
-    background: rgba(255, 255, 255, 0.85); 
-    -webkit-backdrop-filter: blur(10px);
-    backdrop-filter: blur(10px);
-    box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.05); 
-    gap: 2px;
+function updateTeamLists() {
+  const dl = document.getElementById('team-list');
+  if(dl) {
+    const allNames = new Set(getAllTeams());
+    Object.values(TEAM_ALIASES).forEach(aliases => (aliases || []).forEach(a => { if (a.nombre) allNames.add(a.nombre); }));
+    dl.innerHTML = Array.from(allNames).map(t => `<option value="${t}">`).join('');
   }
   
-  body.dark-theme .tabs { 
-    background: rgba(13, 17, 23, 0.85);
-    border-top: 1px solid rgba(255, 255, 255, 0.05);
-    box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.5); 
+  ['fr-equipo'].forEach(id => {
+    const el = document.getElementById(id);
+    if(!el) return;
+    const val = el.value;
+    
+    let html = `<option value="">Todos los equipos</option>`;
+    html += `<optgroup label="Euroliga (y principales)">`;
+    html += EUROLEAGUE_TEAMS.filter(t => !HIDDEN_DEFAULT_TEAMS.includes(t)).map(t => EUROLEAGUE_RENAMES[t] || t).map(t => `<option value="${t}">${t}</option>`).join('');
+    html += `</optgroup>`;
+    
+    if(CUSTOM_TEAMS.length > 0) {
+      html += `<optgroup label="Otros Equipos (Añadidos)">`;
+      html += CUSTOM_TEAMS.map(t => `<option value="${t}">${t}</option>`).join('');
+      html += `</optgroup>`;
+    }
+    
+    el.innerHTML = html;
+    el.value = val;
+  });
+  if (typeof renderQuickCompSelects === 'function') renderQuickCompSelects();
+  populateFpTemporadaSelect();
+  if (typeof refreshNacionalidadList === 'function') refreshNacionalidadList();
+  if (typeof populateStatsLigaSelect === 'function') populateStatsLigaSelect();
+}
+
+// ── PLANTILLA HISTÓRICA POR TEMPORADA (a partir del historial de cada jugador) ──
+function populateFpTemporadaSelect() {
+  const sel = document.getElementById('fp-temporada');
+  if (!sel) return;
+  const cur = sel.value;
+
+  const years = new Set();
+  const careerData = getCareerData();
+  Object.values(careerData).forEach(stints => {
+    (stints || []).forEach(s => {
+      if (s.from) years.add(s.from);
+      if (s.to) years.add(s.to);
+    });
+  });
+  const thisYear = new Date().getFullYear();
+  for (let y = thisYear - 1; y <= thisYear + 1; y++) years.add(y);
+
+  const sorted = Array.from(years).filter(y => y && !isNaN(y)).sort((a, b) => b - a);
+  sel.innerHTML = `<option value="">Temporada actual</option>` +
+    sorted.map(y => `<option value="${y}">Temporada ${seasonEndYearToLabel(y)}</option>`).join('');
+
+  if (cur && sorted.map(String).includes(cur)) sel.value = cur;
+}
+
+// Reconstruye quién jugaba en un equipo durante una temporada concreta,
+// usando el historial de etapas (carrera) que se guarda desde el panel de
+// cada jugador. "year" es el año de FIN de la temporada (ej. 2025 = temp. 2024-25).
+// Calcula, para las etapas de UN jugador, el rango de años en el que cada
+// una estuvo realmente vigente. Si una etapa no tiene "Hasta" relleno, en
+// vez de considerarla abierta para siempre (lo cual la hacía aparecer a la
+// vez en su equipo viejo y en el nuevo), la cerramos justo donde empieza
+// la siguiente etapa cronológica del mismo jugador.
+// OJO: esto NO impide que un jugador tenga varias etapas que se solapen a
+// propósito en el mismo año (p.ej. un contrato "two-way" NBA/G-League, en
+// dos o tres equipos la misma temporada). Eso es intencional: getHistoricalRoster
+// usa este resultado para mostrar al jugador en la plantilla histórica de
+// CADA equipo en el que de verdad jugó ese año, no solo en uno.
+function resolveStintTimeline(stints) {
+  const withTeam = (stints || []).filter(s => s.team);
+  const sorted = [...withTeam].sort((a, b) => (a.from || 0) - (b.from || 0));
+  return sorted.map((s, i) => {
+    const effectiveFrom = s.from || 1990;
+    let effectiveTo = s.to || null;
+    if (!effectiveTo) {
+      const next = sorted[i + 1];
+      effectiveTo = (next && next.from) ? Math.max(next.from - 1, effectiveFrom) : 9999;
+    }
+    return { ...s, effectiveFrom, effectiveTo };
+  });
+}
+
+// Traduce el rango "effectiveFrom–effectiveTo" (años de fichaje/salida) de una
+// etapa al rango de TEMPORADAS (año de fin de temporada) que realmente cubre.
+// effectiveFrom es el verano en el que el jugador FICHA por el equipo, así que
+// su primera temporada completa ahí es la que TERMINA al año siguiente (p.ej.
+// llega en 2019 → su primera temporada es la 2019-20, año de fin 2020), no la
+// que ya estaba en marcha cuando fichó. Por eso el rango de temporadas empieza
+// en effectiveFrom + 1, no en effectiveFrom.
+// Excepción: etapas de un único año suelto (effectiveFrom === effectiveTo, p.ej.
+// pegar solo el año de una etapa muy breve sin más detalle) siguen contando
+// para esa única temporada, para no hacer desaparecer esos casos.
+function stintSeasonRange(effectiveFrom, effectiveTo) {
+  const start = effectiveTo > effectiveFrom ? effectiveFrom + 1 : effectiveFrom;
+  return { start, end: effectiveTo };
+}
+
+function getHistoricalRoster(team, year) {
+  const careerData = getCareerData();
+  const result = [];
+
+  Object.entries(careerData).forEach(([key, stints]) => {
+    if (!stints || !stints.length) return;
+    const timeline = resolveStintTimeline(stints);
+
+    const covering = timeline.filter(s => {
+      const { start, end } = stintSeasonRange(s.effectiveFrom, s.effectiveTo);
+      return year >= start && year <= end;
+    });
+    if (!covering.length) return;
+
+    // Antes, si un jugador tenía varias etapas solapadas en el mismo año
+    // (p.ej. un contrato "two-way" NBA/G-League, donde estuvo en dos o tres
+    // equipos a la vez esa misma temporada), solo se quedaba con UNA etapa
+    // "ganadora" y desaparecía del resto de plantillas de ese año. Ahora
+    // filtramos primero por el equipo que se está consultando: si el
+    // jugador tiene AL MENOS una etapa que cubre este año en ESTE equipo,
+    // cuenta — sin importar que ese mismo año también contara para otro
+    // equipo. Así aparece en la plantilla histórica de cada equipo en el
+    // que realmente jugó esa temporada.
+    // Comparación tolerante (mayúsculas, acentos, espacios de más): antes una
+    // diferencia mínima entre el nombre del equipo escrito en la etapa y el
+    // nombre real del equipo (p.ej. un espacio de más al pegar el texto)
+    // hacía que el jugador desapareciera en silencio de la plantilla
+    // histórica, sin ningún aviso de que el nombre no coincidía exactamente.
+    const matches = covering.filter(s => normText(s.team).trim() === normText(team).trim());
+    if (!matches.length) return;
+    // Si por lo que sea hay más de una etapa para ESTE MISMO equipo que
+    // cubre el año (duplicados, correcciones a medias...), nos quedamos con
+    // la más reciente para no duplicar al jugador en la misma plantilla.
+    const active = matches.sort((a, b) => b.effectiveFrom - a.effectiveFrom)[0];
+
+    let salario = null;
+    if (active.salarios) {
+      salario = active.salarios[year] || active.salarios[String(year)] || active.salarios[`${year - 1}-${year}`] || active.salarios[`${year - 1}/${year}`] || active.salarios['General'] || null;
+    } else if (active.salario) {
+      salario = active.salario;
+    }
+
+    result.push({
+      n: active.playerName || key,
+      c: active.contrato || '—',
+      comp: active.comp || '',
+      vinculo: active.vinculo || '',
+      salario,
+      isCoach: (active.contrato && active.contrato.startsWith('DT')) || active.rol === 'Entrenador'
+    });
+  });
+
+  result.sort((a, b) => a.n.localeCompare(b.n));
+  return result;
+}
+
+// Quita a un jugador de la plantilla histórica de UN equipo en UNA temporada
+// concreta, editando (recortando o partiendo en dos) la etapa de su carrera
+// que le hace aparecer ahí, sin tocar el resto de su trayectoria. Se llama
+// desde el botón 🗑 de cada jugador en la vista histórica de Plantillas.
+function removePlayerFromSeasonRoster(playerName, team, year) {
+  const seasonLabel = seasonEndYearToLabel(year);
+  if (!confirm(`¿Quitar a ${playerName} de la plantilla de ${team} en la temporada ${seasonLabel}?\n\nSe ajustará automáticamente su etapa de carrera correspondiente (recortándola o partiéndola en dos si hace falta), sin tocar el resto de su trayectoria.`)) return;
+
+  const data = getCareerData();
+  const key = playerName.toLowerCase();
+  const stints = data[key];
+  if (!stints || !stints.length) { showToast('No se ha encontrado el historial de este jugador.'); return; }
+
+  const timeline = resolveStintTimeline(stints);
+  // Etapas de ESTE jugador que, para ESTE equipo, cubren la TEMPORADA (no el
+  // año de fichaje) que se quiere quitar — misma lógica que getHistoricalRoster.
+  const matches = timeline.filter(s => {
+    if (normText(s.team).trim() !== normText(team).trim()) return false;
+    const { start, end } = stintSeasonRange(s.effectiveFrom, s.effectiveTo);
+    return year >= start && year <= end;
+  });
+  if (!matches.length) { showToast('No se ha encontrado esa etapa para esa temporada.'); return; }
+
+  let changed = false;
+  matches.forEach(m => {
+    const idx = stints.findIndex(s => s.id === m.id);
+    if (idx === -1) return;
+    const stint = stints[idx];
+    const { start, end } = stintSeasonRange(m.effectiveFrom, m.effectiveTo);
+
+    if (start === end) {
+      // La etapa cubre solo esta temporada: se elimina entera.
+      stints.splice(idx, 1);
+    } else if (year === start) {
+      // Es la primera temporada del rango: recortamos el inicio (el jugador
+      // pasa a "fichar" el año en que empieza la siguiente temporada).
+      stint.from = year;
+    } else if (year === end) {
+      // Es la última temporada del rango: recortamos el final un año.
+      stint.to = year - 1;
+    } else if (start < year && year < end) {
+      // La temporada está en MITAD del rango: hay que partir la etapa en
+      // dos, conservando el mismo equipo/contrato/situación a ambos lados.
+      const newStint = { ...stint, id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), from: year, to: stint.to };
+      stint.to = year - 1;
+      stints.push(newStint);
+      insertStintChronologically(stints, newStint);
+    } else {
+      return; // no debería pasar
+    }
+    changed = true;
+  });
+
+  if (!changed) { showToast('No se ha podido ajustar esa etapa.'); return; }
+
+  saveCareerData(data);
+  saveData();
+  renderPlantillas();
+  showToast(`✅ ${playerName} ya no aparece en ${team} en la temporada ${seasonLabel}`);
+}
+
+function addNewTeams(inputStr) {
+  if(!inputStr || inputStr === '—') return;
+  // AHORA SOLO SEPARAMOS POR COMA, para evitar que parta cosas como NBA/Otro
+  const parts = inputStr.split(',').map(t => t.trim()).filter(t => t);
+  let added = false;
+  parts.forEach(p => {
+    if(p && !isEuroleagueTeam(p) && !CUSTOM_TEAMS.includes(p)) {
+      CUSTOM_TEAMS.push(p);
+      added = true;
+    }
+  });
+  if(added) {
+    CUSTOM_TEAMS.sort(); 
+    updateTeamLists();
+    saveData();
+  }
+}
+
+// Detecta pares Baja+Alta del mismo jugador y mismo equipo de origen.
+// Caso típico: usuario añade primero "Baja de Besiktas" (sin destino) y luego
+// "Alta de Besiktas → Trabzonspor". Son el mismo hecho; se fusionan en una
+// sola baja enriquecida con el destino real, y el Alta queda cancelada.
+function reconcileMovements() {
+  // Añadimos m.emparejada = false de base
+  movements.forEach(m => { m.cancelado = false; m.compensada = false; m.emparejada = false; delete m.destinoReal; });
+
+  const byPlayer = {};
+  movements.forEach(m => {
+    const key = m.jugador.trim().toLowerCase();
+    if (!byPlayer[key]) byPlayer[key] = [];
+    byPlayer[key].push(m);
+  });
+
+  Object.values(byPlayer).forEach(movs => {
+    movs.forEach(baja => {
+      if (baja.tipo !== 'Baja' || !baja.origen || baja.origen === '—') return;
+      const equipoBaja = baja.origen.trim().toLowerCase();
+
+      movs.forEach(alta => {
+        if (alta.tipo !== 'Alta') return;
+        if (alta.cancelado || baja.cancelado) return;
+
+        const equipoAltaOrigen = (alta.origen || '').trim().toLowerCase();
+        if (equipoAltaOrigen !== equipoBaja) return;
+
+        // ¡MAGIA!: Es un par. Marcamos el alta para saber que ya tiene una baja asociada
+        alta.emparejada = true;
+
+        const bajaDestino = (baja.destino || '').trim();
+        const bajaTieneDestino = bajaDestino && bajaDestino !== '—';
+
+        if (!bajaTieneDestino) {
+          const destinoReal = (alta.destino || '').trim();
+          if (destinoReal && destinoReal !== '—') {
+            baja.destinoReal = destinoReal;
+          }
+          baja.compensada = true;
+        }
+      });
+    });
+  });
+}
+
+// Devuelve solo movimientos que cuentan estadísticamente.
+// Bajas compensadas CON destinoReal son bajas enriquecidas con el destino del Alta asociado → cuentan.
+// Bajas compensadas SIN destinoReal son casos donde el Alta ya tenía destino propio → no duplicar.
+function activeMovements() {
+  return movements.filter(m => {
+    if (m.cancelado) return false;
+    if (m.compensada && !m.destinoReal) return false;
+    return true;
+  });
+}
+
+
+
+function updateStats(){
+  const s=document.getElementById('stats-row');
+  const active=activeMovements();
+  const altas=active.filter(m=>m.tipo==='Alta').length;
+  const bajas=active.filter(m=>m.tipo==='Baja').length;
+  const renov=active.filter(m=>m.tipo==='Renovación'||m.tipo==='Traspaso'||m.tipo==='Cesión').length;
+  s.innerHTML=`
+    <div class="sc sc-accent-green"><div class="sc-n" style="color:var(--c-green)">${altas}</div><div class="sc-l">Altas Oficiales</div></div>
+    <div class="sc sc-accent-red"><div class="sc-n" style="color:var(--c-red)">${bajas}</div><div class="sc-l">Bajas Oficiales</div></div>
+    <div class="sc sc-accent-blue"><div class="sc-n" style="color:var(--c-blue)">${renov}</div><div class="sc-l">Renov. / Traspasos</div></div>
+    <div class="sc sc-accent-amber"><div class="sc-n" style="color:var(--c-amber)">${rumors.length}</div><div class="sc-l">Rumores Activos</div></div>
+  `;
+}
+
+function getStarMovements() {
+  return activeMovements().filter(m => {
+    // 1. Si tú como admin lo forzaste manualmente
+    if (m.estrella) return true;
+    
+    // 2. Lógica Automática: Traspasos o Altas entre élites
+    if (m.tipo !== 'Alta' && m.tipo !== 'Traspaso') return false;
+    if (!m.destino || m.destino === '—') return false;
+
+    const destinos = m.destino.split(',').map(x=>x.trim());
+    const origenes = (m.origen || '').split(',').map(x=>x.trim());
+
+    const destIsEL = destinos.some(d => isEuroleagueTeam(d));
+    const origIsEL = origenes.some(o => isEuroleagueTeam(o) || o.includes('NBA'));
+
+    // Es estrella si viene de Euroliga/NBA y va a Euroliga
+    return destIsEL && origIsEL;
+  }).slice(0, 8); // Hasta 8 fichajes estrella en el carrusel
+}
+
+// ── RENDER PESTAÑA INICIO ─────────────────────────────────────
+function renderInicio() {
+  const limit = 5;
+  const ini = s => s.split(' ').slice(0,2).map(w=>w[0]||'').join('').toUpperCase();
+  const activeMovs = activeMovements();
+
+  const updatedEl = document.getElementById('inicio-updated');
+  if (updatedEl) updatedEl.textContent = `${activeMovs.length} movimientos · ${rumors.length} rumores activos`;
+
+  // Últimos partidos importados (no bloquea el resto del render: es una
+  // consulta aparte a Firestore).
+  loadLatestMatches();
+
+  // NUEVO: Renderizar Movimientos Estrella
+  const starMovs = getStarMovements();
+  const starContainer = document.getElementById('inicio-estrella');
+  if(starContainer) {
+    if(starMovs.length > 0) {
+      const buildStarCard = m => `
+        <div class="estrella-card" onclick="showPlayerPage('${m.jugador.replace(/'/g, "\\'")}')">
+          <div style="position:absolute; right:-15px; top:-15px; font-size:80px; opacity:0.05; pointer-events:none;">⭐</div>
+          <div style="display:flex; align-items:center; gap:16px; flex:1; min-width:0;">
+            <div style="transform: scale(1.4); margin-left: 6px; margin-right: 6px;">
+               ${playerAvatarHtml(m.jugador, ini(m.jugador))}
+            </div>
+            <div style="flex:1; min-width:0;">
+               <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:8px;">
+                 <div style="font-size:18px; font-weight:800; color:var(--text-main); line-height:1.2;">${m.jugador}</div>
+                 ${m.fecha ? `<span style="font-size:11px; font-weight:600; color:var(--text-sub); white-space:nowrap; flex-shrink:0; margin-top:3px;">📅 ${formatDisplayDate(m.fecha)}</span>` : ''}
+               </div>
+               <div style="display:flex; align-items:center; gap:6px; font-size:13px; color:var(--text-sub); margin-top:4px; flex-wrap:wrap;">
+                 ${teamLogosMultiHtml(m.origen, 'sm')} <span>${m.origen}</span>
+                 <span style="color:var(--brand-purple); font-weight:700;">➔</span>
+                 ${teamLogosMultiHtml(m.destino, 'sm')} <span style="font-weight:700; color:var(--text-main);">${m.destino}</span>
+               </div>
+            </div>
+          </div>
+          ${m.salario ? `<div style="font-size:15px; font-weight:800; color:var(--c-green); background:var(--bg-card); padding:6px 12px; border-radius:8px; box-shadow:var(--shadow-sm); align-self:center; white-space:nowrap;">${maskSalary(m.salario)}</div>` : ''}
+        </div>
+      `;
+      // Para que el carrusel se desplace en bucle sin cortes, duplicamos las
+      // tarjetas: cuando la animación llega a la mitad del recorrido (donde
+      // empieza la copia), se reinicia de forma invisible al usuario.
+      const starHtml = starMovs.map(buildStarCard).join('') + starMovs.map(buildStarCard).join('');
+
+      starContainer.innerHTML = `
+        <div class="dash-widget-title" style="font-size:13px; color:var(--c-amber); display:flex; align-items:center; gap:6px; margin-bottom:10px;">
+          <svg width="16" height="16" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"></path></svg>
+          ÚLTIMA HORA EUROLIGA
+        </div>
+        <div class="estrella-ticker-wrap">
+          <div class="estrella-ticker-track" style="--estrella-count:${starMovs.length};">
+            ${starHtml}
+          </div>
+        </div>
+      `;
+    } else {
+      starContainer.innerHTML = '';
+    }
   }
 
-  .tab { 
-    flex: 1;
-    min-width: 0; /* ESTA ES LA CLAVE: Evita que el contenedor explote */
-    display: flex;
-    flex-direction: column; 
-    align-items: center; 
-    justify-content: center; 
-    gap: 3px; 
-    font-size: 10px; /* Tamaño app nativa */
-    font-weight: 600;
-    padding: 6px 2px;
-    border-radius: 12px;
-    background: transparent !important;
-    color: var(--text-sub);
+  // 1. Rumores más recientes
+  const recRumors = rumors.slice(0, limit);
+  const rHtml = recRumors.map(r => {
+    const safeName = r.jugador.replace(/'/g, "\\'");
+    return `
+    <div class="podio-row" style="cursor:pointer; padding: 10px;" onclick="viewRumor(${r.id})">
+      ${playerAvatarHtml(r.jugador, ini(r.jugador))}
+      <div style="flex:1; min-width:0; margin-left:8px;">
+        <div class="podio-name" style="font-size: 14px;">${r.jugador} ${r.isDt ? getDtBadgeHtml() : ''}</div>
+        <div style="display:flex; align-items:center; gap:5px; font-size:11px; color:var(--text-sub); overflow:hidden;">
+          ${teamLogosMultiHtml(r.destino, 'sm')}
+          <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${r.origen} → ${r.destino}</span>
+        </div>
+      </div>
+      <span class="podio-val" style="background:var(--bg-app); color:var(--text-sub); font-size:11px; border:1px solid var(--border);">${formatDisplayDate(r.fecha)}</span>
+    </div>`;
+  }).join('');
+  document.getElementById('inicio-rumores').innerHTML = rHtml || '<div class="empty" style="padding: 1rem;">Sin rumores recientes</div>';
+
+  // 2. Movimientos oficiales más recientes
+  const recMovs = activeMovs.slice(0, limit);
+  const bc = { Alta:'var(--c-green)', Baja:'var(--c-red)', Renovación:'var(--c-blue)', Traspaso:'var(--c-purple)', Cesión:'var(--c-amber)' };
+  const bcBg = { Alta:'var(--c-green-bg)', Baja:'var(--c-red-bg)', Renovación:'var(--c-blue-bg)', Traspaso:'var(--c-purple-bg)', Cesión:'var(--c-amber-bg)' };
+  const mHtml = recMovs.map(m => {
+    const safeName = m.jugador.replace(/'/g, "\\'");
+    return `
+    <div class="podio-row" style="cursor:pointer; padding: 10px;" onclick="showPlayerPage('${safeName}')">
+      ${playerAvatarHtml(m.jugador, ini(m.jugador))}
+      <div style="flex:1; min-width:0; margin-left:8px;">
+        <div class="podio-name" style="font-size: 14px;">${m.jugador} ${m.isDt ? getDtBadgeHtml() : ''}</div>
+        <div style="display:flex; align-items:center; gap:5px; font-size:11px; color:var(--text-sub); overflow:hidden;">
+          ${teamLogosMultiHtml(m.destino, 'sm')}
+          <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${m.tipo}: ${m.origen} → ${m.destino}</span>
+        </div>
+      </div>
+      <span class="podio-val" style="background:${bcBg[m.tipo]||'var(--bg-app)'}; color:${bc[m.tipo]||'var(--text-sub)'}; font-size:11px;">${formatDisplayDate(m.fecha)}</span>
+    </div>`;
+  }).join('');
+  document.getElementById('inicio-movimientos').innerHTML = mHtml || '<div class="empty" style="padding: 1rem;">Sin movimientos recientes</div>';
+
+  // 3. Salarios más recientes
+  if (!isPremiumUser()) {
+    document.getElementById('inicio-salarios').innerHTML = '<div class="empty" style="padding: 1rem;">🔒 Los salarios son premium — <span style="text-decoration:underline; cursor:pointer; color:var(--brand-orange); font-weight:600;" onclick="handlePremiumButtonClick()">desbloquear</span></div>';
+    return;
+  }
+  const recSals = activeMovs.filter(m => m.salario && m.salario.trim() !== '').slice(0, limit);
+  const sHtml = recSals.map(m => {
+    const safeName = m.jugador.replace(/'/g, "\\'");
+    return `
+    <div class="podio-row" style="cursor:pointer; padding: 10px;" onclick="showPlayerPage('${safeName}')">
+      ${playerAvatarHtml(m.jugador, ini(m.jugador))}
+      <div style="flex:1; min-width:0; margin-left:8px;">
+        <div class="podio-name" style="font-size: 14px;">${m.jugador} ${m.isDt ? getDtBadgeHtml() : ''}</div>
+        <div style="display:flex; align-items:center; gap:5px; font-size:11px; color:var(--text-sub); overflow:hidden;">
+          ${teamLogosMultiHtml(m.destino !== '—' ? m.destino : m.origen, 'sm')}
+          <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${m.destino !== '—' ? m.destino : m.origen}</span>
+        </div>
+      </div>
+      <span class="podio-val" style="background:var(--c-green-bg); color:var(--c-green); font-size:12px; font-weight:800;">${m.salario}</span>
+    </div>`;
+  }).join('');
+  document.getElementById('inicio-salarios').innerHTML = sHtml || '<div class="empty" style="padding: 1rem;">Sin salarios recientes</div>';
+}
+
+function setTab(t,el){
+  currentTab=t;
+  document.querySelectorAll('.tab').forEach(b=>b.classList.remove('on'));
+  el.classList.add('on');
+  ['inicio','rumores','movimientos','plantillas','ligas','partidos','agentes','stats','mapa','admin'].forEach(v=>{
+    document.getElementById('view-'+v).style.display=v===t?'block':'none';
+  });
+  if(t==='inicio') { renderInicio(); }
+  if(t==='ligas') { renderLigas(); }
+  if(t==='partidos') { populatePartidosCompSelect(); loadAllPartidosIfNeeded(); }
+  if(t==='agentes') { populateFaNacionalidadSelect(); renderAgentes(); }
+  if(t==='stats') { populateStatsLigaSelect(); renderStatsDashboard(); }
+  if(t==='movimientos') { populateStatsLigaSelect(); renderMov(); }
+  if(t==='mapa') { renderMapaView(); }
+  if(t==='admin') { populateAllPlayerList(); renderAdminRecentEntries(); renderQaExistingCareer(); renderAdminTrophyReview(); renderAdminCompetitions(); renderBackupsList(); }
+}
+
+function getDtBadgeHtml() {
+  return '<span class="badge" style="background:var(--c-gray-bg);color:var(--text-sub);padding:2px 6px;font-size:10px;margin-left:4px;border:1px solid var(--border);">DT</span>';
+}
+
+window.rumorLimit = 20; // Límite inicial de paginación (igual que en Movimientos)
+
+function renderRumores(){
+  const q=normText(document.getElementById('sr').value);
+  const feq=document.getElementById('fr-equipo').value;
+  const ffb=document.getElementById('fr-fiab').value;
+  const list=rumors.filter(r=>{
+    if(ffb&&r.fiabilidad!==ffb) return false;
+    if(feq && !r.origen.includes(feq) && !r.destino.includes(feq)) return false;
+    const txt=normText(r.jugador+r.origen+r.destino+r.desc);
+    if(q&&!txt.includes(q)) return false;
+    return true;
+  });
+  document.getElementById('rumor-count').textContent=`(${list.length})`;
+  const el=document.getElementById('rumores-list');
+  if(!list.length){el.innerHTML='<div class="empty">No hay rumores que coincidan con la búsqueda</div>';return;}
+  const toShow = list.slice(0, window.rumorLimit); // Paginación
+  let html=toShow.map(r=>`
+    <div class="rumor-card" onclick="viewRumor(${r.id})">
+      <div class="card-actions">
+        <button class="card-action-btn edit" onclick="event.stopPropagation(); editRumor(${r.id})" title="Editar Rumor"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg></button>
+        <button class="card-action-btn del" onclick="event.stopPropagation(); delRumor(${r.id})" title="Eliminar Rumor"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M6 18L18 6M6 6l12 12"></path></svg></button>
+      </div>
+      <div class="rh">
+        <div>
+          <div class="rplayer">${r.jugador} ${r.isDt ? getDtBadgeHtml() : ''}</div>
+          <div class="rteams" style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+            ${teamLogosMultiHtml(r.origen, 'sm')}
+            <span>${r.origen}</span>
+            <span style="flex-shrink:0;">➝</span>
+            ${teamLogosMultiHtml(r.destino, 'sm')}
+            <span>${r.destino}</span>
+          </div>
+        </div>
+        <span class="badge fiab-${r.fiabilidad.toLowerCase()}">${r.fiabilidad==='Alta'?'✓':r.fiabilidad==='Media'?'~':'?'} ${r.fiabilidad}</span>
+      </div>
+      <div class="rdesc">${r.desc}</div>
+      <div class="rfooter">
+        <span class="rdate">🕒 ${formatDisplayDate(r.fecha)}</span>
+        <span style="font-size:12px;color:var(--text-sub)">${r.fuente||''}</span>
+      </div>
+    </div>
+  `).join('');
+
+  // Botón "Cargar más" (igual que en Movimientos)
+  if (list.length > window.rumorLimit) {
+    html += `<button class="load-more-btn" style="margin:10px auto 0; width:auto; padding:0 20px;" onclick="window.rumorLimit += 20; renderRumores()">
+      ⬇ Cargar más rumores (${list.length - window.rumorLimit} restantes)
+    </button>`;
   }
 
-  .tab svg { 
-    width: 22px; 
-    height: 22px; 
-    margin-bottom: 2px;
-    flex-shrink: 0;
+  el.innerHTML = html;
+}
+
+window.movLimit = 20; // Límite inicial de paginación
+window.plantillasLimit = 20; // Límite inicial de paginación (equipos mostrados en Plantillas)
+
+function renderMov(){
+  const q=normText(document.getElementById('sm').value);
+  const ft=document.getElementById('fm-tipo').value;
+  const fe=normText(document.getElementById('fm-equipo').value);
+  const fliga=document.getElementById('fm-liga') ? document.getElementById('fm-liga').value : '';
+  const rows=movements.filter(m=>{
+    if(m.cancelado) return false;
+    if(ft&&m.tipo!==ft) return false;
+    if(fe && !normText(m.origen).includes(fe) && !normText(m.destino).includes(fe)) return false;
+    if(fliga){
+      const teams=[...(m.origen||'').split(','), ...(m.destino||'').split(',')].map(t=>t.trim()).filter(Boolean);
+      const matches=teams.some(t => (TEAM_COMPETITIONS[t]||[]).includes(fliga));
+      if(!matches) return false;
+    }
+    const txt=normText(m.jugador+m.origen+m.destino);
+    if(q&&!txt.includes(q)) return false;
+    return true;
+  });
+  
+  const tb=document.getElementById('mov-tbody');
+  if(!rows.length){
+    tb.innerHTML=`<tr><td colspan="8" class="empty">Aún no hay movimientos registrados.</td></tr>`;
+    return;
   }
   
-  .tab span { 
-    display: block;
-    width: 100%;
-    text-align: center;
-    overflow: hidden; 
-    text-overflow: ellipsis; 
-    white-space: nowrap; 
-    line-height: 1.2; 
+  const sorted = getSortedMovements(rows);
+  const toShow = sorted.slice(0, window.movLimit); // Paginación
+  const bc={Alta:'b-alta',Baja:'b-baja',Renovación:'b-renovacion',Traspaso:'b-traspaso',Cesión:'b-cesion'};
+  const ini=s=>s.split(' ').slice(0,2).map(w=>w[0]||'').join('').toUpperCase();
+  
+  let html = toShow.map(m=>`<tr style="${m.compensada ? 'opacity:0.7;' : ''}">
+    <td data-label="Jugador"><div class="player-cell">${playerAvatarHtml(m.jugador, ini(m.jugador))}<span style="font-weight:600; cursor:pointer; color:var(--c-blue);" onclick="showPlayerPage('${m.jugador.replace(/'/g,"\\'")}')">${m.jugador}</span> ${m.isDt ? getDtBadgeHtml() : ''}</div></td>
+    <td data-label="Tipo"><span class="badge ${bc[m.tipo]||'b-falta'}">${m.tipo}</span>${m.compensada ? ' <span title="Destino pendiente de confirmar" style="font-size:10px;color:var(--text-sub);">·sin destino</span>' : ''}</td>
+    <td data-label="De" style="color:var(--text-sub); font-weight:500;"><div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">${teamLogosMultiHtml(m.origen, 'sm')}<span>${m.origen}</span></div></td>
+    <td data-label="A" style="color:var(--text-sub); font-weight:500;"><div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">${teamLogosMultiHtml(m.destino, 'sm')}<span>${m.destino}</span></div></td>
+    <td data-label="Contrato"><span style="background:var(--c-gray-bg); padding:4px 8px; border-radius:6px; font-size:12px; font-weight:500;">${m.contrato||'—'}</span></td>
+    <td data-label="Salario" style="font-size:12px; font-weight:600; color:var(--c-green);">${m.salario ? maskSalary(m.salario) : '<span style="color:var(--text-sub);font-weight:400">—</span>'}</td>
+    <td data-label="Fecha" style="color:var(--text-sub); font-size:12px;">${formatDisplayDate(m.fecha)}</td>
+    <td data-label="Acciones">
+      <div class="td-actions">
+        <button class="action-btn" onclick="editMov(${m.id})" title="Editar"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg></button>
+        <button class="action-btn del" onclick="delMov(${m.id})" title="Eliminar"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 6h18M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"></path></svg></button>
+      </div>
+    </td>
+  </tr>`).join('');
+
+  // Botón Cargar Más
+  if(sorted.length > window.movLimit) {
+      html += `<tr><td colspan="8" style="text-align:center; padding:20px; border-bottom:none;">
+        <button class="load-more-btn" style="margin:0 auto; width:auto; padding:0 20px;" onclick="window.movLimit += 20; renderMov()">
+          ⬇ Cargar más movimientos (${sorted.length - window.movLimit} restantes)
+        </button>
+      </td></tr>`;
+  }
+  tb.innerHTML = html;
+}
+
+function openAddPlayerModal(team) {
+  editingPlayerInfo = { team, index: -1 }; 
+  document.getElementById('p-jugador').value = '';
+  document.getElementById('p-contrato').value = '';
+  document.getElementById('p-is-dt').checked = false;
+  populateDualTeamSelect(team, '');
+  
+  document.getElementById('modal-p-title').textContent = 'Añadir a ' + team;
+  document.getElementById('modal-p-hint').style.display = 'none'; 
+  
+  openModal('modal-p');
+}
+
+// Rellena el desplegable de "doble ficha" del modal de jugador con los
+// equipos relacionados (padre/asociados) de "team". Si no hay ninguno, oculta
+// el campo entero para no ensuciar el formulario en equipos sin relación.
+function populateDualTeamSelect(team, currentValue) {
+  const row = document.getElementById('p-dual-row');
+  const sel = document.getElementById('p-dual-team');
+  const related = getRelatedTeamsForDualRoster(team);
+  if (!related.length) {
+    row.style.display = 'none';
+    sel.innerHTML = '<option value="">No, solo en esta plantilla</option>';
+    sel.value = '';
+    return;
+  }
+  row.style.display = 'block';
+  sel.innerHTML = '<option value="">No, solo en esta plantilla</option>' +
+    related.map(t => `<option value="${t}">${t}</option>`).join('');
+  sel.value = currentValue || '';
+}
+
+function editPlayer(team, index) {
+  editingPlayerInfo = { team, index };
+  const p = ROSTERS[team][index];
+  document.getElementById('p-jugador').value = p.n;
+  
+  let c = p.c || '';
+  let isDt = c.startsWith('DT');
+  if(isDt) {
+    c = c.replace(/^DT\s*/, '').trim(); 
+  }
+  
+  document.getElementById('p-contrato').value = c;
+  document.getElementById('p-is-dt').checked = isDt;
+  populateDualTeamSelect(team, p.dualTeam || '');
+  
+  document.getElementById('modal-p-title').textContent = 'Editar Jugador/Entrenador';
+  document.getElementById('modal-p-hint').style.display = 'block';
+  
+  openModal('modal-p');
+}
+
+// Migra toda la información asociada a un jugador (info física, notas, carrera,
+// movimientos y rumores) de su nombre antiguo al nuevo, para que al renombrarlo
+// desde Plantillas no se pierda su historial ni se cree un jugador "nuevo".
+function renamePlayerEverywhere(oldName, newName) {
+  const oldKey = (oldName || '').trim().toLowerCase();
+  const newKey = (newName || '').trim().toLowerCase();
+  if (!oldKey || !newKey || oldKey === newKey) return;
+
+  // 1. Info física (posición, altura, nacionalidad, foto)
+  if (PLAYER_INFO[oldKey] && !PLAYER_INFO[newKey]) {
+    PLAYER_INFO[newKey] = PLAYER_INFO[oldKey];
+  }
+  delete PLAYER_INFO[oldKey];
+
+  // 2. Notas y carrera guardadas en localStorage
+  ['em_player_notes', 'em_player_career'].forEach(storageKey => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(storageKey) || '{}');
+      if (raw[oldKey] !== undefined && raw[newKey] === undefined) {
+        raw[newKey] = raw[oldKey];
+      }
+      delete raw[oldKey];
+      localStorage.setItem(storageKey, JSON.stringify(raw));
+    } catch(e) {}
+  });
+
+  // 3. Movimientos y rumores del jugador
+  movements.forEach(m => { if (m.jugador && m.jugador.trim().toLowerCase() === oldKey) m.jugador = newName; });
+  rumors.forEach(r => { if (r.jugador && r.jugador.trim().toLowerCase() === oldKey) r.jugador = newName; });
+
+  // 4. Cualquier otra aparición del nombre en otras plantillas (FA, retirados, etc.)
+  Object.keys(ROSTERS).forEach(team => {
+    ROSTERS[team].forEach(p => { if (p.n && p.n.trim().toLowerCase() === oldKey) p.n = newName; });
+  });
+
+  // 5. Partidos ya importados (colección "partidos_recientes" de Inicio):
+  // si este jugador salió en algún boxscore reciente, actualiza su nombre
+  // ahí también para que la app "sepa" que ya está en la base de datos y
+  // no se trate como un jugador nuevo al reimportar otro partido suyo.
+  syncPlayerRenameInMatches(oldName, newName);
+}
+
+function savePlayer() {
+  if (!editingPlayerInfo) return;
+  const j = document.getElementById('p-jugador').value.trim();
+  let c = document.getElementById('p-contrato').value.trim();
+  const isDt = document.getElementById('p-is-dt').checked;
+  const dualTeamEl = document.getElementById('p-dual-team');
+  const dualTeam = dualTeamEl ? dualTeamEl.value.trim() : '';
+  
+  if (isDt) {
+    if(c !== '—' && c !== '') c = 'DT ' + c;
+    else c = 'DT';
+  } else {
+    if(c === '') c = '—';
   }
 
-  /* ── OPTIMIZACIONES NATIVAS MÓVIL ── */
+  if (editingPlayerInfo.index === -1) {
+    if (!j) { alert('El nombre del jugador es obligatorio'); return; }
+    if (!ROSTERS[editingPlayerInfo.team]) ROSTERS[editingPlayerInfo.team] = [];
+    const newEntry = { n: j, c: c };
+    if (dualTeam) newEntry.dualTeam = dualTeam;
+    ROSTERS[editingPlayerInfo.team].push(newEntry);
+  } else {
+    if (!j) { 
+      ROSTERS[editingPlayerInfo.team].splice(editingPlayerInfo.index, 1);
+    } else {
+      const oldName = ROSTERS[editingPlayerInfo.team][editingPlayerInfo.index].n;
+      if (oldName && oldName.trim().toLowerCase() !== j.toLowerCase()) {
+        renamePlayerEverywhere(oldName, j);
+      }
+      ROSTERS[editingPlayerInfo.team][editingPlayerInfo.index].n = j;
+      ROSTERS[editingPlayerInfo.team][editingPlayerInfo.index].c = c;
+      if (dualTeam) ROSTERS[editingPlayerInfo.team][editingPlayerInfo.index].dualTeam = dualTeam;
+      else delete ROSTERS[editingPlayerInfo.team][editingPlayerInfo.index].dualTeam;
+    }
+  }
   
-  /* KPIs horizontales deslizables */
-  .stats-row { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 8px; flex-wrap: nowrap; margin-bottom: 1.25rem; }
-  .stats-row::-webkit-scrollbar { display: none; }
-  .sc { min-width: 140px; scroll-snap-align: start; flex-shrink: 0; padding: 1rem; }
+  closeModal('modal-p');
+  renderPlantillas();
+  saveData();
+}
 
-  /* Filtros: en vez de una fila con scroll horizontal (donde el filtro de
-     liga/temporada quedaba oculto hasta deslizar), se organizan en
-     cuadrícula para verse todos de un vistazo, sin tener que buscarlos. */
-  .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); flex-wrap: wrap; overflow: visible; padding: 12px; gap: 8px; }
-  .filters input, .filters select { flex-shrink: initial; width: 100%; min-width: 0; height: 44px; font-size: 16px; }
-
-  /* Igual para los filtros de la pestaña "Jugadores" (fa-filter-row), que
-     tenía el mismo problema de filtros difíciles de encontrar en móvil. */
-  .fa-filter-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; padding: 12px; }
-  .fa-filter-row input, .fa-filter-row select { width: 100%; min-width: 0; height: 44px; font-size: 16px; }
-  .fa-year-toggle { grid-column: 1 / -1; justify-content: space-between; }
-  .fa-year-btn { flex: 1; text-align: center; }
-
-  /* Modales 100% optimizados al dedo */
-  .modal { padding: 1.25rem; margin: 10px; max-height: 85vh; width: calc(100% - 20px); }
-  .form-row { grid-template-columns: 1fr; gap: 12px; margin-bottom: 0.75rem; }
-  .modal-actions { flex-direction: column-reverse; gap: 8px; margin-top: 1.5rem; }
-  .btn-cancel, .btn-save { width: 100%; height: 44px; }
-
-  /* Ajustes en Rumores para no depender del hover */
-  .rumor-card { padding: 1rem; }
-  .rh { flex-direction: column; gap: 6px; padding-right: 0; }
-  .card-actions { position: relative; top: 0; right: 0; opacity: 1; justify-content: flex-end; margin-bottom: 8px; }
+function renderPlantillas(){
+  const qPlayer = normText(document.getElementById('sp').value).trim();
+  const qTeam = normText(document.getElementById('sp-equipo').value).trim();
+  const qComp = document.getElementById('fp-comp').value;
+  const season = document.getElementById('fp-temporada') ? document.getElementById('fp-temporada').value : '';
+  const isHistorical = !!season;
+  const seasonYear = isHistorical ? parseInt(season) : null;
   
-  /* Panel lateral de jugador a pantalla completa */
-  .player-panel { width: 100%; border-left: none; }
-  .pp-header { padding: 1rem; }
-  .pp-body { padding: 1rem; }
+  const el = document.getElementById('plantillas-list');
+  const allTeams = getAllTeams();
+  const teams = allTeams; 
+  let html = '';
+  let shownTeamsCount = 0;
+  let hiddenTeamsCount = 0;
 
-  /* Filas de "logo actual" (Editar Equipo / Gestión de competiciones): en
-     móviles muy estrechos, que el campo baje debajo del logo en vez de
-     apretarse todos en la misma línea. */
-  .eq-logo-edit { flex-wrap: wrap; }
-}
-  /* ── MODO LECTURA (Ocultar edición a visitantes por defecto) ── */
-body:not(.admin-mode) .add-btn,
-body:not(.admin-mode) .card-action-btn,
-body:not(.admin-mode) .action-btn,
-body:not(.admin-mode) .pc-edit-btn,
-body:not(.admin-mode) .eq-action-btn,
-body:not(.admin-mode) .del-player-btn,
-body:not(.admin-mode) .del-comp-btn,
-body:not(.admin-mode) .pp-tl-action-btn,
-body:not(.admin-mode) .pp-add-mov-btn,
-body:not(.admin-mode) .btn-secondary,
-body:not(.admin-mode) .add-comp-row,
-body:not(.admin-mode) .pp-notes-textarea,
-body:not(.admin-mode) .pp-notes-saved,
-body:not(.admin-mode) button[onclick="deleteCurrentPlayer()"],
-body:not(.admin-mode) .admin-hint-text,
-body:not(.admin-mode) .admin-only-tab {
-    display: none !important;
-}
+  // ── RENDIMIENTO: antes, por CADA jugador de CADA equipo se recorría
+  // el array `movements` entero (con split/map/toLowerCase) para saber
+  // si estaba cedido. Con cientos de jugadores y movimientos, esto eran
+  // decenas de miles de operaciones repetidas en cada render de esta
+  // pestaña (carga inicial, cada guardado, cada sincronización). Aquí
+  // lo precalculamos UNA vez en un mapa jugador → cesión, y luego cada
+  // jugador solo hace una consulta directa a ese mapa. ──
+  const loanMovementsByPlayer = isHistorical ? null : (() => {
+    const map = {};
+    const seen = new Set();
+    movements.forEach(m => {
+      const key = m.jugador.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      const activeLoan = getActiveLoan(m.jugador);
+      if (!activeLoan) return;
+      map[key] = [{ origens: activeLoan.origen.split(',').map(x => x.trim()), destino: activeLoan.destino }];
+    });
+    return map;
+  })();
+  
+  teams.forEach((t, index) => {
+    // 0. Equipos disueltos: ocultos para usuarios normales, visibles solo para admin.
+    const teamDisolved = isTeamDisolved(t);
+    if (teamDisolved && !isAdmin()) return;
 
-/* Ajuste visual para que las tarjetas de jugador se vean bien sin el botón */
-body:not(.admin-mode) .player-card.has-edit { 
-    padding-right: 14px; 
-}
+    // 1. Filtro buscador de equipo (nombre actual o cualquier nombre anterior)
+    if(qTeam && !teamMatchesSearchQuery(t, qTeam)) return;
+    
+    // 2. Filtro de competición
+    if(qComp) {
+      const comps = isHistorical ? getTeamCompsForYear(t, seasonYear) : (TEAM_COMPETITIONS[t] || []);
+      if(!comps.includes(qComp)) return;
+    }
 
-/* ════════════════════════════════════════════════════════════════
-   PÁGINA DEDICADA DEL JUGADOR — estilo plataforma deportiva
-   ════════════════════════════════════════════════════════════════ */
-.pj-page {
-  display: none;
-  position: fixed; inset: 0; z-index: 500;
-  background: var(--bg-app);
-  overflow-y: auto;
-  animation: pjFadeIn 0.25s ease;
-}
-.pj-page.open { display: block; }
-@keyframes pjFadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+    let players = sortRosterList(isHistorical ? getHistoricalRoster(t, seasonYear) : (ROSTERS[t] || []));
+    // "Doble ficha": jugadores fichados en un equipo asociado (padre o
+    // filial de "t") que se hayan marcado manualmente para aparecer TAMBIÉN
+    // aquí. Se añaden como entradas "espejo", identificables por _mirrorFrom.
+    if (!isHistorical) {
+      const mirrored = [];
+      getRelatedTeamsForDualRoster(t).forEach(relatedTeam => {
+        (ROSTERS[relatedTeam] || []).forEach(p => {
+          if (p.dualTeam === t) mirrored.push(Object.assign({}, p, { _mirrorFrom: relatedTeam }));
+        });
+      });
+      if (mirrored.length) players = [...players, ...mirrored];
+    }
+    let teamRumors = isHistorical ? [] : rumors.filter(r => r.destino.includes(t) || r.origen.includes(t));
+    // Bajas reales del equipo: excluir canceladas y compensadas sin destinoReal.
+    // Las compensadas CON destinoReal son bajas enriquecidas (par Baja+Alta fusionado).
+    let teamBajas = isHistorical ? [] : movements.filter(m => {
+      if (m.cancelado) return false;
+      if (!m.origen.includes(t) || m.origen === '—') return false;
+      if (m.tipo !== 'Baja' && m.tipo !== 'Traspaso' && m.tipo !== 'Alta') return false;
+      if (m.compensada && !m.destinoReal) return false;
+      // NUEVA REGLA: Si es un Alta pero ya registraste una Baja para este jugador, la ocultamos para no duplicar
+      if (m.tipo === 'Alta' && m.emparejada) return false;
+      return true;
+    });
 
-.pj-page-inner { max-width: 1100px; margin: 0 auto; padding: 1.5rem 1.5rem 4rem; }
+    // 3. Filtro de jugador
+    if(qPlayer) {
+      players = players.filter(p => normText(p.n).includes(qPlayer));
+      teamRumors = teamRumors.filter(r => normText(r.jugador).includes(qPlayer));
+      teamBajas = teamBajas.filter(m => normText(m.jugador).includes(qPlayer));
+      
+      // Si estamos buscando un jugador y no está en este equipo (ni en rumores ni en bajas), lo ocultamos
+      if(!players.length && !teamRumors.length && !teamBajas.length) return;
+    } else {
+      // Si no estamos buscando jugador, y la plantilla está totalmente vacía y sin rumores/bajas, la mostramos igual para que se pueda editar
+    }
 
-.pj-back {
-  background: var(--bg-card); border: 1px solid var(--border); color: var(--text-main);
-  font-size: 13px; font-weight: 600; padding: 8px 14px; border-radius: 10px; cursor: pointer;
-  margin-bottom: 1.25rem; transition: background-color 0.2s, border-color 0.2s;
-}
-.pj-back:hover { background: var(--bg-app); border-color: var(--border-hover); }
+    // ── RENDIMIENTO: paginación de equipos (igual que en Movimientos/
+    // Rumores). Se aplica DESPUÉS de todos los filtros de arriba, así que
+    // siempre se muestran los primeros N equipos que realmente coinciden
+    // con la búsqueda, nunca se "pierden" resultados por el límite. ──
+    if (shownTeamsCount >= window.plantillasLimit) { hiddenTeamsCount++; return; }
+    shownTeamsCount++;
+    
+    const expiring=players.filter(p=>p.c&&p.c.includes('2026')).length;
+    const isSearchActive = qPlayer.length > 0 || qTeam.length > 0;
+    const isOpen = index === 0 || isSearchActive ? 'open' : '';
+    
+    const escTeam = t.replace(/'/g, "\\'");
+    const teamComps = isHistorical ? getTeamCompsForYear(t, seasonYear) : (TEAM_COMPETITIONS[t] || []);
+    const compBadgesHtml = teamComps.map(c => compBadgeHtml(c, isHistorical ? seasonYear : null)).join('');
 
-.pj-hero {
-  position: relative;
-  display: grid; grid-template-columns: auto 1fr auto; gap: 1.75rem; align-items: center;
-  background: linear-gradient(135deg, var(--bg-card), var(--brand-purple-bg));
-  border: 1px solid var(--border); border-radius: var(--radius-lg);
-  padding: 1.75rem; box-shadow: var(--shadow-md); margin-bottom: 1.75rem;
-}
-.pj-hero::before {
-  content: ''; position: absolute; top: 0; left: 0; right: 0; height: 4px;
-  background: var(--brand-gradient); border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-}
-.pj-hero-photo {
-  width: 128px; height: 128px; border-radius: 20px; overflow: hidden;
-  background: var(--bg-app); color: var(--c-blue); display: flex; align-items: center; justify-content: center;
-  font-size: 36px; font-weight: 800; box-shadow: var(--shadow-md); flex-shrink: 0; border: 1px solid var(--border);
-}
-.pj-hero-info { min-width: 0; }
-.pj-hero-flags { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
-.pj-flag { font-size: 12px; font-weight: 600; color: var(--text-sub); background: var(--bg-card); border: 1px solid var(--border); padding: 3px 9px; border-radius: 20px; }
-.pj-hero-name { font-size: 30px; font-weight: 800; letter-spacing: -0.5px; margin-bottom: 6px; line-height: 1.1; }
-.pj-hero-sub { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 14px; color: var(--text-sub); font-weight: 600; margin-bottom: 10px; }
-.pj-hero-team { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 15px; font-weight: 700; margin-bottom: 8px; }
-.pj-team-name { color: var(--c-blue); }
-.pj-hero-contract { display: flex; gap: 8px; flex-wrap: wrap; }
-.pj-hero-actions { display: flex; flex-direction: column; gap: 8px; }
+    html+=`
+    <details class="eq-section" ${isOpen}>
+      <summary class="eq-header">
+        <div class="eq-title-group" onclick="event.preventDefault(); event.stopPropagation(); showTeamPage('${escTeam}')" style="cursor:pointer;" title="Ver ficha completa del equipo">
+          <svg class="chevron" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" onclick="event.preventDefault(); event.stopPropagation(); this.closest('details').open = !this.closest('details').open;" style="cursor:pointer;"><path d="M19 9l-7 7-7-7"></path></svg>
+          ${teamLogoHtml(t, undefined, isHistorical ? seasonYear : null)}
+          <div>
+            <span class="eq-name">${t}</span>
+            ${teamDisolved ? `<span class="count-pill" style="background:var(--c-red-bg); color:var(--c-red); margin-left:6px;" title="Solo visible para admin">Disuelto (${(TEAM_INFO[t.toLowerCase()]||{}).disolucion})</span>` : ''}
+            ${compBadgesHtml ? `<div class="comp-badges-row">${compBadgesHtml}</div>` : ''}
+          </div>
+        </div>
+        <div style="display:flex; align-items:center; gap:10px; flex-shrink:0;">
+          <div class="eq-counts">
+            ${isHistorical ? `<span class="count-pill" style="background:var(--c-blue-bg); color:var(--c-blue);">📅 Temporada ${seasonEndYearToLabel(seasonYear)}</span>` : ''}
+            ${players.length > 0 ? `<span class="count-pill">${players.length} Jugadores</span>` : '<span class="count-pill">Plantilla Vacía</span>'}
+            ${expiring > 0 ? `<span class="count-pill warn">${expiring} Exp. 2026</span>` : ''}
+            ${teamBajas.length > 0 ? `<span class="count-pill" style="background:var(--c-red-bg); color:var(--c-red)">${teamBajas.length} Bajas</span>` : ''}
+            ${teamRumors.length > 0 ? `<span class="count-pill" style="background:var(--c-amber-bg); color:var(--c-amber)">${teamRumors.length} Rumores</span>` : ''}
+          </div>
+          <div class="eq-header-actions">
+            <button class="eq-action-btn" onclick="event.preventDefault(); event.stopPropagation(); copyTeamLink('${escTeam}')" title="Copiar enlace directo a este equipo">
+              <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.07 0l1.93-1.93a5 5 0 0 0-7.07-7.07L10.5 5.5"/><path d="M14 11a5 5 0 0 0-7.07 0L5 12.93a5 5 0 0 0 7.07 7.07L13.5 18.5"/></svg>
+            </button>
+            <button class="eq-action-btn" onclick="event.preventDefault(); event.stopPropagation(); openTrophyModal('${escTeam}')" title="Editar palmarés / trofeos">🏆</button>
+            <button class="eq-action-btn" onclick="event.preventDefault(); event.stopPropagation(); openEditTeamModal('${escTeam}')" title="Editar equipo">
+              <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+            </button>
+          </div>
+        </div>
+      </summary>
+      <div class="roster-wrapper">
+        <div class="roster-grid">
+          ${players.map((p, pIndex)=>{
+            const isCoach = p.c && p.c.startsWith('DT');
+            const exp26=p.c&&p.c.includes('2026') && !isCoach;
 
-.pj-badge {
-  display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700;
-  padding: 5px 10px; border-radius: 8px; background: var(--bg-card); border: 1px solid var(--border); color: var(--text-main);
-}
-.pj-badge.green { background: var(--brand-orange-bg); color: var(--brand-orange); border-color: transparent; }
-.pj-badge.amber { background: var(--brand-purple-bg); color: var(--brand-purple); border-color: transparent; }
-.pj-badge.free { background: var(--brand-purple-bg); color: var(--brand-purple); }
+            if (isHistorical) {
+              const vinculoTag = p.vinculo === 'cedido'
+                ? `<span class="pc-type" style="color:var(--c-amber); font-weight:700;">🔄 CEDIDO</span>`
+                : p.vinculo === 'two_way'
+                  ? `<span class="pc-type" style="color:var(--c-blue); font-weight:700;">⇄ TWO-WAY</span>`
+                  : '';
+              const safeName = p.n.replace(/'/g,"\\'");
+              return `
+              <div class="player-card has-edit">
+                <div class="pc-info" style="cursor:pointer;" onclick="showPlayerPage('${safeName}')">
+                  <span class="pc-name" style="color:var(--c-blue)">${p.n}</span>
+                  ${p.isCoach ? `<span class="pc-type">Entrenador</span>` : (vinculoTag || (p.comp ? `<span class="pc-type">${p.comp}</span>` : ''))}
+                </div>
+                <div class="pc-cont">${p.salario ? maskSalary(p.salario) : (p.c ? p.c.replace('DT ','') : '—')}</div>
+                <button class="pc-edit-btn" onclick="removePlayerFromSeasonRoster('${safeName}', '${escTeam}', ${seasonYear})" title="Quitar de esta temporada">
+                  <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"></path></svg>
+                </button>
+              </div>`;
+            }
+            
+            // Lógica de cesión (usa el mapa precalculado, no recorre movements aquí)
+            const playerLoans = loanMovementsByPlayer[p.n.toLowerCase()];
+            const loanedOut = playerLoans ? playerLoans.find(l => l.origens.includes(t)) : null;
+            const isMirror = !!p._mirrorFrom;
+            const cardOpacity = (loanedOut || isMirror) ? '0.75' : '1';
+            const dualTag = isMirror ? `<span class="pc-type" style="color:var(--c-purple); font-weight:700;">🔗 DOBLE FICHA (${p._mirrorFrom.toUpperCase()})</span>` : '';
+            const extraTag = loanedOut ? `<span class="pc-type" style="color:var(--c-amber); font-weight:700;">CEDIDO A ${loanedOut.destino.toUpperCase()}</span>` : '';
 
-.pj-section { margin-bottom: 2.25rem; }
-.pj-section-title { font-size: 18px; font-weight: 800; margin-bottom: 1rem; letter-spacing: -0.3px; }
+            // Índice real dentro de ROSTERS[t] (el array sin ordenar/filtrar). "players" es una
+            // copia reordenada (y a veces filtrada por el buscador de jugador), así que su
+            // posición (pIndex) casi nunca coincide con la posición real en ROSTERS[t]. Si se
+            // usaba pIndex directamente, al pulsar "editar" se abría el jugador equivocado.
+            // Si es una entrada "espejo" (doble ficha), su ficha real vive en el ROSTERS del
+            // equipo de origen, así que apuntamos ahí en vez de a "t".
+            const editTeam = isMirror ? p._mirrorFrom : t;
+            const realIndex = isMirror ? ROSTERS[p._mirrorFrom].findIndex(x => x.n === p.n) : ROSTERS[t].indexOf(p);
+            const escEditTeam = editTeam.replace(/'/g, "\\'");
 
-.pj-quickstats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; }
-.pj-qs-card { background: linear-gradient(135deg, var(--bg-card), var(--brand-purple-bg)); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px; text-align: center; box-shadow: var(--shadow-sm); transition: transform 0.15s; }
-.pj-qs-card:hover { transform: translateY(-2px); }
-.pj-qs-n { font-size: 22px; font-weight: 800; }
-.pj-qs-l { font-size: 11px; color: var(--text-sub); font-weight: 600; margin-top: 2px; text-transform: uppercase; letter-spacing: 0.3px; }
+            return `
+            <div class="player-card has-edit" style="opacity: ${cardOpacity}; ${isMirror ? 'border-style:dashed;' : ''}">
+              <div class="pc-info" style="cursor:pointer;" onclick="showPlayerPage('${p.n.replace(/'/g,"\\'")}')">
+                <span class="pc-name" style="color:var(--c-blue)">${p.n}</span>
+                ${isCoach ? `<span class="pc-type">Entrenador</span>` : (dualTag || extraTag)}
+              </div>
+              <div class="pc-cont ${exp26 ? 'expiring' : ''}">${p.c ? p.c.replace('DT ','') : '—'}</div>
+              <button class="pc-edit-btn" onclick="editPlayer('${escEditTeam}', ${realIndex})" title="${isMirror ? 'Editar ficha real en ' + p._mirrorFrom : 'Editar Jugador/Contrato'}">
+                <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+              </button>
+            </div>`;
+          }).join('')}
+        </div>
+        
+        ${isHistorical ? `<div style="font-size:11px; color:var(--text-sub); margin-top:10px;">📅 Vista histórica generada a partir del historial de carrera de cada jugador. Para corregirla, edita las etapas desde el panel de cada jugador.</div>` : `
+        <button class="add-btn add-player-btn" onclick="openAddPlayerModal('${escTeam}')">
+          <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"></path></svg>
+          Añadir Jugador/Entrenador
+        </button>
+        `}
+        `;
 
-/* Timeline vertical de carrera */
-.pj-timeline { position: relative; padding-left: 28px; }
-.pj-timeline::before { content: ''; position: absolute; left: 13px; top: 6px; bottom: 6px; width: 2px; background: var(--border); }
-.pj-tl-item { position: relative; margin-bottom: 16px; }
-.pj-tl-dot {
-  position: absolute; left: -28px; top: 0; width: 28px; height: 28px; border-radius: 50%;
-  background: var(--bg-card); border: 2px solid var(--c-blue); display: flex; align-items: center; justify-content: center;
-  overflow: hidden; box-shadow: var(--shadow-sm);
-}
-.pj-tl-card { background: linear-gradient(135deg, var(--bg-card), var(--brand-purple-bg)); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 12px 16px; box-shadow: var(--shadow-sm); transition: border-color 0.15s; }
-.pj-tl-card:hover { border-color: var(--border-hover); }
-.pj-tl-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
-.pj-tl-team { font-weight: 700; font-size: 15px; color: var(--c-blue); cursor: pointer; }
-.pj-tl-years { margin-left: auto; font-size: 12px; font-weight: 700; color: var(--text-sub); }
-.pj-tl-meta { display: flex; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--text-sub); align-items: center; }
+        if(teamBajas.length > 0) {
+           html += `<div style="margin-top:16px; border-top:1px dashed var(--border); padding-top:16px;">
+             <div style="font-size:12px; font-weight:600; color:var(--c-red); margin-bottom:10px; text-transform:uppercase; display:flex; gap:6px; align-items:center;">
+               <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"></path></svg> Bajas Confirmadas
+             </div>
+             <div class="roster-grid">
+           `;
+           
+           html += teamBajas.map(b => {
+               const destinoMostrado = b.destinoReal || b.destino || '—';
+               return `
+                <div class="player-card" style="border: 1px solid var(--c-red-bg); background:var(--bg-app); opacity:0.85;">
+                  <div class="pc-info">
+                    <span class="pc-name" style="text-decoration: line-through;">${b.jugador} ${b.isDt ? getDtBadgeHtml() : ''}</span>
+                    <span class="pc-type" style="color:var(--text-sub)">Destino: ${destinoMostrado}</span>
+                  </div>
+                  <div style="font-size:11px; font-weight:600; padding:4px 8px; border-radius:6px; background:var(--c-red-bg); color:var(--c-red); white-space:nowrap;">BAJA</div>
+                </div>
+               `;
+           }).join('');
+           html += `</div></div>`;
+        }
 
-/* Etapas "Cedido" o "Two-Way": se desplazan un poco a la derecha y con una
-   tarjeta más compacta/discreta, para que visualmente cuelguen del equipo
-   "principal" de esa etapa en vez de leerse como un fichaje más al mismo
-   nivel. Un pequeño conector horizontal une el punto de la línea de tiempo
-   con la línea vertical principal, dejando claro que sigue siendo parte de
-   la misma trayectoria. */
-.pj-tl-item.pj-tl-loan { margin-left: 30px; }
-.pj-tl-item.pj-tl-loan .pj-tl-card { padding: 8px 14px; background: linear-gradient(135deg, var(--bg-app), var(--bg-card)); }
-.pj-tl-item.pj-tl-loan .pj-tl-team { font-size: 13px; }
-.pj-tl-item.pj-tl-loan .pj-tl-dot::before {
-  content: '';
-  position: absolute;
-  top: 50%;
-  right: 100%;
-  width: 22px;
-  height: 2px;
-  background: var(--border);
-  transform: translateY(-50%);
-}
+        if(teamRumors.length > 0) {
+           html += `<div style="margin-top:16px; border-top:1px dashed var(--border); padding-top:16px;">
+             <div style="font-size:12px; font-weight:600; color:var(--text-sub); margin-bottom:10px; text-transform:uppercase; display:flex; gap:6px; align-items:center;">
+               <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M13 16h-1v-4h-1m1-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg> Rumores Vinculados
+             </div>
+             <div class="roster-grid">
+           `;
+           
+           html += teamRumors.map(r => {
+               let tagType, tagColor, tagBg;
+               const inOrigen = r.origen.includes(t);
+               const inDestino = r.destino.includes(t);
 
-/* Gráfico de evolución salarial (barras CSS) */
-.pj-salary-bars { display: flex; align-items: flex-end; gap: 10px; overflow-x: auto; padding: 1rem; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); min-height: 200px; box-shadow: var(--shadow-sm); }
-.pj-salary-col { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; min-width: 64px; height: 160px; }
-.pj-salary-value { font-size: 10px; font-weight: 700; color: var(--text-sub); margin-bottom: 4px; white-space: nowrap; }
-.pj-salary-bar { width: 28px; background: linear-gradient(180deg, var(--c-blue), var(--c-blue-bg)); border-radius: 6px 6px 0 0; transition: height 0.4s ease; }
-.pj-salary-bar.empty { background: var(--border); }
-.pj-salary-label { font-size: 10px; color: var(--text-sub); margin-top: 6px; font-weight: 600; white-space: nowrap; }
+               if(inOrigen && inDestino) {
+                   tagType = 'Renovación';
+                   tagColor = 'var(--c-blue)';
+                   tagBg = 'var(--c-blue-bg)';
+               } else if(inDestino) {
+                   tagType = 'Posible Alta';
+                   tagColor = 'var(--c-green)';
+                   tagBg = 'var(--c-green-bg)';
+               } else if(inOrigen) {
+                   tagType = 'Posible Baja';
+                   tagColor = 'var(--c-red)';
+                   tagBg = 'var(--c-red-bg)';
+               }
 
-/* Movimientos oficiales */
-.pj-movements { display: flex; flex-direction: column; gap: 10px; }
-.pj-mov-card { display: flex; align-items: center; gap: 12px; background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 12px 16px; box-shadow: var(--shadow-sm); }
-.pj-mov-dot { width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 15px; flex-shrink: 0; }
-.pj-mov-body { flex: 1; min-width: 0; }
-.pj-mov-title { font-weight: 700; font-size: 14px; }
-.pj-mov-sub { font-size: 12px; color: var(--text-sub); margin-top: 2px; }
+               return `
+                <div class="player-card" style="border-style: dashed; border-color:${tagColor}; cursor:pointer; background:var(--bg-app);" onclick="viewRumor(${r.id})">
+                  <div class="pc-info">
+                    <span class="pc-name">${r.jugador} ${r.isDt ? getDtBadgeHtml() : ''}</span>
+                    <span class="pc-type" style="color:var(--text-sub)">Fiabilidad: ${r.fiabilidad}</span>
+                  </div>
+                  <div style="font-size:11px; font-weight:600; padding:4px 8px; border-radius:6px; background:${tagBg}; color:${tagColor}; white-space:nowrap;">${tagType}</div>
+                </div>
+               `;
+           }).join('');
+           html += `</div></div>`;
+        }
 
-/* Palmarés */
-.pj-trophies {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
+    html += `
+      </div>
+    </details>`;
+  });
 
-.pj-trophy-card {
-  background: linear-gradient(135deg, var(--bg-card), var(--brand-purple-bg));
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 16px;
-  text-align: left;
-  box-shadow: var(--shadow-sm);
-  transition: transform 0.15s;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  flex-wrap: wrap;
-}
+  // Botón "Cargar más equipos" (igual que en Movimientos/Rumores)
+  if (hiddenTeamsCount > 0) {
+    html += `<button class="load-more-btn" style="margin:10px auto 0; width:auto; padding:0 20px;" onclick="window.plantillasLimit += 20; renderPlantillas()">
+      ⬇ Cargar más equipos (${hiddenTeamsCount} restantes)
+    </button>`;
+  }
 
-.pj-trophy-card:hover {
-  transform: translateY(-3px);
-}
-
-.pj-trophy-icon {
-  font-size: 26px;
-  margin-bottom: 0;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-}
-
-.pj-trophy-icon .comp-logo-lg {
-  margin: 0;
-}
-
-.pj-trophy-comp {
-  font-weight: 800;
-  font-size: 14px;
-  min-width: 130px;
-  flex-shrink: 0;
-}
-
-.pj-trophy-year {
-  font-size: 20px;
-  font-weight: 800;
-  color: var(--c-amber);
-  margin: 2px 0;
-}
-
-.pj-trophy-team {
-  font-size: 11px;
-  color: var(--text-sub);
-  font-weight: 600;
-}
-
-.pj-trophy-years {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-start;
-  gap: 6px;
-  margin-top: 0;
-  flex: 1;
-}
-
-.pj-trophy-years .trophy-chip {
-  background: var(--c-amber-bg);
-  color: var(--c-amber);
-}
-
-/* Jugadores relacionados */
-.pj-related { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
-.pj-related-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px; text-align: center; cursor: pointer; box-shadow: var(--shadow-sm); transition: transform 0.15s, border-color 0.15s; }
-.pj-related-card:hover { transform: translateY(-3px); border-color: var(--border-hover); }
-.pj-related-avatar { width: 44px; height: 44px; margin: 0 auto 8px; border-radius: 50%; background: var(--bg-app); color: var(--brand-orange); display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 14px; border: 1px solid var(--border); }
-.pj-related-name { font-weight: 700; font-size: 13px; }
-.pj-related-sub { font-size: 11px; color: var(--text-sub); margin-top: 2px; }
-
-@media (max-width: 720px) {
-  .pj-hero { grid-template-columns: 1fr; text-align: center; }
-  .pj-hero-photo { margin: 0 auto; }
-  .pj-hero-flags, .pj-hero-sub, .pj-hero-team, .pj-hero-contract { justify-content: center; }
-  .pj-hero-actions { flex-direction: row; justify-content: center; }
-  .pj-page-inner { padding: 1rem 1rem 3rem; }
-}
-
-/* Botón "Compartir" de la página de jugador — visible siempre, no es edición */
-.pj-share-btn {
-  height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--border);
-  background: var(--bg-card); color: var(--text-main); font-size: 13px; font-weight: 600;
-  cursor: pointer; display: flex; align-items: center; gap: 6px; white-space: nowrap;
-  transition: background-color 0.2s, border-color 0.2s;
-}
-.pj-share-btn:hover { background: var(--bg-app); border-color: var(--border-hover); }
-
-/* Modal de edición de palmarés/trofeos */
-.trophy-group { margin-bottom: 14px; }
-.trophy-group-title { font-size: 12px; font-weight: 700; color: var(--text-sub); text-transform: uppercase; letter-spacing: 0.3px; margin-bottom: 6px; }
-.trophy-group-chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.trophy-chip {
-  display: inline-flex; align-items: center; gap: 6px; background: var(--c-amber-bg); color: var(--c-amber);
-  font-size: 12px; font-weight: 700; padding: 5px 8px 5px 10px; border-radius: 20px;
-}
-.trophy-chip button {
-  background: none; border: none; color: inherit; cursor: pointer; font-size: 12px; opacity: 0.7;
-  padding: 0; display: flex; align-items: center;
-}
-.trophy-chip button:hover { opacity: 1; }
-
-/* ════════════════════════════════════════════════════════════════
-   PÁGINA DEDICADA DEL EQUIPO
-   ════════════════════════════════════════════════════════════════ */
-.eqp-roster-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px; margin-top: 12px; }
-.eqp-player-card {
-  background: linear-gradient(135deg, var(--bg-card), var(--brand-purple-bg)); border: 1px solid var(--border); border-radius: var(--radius-md);
-  padding: 14px; text-align: center; cursor: pointer; box-shadow: var(--shadow-sm);
-  transition: transform 0.15s, border-color 0.15s;
-}
-.eqp-player-card:hover { transform: translateY(-3px); border-color: var(--border-hover); }
-.eqp-player-photo {
-  width: 56px; height: 56px; margin: 0 auto 8px; border-radius: 50%; overflow: hidden;
-  background: var(--bg-app); color: var(--brand-orange); display: flex; align-items: center; justify-content: center;
-  font-weight: 800; font-size: 16px; border: 1px solid var(--border);
-}
-.eqp-player-name { font-weight: 700; font-size: 13px; }
-.eqp-player-meta { font-size: 11px; color: var(--text-sub); margin-top: 2px; }
-.eqp-player-contract { font-size: 11px; font-weight: 600; margin-top: 6px; color: var(--text-main); }
-.eqp-player-salary { font-size: 12px; font-weight: 800; color: var(--brand-orange); margin-top: 2px; }
-
-.eqp-salary-wrap { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 1.25rem; box-shadow: var(--shadow-sm); }
-.eqp-salary-grid { display: grid; grid-template-columns: 1fr 1.3fr; gap: 1.5rem; align-items: center; }
-.eqp-pie-wrap { display: flex; flex-direction: column; align-items: center; gap: 14px; }
-.eqp-pie { width: 150px; height: 150px; border-radius: 50%; flex-shrink: 0; box-shadow: var(--shadow-sm); }
-.eqp-pie-legend { display: flex; flex-direction: column; gap: 6px; width: 100%; }
-.eqp-legend-item { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: var(--text-main); }
-.eqp-legend-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
-
-@media (max-width: 720px) {
-  .eqp-salary-grid { grid-template-columns: 1fr; }
+  el.innerHTML=html||'<div class="empty">No se encontraron equipos ni jugadores que coincidan con la búsqueda.</div>';
 }
 
-/* ════════════════════════════════════════════════════════════════
-   PULIDO VISUAL FINAL — solo CSS (transiciones/transform con GPU,
-   sin librerías ni peticiones extra, así que no afecta al rendimiento)
-   ════════════════════════════════════════════════════════════════ */
-
-/* Scroll más agradable dentro de las páginas dedicadas */
-.pj-page { scroll-behavior: smooth; }
-.pj-page::-webkit-scrollbar { width: 10px; }
-.pj-page::-webkit-scrollbar-track { background: transparent; }
-.pj-page::-webkit-scrollbar-thumb { background: var(--border); border-radius: 10px; }
-.pj-page::-webkit-scrollbar-thumb:hover { background: var(--border-hover); }
-
-/* Más aire entre bloques y cabeceras de sección más cuidadas */
-.pj-page-inner { padding-top: 2rem; }
-.pj-section { margin-bottom: 2.75rem; }
-.pj-section-title {
-  position: relative; padding-left: 12px; margin-bottom: 1.15rem;
+// ── PROTECCIÓN CONTRA PÉRDIDA DE DATOS AL CERRAR UN MODAL POR ACCIDENTE ──
+// Antes, pinchar fuera de un modal de edición (equipo, rumor, movimiento,
+// jugador...) lo cerraba al instante y borraba todo lo escrito, sin avisar.
+// Ahora, al abrir un modal guardamos una "foto" de los valores de sus
+// campos; si al intentar cerrarlo pinchando fuera esos valores han
+// cambiado, pedimos confirmación antes de descartarlos.
+let _modalSnapshots = {};
+function _serializeModalInputs(id) {
+  const m = document.getElementById(id);
+  if (!m) return '';
+  // Recorremos TODOS los campos del modal en el orden en que aparecen en el
+  // DOM (no solo los que tienen "id"), porque filas añadidas dinámicamente
+  // como las de temporadas/histórico de competición, alias o jugadores
+  // asociados no tienen id propio. Así, añadir o quitar una fila también
+  // cuenta como "cambio sin guardar".
+  const parts = [];
+  m.querySelectorAll('input, select, textarea').forEach(el => {
+    parts.push(el.type === 'checkbox' || el.type === 'radio' ? (el.checked ? '1' : '0') : el.value);
+  });
+  return parts.join('|');
 }
-.pj-section-title::before {
-  content: ''; position: absolute; left: 0; top: 2px; bottom: 2px; width: 4px;
-  background: var(--c-blue); border-radius: 4px;
+function snapshotModalInputs(id) {
+  _modalSnapshots[id] = _serializeModalInputs(id);
 }
-
-/* Entrada suave de la cabecera y de cada sección al abrir la página */
-.pj-hero { animation: pjRise 0.35s ease both; }
-.pj-section { animation: pjRise 0.35s ease both; animation-delay: 0.05s; }
-@keyframes pjRise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
-
-/* Tarjetas: transición más suave y consistente en todas (KPIs, trofeos, relacionados, plantilla) */
-.pj-qs-card, .pj-trophy-card, .pj-related-card, .eqp-player-card, .pj-tl-card, .pj-mov-card {
-  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+function modalHasUnsavedChanges(id) {
+  if (!(id in _modalSnapshots)) return false;
+  return _serializeModalInputs(id) !== _modalSnapshots[id];
 }
-.pj-qs-card:hover, .pj-trophy-card:hover, .pj-related-card:hover, .eqp-player-card:hover {
-  box-shadow: var(--shadow-md);
-}
-.pj-mov-card:hover, .pj-tl-card:hover { border-color: var(--border-hover); }
-
-/* Foto de cabecera con transición suave al cargar */
-.pj-hero-photo, .eqp-player-photo, .pj-related-avatar {
-  transition: transform 0.2s ease;
-}
-.eqp-player-card:hover .eqp-player-photo,
-.pj-related-card:hover .pj-related-avatar {
-  transform: scale(1.06);
+// Se llama desde el onclick del fondo del modal (en vez de closeModal
+// directamente) para los modales que contienen formularios de edición.
+function confirmCloseModal(id) {
+  if (modalHasUnsavedChanges(id)) {
+    if (!confirm('Tienes cambios sin guardar en este formulario. Si cierras ahora se perderán. ¿Cerrar de todas formas?')) {
+      return;
+    }
+  }
+  closeModal(id);
 }
 
-/* Botones con feedback táctil sutil */
-.pj-back, .pj-share-btn, .btn-save, .btn-cancel, .eq-action-btn {
-  transition: transform 0.12s ease, background-color 0.18s ease, border-color 0.18s ease, opacity 0.18s ease;
+function openModal(id){
+  const m = document.getElementById(id);
+  m.style.display='flex';
+  setTimeout(()=>m.classList.add('active'), 10);
+  // La foto se toma un instante después de mostrar el modal, para que ya
+  // estén rellenados los campos (nombre, fundación, temporadas...) en el
+  // caso de estar editando algo existente.
+  setTimeout(()=>snapshotModalInputs(id), 20);
 }
-.pj-back:active, .pj-share-btn:active { transform: scale(0.97); }
 
-/* Barras de evolución salarial: transición ya existente, añadimos sombra sutil */
-.pj-salary-bar { box-shadow: 0 -2px 6px rgba(0,0,0,0.08); }
-
-/* Badges de competición con tipografía más cuidada */
-.comp-badge { letter-spacing: 0.2px; font-weight: 700; }
-
-/* Chips de trofeo con leve animación al añadir */
-.trophy-chip { animation: pjPop 0.2s ease both; }
-@keyframes pjPop { from { opacity: 0; transform: scale(0.85); } to { opacity: 1; transform: scale(1); } }
-
-/* Gráfico circular del salary tracker con borde sutil para que destaque en fondos claros y oscuros */
-.eqp-pie { border: 4px solid var(--bg-card); }
-
-/* Estados vacíos más discretos y consistentes */
-.pp-empty { text-align: center; padding: 1.5rem; font-style: normal; opacity: 0.75; }
-
-/* Reduce el movimiento si el usuario lo prefiere (accesibilidad, coste cero) */
-@media (prefers-reduced-motion: reduce) {
-  .pj-hero, .pj-section, .trophy-chip { animation: none !important; }
-  .pj-qs-card, .pj-trophy-card, .pj-related-card, .eqp-player-card, .pj-hero-photo, .eqp-player-photo, .pj-related-avatar {
-    transition: none !important;
+function closeModal(id){
+  const m = document.getElementById(id);
+  m.classList.remove('active');
+  setTimeout(()=>m.style.display='none', 300);
+  delete _modalSnapshots[id];
+  if(id==='modal-r') clearRForm();
+  if(id==='modal-m') clearMForm();
+  if(id==='modal-p') editingPlayerInfo = null;
+  if(id==='modal-eq' || id==='modal-neweq') editingTeamName = null;
+  // Si este modal de edición de equipo se abrió desde la ficha de un equipo
+  // que a su vez venía de una liga en una temporada concreta, al cerrarlo
+  // (guardando, cancelando, eliminando el equipo o clicando fuera) volvemos
+  // a esa misma liga y temporada en vez de dejar al usuario en el listado
+  // general de Ligas.
+  if (id === 'modal-eq' && pendingTeamEditReturn) {
+    const origin = pendingTeamEditReturn;
+    pendingTeamEditReturn = null;
+    setTimeout(() => openLigaPage(origin.compKey, origin.seasonYear), 300);
+  }
+  // Al cerrar la vista a pantalla completa del partido (botón "Volver",
+  // click fuera o Escape) quitamos el hash "#partido-..." si seguía puesto,
+  // para no dejar la URL apuntando a una vista que ya no está abierta.
+  if (id === 'modal-match-stats' && window.location.hash.startsWith('#partido-')) {
+    history.pushState('', document.title, window.location.pathname + window.location.search);
   }
 }
 
-/* Contenedor del gráfico de evolución salarial (SVG: barras + línea) */
-.pj-salary-chart-scroll {
-  background: linear-gradient(135deg, var(--bg-card), var(--brand-purple-bg)); border: 1px solid var(--border); border-radius: var(--radius-md);
-  padding: 1rem; box-shadow: var(--shadow-sm); overflow-x: auto;
+const createTeamLinks = (str) => {
+  if(!str || str === '—') return '—';
+  return str.split(',').map(t => t.trim()).filter(t=>t).map(t => 
+    `<a href="#" class="team-link" onclick="goToPlantilla('${t}', event)">${t}</a>`
+  ).join(' <span style="color:var(--text-sub); font-weight:400">/</span> ');
+};
+
+function viewRumor(id) {
+  const r = rumors.find(x => x.id === id);
+  if(!r) return;
+  
+  document.getElementById('det-jugador').innerHTML = r.jugador + (r.isDt ? ' <span class="badge" style="background:var(--c-gray-bg);color:var(--text-sub);font-size:12px;border:1px solid var(--border);">Entrenador</span>' : '');
+  document.getElementById('det-fiab').textContent = (r.fiabilidad==='Alta'?'✓ ':r.fiabilidad==='Media'?'~ ':'? ') + r.fiabilidad;
+  document.getElementById('det-fiab').className = 'badge fiab-' + r.fiabilidad.toLowerCase();
+  
+  document.getElementById('det-origen').innerHTML = createTeamLinks(r.origen);
+  document.getElementById('det-destino').innerHTML = createTeamLinks(r.destino);
+  
+  document.getElementById('det-desc').textContent = r.desc;
+  document.getElementById('det-fecha').textContent = r.fecha;
+  
+  const fuenteContainer = document.getElementById('det-fuente-container');
+  if(r.url) {
+    fuenteContainer.innerHTML = `<a class="link-btn" href="${r.url}" target="_blank">${r.fuente || 'Ver artículo'} ↗</a>`;
+  } else {
+    fuenteContainer.innerHTML = `<strong>Fuente:</strong> ${r.fuente || 'No especificada'}`;
+  }
+  
+  openModal('modal-r-detail');
 }
 
-/* ── MAPA MUNDIAL DE EQUIPOS ── */
-#mapa-map, #lgp-map {
-  position: relative;
-  box-shadow: var(--shadow-md);
-  background: var(--bg-app);
-}
-#mapa-map .leaflet-container, #lgp-map .leaflet-container {
-  background: var(--bg-app);
-  font-family: 'Inter', system-ui, sans-serif;
-}
-
-.mapa-team-icon {
-  width: 36px; height: 36px; border-radius: 50%;
-  background: var(--bg-card);
-  border: 2px solid var(--bg-card);
-  box-shadow: 0 2px 6px rgba(0,0,0,0.25), 0 0 0 2px var(--accent);
-  display: flex; align-items: center; justify-content: center; overflow: hidden;
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
-}
-.mapa-team-icon:hover { transform: scale(1.14); box-shadow: 0 4px 10px rgba(0,0,0,0.3), 0 0 0 2px var(--accent); z-index: 500; }
-.mapa-team-icon img { width: 100%; height: 100%; object-fit: contain; padding: 4px; }
-.mapa-team-icon-fallback { font-size: 11px; font-weight: 700; color: var(--accent); }
-
-.mapa-cluster-icon {
-  width: 40px; height: 40px; border-radius: 50%;
-  background: linear-gradient(145deg, var(--accent), color-mix(in srgb, var(--accent) 70%, #000 30%));
-  color: #fff;
-  display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px;
-  box-shadow: 0 3px 10px rgba(0,0,0,0.3), 0 0 0 5px color-mix(in srgb, var(--accent) 18%, transparent);
-  border: 2px solid var(--bg-card);
+function editRumor(id) {
+  const r = rumors.find(x => x.id === id);
+  if(!r) return;
+  
+  editingRumorId = id;
+  document.getElementById('r-jugador').value = r.jugador;
+  document.getElementById('r-is-dt').checked = r.isDt || false;
+  document.getElementById('r-fiab').value = r.fiabilidad;
+  document.getElementById('r-origen').value = r.origen !== '—' ? r.origen : '';
+  document.getElementById('r-destino').value = r.destino !== '—' ? r.destino : '';
+  document.getElementById('r-desc').value = r.desc;
+  document.getElementById('r-fuente').value = r.fuente || '';
+  document.getElementById('r-url').value = r.url || '';
+  
+  let f = r.fecha;
+  if(f === 'Hoy' || f === 'Reciente' || !f) f = getTodayYMD();
+  document.getElementById('r-fecha').value = f;
+  
+  document.getElementById('modal-r-title').textContent = 'Editar Rumor';
+  document.getElementById('btn-save-r').textContent = 'Guardar Cambios';
+  openModal('modal-r');
 }
 
-/* Popup estilo "glass" que se adapta al tema. Se escapan bajo #mapa-map (y
-   bajo #lgp-map, el mapa dentro de la página de cada Liga, que usa el mismo
-   popup) para ganar en especificidad al CSS por defecto de Leaflet (que se
-   carga después que style.css) — si no, el popup se quedaba con fondo
-   blanco fijo de Leaflet mientras el texto sí cogía el color del tema,
-   dejándolo casi invisible en modo oscuro. */
-#mapa-map .leaflet-popup-content-wrapper, #lgp-map .leaflet-popup-content-wrapper {
-  background: var(--bg-card) !important;
-  color: var(--text-main) !important;
-  border-radius: 14px !important;
-  border: 1px solid var(--border);
-  box-shadow: 0 10px 30px rgba(0,0,0,0.35) !important;
-}
-#mapa-map .leaflet-popup-tip, #lgp-map .leaflet-popup-tip { background: var(--bg-card) !important; box-shadow: none !important; }
-#mapa-map .leaflet-popup-content, #lgp-map .leaflet-popup-content { margin: 14px 16px; color: var(--text-main); }
-#mapa-map .leaflet-popup-close-button, #lgp-map .leaflet-popup-close-button { color: var(--text-sub) !important; }
-#mapa-map .leaflet-popup-close-button:hover, #lgp-map .leaflet-popup-close-button:hover { color: var(--text-main) !important; }
+function saveRumor(){
+  const j=document.getElementById('r-jugador').value.trim();
+  const d=document.getElementById('r-desc').value.trim();
+  if(!j||!d){alert('El jugador y el contexto son obligatorios');return;}
 
-.mapa-popup { min-width: 180px; text-align: center; }
-.mapa-popup-logo { width: 48px; height: 48px; object-fit: contain; margin-bottom: 6px; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.15)); }
-.mapa-popup-name { font-weight: 700; font-size: 14.5px; color: var(--text-main); letter-spacing: -0.01em; }
-.mapa-popup-lugar { font-size: 11.5px; color: var(--text-sub); margin: 3px 0 8px; }
-.mapa-popup-comps { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
+  const isDt = document.getElementById('r-is-dt').checked;
+  const origenVal = normalizeTeamFieldValue(document.getElementById('r-origen').value.trim() || '—');
+  const destinoVal = normalizeTeamFieldValue(document.getElementById('r-destino').value.trim() || '—');
+  
+  addNewTeams(origenVal);
+  addNewTeams(destinoVal);
 
-/* Controles de zoom modernizados, coherentes con el tema */
-#mapa-map .leaflet-control-zoom {
-  border: 1px solid var(--border) !important;
-  border-radius: 10px !important;
-  overflow: hidden;
-  box-shadow: var(--shadow-md) !important;
-}
-#mapa-map .leaflet-control-zoom a {
-  background: var(--bg-card) !important;
-  color: var(--text-main) !important;
-  border: none !important;
-  width: 32px !important; height: 32px !important; line-height: 32px !important;
-  font-size: 16px;
-  transition: background-color 0.15s ease;
-}
-#mapa-map .leaflet-control-zoom a:hover { background: var(--bg-app) !important; }
-#mapa-map .leaflet-control-zoom-in { border-bottom: 1px solid var(--border) !important; }
-#mapa-map .leaflet-control-attribution {
-  background: color-mix(in srgb, var(--bg-card) 82%, transparent) !important;
-  color: var(--text-sub) !important;
-  border-radius: 8px 0 0 0;
-  font-size: 10.5px;
-}
-#mapa-map .leaflet-control-attribution a { color: var(--text-sub) !important; }
-
-/* ── ADMIN: revisión de temporada de trofeos ── */
-/* Estas dos listas del panel Admin ("Últimas etapas añadidas aquí" y
-   "Temporada de los trofeos") pueden crecer mucho a medida que se usa la
-   app, y antes empujaban todo el resto del panel hacia abajo, obligando a
-   hacer scroll larguísimo para llegar a las siguientes secciones. Con una
-   altura máxima y scroll propio se quedan como una "ventanita" fija dentro
-   de su tarjeta, y el resto del Admin se puede recorrer con normalidad. */
-#qa-recent-list, #admin-trophy-review-list {
-  max-height: 260px;
-  overflow-y: auto;
-  padding-right: 4px;
-}
-#qa-recent-list .pp-timeline-item { margin-bottom: 6px; }
-#qa-recent-list .pp-timeline-item:last-child { margin-bottom: 0; }
-
-.admin-trophy-row {
-  display: grid; grid-template-columns: 1.2fr 1fr 90px 80px 32px;
-  align-items: center; gap: 10px; padding: 8px 4px; border-bottom: 1px solid var(--border);
-  font-size: 13px;
-}
-.admin-trophy-row:last-child { border-bottom: none; }
-.admin-trophy-team { font-weight: 600; color: var(--text-main); }
-.admin-trophy-year-input { height: 32px; padding: 0 8px; font-size: 13px; }
-.admin-trophy-season { color: var(--c-amber); font-weight: 600; font-size: 12px; white-space: nowrap; }
-
-/* ── FICHAJES ESTRELLA: carrusel animado en Inicio ── */
-.estrella-ticker-wrap {
-  overflow: hidden;
-  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 24px, #000 calc(100% - 24px), transparent 100%);
-  mask-image: linear-gradient(90deg, transparent 0, #000 24px, #000 calc(100% - 24px), transparent 100%);
-}
-.estrella-ticker-track {
-  display: flex;
-  gap: 14px;
-  width: max-content;
-  animation: estrella-scroll linear infinite;
-  animation-duration: calc(var(--estrella-count, 3) * 6.5s);
-}
-.estrella-ticker-track:hover { animation-play-state: paused; }
-@keyframes estrella-scroll {
-  from { transform: translateX(0); }
-  to { transform: translateX(-50%); }
-}
-.estrella-card {
-  display: flex; align-items: center; gap: 14px;
-  background: linear-gradient(135deg, var(--bg-card), var(--brand-purple-bg));
-  border: 1px solid rgba(124, 44, 214, 0.22);
-  border-radius: var(--radius-md);
-  padding: 16px;
-  box-shadow: var(--shadow-md);
-  position: relative;
-  overflow: hidden;
-  cursor: pointer;
-  transition: transform 0.2s;
-  width: 380px;
-  flex-shrink: 0;
-}
-.estrella-card:hover { transform: translateY(-2px); }
-@media (max-width: 640px) {
-  .estrella-card { width: 300px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .estrella-ticker-track { animation: none; }
+  if(editingRumorId) {
+    const idx = rumors.findIndex(x => x.id === editingRumorId);
+    if(idx !== -1) {
+      const r = rumors.splice(idx, 1)[0]; 
+      r.jugador = j;
+      r.isDt = isDt;
+      r.fiabilidad = document.getElementById('r-fiab').value;
+      r.origen = origenVal;
+      r.destino = destinoVal;
+      r.desc = d;
+      r.fuente = document.getElementById('r-fuente').value.trim();
+      r.url = document.getElementById('r-url').value.trim();
+      r.fecha = document.getElementById('r-fecha').value;
+      
+      rumors.unshift(r); 
+    }
+  } else {
+    rumors.unshift({
+      id: Date.now(),
+      jugador:j,
+      isDt: isDt,
+      fiabilidad:document.getElementById('r-fiab').value,
+      origen:origenVal,
+      destino:destinoVal,
+      desc:d,
+      fuente:document.getElementById('r-fuente').value.trim(),
+      url:document.getElementById('r-url').value.trim(),
+      fecha: document.getElementById('r-fecha').value    });
+  }
+  
+  sortDataByDate();
+  closeModal('modal-r'); 
+  updateStats(); 
+  renderRumores(); 
+  renderPlantillas();
+  saveData();
 }
 
-/* ── PARTIDOS RECIENTES: carrusel animado en Inicio (mismo mecanismo que
-   el ticker de Fichajes Estrella, reutilizando .estrella-ticker-wrap/track
-   para el scroll infinito) ── */
-.partido-ticker-card {
-  display: flex; flex-direction: column; gap: 10px;
-  background: linear-gradient(135deg, var(--bg-card), var(--brand-blue-bg));
-  border: 1px solid rgba(37, 99, 235, 0.22);
-  border-radius: var(--radius-md);
-  padding: 14px 16px;
-  box-shadow: var(--shadow-md);
-  cursor: pointer;
-  transition: transform 0.2s;
-  width: 300px;
-  flex-shrink: 0;
-}
-.partido-ticker-card:hover { transform: translateY(-2px); }
-.partido-ticker-meta {
-  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
-  font-size: 11px; color: var(--text-sub);
-}
-.partido-ticker-row {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-}
-.partido-ticker-team {
-  display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0;
-  font-size: 13px; font-weight: 700; color: var(--text-main);
-}
-.partido-ticker-team span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.partido-ticker-score {
-  font-size: 14px; font-weight: 800; color: var(--brand-blue); flex-shrink: 0;
-}
-@media (max-width: 640px) {
-  .partido-ticker-card { width: 240px; }
+function updateRosterFromMovement(jugador, tipo, origen, destino, contrato, isDt, retiro) {
+  let finalContrato = contrato;
+  
+  if (isDt && finalContrato !== '—' && !finalContrato.startsWith('DT')) {
+      finalContrato = 'DT ' + finalContrato;
+  } else if (isDt && finalContrato === '—') {
+      finalContrato = 'DT';
+  }
+
+  // 1. BAJA: en vez de eliminar, marcar al jugador como FA o RET y moverlo a equipo especial
+  if (tipo === 'Baja' && origen && origen !== '—') {
+    const origens = origen.split(',').map(x=>x.trim());
+    origens.forEach(o => {
+      if (ROSTERS[o]) {
+        // Quitar del equipo origen
+        ROSTERS[o] = ROSTERS[o].filter(p => p.n.toLowerCase() !== jugador.toLowerCase());
+      }
+    });
+    // Añadir al roster especial FA / RET
+    const faTeam = retiro ? 'RETIRADOS' : 'AGENTES LIBRES';
+    if (!ROSTERS[faTeam]) ROSTERS[faTeam] = [];
+    // Evitar duplicados
+    const exists = ROSTERS[faTeam].find(p => p.n.toLowerCase() === jugador.toLowerCase());
+    if (!exists) {
+      ROSTERS[faTeam].push({
+        n: jugador,
+        c: retiro ? 'RETIRADO' : 'FA',
+        exTeam: origens[0] || '—',
+        isDt
+      });
+    } else {
+      exists.c = retiro ? 'RETIRADO' : 'FA';
+      exists.exTeam = origens[0] || '—';
+    }
+    return;
+  }
+
+  // Si el jugador estaba en FA/RET y ahora ficha, sacarlo de ahí
+  if (tipo === 'Alta' || tipo === 'Traspaso' || tipo === 'Renovación') {
+    ['AGENTES LIBRES', 'RETIRADOS'].forEach(faTeam => {
+      if (ROSTERS[faTeam]) {
+        ROSTERS[faTeam] = ROSTERS[faTeam].filter(p => p.n.toLowerCase() !== jugador.toLowerCase());
+      }
+    });
+  }
+
+  // 1b. CESIÓN: asegurar que el jugador SIGA (o quede) en el roster de origen
+  if (tipo === 'Cesión' && origen && origen !== '—') {
+    const origens = origen.split(',').map(x=>x.trim());
+    origens.forEach(o => {
+      if (!ROSTERS[o]) ROSTERS[o] = [];
+      const exists = ROSTERS[o].find(p => p.n.toLowerCase() === jugador.toLowerCase());
+      if (!exists) {
+        ROSTERS[o].push({ n: jugador, c: finalContrato });
+      }
+    });
+  }
+
+  // 1c. ALTA / TRASPASO: a diferencia de la Cesión, aquí el jugador deja
+  // definitivamente su equipo de origen, así que lo quitamos de allí
+  // (antes se quedaba duplicado en el equipo viejo y en el nuevo).
+  if ((tipo === 'Alta' || tipo === 'Traspaso') && origen && origen !== '—') {
+    const origens = origen.split(',').map(x=>x.trim());
+    origens.forEach(o => {
+      if (ROSTERS[o]) {
+        ROSTERS[o] = ROSTERS[o].filter(p => p.n.toLowerCase() !== jugador.toLowerCase());
+      }
+    });
+  }
+
+  // 2. AÑADIR/ACTUALIZAR EN DESTINO
+  if ((tipo === 'Alta' || tipo === 'Traspaso' || tipo === 'Cesión') && destino && destino !== '—') {
+    const destinos = destino.split(',').map(x=>x.trim());
+    destinos.forEach(d => {
+      if (!ROSTERS[d]) ROSTERS[d] = [];
+      const exists = ROSTERS[d].find(p => p.n.toLowerCase() === jugador.toLowerCase());
+      if (exists) {
+        exists.c = finalContrato; 
+      } else {
+        ROSTERS[d].push({ n: jugador, c: finalContrato }); 
+      }
+    });
+  } 
+  
+  // 3. RENOVACIÓN 
+  else if (tipo === 'Renovación') {
+    const team = (destino && destino !== '—') ? destino : origen;
+    if (team && team !== '—') {
+      const teams = team.split(',').map(x=>x.trim());
+      teams.forEach(te => {
+        if (!ROSTERS[te]) ROSTERS[te] = [];
+        const exists = ROSTERS[te].find(p => p.n.toLowerCase() === jugador.toLowerCase());
+        if (exists) {
+          exists.c = finalContrato;
+        } else {
+          ROSTERS[te].push({ n: jugador, c: finalContrato });
+        }
+      });
+    }
+  }
 }
 
-/* ════════════════════════════════════════════════════════════════
-   PIE DE PÁGINA — beta, agradecimientos, donaciones, premium, contacto
-   ════════════════════════════════════════════════════════════════ */
-.site-footer {
-  margin-top: 2.5rem;
-  padding-top: 1.75rem;
-  border-top: 1px solid var(--border);
-}
-.site-footer-badge {
-  display: inline-block;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--brand-orange);
-  background: var(--brand-orange-bg);
-  border: 1px solid rgba(242, 96, 12, 0.25);
-  border-radius: 20px;
-  padding: 7px 14px;
-  margin-bottom: 1.5rem;
-}
-.site-footer-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 1.5rem;
-  margin-bottom: 1.5rem;
-}
-.site-footer-col h4 {
-  font-size: 12.5px;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-  color: var(--text-main);
-  margin-bottom: 8px;
-}
-.site-footer-col p {
-  font-size: 12.5px;
-  line-height: 1.55;
-  color: var(--text-sub);
-  margin: 0;
-}
-.site-footer-col a {
-  color: var(--brand-blue);
-  font-weight: 600;
-  text-decoration: none;
-}
-.site-footer-col a:hover { text-decoration: underline; }
-.site-footer-kofi {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-top: 10px;
-  font-size: 13px;
-  font-weight: 700;
-  color: #fff !important;
-  background: linear-gradient(135deg, #FF5E5B, #FF9166);
-  border-radius: 8px;
-  padding: 8px 14px;
-  text-decoration: none !important;
-  box-shadow: 0 3px 10px -2px rgba(255, 94, 91, 0.45);
-  transition: transform 0.2s ease;
-}
-.site-footer-kofi:hover { transform: translateY(-1px); }
-.site-footer-bottom {
-  font-size: 11.5px;
-  color: var(--text-sub);
-  text-align: center;
-  padding-top: 1.25rem;
-  border-top: 1px solid var(--border);
-}
-@media (max-width: 640px) {
-  .site-footer-grid { grid-template-columns: 1fr; gap: 1.25rem; }
+// Convierte la fecha de un movimiento a un valor comparable. Los datos antiguos
+// sin fecha real ("Reciente", "Hoy", vacío) se tratan como los más antiguos,
+// para que cualquier movimiento con fecha real siempre tenga prioridad.
+function movDateValue(f) {
+  if (!f || f === 'Reciente' || f === 'Hoy') return '0000-00-00';
+  return f;
 }
 
-/* ── LIGAS ── */
-.comp-logo-xl { width: 108px; height: 108px; border-radius: 18px; }
-.ligas-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 16px; }
-.liga-card {
-  background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md);
-  padding: 22px 16px; text-align: center; cursor: pointer; box-shadow: var(--shadow-sm);
-  transition: transform 0.15s, border-color 0.15s;
-}
-.liga-card:hover { transform: translateY(-3px); border-color: var(--border-hover); }
-.liga-card-logo-wrap { display: flex; justify-content: center; margin-bottom: 12px; }
-.liga-grid-logo { width: 64px; height: 64px; border-radius: 14px; object-fit: contain; background: var(--bg-app); border: 1px solid var(--border); flex-shrink: 0; }
-.liga-grid-logo-placeholder { width: 64px; height: 64px; border-radius: 14px; font-size: 22px; }
-.liga-card-name { font-weight: 800; font-size: 15px; }
-.liga-card-sub { font-size: 11px; color: var(--text-sub); margin-top: 3px; }
-.liga-map-team-icon {
-  width: 46px; height: 46px; border-radius: 50%;
-  background: var(--bg-card);
-  border: 2px solid var(--bg-card);
-  box-shadow: 0 2px 6px rgba(0,0,0,0.25), 0 0 0 2px var(--accent);
-  display: flex; align-items: center; justify-content: center; overflow: hidden;
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
-}
-.liga-map-team-icon:hover { transform: scale(1.14); box-shadow: 0 4px 10px rgba(0,0,0,0.3), 0 0 0 2px var(--accent); z-index: 500; }
-.liga-map-team-icon img { width: 100%; height: 100%; object-fit: contain; padding: 5px; }
-.liga-map-team-icon-fallback { font-size: 13px; font-weight: 700; color: var(--accent); }
+// Reconstruye desde cero la posición de UN jugador en las plantillas, a partir de:
+//  1) su equipo base original (ROSTERS_INITIAL), y
+//  2) TODOS sus movimientos oficiales, aplicados en orden CRONOLÓGICO (por fecha,
+//     no por el orden en que se introdujeron).
+// Así, borrar un movimiento deshace automáticamente su efecto en la plantilla,
+// y añadir un movimiento con una fecha antigua después de uno más reciente no
+// "pisa" el resultado correcto: siempre gana el movimiento con la fecha más nueva.
+function recomputePlayerRoster(jugador) {
+  if (!jugador) return;
+  const nameLower = jugador.toLowerCase();
 
-/* ── LIGAS: fundación por temporada + edición/eliminación por temporada ── */
-.lgp-team-card { position: relative; }
-/* Los botones de editar/quitar equipo de cada tarjeta dependían de un
-   :hover que solo estaba enlazado a .rumor-card (la regla de Rumores), así
-   que en las tarjetas de equipo de la ficha de Liga nunca llegaban a
-   hacerse visibles en escritorio (opacity:0 permanente) — solo se veían en
-   móvil, donde otra regla aparte los fuerza a opacity:1. Aquí se muestran
-   siempre, sin depender del hover, para que también se vean bien en
-   pantalla completa de ordenador. Para quien no es admin no cambia nada:
-   esos botones ya se ocultan por completo con la regla
-   "body:not(.admin-mode) .card-action-btn" de más abajo. */
-.lgp-team-card .card-actions { opacity: 1; }
-.lgp-foundation-warning {
-  background: var(--c-red-bg); border: 1px solid var(--c-red); color: var(--c-red);
-  border-radius: var(--radius-md); padding: 12px 14px; font-size: 12.5px; margin-bottom: 14px; line-height: 1.6;
-}
-.lgp-foundation-warning strong { font-weight: 800; }
-.lgp-foundation-chip { display: inline-flex; align-items: center; gap: 4px; background: var(--bg-card); border: 1px solid var(--c-red); border-radius: 20px; padding: 3px 8px 3px 10px; margin: 3px 4px 0 0; font-weight: 700; }
-.lgp-foundation-chip .card-action-btn { width: 22px; height: 22px; border-radius: 50%; }
+  // 1. Quitar al jugador de absolutamente todas las plantillas (incluye FA/Retirados)
+  Object.keys(ROSTERS).forEach(team => {
+    ROSTERS[team] = ROSTERS[team].filter(p => p.n.toLowerCase() !== nameLower);
+  });
 
-/* ── RESULTADOS HISTÓRICOS (rondas + clasificaciones dentro de la ficha de Liga) ── */
-.rh-standings-grid {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: 16px; margin-bottom: 22px;
-}
-/* Variante "enganchada" justo debajo de los partidos de su propio grupo
-   (en vez de las clasificaciones sueltas arriba del todo de la sección). */
-.rh-standings-grid-inline { margin-top: 14px; margin-bottom: 0; }
-.rh-standings-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px; overflow: hidden; }
-.rh-round { margin-bottom: 22px; }
-.rh-round-title {
-  font-size: 13px; font-weight: 800; letter-spacing: 0.3px; text-transform: uppercase;
-  color: #fff; background: var(--brand-gradient);
-  display: inline-block; padding: 5px 14px; border-radius: 20px; margin-bottom: 10px;
-}
-.rh-matches { display: flex; flex-direction: column; gap: 6px; }
-.rh-match {
-  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px;
-  background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md);
-  padding: 10px 14px; font-size: 13.5px;
-}
-.rh-side { display: flex; min-width: 0; }
-.rh-home { justify-content: flex-end; }
-.rh-away { justify-content: flex-start; }
+  // 2. Restaurar su plantilla base original, si la tenía
+  let baseTeam = null, baseEntry = null;
+  Object.entries(ROSTERS_INITIAL).forEach(([team, players]) => {
+    const found = players.find(p => p.n.toLowerCase() === nameLower);
+    if (found) { baseTeam = team; baseEntry = found; }
+  });
+  if (baseTeam && baseEntry) {
+    if (!ROSTERS[baseTeam]) ROSTERS[baseTeam] = [];
+    ROSTERS[baseTeam].push({ ...baseEntry });
+  }
 
-/* Chip de equipo: escudo + nombre + abreviatura de país, reutilizado en
-   partidos y clasificaciones. */
-.rh-team-chip {
-  display: inline-flex; align-items: center; gap: 7px; min-width: 0; cursor: pointer;
-  border-radius: 8px; padding: 2px 4px; transition: background 0.15s ease;
-}
-.rh-team-chip:hover { background: var(--bg-app); }
-.rh-team-logo { flex: 0 0 auto; display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; }
-.rh-team-logo img { width: 20px; height: 20px; }
-.rh-team-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rh-team-country {
-  font-size: 9.5px; font-weight: 800; letter-spacing: 0.3px; color: var(--text-sub);
-  background: var(--bg-app); border: 1px solid var(--border); border-radius: 5px; padding: 1px 4px; margin-left: 2px;
-  white-space: nowrap;
+  // 3. Aplicar todos sus movimientos oficiales, en orden cronológico ascendente
+  const playerMovs = movements
+    .filter(m => m.jugador.toLowerCase() === nameLower)
+    .slice()
+    .sort((a, b) => {
+      const cmp = movDateValue(a.fecha).localeCompare(movDateValue(b.fecha));
+      return cmp !== 0 ? cmp : (a.id - b.id);
+    });
+
+  playerMovs.forEach(m => {
+    // Antes de aplicar cada movimiento por separado, volvemos a quitar al jugador
+    // de todas las plantillas. Así, aunque el "origen" guardado en un movimiento
+    // antiguo no coincida exactamente con dónde estaba el jugador en ese momento
+    // (por ejemplo tras editar fechas), nunca se queda duplicado en dos equipos:
+    // el movimiento que se aplica el último (el más reciente por fecha) es
+    // siempre el que manda.
+    Object.keys(ROSTERS).forEach(team => {
+      ROSTERS[team] = ROSTERS[team].filter(p => p.n.toLowerCase() !== nameLower);
+    });
+    updateRosterFromMovement(m.jugador, m.tipo, m.origen, m.destino, m.contrato, m.isDt, m.retiro);
+  });
 }
 
-.rh-vs { text-align: center; white-space: nowrap; font-weight: 800; color: var(--brand-orange); display: flex; align-items: center; gap: 6px; justify-content: center; flex-wrap: wrap; }
-.rh-half { font-size: 11px; font-weight: 500; color: var(--text-sub); }
-.rh-leg { font-size: 12.5px; font-weight: 700; }
-.rh-leg em { font-style: normal; font-size: 10.5px; font-weight: 500; color: var(--text-sub); }
-.rh-leg-sep { color: var(--border-hover); margin: 0 2px; }
-/* Fecha del partido, debajo de su marcador. En partidos de un solo
-   resultado (grupo por jornada, partido único) va suelta dentro de
-   .rh-vs: como .rh-vs ya es flex-wrap, flex-basis:100% la manda a su
-   propia línea igual que .rh-agg. En partidos con varios legs seguidos
-   (ver .rh-leg-block) va pegada a SU marcador, no a todo el bloque. */
-.rh-date {
-  display: block; flex-basis: 100%; text-align: center;
-  font-size: 10.5px; font-weight: 500; color: var(--text-sub); margin-top: 1px;
-}
-/* Envuelve un leg (marcador + descanso) junto con SU fecha, en columna,
-   para que cuando haya varios legs en la misma línea (separados por
-   rh-leg-sep) cada uno lleve su fecha debajo sin mezclarse con la de los
-   demás. */
-.rh-leg-block { display: inline-flex; flex-direction: column; align-items: center; }
-.rh-leg-block .rh-date { flex-basis: auto; margin-top: 0; }
-/* El marcador global de la eliminatoria va SIEMPRE en su propia línea,
-   debajo de los resultados de ida/vuelta (flex-basis:100% fuerza el salto
-   de línea dentro del contenedor flex .rh-vs, en vez de quedar pegado al
-   lado del último resultado cuando hay hueco). La fecha del global (la de
-   la vuelta, que es la que decide el pase) va a su derecha. */
-.rh-agg {
-  display: block; flex-basis: 100%; text-align: center;
-  font-size: 10.5px; font-weight: 700; color: var(--brand-purple); margin-top: 3px;
-}
-.rh-agg-date { font-size: 10px; font-weight: 500; color: var(--text-sub); margin-left: 5px; }
-/* Partido "de más" en una eliminatoria al mejor de N: se jugó (o al menos
-   aparece en el JSON) después de que la serie ya estuviera matemáticamente
-   decidida, así que no cuenta para el resultado de la serie. Se muestra
-   atenuado y tachado para que se note a simple vista que es un dato raro,
-   sin llegar a ocultarlo del todo (por si hace falta revisarlo). */
-.rh-leg-extra { opacity: 0.5; text-decoration: line-through; cursor: help; }
-.rh-series-warn { font-size: 11px; cursor: help; }
+function editMov(id) {
+  const m = movements.find(x => x.id === id);
+  if(!m) return;
+  
+  editingMovId = id;
+  document.getElementById('m-jugador').value = m.jugador;
+  document.getElementById('m-is-dt').checked = m.isDt || false;
+  document.getElementById('m-tipo').value = m.tipo;
+  document.getElementById('m-origen').value = m.origen !== '—' ? m.origen : '';
+  document.getElementById('m-destino').value = m.destino !== '—' ? m.destino : '';
+  document.getElementById('m-contrato').value = m.contrato && m.contrato !== '—' ? m.contrato : '';
+  document.getElementById('m-salario').value = m.salario || '';
+  
+  let f = m.fecha;
+  if(f === 'Hoy' || f === 'Reciente' || !f) f = getTodayYMD();
+  document.getElementById('m-fecha').value = f;
 
-/* Jornadas dentro de la fase de grupos: un sub-bloque por jornada, con un
-   título más discreto que el de la ronda/grupo (para que quede claro que
-   está DENTRO de ese grupo, no al mismo nivel). */
-.rh-jornada { margin-bottom: 14px; }
-.rh-jornada-title {
-  font-size: 11.5px; font-weight: 700; color: var(--text-sub);
-  margin: 0 0 6px 2px; text-transform: uppercase; letter-spacing: 0.3px;
+  const esRetiro = m.retiro || false;
+  document.getElementById('m-retiro').checked = esRetiro;
+  document.getElementById('baja-options').style.display = m.tipo === 'Baja' ? 'block' : 'none';
+  document.getElementById('m-estrella').checked = m.estrella || false;
+  
+  document.getElementById('modal-m-title').textContent = 'Editar Movimiento';
+  document.getElementById('btn-save-m').textContent = 'Guardar Cambios';
+  openModal('modal-m');
 }
 
-/* Bandera del equipo (alternativa a la abreviatura de país en móvil, ver
-   media query de abajo). */
-.rh-team-flag { display: none; font-size: 13px; margin-left: 3px; line-height: 1; }
+function saveMov(){
+  const j=document.getElementById('m-jugador').value.trim();
+  if(!j){alert('El nombre del jugador es obligatorio');return;}
 
-/* Clasificación: la celda "Equipo" lleva el chip, así que su fila en móvil
-   (donde las td se convierten en tarjetas) necesita alinear el chip a la
-   izquierda en vez de heredar el text-align:right genérico de las demás
-   celdas numéricas. */
-.rh-standings-team-cell { justify-content: flex-start !important; text-align: left !important; }
-.rh-standings-team-cell .rh-team-chip { padding-left: 0; }
+  const isDt = document.getElementById('m-is-dt').checked;
+  const tipoVal = document.getElementById('m-tipo').value;
+  const retiroVal = tipoVal === 'Baja' && document.getElementById('m-retiro').checked;
+  const estrellaVal = document.getElementById('m-estrella').checked;
+  const origenVal = normalizeTeamFieldValue(document.getElementById('m-origen').value.trim() || '—');
+  const destinoVal = normalizeTeamFieldValue(document.getElementById('m-destino').value.trim() || '—');
+  const contratoVal = document.getElementById('m-contrato').value.trim() || '—';
+  
+  addNewTeams(origenVal);
+  addNewTeams(destinoVal);
 
-/* Quién gana la eliminatoria */
-.rh-team-winner .rh-team-name { font-weight: 800; color: var(--text-main); }
-.rh-team-loser { opacity: 0.55; }
-.rh-team-loser .rh-team-name { font-weight: 500; }
-.rh-winner-badge {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 15px; height: 15px; border-radius: 50%; background: var(--c-green);
-  color: #fff; font-size: 9px; font-weight: 900; flex: 0 0 auto;
+  if(editingMovId) {
+    const idx = movements.findIndex(x => x.id === editingMovId);
+    if(idx !== -1) {
+      const m = movements.splice(idx, 1)[0]; 
+      const previousJugador = m.jugador;
+      m.jugador = j;
+      m.isDt = isDt;
+      m.tipo = tipoVal;
+      m.retiro = retiroVal;
+      m.estrella = estrellaVal;
+      m.origen = origenVal;
+      m.destino = destinoVal;
+      m.contrato = contratoVal;
+      m.salario = document.getElementById('m-salario').value.trim();
+      m.fecha = document.getElementById('m-fecha').value;
+      
+      movements.unshift(m); 
+      
+      // Recalculamos la plantilla del jugador (y la del nombre anterior, si se
+      // ha renombrado) a partir de TODOS sus movimientos, en orden cronológico.
+      if (previousJugador.toLowerCase() !== j.toLowerCase()) recomputePlayerRoster(previousJugador);
+      recomputePlayerRoster(j);
+      upsertCareerFromMovement(m);
+    }
+  } else {
+    const newMov = {
+      id: Date.now(),
+      jugador:j,
+      isDt:isDt,
+      tipo:tipoVal,
+      retiro:retiroVal,
+      estrella:estrellaVal,
+      origen:origenVal,
+      destino:destinoVal,
+      contrato:contratoVal,
+      salario:document.getElementById('m-salario').value.trim(),
+      fecha: document.getElementById('m-fecha').value
+    };
+    movements.unshift(newMov);
+    
+    recomputePlayerRoster(j);
+    upsertCareerFromMovement(newMov);
+  }
+  
+  reconcileMovements();
+  sortDataByDate();
+  closeModal('modal-m'); 
+  updateStats(); 
+  renderMov();
+  renderPlantillas();
+  saveData();
+
+  // Refrescar panel lateral si está abierto
+  if (document.getElementById('player-panel').classList.contains('open')) {
+    openPlayerEditPanel(currentPanelPlayer || j);
+  }
 }
 
-/* Quién clasifica dentro de un grupo */
-.rh-qualify-note { font-size: 11px; font-weight: 700; color: var(--c-green); margin: -4px 0 10px; }
-/* Nota de "clasificación calculada automáticamente" (cuando el JSON no
-   traía ya la tabla final del grupo): se distingue del aviso normal de
-   clasificados con un tono neutro en vez de verde, para dejar claro que es
-   un dato deducido, no el oficial de la fuente. */
-.rh-qualify-note-auto { color: var(--text-sub); }
-.rh-qualified-row { background: var(--c-green-bg); }
-.rh-qualified-row .rh-standings-team-cell .rh-team-chip .rh-team-name { font-weight: 800; }
-/* Columna "Pasa a" (a qué grupo/ronda siguiente va cada equipo), solo
-   aparece cuando TODOS los equipos del grupo pasan de fase. */
-.rh-next-round { font-size: 11.5px; font-weight: 600; color: var(--brand-purple); white-space: nowrap; }
+function clearRForm(){
+  editingRumorId = null;
+  document.getElementById('modal-r-title').textContent = 'Añadir Rumor';
+  document.getElementById('btn-save-r').textContent = 'Guardar Rumor';
+  document.getElementById('r-is-dt').checked = false;
+  ['r-jugador','r-desc','r-fuente','r-url', 'r-origen', 'r-destino'].forEach(id=>document.getElementById(id).value='');
+  document.getElementById('r-fiab').value='Media';
+  document.getElementById('r-fecha').value = getTodayYMD(); // Fecha actual por defecto
+}
 
-/* Puntos a favor / en contra en la clasificación: color del +/- según sea
-   positivo o negativo (el propio dato de PF/PC va sin colorear). */
-.rh-diff-pos { color: var(--c-green); font-weight: 700; }
-.rh-diff-neg { color: var(--c-red); font-weight: 700; }
+function onTipoChange() {
+  const tipo = document.getElementById('m-tipo').value;
+  const bajaOpts = document.getElementById('baja-options');
+  bajaOpts.style.display = tipo === 'Baja' ? 'block' : 'none';
+  if (tipo !== 'Baja') document.getElementById('m-retiro').checked = false;
+}
 
-@media (max-width: 768px) {
-  .rh-match { grid-template-columns: 1fr; text-align: center; gap: 8px; padding: 14px; }
-  .rh-side { justify-content: center; }
-  .rh-team-name { white-space: normal; }
-  .rh-vs { order: 2; }
-  .rh-home { order: 1; }
-  .rh-away { order: 3; }
+function clearMForm(){
+  editingMovId = null;
+  document.getElementById('modal-m-title').textContent = 'Añadir Movimiento';
+  document.getElementById('btn-save-m').textContent = 'Confirmar Oficial';
+  document.getElementById('m-is-dt').checked = false;
+  document.getElementById('m-retiro').checked = false;
+  document.getElementById('m-estrella').checked = false;
+  document.getElementById('baja-options').style.display = 'none';
+  ['m-jugador','m-contrato','m-salario', 'm-origen', 'm-destino'].forEach(id=>document.getElementById(id).value='');
+  document.getElementById('m-tipo').value='Alta';
+  document.getElementById('m-fecha').value = getTodayYMD(); // Fecha actual por defecto
+}
 
-  /* Las tarjetas de clasificación pasan de "una al lado de otra" (que se
-     veían aplastadas) a apiladas y a todo el ancho disponible. */
-  .rh-standings-grid { grid-template-columns: 1fr; }
+function goToPlantilla(team, e) {
+  if(e) e.preventDefault();
+  closeModal('modal-r-detail');
+  
+  document.querySelectorAll('.tab').forEach(b => {
+    if(b.textContent.trim().toLowerCase() === 'equipos' || b.textContent.trim().toLowerCase() === 'plantillas') {
+      setTab('plantillas', b);
+    }
+  });
 
-  /* En móvil, la bandera del país ocupa menos y se lee más rápido que la
-     abreviatura de 3 letras — así que se intercambian aquí. */
-  .rh-team-country { display: none; }
-  .rh-team-flag { display: inline; }
+  document.getElementById('sp').value = '';
+  document.getElementById('fp-comp').value = '';
+  document.getElementById('sp-equipo').value = team;
 
-  /* PF / PC / +/- de la clasificación: solo en escritorio, ocupan
-     demasiado en la vista "tarjeta" de móvil. */
-  .rh-col-desktop { display: none !important; }
+  renderPlantillas();
+
+  // URL única para este equipo (Fase 1: navegación por URLs)
+  if (!isRouting) {
+    history.pushState({ route: 'equipo', id: team }, '', '#/equipo/' + encodeURIComponent(team));
+  }
+}
+
+function copyTeamLink(team) {
+  const url = location.origin + location.pathname + '#/equipo/' + encodeURIComponent(team);
+  navigator.clipboard.writeText(url).then(() => showToast('🔗 Enlace del equipo copiado'))
+    .catch(() => showToast('No se pudo copiar el enlace'));
+}
+
+// ── EDITAR EQUIPO ──────────────────────────────────────────────
+function buildCompCheckboxes(containerId, selectedComps) {
+  const el = document.getElementById(containerId);
+  el.innerHTML = getAllCompetitions().map(c => {
+    const checked = selectedComps.includes(c.key) ? 'checked' : '';
+    const checkedClass = selectedComps.includes(c.key) ? 'checked' : '';
+    const isCustom = CUSTOM_COMPETITIONS.some(cc => cc.key === c.key);
+    const delBtn = isCustom
+      ? `<button class="del-comp-btn" type="button" onclick="event.preventDefault(); removeCustomCompetition('${c.key.replace(/'/g,"\\'")}','${containerId}')" title="Eliminar competición personalizada">
+          <svg width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"></path></svg>
+        </button>`
+      : '';
+    return `<label class="comp-check-label ${checkedClass}" id="lbl-${containerId}-${c.key.replace(/\s/g,'_')}">
+      <input type="checkbox" value="${c.key}" ${checked} onchange="toggleCompLabel(this)"> ${c.label}${delBtn}
+    </label>`;
+  }).join('');
+}
+
+function addCustomCompetition(prefix) {
+  const input = document.getElementById(`${prefix}-new-comp`);
+  const name = input.value.trim();
+  if (!name) return;
+  const all = getAllCompetitions();
+  if (all.some(c => c.key.toLowerCase() === name.toLowerCase())) {
+    alert('Ya existe una competición con ese nombre.');
+    return;
+  }
+  CUSTOM_COMPETITIONS.push({ key: name, label: name });
+  saveData();
+  input.value = '';
+  // Refrescar checkboxes manteniendo lo ya marcado
+  const containerId = prefix === 'eq' ? 'eq-comp-checkboxes' : 'neweq-comp-checkboxes';
+  const selected = getCheckedComps(containerId);
+  selected.push(name); // marcar automáticamente la nueva
+  buildCompCheckboxes(containerId, selected);
+  // Si estamos en estadísticas, refrescar el selector de ligas también
+  if (typeof populateStatsLigaSelect === 'function') populateStatsLigaSelect();
+  updatePlantillasCompSelect();
+}
+
+function removeCustomCompetition(key, containerId) {
+  if (!confirm(`¿Eliminar la competición personalizada "${key}"? Se quitará de todos los equipos que la tengan asignada.`)) return;
+  CUSTOM_COMPETITIONS = CUSTOM_COMPETITIONS.filter(c => c.key !== key);
+  // Quitar de todos los equipos
+  Object.keys(TEAM_COMPETITIONS).forEach(team => {
+    TEAM_COMPETITIONS[team] = TEAM_COMPETITIONS[team].filter(c => c !== key);
+  });
+  saveData();
+  const selected = getCheckedComps(containerId).filter(c => c !== key);
+  buildCompCheckboxes(containerId, selected);
+  if (typeof populateStatsLigaSelect === 'function') populateStatsLigaSelect();
+  renderPlantillas();
+  updatePlantillasCompSelect();
+}
+
+function toggleCompLabel(cb) {
+  cb.closest('.comp-check-label').classList.toggle('checked', cb.checked);
+}
+
+function getCheckedComps(containerId) {
+  return Array.from(document.querySelectorAll(`#${containerId} input[type=checkbox]:checked`)).map(cb => cb.value);
+}
+
+// Lista de equipos asociados que se está editando en el modal actual (se
+// guarda aquí, en memoria, mientras el modal está abierto; se vuelca a
+// TEAM_ASSOCIATES al pulsar "Guardar Cambios").
+let editingTeamAssociates = [];
+
+// Prepara el picker de "equipos asociados" del modal de edición de equipo:
+// carga los asociados ya guardados de "team" y muestra un aviso si "team" es
+// a su vez filial de otro equipo (esa relación se gestiona desde el padre).
+function initAssociatesPicker(team) {
+  const noteEl = document.getElementById('eq-parent-note');
+  const parent = getParentTeam(team);
+  if (parent) {
+    noteEl.style.display = 'block';
+    noteEl.innerHTML = `ℹ️ Este equipo ya está marcado como asociado (filial) de <strong>${parent}</strong>. Gestiona esa relación editando <strong>${parent}</strong>.`;
+  } else {
+    noteEl.style.display = 'none';
+    noteEl.innerHTML = '';
+  }
+  editingTeamAssociates = getAssociatedTeams(team).slice();
+  document.getElementById('eq-associate-search').value = '';
+  renderAssociatesChips();
+}
+
+function renderAssociatesChips() {
+  const el = document.getElementById('eq-associates-list');
+  if (!editingTeamAssociates.length) {
+    el.innerHTML = '<div style="font-size:12px; color:var(--text-sub);">Ningún equipo asociado todavía.</div>';
+    return;
+  }
+  el.innerHTML = editingTeamAssociates.map(t => {
+    const safe = t.replace(/'/g, "\\'");
+    return `<span class="comp-check-label checked" style="cursor:default;">
+      ${t}
+      <button type="button" onclick="removeTeamAssociate('${safe}')" title="Quitar" style="background:none; border:none; cursor:pointer; color:inherit; margin-left:6px; padding:0; font-size:13px; line-height:1;">✕</button>
+    </span>`;
+  }).join('');
+}
+
+// Añade a la lista el equipo escrito/elegido en el buscador. Debe ser un
+// equipo existente (se compara contra la lista real de equipos, ignorando
+// mayúsculas/acentos), distinto del que se está editando, distinto de su
+// propio padre (si lo tiene) y no repetido.
+function addTeamAssociate() {
+  const input = document.getElementById('eq-associate-search');
+  const typed = input.value.trim();
+  if (!typed) return;
+  const allTeams = getAllTeams();
+  const match = allTeams.find(t => t.toLowerCase() === typed.toLowerCase()) ||
+    allTeams.find(t => normText(t) === normText(typed));
+  if (!match) { alert(`No se encuentra ningún equipo llamado "${typed}". Elige uno de la lista sugerida.`); return; }
+  if (match === editingTeamName) { alert('Un equipo no puede ser asociado de sí mismo.'); return; }
+  if (getParentTeam(editingTeamName) === match) { alert(`"${match}" ya es el equipo padre de este equipo.`); return; }
+  if (editingTeamAssociates.includes(match)) { input.value = ''; return; }
+  editingTeamAssociates.push(match);
+  input.value = '';
+  renderAssociatesChips();
+}
+
+function removeTeamAssociate(team) {
+  editingTeamAssociates = editingTeamAssociates.filter(t => t !== team);
+  renderAssociatesChips();
+}
+
+function openEditTeamModal(team) {
+  editingTeamName = team;
+  document.getElementById('modal-eq-title').textContent = 'Editar: ' + team;
+  document.getElementById('eq-name').value = team;
+
+  const comps = TEAM_COMPETITIONS[team] || [];
+  buildCompCheckboxes('eq-comp-checkboxes', comps);
+
+  const tinfo = TEAM_INFO[team.toLowerCase()] || {};
+  document.getElementById('eq-ciudad').value = tinfo.ciudad || '';
+  document.getElementById('eq-pais').value = tinfo.pais || '';
+  document.getElementById('eq-pabellon').value = tinfo.pabellon || '';
+  document.getElementById('eq-capacidad').value = tinfo.capacidad || '';
+  document.getElementById('eq-presidente').value = tinfo.presidente || '';
+  document.getElementById('eq-fundacion').value = tinfo.fundacion || '';
+  document.getElementById('eq-disolucion').value = tinfo.disolucion || '';
+  document.getElementById('eq-colores').value = tinfo.colores || '';
+  document.getElementById('eq-web').value = tinfo.web || '';
+  document.getElementById('eq-lat').value = tinfo.lat != null ? tinfo.lat : '';
+  document.getElementById('eq-lng').value = tinfo.lng != null ? tinfo.lng : '';
+  document.getElementById('eq-geocode-status').textContent = '';
+
+  // Competiciones por temporada (histórico)
+  document.getElementById('eq-comp-datalist').innerHTML = getAllCompetitions().map(c => `<option value="${c.label}">`).join('');
+  const historyEl = document.getElementById('eq-comp-history-list');
+  historyEl.innerHTML = '';
+  (TEAM_COMP_HISTORY[team] || []).forEach(entry => addTeamCompHistoryRow(entry.season, entry.seasonTo || '', (entry.comps || []).join(', ')));
+  sortTeamCompHistoryRows();
+
+  // Escudos anteriores (histórico, independiente de las temporadas/ligas)
+  const logoHistEl = document.getElementById('eq-logo-history-list');
+  logoHistEl.innerHTML = '';
+  (TEAM_LOGO_HISTORY[team] || []).forEach(entry => addTeamLogoHistoryRow(entry.season, entry.seasonTo || '', entry.logo || ''));
+  sortTeamLogoHistoryRows();
+
+  // Nombres anteriores (con intervalo de años)
+  const aliasEl = document.getElementById('eq-alias-list');
+  aliasEl.innerHTML = '';
+  (TEAM_ALIASES[team] || []).forEach(a => addTeamAliasRow(a.season || '', a.seasonTo || '', a.nombre || ''));
+  sortTeamAliasRows();
+
+  // Logo
+  document.getElementById('eq-logo-url').value = TEAM_LOGOS[team] || '';
+  previewTeamLogo('eq');
+
+  // Equipos asociados (filiales/cantera)
+  initAssociatesPicker(team);
+
+  // Renderizar lista de jugadores con botón eliminar
+  const players = ROSTERS[team] || [];
+  const listEl = document.getElementById('eq-player-list');
+  if (!players.length) {
+    listEl.innerHTML = '<div style="font-size:13px; color:var(--text-sub); text-align:center; padding:12px;">Sin jugadores registrados</div>';
+  } else {
+    listEl.innerHTML = players.map((p, i) => {
+      const isCoach = p.c && p.c.startsWith('DT');
+      const contDisplay = p.c ? p.c : '—';
+      return `<div class="eq-player-row" id="eq-prow-${i}">
+        <span class="pname">${p.n}${isCoach ? ' <span style="font-size:10px;color:var(--text-sub);">[DT]</span>' : ''}</span>
+        <span class="pcont">${contDisplay}</span>
+        <button class="del-player-btn" onclick="removePlayerFromTeamModal(${i})" title="Eliminar jugador">
+          <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"></path></svg>
+        </button>
+      </div>`;
+    }).join('');
+  }
+
+  openModal('modal-eq');
+}
+
+function removePlayerFromTeamModal(index) {
+  if (!editingTeamName) return;
+  ROSTERS[editingTeamName].splice(index, 1);
+  saveData();
+  // Refresh the player list in the modal
+  openEditTeamModal(editingTeamName);
+}
+
+// ── LOGOS DE EQUIPO ────────────────────────────────────────────
+function previewTeamLogo(prefix) {
+  const url = document.getElementById(`${prefix}-logo-url`).value.trim();
+  const img = document.getElementById(`${prefix}-logo-preview-img`);
+  const placeholder = document.getElementById(`${prefix}-logo-placeholder`);
+  if (url) {
+    img.src = url;
+    img.style.display = 'block';
+    img.onerror = () => { img.style.display = 'none'; placeholder.style.display = 'flex'; };
+    img.onload = () => { placeholder.style.display = 'none'; };
+    placeholder.style.display = 'none';
+  } else {
+    img.style.display = 'none';
+    placeholder.style.display = 'flex';
+  }
+}
+
+function handleLogoFileUpload(event, prefix) {
+  const file = event.target.files[0];
+  if (!file) return;
+  if (file.size > 1.5 * 1024 * 1024) {
+    alert('La imagen es demasiado grande. Usa un archivo de menos de 1.5MB, o mejor, una URL.');
+    event.target.value = '';
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    document.getElementById(`${prefix}-logo-url`).value = e.target.result;
+    previewTeamLogo(prefix);
+  };
+  reader.readAsDataURL(file);
+  event.target.value = '';
+}
+
+// Igual que getTeamLogoForYear pero para el NOMBRE: si esa temporada cae
+// dentro del intervalo de años de alguno de los "Nombres anteriores"
+// guardados para el equipo, se usa ese nombre; si no, su nombre actual.
+function getTeamNameForYear(team, year) {
+  if (!team || !year) return team;
+  const hist = TEAM_ALIASES[team];
+  if (hist && hist.length) {
+    const match = hist.find(e => e.season && compHistoryEntryCoversYear(e, year) && (e.nombre || '').trim());
+    if (match) return match.nombre.trim();
+  }
+  return team;
+}
+
+function getTeamLogo(team) {
+  return TEAM_LOGOS[team] || null;
+}
+
+function teamLogoHtml(team, size, year) {
+  let cls = 'team-logo';
+  let sz = '28px';
+  if (size === 'sm') { cls = 'team-logo-sm'; sz = '20px'; }
+  if (size === 'lg') { cls = 'team-logo-lg'; sz = '40px'; }
+  if (size === 'xl') { cls = 'team-logo-xl'; sz = '104px'; }
+
+  const logo = year ? getTeamLogoForYear(team, year) : getTeamLogo(team);
+  if (logo) return `<img class="${cls}" src="${logo}" alt="${team}" loading="lazy" decoding="async" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+    <div class="team-logo-placeholder" style="display:none; width:${sz}; height:${sz};">${(team[0]||'?').toUpperCase()}</div>`;
+  return `<div class="team-logo-placeholder" style="width:${sz}; height:${sz};">${(team[0]||'?').toUpperCase()}</div>`;
+}
+
+// ── LOGOS DE COMPETICIÓN ───────────────────────────────────────
+function getCompetitionLogo(compKey) {
+  return COMPETITION_LOGOS[compKey] || null;
+}
+
+// Igual que getTeamLogoForYear pero para competiciones: si esa temporada
+// tiene un logo propio guardado en el histórico (rebrandings tipo ACB →
+// Liga Endesa), se usa ese; si no, se mantiene el logo ACTUAL de la
+// competición.
+function getCompetitionLogoForYear(compKey, year) {
+  const hist = COMPETITION_LOGO_HISTORY[compKey];
+  if (hist && hist.length && year) {
+    const match = hist.find(e => parseSeasonEndYear(e.season) === year);
+    if (match && match.logo) return match.logo;
+  }
+  return getCompetitionLogo(compKey);
+}
+
+// Nombre a mostrar de una competición en una temporada concreta: si esa
+// temporada tiene un nombre propio guardado en el histórico (ej. "Liga
+// Endesa" para ACB en cierta época), se usa ese; si no, el nombre/clave
+// habitual de la competición.
+function getCompetitionNameForYear(compKey, year) {
+  const hist = COMPETITION_LOGO_HISTORY[compKey];
+  if (hist && hist.length && year) {
+    const match = hist.find(e => parseSeasonEndYear(e.season) === year);
+    if (match && match.name) return match.name;
+  }
+  return compKey;
+}
+
+function compLogoHtml(compKey, size) {
+  let cls = 'comp-logo';
+  if (size === 'sm') cls = 'comp-logo-sm';
+  if (size === 'lg') cls = 'comp-logo-lg';
+  const logo = getCompetitionLogo(compKey);
+  if (!logo) return '';
+  return `<img class="${cls}" src="${logo}" alt="${compKey}" loading="lazy" decoding="async" onerror="this.style.display='none';">`;
+}
+
+// Badge de competición: igual que el <span class="comp-badge"> de siempre,
+// pero con el mini-logo de la competición integrado si existe (actual, o el
+// de esa temporada concreta si se pasa "year", p.ej. una etapa histórica).
+function compBadgeHtml(compKey, year, extraStyle) {
+  if (!compKey) return '';
+  const cfg = getAllCompetitions().find(x => x.key === compKey);
+  const cls = cfg && cfg.cls ? ' ' + cfg.cls : '';
+  const logo = year ? getCompetitionLogoForYear(compKey, year) : getCompetitionLogo(compKey);
+  const displayName = year ? getCompetitionNameForYear(compKey, year) : compKey;
+  const logoHtml = logo ? `<img class="comp-badge-logo" src="${logo}" alt="" loading="lazy" decoding="async" onerror="this.style.display='none';">` : '';
+  const style = extraStyle ? ` style="${extraStyle}"` : '';
+  return `<span class="comp-badge${cls}"${style}>${logoHtml}${displayName}</span>`;
+}
+
+// Devuelve el escudo más adecuado para UNA ETAPA de carrera (stint), con esta
+// prioridad, tal y como se pide en el editor de "Nombres anteriores":
+//   1) El escudo de la temporada concreta (histórico por temporada del
+//      equipo, TEAM_COMP_HISTORY) si hay alguna temporada con escudo propio
+//      dentro del rango de años de la etapa.
+//   2) Si no hay escudo de temporada, el escudo guardado para el nombre
+//      antiguo con el que se jugó esa etapa (alias / "Nombres anteriores").
+//   3) Si tampoco hay, el escudo actual del equipo.
+//   4) Si no hay ningún escudo, un placeholder con la inicial.
+// Un contrato "Two-Way" es siempre de un equipo NBA hacia su afiliado de
+// G-League, nunca al revés; y una "Cedido" es siempre una etapa que cuelga
+// del equipo que hace la cesión (dueño del jugador), no al contrario. Como
+// no guardamos qué equipo es el "principal" en cada caso, esta función
+// corrige el orden de forma genérica: si una etapa marcada "two_way" o
+// "cedido" queda, en el orden guardado, por delante de otra etapa normal
+// (sin vínculo especial) con la que se solapa en años, las intercambia —
+// así la etapa especial siempre termina renderizándose justo DEBAJO del
+// otro equipo en la línea de tiempo pública (nunca por encima), sea cual
+// sea el orden manual que tuviera guardado. Recibe y devuelve el array en
+// orden ASCENDENTE (más antiguo primero); el llamador se encarga de
+// invertirlo para mostrar.
+// OJO: el solape hay que medirlo en TEMPORADAS reales (con el mismo ajuste
+// de stintSeasonRange que usan las plantillas históricas), no con el año de
+// "Desde/Hasta" en bruto. Si no, dos etapas normales y consecutivas (p.ej.
+// Equipo A hasta 2010 y Equipo B desde 2010, una sucesión normal de club) 
+// comparten ese año-frontera en el dato y parecerían "solapadas" sin serlo,
+// haciendo saltar la regla donde no toca.
+function stintsOverlapYears(a, b) {
+  const aRange = stintSeasonRange(a.from || 0, a.to || a.from || 9999);
+  const bRange = stintSeasonRange(b.from || 0, b.to || b.from || 9999);
+  return aRange.start <= bRange.end && bRange.start <= aRange.end;
+}
+function isNestedVinculo(v) {
+  return v === 'two_way' || v === 'cedido';
+}
+function enforceNestedStintsBelowParent(list) {
+  const arr = list.slice();
+  // Un solo pase comprobando parejas ADYACENTES: si arreglásemos también
+  // solapes con etapas más lejanas, una etapa especial podría acabar
+  // "empujada" más allá de su pareja real (p.ej. saltando por encima de
+  // otro equipo distinto ese mismo año, sin relación con ella). Con un solo
+  // paso de intercambio local basta para corregir justo la inversión
+  // (equipo normal ↔ etapa especial) que puede darse al lado.
+  for (let i = 0; i < arr.length - 1; i++) {
+    const a = arr[i], b = arr[i + 1];
+    if (!isNestedVinculo(a.vinculo) && isNestedVinculo(b.vinculo) && stintsOverlapYears(a, b)) {
+      arr[i] = b;
+      arr[i + 1] = a;
+    }
+  }
+  return arr;
+}
+
+function getStintLogoHtml(stint, size) {
+  let cls = 'team-logo';
+  let sz = '28px';
+  if (size === 'sm') { cls = 'team-logo-sm'; sz = '20px'; }
+  if (size === 'lg') { cls = 'team-logo-lg'; sz = '40px'; }
+
+  const displayName = stint.aliasNombre || stint.team;
+  let logo = null;
+
+  const hist = TEAM_LOGO_HISTORY[stint.team];
+  if (hist && hist.length) {
+    const from = stint.from || 0;
+    const to = stint.to || (new Date().getFullYear() + 1);
+    const match = hist.find(e => {
+      if (!e.logo) return false;
+      const range = getCompHistoryEntryRange(e);
+      return !!range && range.hi >= from && range.lo <= to;
+    });
+    if (match) logo = match.logo;
+  }
+  if (!logo && stint.aliasLogo) logo = stint.aliasLogo;
+  if (!logo) logo = getTeamLogo(stint.team);
+
+  if (logo) return `<img class="${cls}" src="${logo}" alt="${displayName}" loading="lazy" decoding="async" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+    <div class="team-logo-placeholder" style="display:none; width:${sz}; height:${sz};">${(displayName[0]||'?').toUpperCase()}</div>`;
+  return `<div class="team-logo-placeholder" style="width:${sz}; height:${sz};">${(displayName[0]||'?').toUpperCase()}</div>`;
+}
+
+// Renderiza uno o varios escudos cuando el campo tiene varios equipos separados por coma (ej. "Real Madrid, Barça")
+function teamLogosMultiHtml(str, size) {
+  if (!str || str === '—') return teamLogoHtml(str || '', size);
+  const teams = str.split(',').map(t => t.trim()).filter(Boolean);
+  if (teams.length <= 1) return teamLogoHtml(teams[0] || str, size);
+  return `<span style="display:inline-flex; align-items:center; gap:3px; flex-shrink:0;">${teams.map(t => teamLogoHtml(t, size)).join('')}</span>`;
+}
+
+// ── COMPETICIONES POR TEMPORADA (histórico por equipo) ─────────
+// Cada fila representa una temporada, o un INTERVALO de temporadas
+// seguidas si se rellena "Hasta" (ej. Desde "2010-11" Hasta "2015-16" para
+// aplicar las mismas ligas a esas 6 temporadas de una vez, en lugar de
+// crear una fila por cada una). El nombre y el escudo de cada época se
+// llevan aparte, en sus propios apartados más abajo ("Nombres anteriores"
+// y "Escudos anteriores"), cada uno con su propio intervalo de años.
+function addTeamCompHistoryRow(season = '', seasonTo = '', comps = '') {
+  const container = document.getElementById('eq-comp-history-list');
+  const row = document.createElement('div');
+  row.className = 'tch-row';
+  row.innerHTML = `
+    <input type="text" class="tch-season" placeholder="Desde (ej. 2024-25)" value="${season}" onblur="sortTeamCompHistoryRows()">
+    <input type="text" class="tch-season-to" placeholder="Hasta (opcional, intervalo)" value="${seasonTo}" title="Rellena esto solo si estas ligas se repiten varias temporadas seguidas, para no tener que añadir una fila por cada una" onblur="sortTeamCompHistoryRows()">
+    <input type="text" class="tch-comps" placeholder="Competiciones (opcional, ej. EuroCup, ACB)" list="eq-comp-datalist" value="${comps}">
+    <button type="button" class="pp-tl-action-btn del" onclick="this.parentElement.remove()" style="border:1px solid var(--border); background:var(--bg-card); flex-shrink:0;"><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"></path></svg></button>
+  `;
+  container.appendChild(row);
+}
+
+// Añade una fila de historial ya rellenada con la temporada ANTERIOR a la
+// última fila existente (ej. si la última empieza en "2023-24", añade
+// "2022-23"), para no tener que teclearla a mano al ir hacia atrás en el
+// tiempo. Si todavía no hay ninguna fila, añade una vacía. Si lo que
+// necesitas es aplicar las mismas ligas a varias temporadas seguidas, usa
+// mejor el campo "Hasta" de una sola fila en vez de añadir una por una.
+function addTeamCompHistoryRowAuto() {
+  const container = document.getElementById('eq-comp-history-list');
+  const rows = container ? container.querySelectorAll('.tch-row') : [];
+  const lastRow = rows.length ? rows[rows.length - 1] : null;
+  const lastSeason = lastRow ? lastRow.querySelector('.tch-season').value.trim() : '';
+  addTeamCompHistoryRow(prevSeasonLabel(lastSeason));
+}
+
+// Calcula la temporada anterior a una dada, conservando el formato
+// (2 o 4 dígitos en el año final). Ej: "2023-24" -> "2022-23",
+// "2023-2024" -> "2022-2023". Si no reconoce el formato, devuelve ''.
+function prevSeasonLabel(season) {
+  const m = (season || '').trim().match(/^(\d{4})\s*-\s*(\d{2,4})$/);
+  if (!m) return '';
+  const startYear = parseInt(m[1], 10);
+  const prevStart = startYear - 1;
+  const prevEndStr = (m[2].length === 4 || startYear % 100 === 0) ? String(startYear) : String(startYear).slice(-2);
+  return `${prevStart}-${prevEndStr}`;
+}
+
+// Dado un nombre de competición escrito a mano en el histórico por
+// temporada (ej. "BSL" o "Saporta"), devuelve la key ya existente si esa
+// liga ya está dada de alta (comparando sin mayúsculas/minúsculas, para que
+// "bsl" o "Bsl" se coloquen en la MISMA liga "BSL" en vez de crear un
+// duplicado). Si no existe ninguna liga con ese nombre, la crea
+// automáticamente como competición personalizada (igual que el botón "+
+// Añadir" de Competiciones), para que aparezca de inmediato en el apartado
+// de Ligas con el equipo ya colocado dentro.
+function resolveOrCreateCompetitionKey(rawName) {
+  const name = (rawName || '').trim();
+  if (!name) return name;
+  const match = getAllCompetitions().find(c => c.key.toLowerCase() === name.toLowerCase());
+  if (match) return match.key;
+  CUSTOM_COMPETITIONS.push({ key: name, label: name });
+  return name;
+}
+
+function collectTeamCompHistory() {
+  return Array.from(document.querySelectorAll('#eq-comp-history-list .tch-row')).map(row => {
+    const season = row.querySelector('.tch-season').value.trim();
+    const seasonTo = row.querySelector('.tch-season-to').value.trim();
+    const comps = row.querySelector('.tch-comps').value.trim().split(',').map(s => s.trim()).filter(Boolean)
+      .map(resolveOrCreateCompetitionKey);
+    const entry = { season, comps };
+    // Solo se guarda "seasonTo" si de verdad define un intervalo distinto a
+    // la temporada de inicio, para no arrastrar campos vacíos innecesarios.
+    if (seasonTo && seasonTo.trim().toLowerCase() !== season.trim().toLowerCase()) entry.seasonTo = seasonTo;
+    return entry;
+  }).filter(e => e.season || e.comps.length);
+}
+
+// Reordena las filas de "Competiciones por temporada" de la MÁS RECIENTE a
+// la MÁS ANTIGUA cada vez que se termina de escribir una fecha (o al abrir
+// el equipo), para que al añadir una temporada suelta (no necesariamente la
+// última) no haya que ir moviéndola a mano para tener buena visión de
+// conjunto.
+function sortTeamCompHistoryRows() {
+  const container = document.getElementById('eq-comp-history-list');
+  if (!container) return;
+  const rows = Array.from(container.querySelectorAll('.tch-row')).map(row => ({
+    season: row.querySelector('.tch-season').value.trim(),
+    seasonTo: row.querySelector('.tch-season-to').value.trim(),
+    comps: row.querySelector('.tch-comps').value
+  }));
+  rows.sort((a, b) => {
+    const rangeA = getCompHistoryEntryRange(a);
+    const rangeB = getCompHistoryEntryRange(b);
+    return (rangeB ? rangeB.hi : -Infinity) - (rangeA ? rangeA.hi : -Infinity);
+  });
+  container.innerHTML = '';
+  rows.forEach(r => addTeamCompHistoryRow(r.season, r.seasonTo, r.comps));
+}
+
+// ── ESCUDOS ANTERIORES (histórico por equipo) ───────────────────
+// Apartado independiente de "Competiciones por temporada": un equipo puede
+// haber cambiado de escudo (rebranding, patrocinador...) en momentos que no
+// coinciden con un cambio de liga ni de nombre, así que su intervalo de
+// años se gestiona aparte.
+function addTeamLogoHistoryRow(season = '', seasonTo = '', logo = '') {
+  const container = document.getElementById('eq-logo-history-list');
+  const row = document.createElement('div');
+  row.className = 'tlh-row';
+  row.innerHTML = `
+    <input type="text" class="tlh-season" placeholder="Desde (ej. 2024-25)" value="${season}" onblur="sortTeamLogoHistoryRows()">
+    <input type="text" class="tlh-season-to" placeholder="Hasta (opcional, intervalo)" value="${seasonTo}" title="Rellena esto solo si este escudo se repite varias temporadas seguidas" onblur="sortTeamLogoHistoryRows()">
+    <input type="text" class="tlh-logo" placeholder="Escudo de esa época (URL)" value="${logo}" oninput="const p=this.parentElement.querySelector('.tlh-logo-preview'); p.style.display = this.value.trim() ? 'inline-block' : 'none'; p.src = this.value.trim();">
+    <img class="tlh-logo-preview" src="${logo}" style="${logo ? '' : 'display:none;'}" onerror="this.style.display='none'">
+    <button type="button" class="pp-tl-action-btn del" onclick="this.parentElement.remove()" style="border:1px solid var(--border); background:var(--bg-card); flex-shrink:0;"><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"></path></svg></button>
+  `;
+  container.appendChild(row);
+}
+function addTeamLogoHistoryRowAuto() {
+  const container = document.getElementById('eq-logo-history-list');
+  const rows = container ? container.querySelectorAll('.tlh-row') : [];
+  const lastRow = rows.length ? rows[rows.length - 1] : null;
+  const lastSeason = lastRow ? lastRow.querySelector('.tlh-season').value.trim() : '';
+  addTeamLogoHistoryRow(prevSeasonLabel(lastSeason));
+}
+function collectTeamLogoHistory() {
+  return Array.from(document.querySelectorAll('#eq-logo-history-list .tlh-row')).map(row => {
+    const season = row.querySelector('.tlh-season').value.trim();
+    const seasonTo = row.querySelector('.tlh-season-to').value.trim();
+    const logo = row.querySelector('.tlh-logo').value.trim();
+    const entry = { season, logo };
+    if (seasonTo && seasonTo.trim().toLowerCase() !== season.trim().toLowerCase()) entry.seasonTo = seasonTo;
+    return entry;
+  }).filter(e => e.season || e.logo);
+}
+function sortTeamLogoHistoryRows() {
+  const container = document.getElementById('eq-logo-history-list');
+  if (!container) return;
+  const rows = Array.from(container.querySelectorAll('.tlh-row')).map(row => ({
+    season: row.querySelector('.tlh-season').value.trim(),
+    seasonTo: row.querySelector('.tlh-season-to').value.trim(),
+    logo: row.querySelector('.tlh-logo').value
+  }));
+  rows.sort((a, b) => {
+    const rangeA = getCompHistoryEntryRange(a);
+    const rangeB = getCompHistoryEntryRange(b);
+    return (rangeB ? rangeB.hi : -Infinity) - (rangeA ? rangeA.hi : -Infinity);
+  });
+  container.innerHTML = '';
+  rows.forEach(r => addTeamLogoHistoryRow(r.season, r.seasonTo, r.logo));
+}
+
+// ── NOMBRES ANTERIORES (histórico por equipo, con intervalo de años) ──
+function addTeamAliasRow(season = '', seasonTo = '', nombre = '') {
+  const container = document.getElementById('eq-alias-list');
+  const row = document.createElement('div');
+  row.className = 'ta-row';
+  row.innerHTML = `
+    <input type="text" class="ta-season" placeholder="Desde (ej. 2024-25, opcional)" value="${season}" onblur="sortTeamAliasRows()">
+    <input type="text" class="ta-season-to" placeholder="Hasta (opcional, intervalo)" value="${seasonTo}" title="Rellena esto solo si este nombre se repite varias temporadas seguidas" onblur="sortTeamAliasRows()">
+    <input type="text" class="ta-nombre" placeholder="Nombre anterior (ej. Fenerbahçe Beko)" value="${nombre}">
+    <button type="button" class="pp-tl-action-btn del" onclick="this.parentElement.remove()" style="border:1px solid var(--border); background:var(--bg-card); flex-shrink:0;"><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"></path></svg></button>
+  `;
+  container.appendChild(row);
+}
+function addTeamAliasRowAuto() {
+  const container = document.getElementById('eq-alias-list');
+  const rows = container ? container.querySelectorAll('.ta-row') : [];
+  const lastRow = rows.length ? rows[rows.length - 1] : null;
+  const lastSeason = lastRow ? lastRow.querySelector('.ta-season').value.trim() : '';
+  addTeamAliasRow(prevSeasonLabel(lastSeason));
+}
+
+function collectTeamAliases() {
+  return Array.from(document.querySelectorAll('#eq-alias-list .ta-row')).map(row => {
+    const nombre = row.querySelector('.ta-nombre').value.trim();
+    const season = row.querySelector('.ta-season').value.trim();
+    const seasonTo = row.querySelector('.ta-season-to').value.trim();
+    const alias = { nombre };
+    if (season) alias.season = season;
+    if (seasonTo && seasonTo.trim().toLowerCase() !== season.trim().toLowerCase()) alias.seasonTo = seasonTo;
+    return alias;
+  }).filter(a => a.nombre);
+}
+function sortTeamAliasRows() {
+  const container = document.getElementById('eq-alias-list');
+  if (!container) return;
+  const rows = Array.from(container.querySelectorAll('.ta-row')).map(row => ({
+    season: row.querySelector('.ta-season').value.trim(),
+    seasonTo: row.querySelector('.ta-season-to').value.trim(),
+    nombre: row.querySelector('.ta-nombre').value
+  }));
+  // Los nombres sin fecha (season vacía) no se reordenan por año: se dejan
+  // al final, en su orden original, para no moverlos sin motivo.
+  const conFecha = rows.filter(r => r.season);
+  const sinFecha = rows.filter(r => !r.season);
+  conFecha.sort((a, b) => {
+    const rangeA = getCompHistoryEntryRange(a);
+    const rangeB = getCompHistoryEntryRange(b);
+    return (rangeB ? rangeB.hi : -Infinity) - (rangeA ? rangeA.hi : -Infinity);
+  });
+  container.innerHTML = '';
+  [...conFecha, ...sinFecha].forEach(r => addTeamAliasRow(r.season, r.seasonTo, r.nombre));
+}
+
+// ── PERFIL DE JUGADOR (posición, altura, nacionalidad, foto) ──
+function getPlayerInfo(name) {
+  return PLAYER_INFO[(name || '').toLowerCase()] || {};
+}
+
+function getPlayerNationalities(name) {
+  const info = getPlayerInfo(name);
+  return [info.nacionalidad, info.nacionalidad2].filter(Boolean);
+}
+
+function refreshNacionalidadList() {
+  const dl = document.getElementById('nacionalidad-list');
+  if (!dl) return;
+  const set = new Set();
+  Object.values(PLAYER_INFO).forEach(info => {
+    if (info.nacionalidad) set.add(info.nacionalidad.trim());
+    if (info.nacionalidad2) set.add(info.nacionalidad2.trim());
+  });
+  dl.innerHTML = [...set].sort().map(n => `<option value="${n}">`).join('');
+}
+
+function playerAvatarHtml(name, ini, onclickAttr) {
+  const info = getPlayerInfo(name);
+  const click = onclickAttr || '';
+  const cursor = onclickAttr ? 'cursor:pointer;' : '';
+  if (info.foto) {
+    return `<div class="av" style="padding:0; overflow:hidden; ${cursor}" ${click}><img src="${info.foto}" alt="${name}" loading="lazy" decoding="async" style="width:100%; height:100%; object-fit:cover; border-radius:inherit;" onerror="this.parentElement.textContent='${ini}';"></div>`;
+  }
+  return `<div class="av" style="${cursor}" ${click}>${ini}</div>`;
+}
+
+// Cuando se renombra un equipo, su nombre viejo puede seguir escrito en
+// muchos otros sitios: movimientos (altas/bajas), rumores, la trayectoria
+// de cada jugador (sus etapas por equipo) y el palmarés/trofeos. Esta
+// función reemplaza el nombre antiguo por el nuevo en TODOS esos sitios,
+// para que un cambio de nombre no deje información "huérfana" ni rompa
+// el histórico ya guardado.
+function renameTeamEverywhere(oldName, newName) {
+  const replaceInList = (str) => {
+    if (!str) return str;
+    return str.split(',').map(x => x.trim() === oldName ? newName : x.trim()).join(', ');
+  };
+  movements.forEach(m => {
+    if (m.origen) m.origen = replaceInList(m.origen);
+    if (m.destino) m.destino = replaceInList(m.destino);
+    if (m.destinoReal) m.destinoReal = replaceInList(m.destinoReal);
+  });
+  rumors.forEach(r => {
+    if (r.origen) r.origen = replaceInList(r.origen);
+    if (r.destino) r.destino = replaceInList(r.destino);
+  });
+  // Trayectoria de cada jugador (etapas por equipo)
+  const careerData = getCareerData();
+  Object.keys(careerData).forEach(pk => {
+    (careerData[pk] || []).forEach(stint => {
+      if (stint.team === oldName) stint.team = newName;
+    });
+  });
+  saveCareerData(careerData);
+  // Palmarés / trofeos
+  const trophyData = getTrophyData();
+  const oldKey = oldName.toLowerCase();
+  const newKey = newName.toLowerCase();
+  if (trophyData[oldKey]) {
+    const merged = trophyData[newKey] || {};
+    Object.entries(trophyData[oldKey]).forEach(([comp, entries]) => {
+      merged[comp] = [...(merged[comp] || []), ...entries];
+    });
+    trophyData[newKey] = merged;
+    delete trophyData[oldKey];
+    saveTrophyData(trophyData);
+  }
+  // Equipos asociados (filiales/cantera): si "oldName" era un equipo padre,
+  // movemos su lista de asociados al nuevo nombre; si "oldName" aparecía
+  // como asociado de algún otro equipo, actualizamos esa referencia también.
+  if (TEAM_ASSOCIATES[oldName]) {
+    TEAM_ASSOCIATES[newName] = TEAM_ASSOCIATES[oldName];
+    delete TEAM_ASSOCIATES[oldName];
+  }
+  Object.keys(TEAM_ASSOCIATES).forEach(parent => {
+    TEAM_ASSOCIATES[parent] = TEAM_ASSOCIATES[parent].map(t => t === oldName ? newName : t);
+  });
+  // Fichas con "doble ficha" (dualTeam) que apuntaran al nombre viejo
+  Object.keys(ROSTERS).forEach(team => {
+    (ROSTERS[team] || []).forEach(p => { if (p.dualTeam === oldName) p.dualTeam = newName; });
+  });
+
+  // Partidos ya importados: actualiza el nombre de equipo en "Últimos
+  // Partidos" para que no se quede colgado con el nombre viejo ni se
+  // duplique la próxima vez que se importe un partido suyo (el nombre
+  // viejo ya queda registrado como alias en TEAM_ALIASES, ver saveTeamEdit,
+  // así que matchTeamName también lo reconocerá automáticamente en
+  // futuras importaciones).
+  syncTeamRenameInMatches(oldName, newName);
+}
+
+function saveTeamEdit() {
+  const newName = document.getElementById('eq-name').value.trim();
+  if (!newName) { alert('El nombre del equipo no puede estar vacío.'); return; }
+  const newComps = getCheckedComps('eq-comp-checkboxes');
+  const newLogo = document.getElementById('eq-logo-url').value.trim();
+  const newCompHistory = collectTeamCompHistory();
+  const newLogoHistory = collectTeamLogoHistory();
+  let newAliases = collectTeamAliases();
+  const newAssociates = editingTeamAssociates.slice();
+  const oldName = editingTeamName;
+  const prevInfo = TEAM_INFO[oldName.toLowerCase()] || {};
+  const latField = document.getElementById('eq-lat').value.trim();
+  const lngField = document.getElementById('eq-lng').value.trim();
+  const teamInfoVals = {
+    ciudad: document.getElementById('eq-ciudad').value.trim(),
+    pais: document.getElementById('eq-pais').value.trim(),
+    pabellon: document.getElementById('eq-pabellon').value.trim(),
+    capacidad: document.getElementById('eq-capacidad').value.trim(),
+    presidente: document.getElementById('eq-presidente').value.trim(),
+    fundacion: document.getElementById('eq-fundacion').value.trim(),
+    disolucion: document.getElementById('eq-disolucion').value.trim(),
+    colores: document.getElementById('eq-colores').value.trim(),
+    web: document.getElementById('eq-web').value.trim()
+  };
+  // Coordenadas: si el usuario ha escrito unas manualmente, mandan siempre.
+  // Si no, y la ciudad/país no ha cambiado, conservamos las que ya
+  // teníamos geolocalizadas automáticamente. Si la ciudad/país SÍ cambió
+  // y no hay coordenadas manuales, las borramos para que se recalculen
+  // solas la próxima vez que se abra el Mapa.
+  const cityChanged = teamInfoVals.ciudad !== (prevInfo.ciudad || '') || teamInfoVals.pais !== (prevInfo.pais || '');
+  if (latField && lngField) {
+    teamInfoVals.lat = parseFloat(latField);
+    teamInfoVals.lng = parseFloat(lngField);
+  } else if (!cityChanged && prevInfo.lat != null && prevInfo.lng != null) {
+    teamInfoVals.lat = prevInfo.lat;
+    teamInfoVals.lng = prevInfo.lng;
+  }
+
+  // Renombrar si cambió
+  if (newName !== oldName) {
+    renameTeamEverywhere(oldName, newName);
+    // Rosters
+    if (ROSTERS[oldName]) { ROSTERS[newName] = ROSTERS[oldName]; delete ROSTERS[oldName]; }
+    // TEAM_COMPETITIONS
+    if (TEAM_COMPETITIONS[oldName]) { delete TEAM_COMPETITIONS[oldName]; }
+    // TEAM_COMP_HISTORY
+    if (TEAM_COMP_HISTORY[oldName]) { delete TEAM_COMP_HISTORY[oldName]; }
+    // TEAM_LOGO_HISTORY
+    const migratedLogoHistory = TEAM_LOGO_HISTORY[oldName] || [];
+    if (TEAM_LOGO_HISTORY[oldName]) { delete TEAM_LOGO_HISTORY[oldName]; }
+    // TEAM_LOGOS
+    if (TEAM_LOGOS[oldName]) { delete TEAM_LOGOS[oldName]; }
+    // TEAM_INFO
+    if (TEAM_INFO[oldName.toLowerCase()]) { delete TEAM_INFO[oldName.toLowerCase()]; }
+    // Nombres anteriores: se migran los que ya tuviera el equipo, y además se
+    // registra automáticamente el nombre viejo como "nombre anterior" (sin
+    // fecha, ya que no sabemos el intervalo exacto), para no tener que
+    // añadirlo a mano. El histórico de escudos se migra tal cual.
+    const migratedAliases = TEAM_ALIASES[oldName] || [];
+    delete TEAM_ALIASES[oldName];
+    newAliases = [...migratedAliases, { nombre: oldName }, ...newAliases]
+      .filter((a, i, arr) => a.nombre && arr.findIndex(b => b.nombre.toLowerCase() === a.nombre.toLowerCase()) === i);
+    newLogoHistory.unshift(...migratedLogoHistory);
+    // EUROLEAGUE_TEAMS o CUSTOM_TEAMS
+    // Si "oldName" ocupa (directamente, o porque ya se había renombrado antes)
+    // una plaza fija de EUROLEAGUE_TEAMS, la conservamos: el equipo sigue
+    // contando como uno de los 20 de Euroliga y mantiene su misma posición,
+    // solo que mostrando el nombre nuevo (en vez de "perderse" al fondo de
+    // CUSTOM_TEAMS, que es lo que pasaba antes).
+    const euroSlot = EUROLEAGUE_TEAMS.includes(oldName)
+      ? oldName
+      : Object.keys(EUROLEAGUE_RENAMES).find(k => EUROLEAGUE_RENAMES[k] === oldName);
+    if (euroSlot) {
+      EUROLEAGUE_RENAMES[euroSlot] = newName;
+      // Por si quedó algo colgado de una edición anterior (con el sistema viejo).
+      const cli2 = CUSTOM_TEAMS.indexOf(newName);
+      if (cli2 !== -1) CUSTOM_TEAMS.splice(cli2, 1);
+      const hdi2 = HIDDEN_DEFAULT_TEAMS.indexOf(euroSlot);
+      if (hdi2 !== -1) HIDDEN_DEFAULT_TEAMS.splice(hdi2, 1);
+    } else {
+      const cli = CUSTOM_TEAMS.indexOf(oldName);
+      if (cli !== -1) CUSTOM_TEAMS[cli] = newName;
+    }
+  }
+
+  TEAM_COMPETITIONS[newName] = newComps;
+  if (newCompHistory.length) TEAM_COMP_HISTORY[newName] = newCompHistory;
+  else delete TEAM_COMP_HISTORY[newName];
+  if (newLogoHistory.length) TEAM_LOGO_HISTORY[newName] = newLogoHistory;
+  else delete TEAM_LOGO_HISTORY[newName];
+  if (newLogo) TEAM_LOGOS[newName] = newLogo;
+  else delete TEAM_LOGOS[newName];
+
+  if (newAliases.length) TEAM_ALIASES[newName] = newAliases;
+  else delete TEAM_ALIASES[newName];
+
+  const hasTeamInfo = Object.values(teamInfoVals).some(Boolean);
+  if (hasTeamInfo) TEAM_INFO[newName.toLowerCase()] = teamInfoVals;
+  else delete TEAM_INFO[newName.toLowerCase()];
+
+  // Equipos asociados (filiales/cantera): se guardan tal cual se han dejado
+  // marcados en el modal. Si "newName" es a su vez filial de otro equipo, no
+  // debería tener sus propios asociados (la relación se define desde arriba).
+  if (newAssociates.length) TEAM_ASSOCIATES[newName] = newAssociates;
+  else delete TEAM_ASSOCIATES[newName];
+
+  editingTeamName = null;
+  closeModal('modal-eq');
+  updateTeamLists();
+  renderPlantillas();
+  if (typeof renderLigas === 'function') renderLigas();
+  if (typeof populateStatsLigaSelect === 'function') populateStatsLigaSelect();
+  saveData();
+}
+
+function deleteTeamFromModal() {
+  if (!editingTeamName) return;
+  if (!confirm(`¿Eliminar el equipo "${editingTeamName}" y toda su plantilla? Esta acción no se puede deshacer.`)) return;
+  const t = editingTeamName;
+  delete ROSTERS[t];
+  delete TEAM_COMPETITIONS[t];
+  delete TEAM_COMP_HISTORY[t];
+  delete TEAM_LOGO_HISTORY[t];
+  delete TEAM_LOGOS[t];
+  delete TEAM_ALIASES[t];
+  // Equipos asociados: si "t" era un equipo padre, se pierde esa lista; si
+  // era asociado de otro equipo, lo quitamos de esa lista. Y si algún
+  // jugador tenía "doble ficha" apuntando a "t", se limpia esa referencia.
+  delete TEAM_ASSOCIATES[t];
+  Object.keys(TEAM_ASSOCIATES).forEach(parent => {
+    TEAM_ASSOCIATES[parent] = TEAM_ASSOCIATES[parent].filter(x => x !== t);
+  });
+  Object.keys(ROSTERS).forEach(team => {
+    (ROSTERS[team] || []).forEach(p => { if (p.dualTeam === t) delete p.dualTeam; });
+  });
+  // "t" puede ser directamente un nombre de EUROLEAGUE_TEAMS, o el nombre
+  // ACTUAL de un equipo que ocupa una de esas plazas fijas tras renombrarse.
+  // En ambos casos hay que liberar/ocultar esa plaza para que desaparezca
+  // del todo (si no, al estar en EUROLEAGUE_RENAMES, seguiría reapareciendo).
+  const euroSlot = EUROLEAGUE_TEAMS.includes(t)
+    ? t
+    : Object.keys(EUROLEAGUE_RENAMES).find(k => EUROLEAGUE_RENAMES[k] === t);
+  if (euroSlot) {
+    delete EUROLEAGUE_RENAMES[euroSlot];
+    if (!HIDDEN_DEFAULT_TEAMS.includes(euroSlot)) HIDDEN_DEFAULT_TEAMS.push(euroSlot);
+  }
+  const cli = CUSTOM_TEAMS.indexOf(t);
+  if (cli !== -1) CUSTOM_TEAMS.splice(cli, 1);
+  editingTeamName = null;
+  closeModal('modal-eq');
+  updateTeamLists();
+  renderPlantillas();
+  saveData();
+}
+
+// ── BÚSQUEDA GLOBAL ───────────────────────────────────────────
+function renderGlobalSearch() {
+  const q = normText(document.getElementById('global-search').value).trim();
+  const panel = document.getElementById('global-results');
+  if (!q || q.length < 2) { panel.style.display = 'none'; panel.innerHTML = ''; return; }
+
+  const bc = { Alta:'b-alta', Baja:'b-baja', Renovación:'b-renovacion', Traspaso:'b-traspaso', Cesión:'b-cesion', Rumor:'b-rumor' };
+
+  // Buscar en rumores
+  const rRes = rumors.filter(r => normText(r.jugador+r.origen+r.destino+r.desc).includes(q)).slice(0, 4);
+  // Buscar en movimientos
+  const mRes = movements.filter(m => normText(m.jugador+m.origen+m.destino).includes(q)).slice(0, 4);
+  // Buscar en plantillas (jugadores)
+  const pRes = [];
+  Object.entries(ROSTERS).forEach(([team, players]) => {
+    players.forEach(p => {
+      if (normText(p.n).includes(q)) pRes.push({ name: p.n, team, contrato: p.c });
+    });
+  });
+  const pResSliced = pRes.slice(0, 5);
+
+  if (!rRes.length && !mRes.length && !pResSliced.length) {
+    panel.style.display = 'block';
+    panel.innerHTML = `<div class="search-results-panel"><div style="padding:16px; text-align:center; color:var(--text-sub); font-size:14px;">Sin resultados para "${q}"</div></div>`;
+    return;
+  }
+
+  let html = '<div class="search-results-panel">';
+
+  if (pResSliced.length) {
+    html += `<div class="search-section-title">🏀 Jugadores en plantillas (${pResSliced.length})</div>`;
+    html += pResSliced.map(p => `
+      <div class="search-result-item" onclick="goToPlantillaFromSearch('${p.team.replace(/'/g,"\\'")}')">
+        <div class="sri-icon player"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg></div>
+        <div style="flex:1"><div class="sri-main">${p.name}</div><div class="sri-sub">${p.team}</div></div>
+        <span class="sri-tag" style="background:var(--c-gray-bg);color:var(--text-sub);">${p.contrato||'—'}</span>
+      </div>`).join('');
+  }
+
+  if (mRes.length) {
+    html += `<div class="search-section-title">✅ Movimientos oficiales (${mRes.length})</div>`;
+    html += mRes.map(m => `
+      <div class="search-result-item" onclick="goToMovSearch('${m.jugador.replace(/'/g,"\\'")}')">
+        <div class="sri-icon mov"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></div>
+        <div style="flex:1"><div class="sri-main">${m.jugador}</div><div class="sri-sub">${m.origen} → ${m.destino}</div></div>
+        <span class="sri-tag badge ${bc[m.tipo]||'b-falta'}">${m.tipo}</span>
+      </div>`).join('');
+  }
+
+  if (rRes.length) {
+    html += `<div class="search-section-title">💬 Rumores (${rRes.length})</div>`;
+    html += rRes.map(r => `
+      <div class="search-result-item" onclick="viewRumor(${r.id}); clearGlobalSearch();">
+        <div class="sri-icon rumor"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg></div>
+        <div style="flex:1"><div class="sri-main">${r.jugador}</div><div class="sri-sub">${r.origen} → ${r.destino}</div></div>
+        <span class="sri-tag" style="background:var(--c-amber-bg);color:var(--c-amber);">${r.fiabilidad}</span>
+      </div>`).join('');
+  }
+
+  html += '</div>';
+  panel.innerHTML = html;
+  panel.style.display = 'block';
+}
+
+function clearGlobalSearch() {
+  document.getElementById('global-search').value = '';
+  document.getElementById('global-results').style.display = 'none';
+}
+
+function goToPlantillaFromSearch(team) {
+  clearGlobalSearch();
+  document.querySelectorAll('.tab').forEach(b => { if(b.textContent.trim() === 'Plantillas') setTab('plantillas', b); });
+  document.getElementById('sp').value = '';
+  document.getElementById('sp-equipo').value = team;
+  renderPlantillas();
+}
+
+function goToMovSearch(jugador) {
+  clearGlobalSearch();
+  document.querySelectorAll('.tab').forEach(b => { if(b.textContent.trim() === 'Movimientos') setTab('movimientos', b); });
+  document.getElementById('sm').value = jugador;
+  renderMov();
+}
+
+// Cerrar búsqueda global al hacer clic fuera
+document.addEventListener('click', e => {
+  if (!e.target.closest('.global-search-wrap') && !e.target.closest('#global-results')) {
+    document.getElementById('global-results').style.display = 'none';
+  }
+});
+
+// Atajo teclado Cmd/Ctrl+K
+document.addEventListener('keydown', e => {
+  if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+    e.preventDefault();
+    document.getElementById('global-search').focus();
+    document.getElementById('global-search').select();
+  }
+  if (e.key === 'Escape') clearGlobalSearch();
+});
+
+// ── TOAST / DESHACER ──────────────────────────────────────────
+let toastTimers = {};
+
+function showToast(msg, undoFn, duration = 5000) {
+  const id = Date.now();
+  const container = document.getElementById('toast-container');
+  const div = document.createElement('div');
+  div.className = 'toast';
+  div.style.position = 'relative';
+  div.innerHTML = `
+    <span style="flex:1">${msg}</span>
+    ${undoFn ? `<button class="toast-undo" onclick="undoToast(${id})">Deshacer</button>` : ''}
+    <div class="toast-progress" id="tp-${id}" style="width:100%"></div>
+  `;
+  container.appendChild(div);
+  requestAnimationFrame(() => div.classList.add('show'));
+
+  // Barra de progreso
+  const bar = div.querySelector(`#tp-${id}`);
+  if (bar) { bar.style.transition = `width ${duration}ms linear`; setTimeout(() => bar.style.width = '0%', 30); }
+
+  const timer = setTimeout(() => { commitToast(id); }, duration);
+  toastTimers[id] = { timer, undoFn, el: div };
+  return id;
+}
+
+function undoToast(id) {
+  const t = toastTimers[id];
+  if (!t) return;
+  clearTimeout(t.timer);
+  if (t.undoFn) t.undoFn();
+  dismissToast(id);
+  showToast('✓ Acción deshecha', null, 2500);
+}
+
+function commitToast(id) {
+  const t = toastTimers[id];
+  if (!t) return;
+  if (t.commitFn) t.commitFn();
+  dismissToast(id);
+}
+
+function dismissToast(id) {
+  const t = toastTimers[id];
+  if (!t) return;
+  t.el.classList.remove('show');
+  setTimeout(() => t.el.remove(), 300);
+  delete toastTimers[id];
+}
+
+// Versiones de delete con toast+undo
+function delMovWithUndo(id) {
+  const m = movements.find(x => x.id === id);
+  if (!m) return;
+  const backup = JSON.parse(JSON.stringify(m));
+  movements = movements.filter(x => x.id !== id);
+  recomputePlayerRoster(m.jugador); // deshace el efecto de este movimiento en la plantilla
+  updateStats(); renderMov(); renderPlantillas(); saveData();
+  showToast(`🗑 Movimiento de ${m.jugador} eliminado`, () => {
+    movements.unshift(backup);
+    recomputePlayerRoster(backup.jugador); // restaura la plantilla al deshacer el borrado
+    updateStats(); renderMov(); renderPlantillas(); saveData();
+  });
+}
+
+function delRumorWithUndo(id) {
+  const r = rumors.find(x => x.id === id);
+  if (!r) return;
+  const backup = JSON.parse(JSON.stringify(r));
+  rumors = rumors.filter(x => x.id !== id);
+  updateStats(); renderRumores(); renderPlantillas(); saveData();
+  showToast(`🗑 Rumor de ${r.jugador} eliminado`, () => {
+    rumors.unshift(backup);
+    updateStats(); renderRumores(); renderPlantillas(); saveData();
+  });
+}
+
+// ── AGENTES LIBRES ────────────────────────────────────────────
+let faYear = 'todos';
+window.faLimit = 20; // Límite inicial de paginación
+
+function selectFaYear(btn) {
+  document.querySelectorAll('.fa-year-btn').forEach(b => b.classList.remove('on'));
+  btn.classList.add('on');
+  faYear = btn.dataset.year;
+  window.faLimit = 20;
+  renderAgentes();
+}
+
+function populateFaNacionalidadSelect() {
+  const sel = document.getElementById('fa-nacionalidad');
+  if (!sel) return;
+  const cur = sel.value;
+  const set = new Set();
+  Object.values(PLAYER_INFO).forEach(info => {
+    if (info.nacionalidad) set.add(info.nacionalidad.trim());
+    if (info.nacionalidad2) set.add(info.nacionalidad2.trim());
+  });
+  sel.innerHTML = `<option value="">Todas las nacionalidades</option>` + [...set].sort().map(n => `<option value="${n}">${n}</option>`).join('');
+  if ([...set].includes(cur)) sel.value = cur;
+}
+
+function playerMatchesYear(p, year) {
+  if (year === 'todos') return true; // todos los jugadores, sin excepción
+  if (year === 'sin') return !p.c || p.c === '—' || (p.c && !p.c.match(/\d{4}/) && !p.c.startsWith('DT')); // sin fecha de contrato
+  return p.c && p.c.includes(year);
+}
+
+function renderAgentes() {
+  const q = normText(document.getElementById('fa-search').value);
+  const fe = normText(document.getElementById('fa-equipo-search').value).trim();
+  const fpos = document.getElementById('fa-posicion') ? document.getElementById('fa-posicion').value : '';
+  const fnac = document.getElementById('fa-nacionalidad') ? document.getElementById('fa-nacionalidad').value : '';
+
+  const rows = [];
+
+  // ── RENDIMIENTO: evita recorrer `rumors` entero por cada jugador
+  // (antes era O(jugadores × rumores) en cada render de esta pestaña). ──
+  const rumorsByPlayer = {};
+  rumors.forEach(r => {
+    const key = r.jugador.toLowerCase();
+    if (!rumorsByPlayer[key]) rumorsByPlayer[key] = [];
+    rumorsByPlayer[key].push(r);
+  });
+  const getPlayerRumors = name => rumorsByPlayer[name.toLowerCase()] || [];
+
+  // Jugadores con contrato expirante en sus equipos actuales
+  Object.entries(ROSTERS).forEach(([team, players]) => {
+    if (team === 'AGENTES LIBRES' || team === 'RETIRADOS') return;
+    if (fe && !teamMatchesSearchQuery(team, fe)) return;
+    players.forEach(p => {
+      if (!playerMatchesYear(p, faYear)) return;
+      if (q && !normText(p.n).includes(q) && !normText(team).includes(q)) return;
+      const isCoach = p.c && p.c.startsWith('DT');
+      const playerRumors = getPlayerRumors(p.n);
+      rows.push({ name: p.n, team, contrato: p.c || '—', isCoach, rumores: playerRumors, status: 'expira' });
+    });
+  });
+
+  // Agentes libres (Baja confirmada) — solo en "sin contrato" o "todos"
+  if (faYear === 'sin' || faYear === 'todos') {
+    if (!fe || normText('AGENTES LIBRES').includes(fe)) {
+      (ROSTERS['AGENTES LIBRES'] || []).forEach(p => {
+        if (q && !normText(p.n).includes(q) && !normText(p.exTeam||'').includes(q)) return;
+        const playerRumors = getPlayerRumors(p.n);
+        rows.push({ name: p.n, team: p.exTeam || '—', contrato: 'FA', isCoach: p.isDt || false, rumores: playerRumors, status: 'fa' });
+      });
+    }
+  }
+
+  // Retirados — solo en "sin contrato" o "todos"
+  if (faYear === 'sin' || faYear === 'todos') {
+    if (!fe || normText('RETIRADOS').includes(fe)) {
+      (ROSTERS['RETIRADOS'] || []).forEach(p => {
+        if (q && !normText(p.n).includes(q) && !normText(p.exTeam||'').includes(q)) return;
+        const playerRumors = getPlayerRumors(p.n);
+        rows.push({ name: p.n, team: p.exTeam || '—', contrato: 'RETIRADO', isCoach: p.isDt || false, rumores: playerRumors, status: 'ret' });
+      });
+    }
+  }
+
+  // Deduplicar por nombre: FA y RET tienen prioridad sobre 'expira'
+  const seen = new Map();
+  const deduped = [];
+  // Primero pasar FA/RET para que queden como "ganadores"
+  rows.filter(r => r.status !== 'expira').forEach(r => {
+    seen.set(r.name.toLowerCase(), true);
+    deduped.push(r);
+  });
+  rows.filter(r => r.status === 'expira').forEach(r => {
+    if (!seen.has(r.name.toLowerCase())) {
+      seen.set(r.name.toLowerCase(), true);
+      deduped.push(r);
+    }
+  });
+  let rows2 = deduped;
+
+  // Filtro por posición y nacionalidad (usan el perfil del jugador)
+  if (fpos || fnac) {
+    rows2 = rows2.filter(r => {
+      const info = getPlayerInfo(r.name);
+      if (fpos && info.posicion !== fpos) return false;
+      if (fnac) {
+        const nacs = [info.nacionalidad, info.nacionalidad2].filter(Boolean);
+        if (!nacs.includes(fnac)) return false;
+      }
+      return true;
+    });
+  }
+
+  // Summary pills
+  const summaryEl = document.getElementById('agentes-summary');
+  const faCount = rows2.filter(r => r.status === 'fa').length;
+  const retCount = rows2.filter(r => r.status === 'ret').length;
+  summaryEl.innerHTML = `
+    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+      <span class="count-pill">${rows2.length} jugadores</span>
+      <span class="count-pill warn">${rows2.filter(r=>r.contrato.includes('2026')).length} expiran 2026</span>
+      ${faCount ? `<span class="count-pill" style="background:var(--c-red-bg);color:var(--c-red)">${faCount} agentes libres</span>` : ''}
+      ${retCount ? `<span class="count-pill" style="background:var(--c-gray-bg);color:var(--text-sub)">${retCount} retirados</span>` : ''}
+      <span class="count-pill" style="background:var(--c-amber-bg);color:var(--c-amber)">${rows2.filter(r=>r.rumores.length>0).length} con rumores</span>
+    </div>`;
+
+  const tb = document.getElementById('agentes-tbody');
+  if (!rows2.length) {
+    tb.innerHTML = `<tr><td colspan="5" class="empty">No hay jugadores que coincidan</td></tr>`;
+    return;
+  }
+
+  const sortedRows = getSortedAgentes(rows2);
+  const toShow = sortedRows.slice(0, window.faLimit); // Paginación
+  const ini = s => s.split(' ').slice(0,2).map(w=>w[0]||'').join('').toUpperCase();
+  let html = toShow.map(r => {
+    let contClass, contLabel;
+    if (r.status === 'ret') {
+      contClass = 'style="background:var(--c-gray-bg);color:var(--text-sub);padding:3px 8px;border-radius:6px;font-size:12px;font-weight:600;"';
+      contLabel = '🏁 Retirado';
+    } else if (r.status === 'fa') {
+      contClass = 'style="background:var(--c-red-bg);color:var(--c-red);padding:3px 8px;border-radius:6px;font-size:12px;font-weight:600;"';
+      contLabel = '🆓 Agente Libre';
+    } else {
+      const exp = r.contrato.includes('2026');
+      const noC = r.contrato === '—' || r.contrato === 'DT';
+      contClass = exp ? 'style="background:var(--c-amber-bg);color:var(--c-amber);padding:3px 8px;border-radius:6px;font-size:12px;font-weight:600;"'
+                    : noC ? 'style="background:var(--c-gray-bg);color:var(--text-sub);padding:3px 8px;border-radius:6px;font-size:12px;"'
+                    : 'style="background:var(--bg-app);color:var(--text-sub);padding:3px 8px;border-radius:6px;font-size:12px;"';
+      contLabel = r.contrato;
+    }
+
+    const teamLabel = r.status === 'fa' || r.status === 'ret'
+      ? `<div style="display:flex;align-items:center;gap:6px;">${teamLogoHtml(r.team,'sm')}<span style="color:var(--text-sub)">${r.team}</span><span style="font-size:10px;color:var(--text-sub);opacity:0.7">(ex)</span></div>`
+      : `<div style="display:flex;align-items:center;gap:6px;">${teamLogoHtml(r.team,'sm')}<span>${r.team}</span></div>`;
+
+    const safeN = r.name.replace(/'/g, "\\'");
+    const rumorHtml = r.rumores.length
+      ? r.rumores.map(ru => `<span class="badge b-rumor" style="font-size:11px;cursor:pointer;" onclick="viewRumor(${ru.id})">${ru.destino !== r.team ? '→ '+ru.destino : '~ '+ru.origen}</span>`).join(' ')
+      : '<span style="font-size:12px;color:var(--text-sub)">—</span>';
+    return `<tr style="${r.status === 'ret' ? 'opacity:0.65;' : ''}">
+      <td><div class="player-cell">${playerAvatarHtml(r.name, ini(r.name), `onclick="showPlayerPage('${safeN}')"`)}<span style="font-weight:600;cursor:pointer;color:var(--c-blue);" onclick="showPlayerPage('${safeN}')">${r.name}</span>${r.isCoach ? getDtBadgeHtml() : ''}</div></td>
+      <td style="font-weight:500">${teamLabel}</td>
+      <td><span ${contClass}>${contLabel}</span></td>
+      <td>${r.isCoach ? '<span class="badge b-falta">Entrenador</span>' : '<span class="badge b-renovacion">Jugador</span>'}</td>
+      <td>${rumorHtml}</td>
+      <td>
+        <div class="td-actions">
+          <button class="action-btn" onclick="showPlayerPage('${safeN}')" title="Ver perfil">
+            <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg>
+          </button>
+          <button class="action-btn del" onclick="deleteAgentRow('${safeN}','${r.status}')" title="Eliminar jugador">
+            <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 6h18M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"></path></svg>
+          </button>
+        </div>
+      </td>
+    </tr>`;
+  }).join('');
+
+  // Botón Cargar Más
+  if (sortedRows.length > window.faLimit) {
+    html += `<tr><td colspan="6" style="text-align:center; padding:20px; border-bottom:none;">
+      <button class="load-more-btn" style="margin:0 auto; width:auto; padding:0 20px;" onclick="window.faLimit += 20; renderAgentes()">
+        ⬇ Cargar más jugadores (${sortedRows.length - window.faLimit} restantes)
+      </button>
+    </td></tr>`;
+  }
+  tb.innerHTML = html;
+}
+
+// ── ESTADÍSTICAS / GRÁFICOS ───────────────────────────────────
+let currentChart = 'actividad';
+
+function selectChart(btn) {
+  document.querySelectorAll('.stat-toggle-btn').forEach(b => b.classList.remove('on'));
+  btn.classList.add('on');
+  currentChart = btn.dataset.chart;
+  renderChart();
+}
+
+function populateStatsLigaSelect() {
+  const sel = document.getElementById('stats-liga');
+  const chartSel = document.getElementById('chart-liga');
+  const fmSel = document.getElementById('fm-liga');
+  const cur = sel ? sel.value : '';
+  const curChart = chartSel ? chartSel.value : '';
+  const curFm = fmSel ? fmSel.value : '';
+  const allComps = new Set();
+  Object.values(TEAM_COMPETITIONS).forEach(comps => comps.forEach(c => allComps.add(c)));
+  const opts = `<option value="">Todas las ligas</option>` +
+    [...allComps].sort().map(c => `<option value="${c}">${c}</option>`).join('');
+  if (sel) { sel.innerHTML = opts; if ([...allComps].includes(cur)) sel.value = cur; }
+  if (chartSel) { chartSel.innerHTML = opts; if ([...allComps].includes(curChart)) chartSel.value = curChart; }
+  if (fmSel) { fmSel.innerHTML = opts; if ([...allComps].includes(curFm)) fmSel.value = curFm; }
+}
+
+// Filtro para la Capa 1 (KPIs + widgets) — usa stats-liga
+function getFilteredTeams() {
+  const liga = document.getElementById('stats-liga') ? document.getElementById('stats-liga').value : '';
+  if (!liga) return null;
+  return new Set(
+    Object.entries(TEAM_COMPETITIONS)
+      .filter(([, comps]) => comps.includes(liga))
+      .map(([team]) => team)
+  );
+}
+
+// Filtro para la Capa 2 (gráficos detallados) — usa chart-liga
+// Extrae el año de FIN de una temporada en cualquier formato habitual
+// ("2024-25", "2024-2025", "2024/25", "2025"...) para poder compararla
+// con el "año" que usan las tablas de salarios (que siempre es el año de fin).
+function parseSeasonEndYear(str) {
+  const nums = String(str || '').match(/\d{2,4}/g);
+  if (!nums || !nums.length) return null;
+  if (nums.length === 1) return nums[0].length === 4 ? parseInt(nums[0], 10) : null;
+  let start = nums[0];
+  let end = nums[1];
+  if (start.length === 2) start = '20' + start;
+  const startYear = parseInt(start, 10);
+  if (end.length === 4) return parseInt(end, 10);
+  // "end" viene en 2 dígitos (ej. "99-00" o "24-25"): reconstruimos el año
+  // completo usando el siglo del año de inicio, pero si el valor de 2
+  // dígitos es MENOR que los 2 últimos dígitos del año de inicio, es que
+  // la temporada cruza un cambio de siglo (ej. "1999-00" -> 2000, no 1900).
+  const century = Math.floor(startYear / 100) * 100;
+  const startLow2 = startYear % 100;
+  const endLow2 = parseInt(end, 10);
+  let endYear = century + endLow2;
+  if (endLow2 < startLow2) endYear += 100;
+  return endYear;
+}
+
+// Rango de años de FIN de temporada [lo, hi] que cubre una entrada del
+// histórico por temporada de un equipo. Si la entrada tiene "seasonTo"
+// (para cubrir varias temporadas seguidas con un solo tramo, ej. "2010-11"
+// a "2015-16" con las mismas ligas), cubre desde "season" hasta "seasonTo"
+// ambas incluidas; si no tiene "seasonTo", cubre solo esa única temporada.
+function getCompHistoryEntryRange(entry) {
+  const startY = parseSeasonEndYear(entry.season);
+  if (startY == null) return null;
+  const endY = entry.seasonTo ? parseSeasonEndYear(entry.seasonTo) : startY;
+  if (endY == null) return { lo: startY, hi: startY };
+  return { lo: Math.min(startY, endY), hi: Math.max(startY, endY) };
+}
+
+// ¿La entrada de histórico "entry" cubre la temporada que termina en "year"?
+function compHistoryEntryCoversYear(entry, year) {
+  const range = getCompHistoryEntryRange(entry);
+  return !!range && year >= range.lo && year <= range.hi;
+}
+
+// Devuelve las competiciones de un equipo en una temporada concreta usando
+// ÚNICAMENTE su historial por temporada (TEAM_COMP_HISTORY). Si esa
+// temporada concreta no está indicada explícitamente en el histórico del
+// equipo, se considera que el equipo NO perteneció a ninguna liga esa
+// temporada (no se usa como reserva lo que el equipo juega actualmente),
+// para que en Ligas/Mapa/Plantillas históricas solo aparezcan los equipos
+// realmente documentados para esa temporada concreta.
+function getTeamCompsForYear(team, year) {
+  if (!team) return [];
+  const teamLower = team.trim().toLowerCase();
+
+  // Buscar el equipo en el historial sin importar mayúsculas o espacios extra
+  const histKey = Object.keys(TEAM_COMP_HISTORY).find(k => k.trim().toLowerCase() === teamLower);
+  const hist = histKey ? TEAM_COMP_HISTORY[histKey] : null;
+  if (hist && hist.length) {
+    const match = hist.find(e => compHistoryEntryCoversYear(e, year));
+    if (match) return match.comps || [];
+  }
+
+  // Sin entrada explícita para esa temporada: no se le asigna ninguna liga.
+  return [];
+}
+
+// Igual que getTeamCompsForYear pero para el escudo: si esa temporada tiene
+// un logo propio guardado en "Escudos anteriores" (dentro de un tramo de
+// una o varias temporadas), se usa ese; si no, se mantiene el logo ACTUAL
+// del equipo (no desaparece el escudo por no tener uno histórico).
+function getTeamLogoForYear(team, year) {
+  const match = findTeamLogoHistoryEntry(team, year);
+  if (match) return match.logo;
+  return getTeamLogo(team);
+}
+
+// Busca en "Escudos anteriores" (TEAM_LOGO_HISTORY) la entrada cuyo
+// intervalo cubre "year", sin caer al logo actual si no hay coincidencia
+// (a diferencia de getTeamLogoForYear). Devuelve la entrada completa o
+// null. La reutilizan tanto getTeamLogoForYear como getStintLogoHtml y el
+// cálculo del escudo al asignar un "nombre anterior" a una etapa.
+function findTeamLogoHistoryEntry(team, year) {
+  const hist = TEAM_LOGO_HISTORY[team];
+  if (!hist || !hist.length || !year) return null;
+  return hist.find(e => e.logo && compHistoryEntryCoversYear(e, year)) || null;
+}
+
+function getChartFilteredTeams() {
+  const liga = document.getElementById('chart-liga') ? document.getElementById('chart-liga').value : '';
+  if (!liga) return null;
+  return new Set(
+    Object.entries(TEAM_COMPETITIONS)
+      .filter(([, comps]) => comps.includes(liga))
+      .map(([team]) => team)
+  );
+}
+
+function getChartLigaLabel() {
+  const sel = document.getElementById('chart-liga');
+  return sel && sel.value ? ` — ${sel.value}` : '';
+}
+
+function renderStatsDashboard() {
+  renderKPIs();
+  renderWidgetDonut();
+  renderWidgetPodio();
+  renderQuickCompSelects();
+  renderQuickComp();
+  renderChart();
+}
+
+// ── Helpers salario ──
+const _parseSalary = s => {
+  if (!s) return 0;
+  s = s.toString().replace(/,/g,'').replace(/\s/g,'').toUpperCase();
+  if (s.endsWith('M')) return parseFloat(s) * 1_000_000;
+  if (s.endsWith('K')) return parseFloat(s) * 1_000;
+  return parseFloat(s) || 0;
+};
+const _formatSalary = n => {
+  if (n >= 1_000_000) return (n/1_000_000).toFixed(1) + 'M';
+  if (n >= 1_000) return Math.round(n/1_000) + 'K';
+  return n.toString();
+};
+
+// Mini sparkline SVG inline (array de valores → SVG path)
+function miniSparkline(vals, color) {
+  if (!vals || vals.length < 2) return '';
+  const max = Math.max(...vals, 1);
+  const W = 100, H = 24;
+  const pts = vals.map((v, i) => {
+    const x = (i / (vals.length - 1)) * W;
+    const y = H - (v / max) * H * 0.9;
+    return `${x},${y}`;
+  });
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="kpi-sparkline">
+    <polyline points="${pts.join(' ')}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity="0.7"/>
+    <polyline points="0,${H} ${pts.join(' ')} ${W},${H}" fill="${color}" opacity="0.12" stroke="none"/>
+  </svg>`;
+}
+
+function renderKPIs() {
+  const filteredTeams = getFilteredTeams();
+  const el = document.getElementById('dashboard-kpis');
+  if (!el) return;
+
+  let totalGasto = 0;
+  let topJugador = { name: '—', sal: 0, team: '' };
+  let totalMovs = 0;
+  const movsPerDay = {}; // para sparkline temporal
+
+  movements.forEach(m => {
+    if (m.cancelado) return;
+    const team = m.destino && m.destino !== '—' ? m.destino : m.origen;
+    if (!team || team === '—') return;
+    let valid = !filteredTeams || team.split(',').map(t=>t.trim()).some(t => filteredTeams.has(t));
+    if (!valid) return;
+    totalMovs++;
+    const dayKey = m.fecha || 'Hoy';
+    movsPerDay[dayKey] = (movsPerDay[dayKey] || 0) + 1;
+    if (m.salario) {
+      const sNum = _parseSalary(m.salario);
+      totalGasto += sNum;
+      if (sNum > topJugador.sal) topJugador = { name: m.jugador, sal: sNum, team: team.split(',')[0] };
+    }
+  });
+
+  let exp2026 = 0, totalPlantilla = 0;
+  Object.entries(ROSTERS).forEach(([team, players]) => {
+    if (filteredTeams && !filteredTeams.has(team)) return;
+    totalPlantilla += players.length;
+    exp2026 += players.filter(p => p.c && p.c.includes('2026') && !p.c.startsWith('DT')).length;
+  });
+  const pctExp = totalPlantilla > 0 ? Math.round((exp2026 / totalPlantilla) * 100) : 0;
+
+  // Sparklines (valores sintéticos para ilustrar tendencia por tipo)
+  const tiposCount = ['Alta','Baja','Renovación','Traspaso'].map(t =>
+    activeMovements().filter(m => m.tipo === t && (!filteredTeams || filteredTeams.has(m.origen) || filteredTeams.has(m.destino))).length
+  );
+  const expirByTeam = Object.entries(ROSTERS).map(([team, players]) =>
+    (!filteredTeams || filteredTeams.has(team)) ? players.filter(p => p.c && p.c.includes('2026')).length : 0
+  ).filter(v => v > 0).slice(0,8);
+
+  const cards = [
+    {
+      accent: 'var(--c-green)', accentBg: 'var(--c-green-bg)',
+      icon: `<svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>`,
+      title: 'Inversión Total Mercado',
+      value: totalGasto > 0 ? _formatSalary(totalGasto) + ' €' : '0 €',
+      valueColor: 'var(--c-green)',
+      sparkline: miniSparkline(tiposCount, 'var(--c-green)'),
+      sub: 'En movimientos registrados',
+      trend: null
+    },
+    {
+      accent: 'var(--brand-orange)', accentBg: 'var(--brand-orange-bg)',
+      icon: `<svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg>`,
+      title: 'Movimientos Oficiales',
+      value: totalMovs,
+      valueColor: 'var(--text-main)',
+      sparkline: miniSparkline(Object.values(movsPerDay).slice(-8), 'var(--brand-orange)'),
+      sub: 'Altas, Bajas, Renovaciones…',
+      trend: null
+    },
+    {
+      accent: 'var(--c-amber)', accentBg: 'var(--c-amber-bg)',
+      icon: `<svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>`,
+      title: 'Contratos Expiran 2026',
+      value: exp2026 + ' jugs',
+      valueColor: 'var(--c-amber)',
+      sparkline: miniSparkline(expirByTeam, 'var(--c-amber)'),
+      sub: `${pctExp}% de la plantilla activa`,
+      trend: pctExp > 30 ? {cls:'down', label:'⚠ Alto'} : pctExp > 15 ? {cls:'neutral', label:'~ Medio'} : {cls:'up', label:'✓ Bajo'}
+    },
+    {
+      accent: 'var(--brand-purple)', accentBg: 'var(--brand-purple-bg)',
+      icon: `<svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg>`,
+      title: 'Contrato Más Alto Registrado',
+      value: topJugador.name === '—' ? '—' : topJugador.name,
+      valueColor: 'var(--brand-purple)',
+      valueFontSize: topJugador.name.length > 14 ? '16px' : '22px',
+      sparkline: '',
+      sub: topJugador.sal > 0 ? _formatSalary(topJugador.sal) + ' € · ' + topJugador.team : 'Ninguno registrado',
+      trend: null
+    }
+  ];
+
+  el.innerHTML = cards.map(c => `
+    <div class="kpi-card" style="--kpi-accent:${c.accent}; --kpi-accent-bg:${c.accentBg};">
+      <div class="kpi-header">
+        <span class="kpi-title">${c.title}</span>
+        <div class="kpi-icon">${c.icon}</div>
+      </div>
+      <span class="kpi-value" style="color:${c.valueColor}; ${c.valueFontSize ? 'font-size:'+c.valueFontSize : ''}">${c.value}</span>
+      ${c.sparkline ? `<div class="kpi-sparkline">${c.sparkline}</div>` : '<div style="height:8px"></div>'}
+      <div class="kpi-sub">
+        <span>${c.sub}</span>
+        ${c.trend ? `<span class="kpi-trend ${c.trend.cls}">${c.trend.label}</span>` : ''}
+      </div>
+    </div>
+  `).join('');
+}
+
+// ── WIDGET: Donut de tipos de movimiento ──
+function renderWidgetDonut() {
+  const el = document.getElementById('widget-donut');
+  if (!el) return;
+  const filteredTeams = getFilteredTeams();
+  const TIPOS = [
+    { key:'Alta',      color:'var(--c-green)', label:'Altas' },
+    { key:'Baja',      color:'var(--c-red)', label:'Bajas' },
+    { key:'Renovación',color:'var(--c-blue)', label:'Renovaciones' },
+    { key:'Traspaso',  color:'var(--brand-purple)', label:'Traspasos' },
+    { key:'Cesión',    color:'var(--c-amber)', label:'Cesiones' },
+  ];
+  const counts = TIPOS.map(t => ({
+    ...t,
+    val: activeMovements().filter(m => m.tipo === t.key && (!filteredTeams || filteredTeams.has(m.origen) || filteredTeams.has(m.destino))).length
+  })).filter(t => t.val > 0);
+
+  if (!counts.length) {
+    el.innerHTML = '<div style="color:var(--text-sub); font-size:13px; text-align:center; padding:1rem;">Sin datos</div>';
+    return;
+  }
+
+  const total = counts.reduce((s, t) => s + t.val, 0);
+  const R = 48, CX = 56, CY = 56, STROKE = 16;
+  const circumference = 2 * Math.PI * R;
+  let offset = 0;
+  const segments = counts.map(t => {
+    const frac = t.val / total;
+    const dash = frac * circumference;
+    const gap = circumference - dash;
+    const seg = { ...t, frac, dash, gap, offset };
+    offset += dash;
+    return seg;
+  });
+
+  const svgSegments = segments.map(s => `
+    <circle cx="${CX}" cy="${CY}" r="${R}" fill="none"
+      stroke="${s.color}" stroke-width="${STROKE}"
+      stroke-dasharray="${s.dash} ${s.gap}"
+      stroke-dashoffset="${-s.offset + circumference * 0.25}"
+      opacity="0.9"/>
+  `).join('');
+
+  el.innerHTML = `<div class="donut-wrap" style="gap:24px;">
+    <svg class="donut-svg" width="112" height="112" viewBox="0 0 112 112">
+      <circle cx="${CX}" cy="${CY}" r="${R}" fill="none" stroke="var(--border)" stroke-width="${STROKE}"/>
+      ${svgSegments}
+      <text x="${CX}" y="${CY+6}" text-anchor="middle" font-size="18" font-weight="800" fill="var(--text-main)">${total}</text>
+    </svg>
+    <div class="donut-legend" style="gap:8px;">
+      ${counts.map(t => `
+        <div class="donut-item" style="font-size:14px;">
+          <div class="donut-dot" style="background:${t.color}; width:12px; height:12px; border-radius:4px;"></div>
+          <span class="donut-label">${t.label}</span>
+          <span class="donut-val" style="font-size:15px;">${t.val}</span>
+        </div>`).join('')}
+    </div>
+  </div>`;
+}
+
+// ── WIDGET: Podio Top 3 ──
+let currentPodio = 'gasto';
+
+function selectPodio(btn) {
+  document.querySelectorAll('.podio-tab-btn').forEach(b => b.classList.remove('on'));
+  btn.classList.add('on');
+  currentPodio = btn.dataset.podio;
+  renderWidgetPodio();
+}
+
+function renderWidgetPodio() {
+  const el = document.getElementById('widget-podio');
+  if (!el) return;
+  const filteredTeams = getFilteredTeams();
+  const medals = ['🥇','🥈','🥉'];
+
+  let data = [];
+  if (currentPodio === 'gasto' && !isPremiumUser()) {
+    el.innerHTML = `<div style="padding:0.75rem;">${salaryGateHtml('El ranking de gasto salarial es solo para usuarios premium')}</div>`;
+    return;
+  }
+  if (currentPodio === 'gasto') {
+    const teamGasto = {};
+    activeMovements().forEach(m => {
+      if (!m.salario) return;
+      const team = m.destino && m.destino !== '—' ? m.destino : m.origen;
+      if (!team || team === '—') return;
+      if (filteredTeams && !filteredTeams.has(team)) return;
+      teamGasto[team] = (teamGasto[team] || 0) + _parseSalary(m.salario);
+    });
+    data = Object.entries(teamGasto).sort((a,b)=>b[1]-a[1]).slice(0,3)
+      .map(([name, val]) => ({ name, display: _formatSalary(val) + ' €', color: 'var(--c-green-bg)', textColor: 'var(--c-green)' }));
+  } else if (currentPodio === 'movs') {
+    const teamMovs = {};
+    activeMovements().forEach(m => {
+      [m.origen, m.destino].forEach(t => {
+        if (!t || t === '—') return;
+        if (filteredTeams && !filteredTeams.has(t)) return;
+        teamMovs[t] = (teamMovs[t] || 0) + 1;
+      });
+    });
+    data = Object.entries(teamMovs).sort((a,b)=>b[1]-a[1]).slice(0,3)
+      .map(([name, val]) => ({ name, display: val + ' movs', color: 'var(--c-blue-bg)', textColor: 'var(--c-blue)' }));
+  } else {
+    const teamRum = {};
+    rumors.forEach(r => {
+      [r.origen, r.destino].forEach(t => {
+        t.split(',').map(x=>x.trim()).forEach(team => {
+          if (!team || team === '—') return;
+          if (filteredTeams && !filteredTeams.has(team)) return;
+          teamRum[team] = (teamRum[team] || 0) + 1;
+        });
+      });
+    });
+    data = Object.entries(teamRum).sort((a,b)=>b[1]-a[1]).slice(0,3)
+      .map(([name, val]) => ({ name, display: val + ' rumores', color: 'var(--c-amber-bg)', textColor: 'var(--c-amber)' }));
+  }
+
+  if (!data.length) {
+    el.innerHTML = '<div style="color:var(--text-sub); font-size:12px; text-align:center; padding:0.75rem;">Sin datos suficientes</div>';
+    return;
+  }
+
+  el.innerHTML = data.map((d, i) => `
+    <div class="podio-row" style="padding: 12px 16px; margin-bottom: 8px;">
+      <span class="podio-medal" style="font-size: 20px;">${medals[i]}</span>
+      <div style="display:flex; align-items:center; gap:10px; flex:1; min-width:0;">
+        ${teamLogoHtml(d.name, 'sm')}
+        <span class="podio-name" style="font-size: 15px;">${d.name}</span>
+      </div>
+      <span class="podio-val" style="font-size: 14px; padding: 4px 10px; background:${d.color}; color:${d.textColor};">${d.display}</span>
+    </div>
+  `).join('');
+}
+
+// ── WIDGET: Comparador rápido ──
+function renderQuickCompSelects() {
+  const teams = getAllTeams();
+  const opts = teams.map(t => `<option value="${t}">${t}</option>`).join('');
+  ['qc-team-a','qc-team-b'].forEach(id => {
+    const sel = document.getElementById(id);
+    if (!sel) return;
+    const cur = sel.value;
+    sel.innerHTML = `<option value="">— ${id==='qc-team-a'?'Equipo A':'Equipo B'} —</option>` + opts;
+    if (cur) sel.value = cur;
+  });
+}
+
+function renderQuickComp() {
+  const el = document.getElementById('widget-quick-comp');
+  if (!el) return;
+  const ta = document.getElementById('qc-team-a').value;
+  const tb = document.getElementById('qc-team-b').value;
+  if (!ta || !tb || ta === tb) {
+    el.innerHTML = '<div style="color:var(--text-sub); font-size:12px; text-align:center; padding:0.5rem;">Selecciona dos equipos distintos para comparar</div>';
+    return;
+  }
+
+  const filteredTeams = getFilteredTeams();
+  const statsFor = (team) => {
+    const movs = activeMovements().filter(m => m.origen === team || m.destino === team);
+    const rums = rumors.filter(r => r.origen.split(',').map(x=>x.trim()).includes(team) || r.destino.split(',').map(x=>x.trim()).includes(team));
+    const roster = (ROSTERS[team] || []);
+    const exp2026 = roster.filter(p => p.c && p.c.includes('2026') && !p.c.startsWith('DT')).length;
+    // El salario de un movimiento es el nuevo contrato en el equipo DESTINO,
+    // no en el origen (ver getPlayerSalaryAtTeam), así que solo contamos aquí
+    // los movimientos donde "team" es el destino.
+    const gasto = movs.reduce((s, m) => s + (m.destino === team ? _parseSalary(m.salario||'') : 0), 0);
+    return { movs: movs.length, rums: rums.length, roster: roster.length, exp2026, gasto };
+  };
+
+  const a = statsFor(ta), b = statsFor(tb);
+
+  const rows = [
+    { label: 'Movimientos', va: a.movs, vb: b.movs, fmt: v => v },
+    { label: 'Rumores', va: a.rums, vb: b.rums, fmt: v => v },
+    { label: 'Plantilla', va: a.roster, vb: b.roster, fmt: v => v + ' jugs' },
+    { label: 'Expiran 2026', va: a.exp2026, vb: b.exp2026, fmt: v => v, invertWin: true },
+    { label: 'Inversión', va: a.gasto, vb: b.gasto, fmt: v => v > 0 ? maskSalary(_formatSalary(v) + '€') : '—' },
+  ];
+
+  el.innerHTML = `<div class="quick-comp-stats" style="gap:10px;">
+    <div class="qcs-row" style="margin-bottom:8px;">
+      <div style="text-align:right; font-size:14px; font-weight:800; display:flex; align-items:center; justify-content:flex-end; gap:8px;">${teamLogoHtml(ta,'sm')} <span style="color:var(--text-main)">${ta}</span></div>
+      <div></div>
+      <div style="font-size:14px; font-weight:800; display:flex; align-items:center; gap:8px;">${teamLogoHtml(tb,'sm')} <span style="color:var(--text-main)">${tb}</span></div>
+    </div>
+    ${rows.map(r => {
+      const isInversion = r.label === 'Inversión' && !isPremiumUser();
+      const aWins = !isInversion && (r.invertWin ? r.va < r.vb : r.va > r.vb);
+      const bWins = !isInversion && (r.invertWin ? r.vb < r.va : r.vb > r.va);
+      const tie = isInversion || r.va === r.vb;
+      return `<div class="qcs-row" style="font-size: 15px; background: var(--bg-app); padding: 8px 12px; border-radius: 8px;">
+        <div class="qcs-val-a ${tie?'':aWins?'win':'lose'}">${r.fmt(r.va)}</div>
+        <div class="qcs-label" style="font-size: 12px; font-weight: 700;">${r.label}</div>
+        <div class="qcs-val-b ${tie?'':bWins?'win':'lose'}">${r.fmt(r.vb)}</div>
+      </div>`;
+    }).join('')}
+  </div>`;
+}
+
+function toggleQuickComp() {
+  const content = document.getElementById('qc-content');
+  const chevron = document.getElementById('qc-chevron');
+  if (content.style.display === 'none') {
+    content.style.display = 'block';
+    chevron.style.transform = 'rotate(180deg)';
+  } else {
+    content.style.display = 'none';
+    chevron.style.transform = 'rotate(0deg)';
+  }
+}
+
+function renderChart() {
+  const el = document.getElementById('chart-container');
+  if (currentChart === 'actividad') renderChartActividad(el);
+  else if (currentChart === 'tipos') renderChartTipos(el);
+  else if (currentChart === 'rumores') renderChartRumores(el);
+  else if (currentChart === 'expirantes') renderChartExpirantes(el);
+  else if (currentChart === 'salarios') renderChartSalarios(el);
+  else if (currentChart === 'top_jugadores') renderChartTopJugadores(el);
+}
+
+function buildBarChart(data, colorFn) {
+  const max = Math.max(...data.map(d => d.val), 1);
+  return `<div class="bar-chart">` + data.map(d => {
+    const pct = Math.round((d.val / max) * 100);
+    return `<div class="bar-row">
+      <div class="bar-header">
+        <div class="bar-label" title="${d.label}">${teamLogoHtml(d.label, 'sm')} ${d.label}</div>
+        <div class="bar-val">${d.val > 0 ? d.val : ''}</div>
+      </div>
+      <div class="bar-track">
+        <div class="bar-fill" style="width:${pct}%; background:${colorFn(d, pct)}; opacity:0.9;"></div>
+      </div>
+    </div>`;
+  }).join('') + `</div>`;
+}
+
+function getLigaLabel() {
+  const sel = document.getElementById('stats-liga');
+  return sel && sel.value ? ` — ${sel.value}` : '';
+}
+
+// ── GRÁFICO VERTICAL GENÉRICO (mismo estilo que Inversión salarial) ──
+function buildVerticalBarChart(data, opts) {
+  opts = opts || {};
+  const rv = (v, d, i) => typeof v === 'function' ? v(d, i) : v;
+  const max = Math.max(...data.map(d => d.val), 1);
+  const barHeight = opts.barHeight || 140;
+  const bars = data.map((d, i) => {
+    const pct = Math.round((d.val / max) * 100);
+    const fillBg = opts.fillColor ? rv(opts.fillColor, d, i) : '';
+    const valColor = opts.valColor ? rv(opts.valColor, d, i) : '';
+    const valBg = opts.valBg ? rv(opts.valBg, d, i) : '';
+    const clickable = !!opts.onClick;
+    const onclickAttr = clickable ? ` onclick="${rv(opts.onClick, d, i)}"` : '';
+    const titleAttr = (opts.title ? rv(opts.title, d, i) : d.label + (d.val ? ' — ' + d.val : '')).toString().replace(/"/g, '&quot;');
+    const displayVal = opts.display ? rv(opts.display, d, i) : (d.val > 0 ? d.val : '');
+    const logoHtml = opts.logo ? rv(opts.logo, d, i) : teamLogoHtml(d.label, 'lg');
+    const nameHtml = opts.nameLabel ? rv(opts.nameLabel, d, i) : `<span class="v-bar-team-name">${d.label}</span>`;
+    const badgeHtml = opts.badge ? rv(opts.badge, d, i) : '';
+    return `<div class="v-bar-col"${onclickAttr} style="${clickable ? 'cursor:pointer;' : ''}" title="${titleAttr}">
+      ${badgeHtml}
+      <div class="v-bar-val" style="${valColor ? `color:${valColor};` : ''}${valBg ? `background:${valBg};` : ''}">${displayVal}</div>
+      <div class="v-bar-track" style="height:${barHeight}px;">
+        <div class="v-bar-fill" style="height:${pct}%;${fillBg ? `background:${fillBg};` : ''}"></div>
+      </div>
+      <div class="v-bar-label">
+        ${logoHtml}
+        ${nameHtml}
+      </div>
+    </div>`;
+  }).join('');
+  return `<div class="vertical-chart-wrap"><div class="vertical-bar-chart">${bars}</div></div>`;
+}
+
+function renderChartActividad(el) {
+  const filteredTeams = getChartFilteredTeams();
+  const counts = {};
+  const details = {};
+  activeMovements().forEach(m => {
+    [m.origen, m.destino].forEach(t => {
+      if (!t || t === '—') return;
+      if (filteredTeams && !filteredTeams.has(t)) return;
+      counts[t] = (counts[t] || 0) + 1;
+      if (!details[t]) details[t] = [];
+      details[t].push(m);
+    });
+  });
+  window._actividadTeamDetails = details;
+  const data = Object.entries(counts).map(([label, val]) => ({ label, val }))
+    .sort((a, b) => b.val - a.val).slice(0, 20);
+  if (!data.length) { el.innerHTML = '<div class="empty">Sin datos de movimientos para esta liga</div>'; return; }
+  const chartHtml = buildVerticalBarChart(data, {
+    fillColor: () => `linear-gradient(0deg, hsl(220,80%,52%) 0%, hsl(210,90%,68%) 100%)`,
+    valColor: 'var(--c-blue)',
+    valBg: 'var(--c-blue-bg)',
+    onClick: d => `openTeamMovsDetail('${d.label.replace(/'/g,"\\'")}')`,
+    title: d => `Ver movimientos de ${d.label}`
+  });
+  el.innerHTML = `<div class="chart-card"><h4>Equipos con más actividad en el mercado${getChartLigaLabel()}</h4>${chartHtml}</div>`;
+}
+
+function renderChartTipos(el) {
+  const filteredTeams = getChartFilteredTeams();
+  const tipos = ['Alta', 'Baja', 'Renovación', 'Cesión'];
+  const cols = { Alta: 'var(--c-green)', Baja: 'var(--c-red)', Renovación: 'var(--c-blue)', Cesión: 'var(--c-amber)' };
+  const colsLight = { Alta: 'var(--c-green-bg)', Baja: 'var(--c-red-bg)', Renovación: 'var(--c-blue-bg)', Cesión: 'var(--c-amber-bg)' };
+  const data = tipos.map(t => ({
+    label: t,
+    val: activeMovements().filter(m => {
+      if (m.tipo !== t) return false;
+      if (!filteredTeams) return true;
+      return filteredTeams.has(m.origen) || filteredTeams.has(m.destino);
+    }).length
+  }));
+  const chartHtml = buildVerticalBarChart(data, {
+    fillColor: d => `linear-gradient(0deg, ${cols[d.label]} 0%, color-mix(in srgb, ${cols[d.label]} 80%, var(--bg-card)) 100%)`,
+    valColor: d => cols[d.label],
+    valBg: d => colsLight[d.label],
+    logo: () => '',
+    nameLabel: d => `<span class="v-bar-team-name" style="font-weight:800;">${d.label}</span>`
+  });
+  el.innerHTML = `<div class="chart-card"><h4>Movimientos por tipo${getChartLigaLabel()}</h4>${chartHtml}</div>`;
+}
+
+function renderChartRumores(el) {
+  const filteredTeams = getChartFilteredTeams();
+  const counts = {};
+  const details = {};
+  rumors.forEach(r => {
+    [r.origen, r.destino].forEach(t => {
+      t.split(',').map(x => x.trim()).forEach(team => {
+        if (!team || team === '—') return;
+        if (filteredTeams && !filteredTeams.has(team)) return;
+        counts[team] = (counts[team] || 0) + 1;
+        if (!details[team]) details[team] = [];
+        details[team].push(r);
+      });
+    });
+  });
+  window._rumoresTeamDetails = details;
+  const data = Object.entries(counts).map(([label, val]) => ({ label, val })).sort((a, b) => b.val - a.val).slice(0, 20);
+  if (!data.length) { el.innerHTML = '<div class="empty">Sin rumores para esta liga</div>'; return; }
+  const chartHtml = buildVerticalBarChart(data, {
+    fillColor: () => `linear-gradient(0deg, hsl(38,80%,48%) 0%, hsl(38,90%,62%) 100%)`,
+    valColor: 'var(--c-amber)',
+    valBg: 'var(--c-amber-bg)',
+    onClick: d => `openTeamRumorsDetail('${d.label.replace(/'/g,"\\'")}')`,
+    title: d => `Ver rumores de ${d.label}`
+  });
+  el.innerHTML = `<div class="chart-card"><h4>Equipos con más rumores vinculados${getChartLigaLabel()}</h4>${chartHtml}</div>`;
+}
+
+function renderChartExpirantes(el) {
+  const filteredTeams = getChartFilteredTeams();
+  const counts = {};
+  const details = {};
+  Object.entries(ROSTERS).forEach(([team, players]) => {
+    if (filteredTeams && !filteredTeams.has(team)) return;
+    const exp = players.filter(p => p.c && p.c.includes('2026') && !p.c.startsWith('DT'));
+    if (exp.length > 0) {
+      counts[team] = exp.length;
+      details[team] = exp;
+    }
+  });
+  window._expirantesTeamDetails = details;
+  const data = Object.entries(counts).map(([label, val]) => ({ label, val })).sort((a, b) => b.val - a.val);
+  if (!data.length) { el.innerHTML = '<div class="empty">Sin datos para esta liga</div>'; return; }
+  const chartHtml = buildVerticalBarChart(data, {
+    fillColor: () => `linear-gradient(0deg, hsl(30,85%,45%) 0%, hsl(32,90%,60%) 100%)`,
+    valColor: 'var(--c-amber)',
+    valBg: 'var(--c-amber-bg)',
+    onClick: d => `openTeamExpirantesDetail('${d.label.replace(/'/g,"\\'")}')`,
+    title: d => `Ver jugadores con contrato expirante de ${d.label}`
+  });
+  el.innerHTML = `<div class="chart-card"><h4>Contratos que expiran en 2026${getChartLigaLabel()}</h4>${chartHtml}</div>`;
+}
+
+// ── DETALLE DE CONTRATOS EXPIRANTES POR EQUIPO (click en gráfico Contratos expirantes) ──
+function openTeamExpirantesDetail(team) {
+  const list = (window._expirantesTeamDetails && window._expirantesTeamDetails[team]) || [];
+
+  document.getElementById('ted-team').innerHTML = `${teamLogoHtml(team, 'sm')} ${team}`;
+  document.getElementById('ted-count').textContent = list.length + (list.length === 1 ? ' jugador' : ' jugadores');
+
+  if (!list.length) {
+    document.getElementById('ted-rows').innerHTML = `<div class="empty" style="padding:1.5rem;">Sin contratos expirantes registrados.</div>`;
+  } else {
+    document.getElementById('ted-rows').innerHTML = list.map((p, i) => `
+      <div style="display:flex; align-items:center; gap:10px; padding:10px 14px; ${i>0?'border-top:1px solid var(--border);':''}">
+        <div style="width:26px; height:26px; border-radius:7px; display:flex; align-items:center; justify-content:center; flex-shrink:0; background:var(--c-amber-bg); color:var(--c-amber);">⏳</div>
+        <div style="flex:1; cursor:pointer;" onclick="closeModal('modal-team-expirantes-detail'); showPlayerPage('${p.n.replace(/'/g,"\\'")}')">
+          <div style="font-weight:700; font-size:15px; color:var(--text-main);">${p.n}</div>
+          <div style="font-size:11px; color:var(--text-sub);">${p.c || '—'}</div>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  openModal('modal-team-expirantes-detail');
+}
+
+// ── PANEL LATERAL JUGADOR ─────────────────────────────────────
+let currentPanelPlayer = null;
+
+function openPlayerEditPanel(playerName) {
+  const panel = document.getElementById('player-panel');
+  const overlay = document.getElementById('pp-overlay');
+  currentPanelPlayer = playerName;
+
+  // Buscar en todas las plantillas
+  let currentTeam = null, currentContract = null;
+  Object.entries(ROSTERS).forEach(([team, players]) => {
+    const found = players.find(p => p.n.toLowerCase() === playerName.toLowerCase());
+    if (found) { currentTeam = team; currentContract = found.c; }
+  });
+
+  const ini = s => s.split(' ').slice(0,2).map(w=>w[0]||'').join('').toUpperCase();
+  document.getElementById('pp-name').textContent = playerName;
+  document.getElementById('pp-team').innerHTML = currentTeam ? `${teamLogoHtml(currentTeam,'sm')} <span style="vertical-align:middle">${currentTeam}</span>` : 'Sin equipo registrado';
+
+  // Perfil (posición, altura, nacionalidad, foto)
+  const pinfo = getPlayerInfo(playerName);
+  document.getElementById('pp-posicion').value = pinfo.posicion || '';
+  document.getElementById('pp-altura').value = pinfo.altura || '';
+  document.getElementById('pp-nacionalidad').value = pinfo.nacionalidad || '';
+  document.getElementById('pp-nacionalidad2').value = pinfo.nacionalidad2 || '';
+  document.getElementById('pp-foto-url').value = pinfo.foto || '';
+  const fnEl = document.getElementById('pp-fecha-nac'); if (fnEl) fnEl.value = pinfo.fechaNacimiento || '';
+  const pesoEl = document.getElementById('pp-peso'); if (pesoEl) pesoEl.value = pinfo.peso || '';
+  const manoEl = document.getElementById('pp-mano'); if (manoEl) manoEl.value = pinfo.mano || '';
+  const dorsalEl = document.getElementById('pp-dorsal'); if (dorsalEl) dorsalEl.value = pinfo.dorsal || '';
+  previewPlayerPhoto();
+  const nacionalidadesLabel = [pinfo.nacionalidad, pinfo.nacionalidad2].filter(Boolean).join(' / ');
+  const profileBits = [pinfo.posicion, pinfo.altura ? `${pinfo.altura} cm` : '', nacionalidadesLabel].filter(Boolean);
+  if (profileBits.length) {
+    document.getElementById('pp-team').innerHTML += `<div style="margin-top:2px; font-size:12px; color:var(--text-sub);">${profileBits.join(' · ')}</div>`;
+  }
+  const avatarEl = document.getElementById('pp-avatar');
+  if (pinfo.foto) {
+    avatarEl.innerHTML = `<img src="${pinfo.foto}" alt="${playerName}" decoding="async" style="width:100%; height:100%; object-fit:cover; border-radius:inherit;" onerror="this.parentElement.textContent='${ini(playerName)}';">`;
+  } else {
+    avatarEl.textContent = ini(playerName);
+  }
+
+  // Historial de carrera
+  editingCareerId = null;
+  document.getElementById('pp-career-form-wrap').style.display = 'none';
+  document.getElementById('pp-career-form-wrap').innerHTML = '';
+  renderCareer();
+
+  // Notas
+  const notesKey = 'em_player_notes';
+  const allNotes = JSON.parse(localStorage.getItem(notesKey) || '{}');
+  document.getElementById('pp-notes').value = allNotes[playerName.toLowerCase()] || '';
+  document.getElementById('pp-notes-saved').classList.remove('show');
+
+  // Stats grid
+  const playerMovs = movements.filter(m => m.jugador.toLowerCase() === playerName.toLowerCase() && !m.cancelado);
+  const playerRumors = rumors.filter(r => r.jugador.toLowerCase() === playerName.toLowerCase());
+  const lastSalary = playerMovs.find(m => m.salario)?.salario || '—';
+  const contDisplay = currentContract || '—';
+  document.getElementById('pp-stats').innerHTML = `
+    <div class="pp-stat"><div class="pp-stat-label">Contrato</div><div class="pp-stat-val">${contDisplay}</div></div>
+    <div class="pp-stat"><div class="pp-stat-label">Último salario</div><div class="pp-stat-val" style="color:var(--c-green)">${lastSalary}</div></div>
+    <div class="pp-stat"><div class="pp-stat-label">Movimientos</div><div class="pp-stat-val">${playerMovs.length}</div></div>
+    <div class="pp-stat"><div class="pp-stat-label">Rumores activos</div><div class="pp-stat-val" style="color:var(--c-amber)">${playerRumors.length}</div></div>
+  `;
+
+  // Timeline movimientos
+  const bcColors = { Alta:'var(--c-green)', Baja:'var(--c-red)', Renovación:'var(--c-blue)', Traspaso:'var(--c-purple)' };
+  const bcBg = { Alta:'var(--c-green-bg)', Baja:'var(--c-red-bg)', Renovación:'var(--c-blue-bg)', Traspaso:'var(--c-purple-bg)' };
+  const bcEmoji = { Alta:'⬆', Baja:'⬇', Renovación:'🔄', Traspaso:'↔' };
+  const movEl = document.getElementById('pp-movements');
+  if (!playerMovs.length) {
+    movEl.innerHTML = '<div class="pp-empty">Sin movimientos oficiales registrados</div>';
+  } else {
+    movEl.innerHTML = playerMovs.map(m => `
+      <div class="pp-timeline-item">
+        <div class="pp-tl-dot" style="background:${bcBg[m.tipo]||'var(--c-gray-bg)'}; color:${bcColors[m.tipo]||'var(--c-gray)'};">${bcEmoji[m.tipo]||'•'}</div>
+        <div style="flex:1; cursor:pointer;" onclick="goToMovSearch('${playerName.replace(/'/g,"\\'")}')">
+          <div class="pp-tl-main">${m.tipo}: ${m.origen} → ${m.destino}</div>
+          <div class="pp-tl-sub">${m.fecha||'—'}${m.contrato && m.contrato!=='—' ? ' · '+m.contrato : ''}${m.salario ? ' · '+m.salario : ''}</div>
+        </div>
+        <div class="pp-tl-actions">
+          <button class="pp-tl-action-btn" onclick="editMovFromPanel(${m.id})" title="Editar movimiento">
+            <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+          </button>
+          <button class="pp-tl-action-btn del" onclick="deleteMovFromPanel(${m.id})" title="Eliminar movimiento">
+            <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"></path></svg>
+          </button>
+        </div>
+      </div>`).join('');
+  }
+
+  // Timeline rumores
+  const rumEl = document.getElementById('pp-rumors');
+  if (!playerRumors.length) {
+    rumEl.innerHTML = '<div class="pp-empty">Sin rumores activos</div>';
+  } else {
+    rumEl.innerHTML = playerRumors.map(r => `
+      <div class="pp-timeline-item" onclick="closePlayerPanel(); viewRumor(${r.id})">
+        <div class="pp-tl-dot" style="background:var(--c-amber-bg); color:var(--c-amber);">💬</div>
+        <div>
+          <div class="pp-tl-main">${r.origen} → ${r.destino}</div>
+          <div class="pp-tl-sub">Fiabilidad: ${r.fiabilidad} · ${r.fecha||'—'}${r.fuente ? ' · '+r.fuente : ''}</div>
+        </div>
+      </div>`).join('');
+  }
+
+  overlay.classList.add('open');
+  panel.classList.add('open');
+
+  // URL única para este jugador (Fase 1: navegación por URLs)
+  if (!isRouting) {
+    history.pushState({ route: 'jugador', id: playerName }, '', '#/jugador/' + encodeURIComponent(playerName));
+  }
+}
+
+function copyPlayerLink(playerName) {
+  const url = location.origin + location.pathname + '#/jugador/' + encodeURIComponent(playerName || currentPanelPlayer || '');
+  navigator.clipboard.writeText(url).then(() => showToast('🔗 Enlace copiado al portapapeles'))
+    .catch(() => showToast('No se pudo copiar el enlace'));
+}
+
+// ════════════════════════════════════════════════════════════════
+// PÁGINA DEDICADA DEL JUGADOR (/#/jugador/:nombre) — solo consulta.
+// Sustituye la apertura del panel lateral cuando se pulsa un jugador
+// desde cualquier parte de la app. La edición sigue viviendo en el
+// panel lateral (openPlayerEditPanel), accesible con el botón "Editar".
+// ════════════════════════════════════════════════════════════════
+let currentEqpTeam = null;
+let eqpSeasonYear = null; // null = temporada actual
+let currentLgpComp = null; // clave de la liga abierta en la página dedicada
+let lgpSeasonYear = null; // null = temporada actual, en la página de liga
+// Liga+temporada desde la que se ha abierto la ficha de equipo actualmente
+// visible (si se llegó desde una página de liga en una temporada concreta).
+// Se usa para poder volver exactamente ahí al editar el equipo desde su ficha.
+let teamPageOrigin = null; // {compKey, seasonYear} | null
+// Snapshot de "teamPageOrigin" tomado en el momento de pulsar "Editar" desde
+// la ficha de equipo, para saber a qué liga/temporada volver al cerrar el
+// modal de edición (independiente de otras formas de abrir ese mismo modal).
+let pendingTeamEditReturn = null;
+
+// NOTA: función legacy que empuja a la pestaña "Equipos" con el filtro
+// puesto en el equipo indicado. Se mantiene para el flujo de administración
+// (abrir/editar plantilla) y como fallback si algo no encuentra showTeamPage.
+// ══════════════════ MAPA MUNDIAL DE EQUIPOS ══════════════════
+// Usa Leaflet + Leaflet.markercluster (cargados por CDN en index.html).
+// Los equipos se geolocalizan automáticamente por Ciudad/País (API pública
+// y gratuita de OpenStreetMap Nominatim) y el resultado se guarda en
+// TEAM_INFO[equipo].lat/lng para no tener que volver a pedirlo. Los
+// escudos se agrupan (clusterizan) cuando están muy juntos y se separan
+// al hacer zoom, para que nunca se solapen.
+let mapaLeafletMap = null;
+let mapaMarkerCluster = null;
+let mapaTileLayer = null;
+let mapaTileIsDark = null;
+const mapaGeocodeCache = {}; // caché en memoria de esta sesión: "ciudad, país" -> {lat,lng}|null
+let mapaGeocodeQueueBusy = false;
+const mapaGeocodeQueue = [];
+
+// Caché estática de coordenadas de las principales ciudades del baloncesto europeo
+// (EuroLeague, EuroCup, BCL, ACB, ABA, LNB Pro A, BSL, LBA, GBL, BBL, LKL, Winner League).
+// Con esto la inmensa mayoría de los equipos se ubican al instante, sin depender de la
+// cola de geocodificación de Nominatim (limitada a ~1 petición/seg), que es lo que hacía
+// que el mapa tardase mucho en cargar la primera vez.
+const CITY_COORDS = {
+  'madrid': [40.4168, -3.7038], 'barcelona': [41.3888, 2.159],
+  'vitoria-gasteiz': [42.8467, -2.6716], 'vitoria': [42.8467, -2.6716],
+  'bilbao': [43.263, -2.935], 'valencia': [39.4699, -0.3763], 'murcia': [37.9922, -1.1307],
+  'malaga': [36.7213, -4.4213], 'sevilla': [37.3891, -5.9845], 'zaragoza': [41.6488, -0.8891],
+  'las palmas de gran canaria': [28.1235, -15.4363], 'las palmas': [28.1235, -15.4363],
+  'san cristobal de la laguna': [28.4874, -16.3156], 'tenerife': [28.4636, -16.2518],
+  'girona': [41.9794, 2.8214], 'manresa': [41.7286, 1.8256], 'badalona': [41.45, 2.2474],
+  'burgos': [42.3439, -3.6969], 'andorra la vella': [42.5063, 1.5218], 'ourense': [42.3358, -7.8639],
+  'lleida': [41.6176, 0.6200], 'fuenlabrada': [40.2842, -3.7944], 'zamora': [41.5033, -5.7446],
+  'gran canaria': [28.1235, -15.4363], 'obradoiro': [42.8805, -8.5456], 'santiago de compostela': [42.8805, -8.5456],
+  'coruna': [43.3623, -8.4115], 'a coruna': [43.3623, -8.4115],
+  'belgrado': [44.7866, 20.4489], 'belgrade': [44.7866, 20.4489],
+  'atenas': [37.9838, 23.7275], 'athens': [37.9838, 23.7275], 'el pireo': [37.9475, 23.6367], 'piraeus': [37.9475, 23.6367],
+  'estambul': [41.0082, 28.9784], 'istanbul': [41.0082, 28.9784], 'ankara': [39.9334, 32.8597], 'bursa': [40.1826, 29.0665], 'izmir': [38.4237, 27.1428],
+  'milan': [45.4642, 9.19], 'milano': [45.4642, 9.19], 'bolonia': [44.4949, 11.3426], 'bologna': [44.4949, 11.3426],
+  'venecia': [45.4408, 12.3155], 'venezia': [45.4408, 12.3155], 'treviso': [45.6669, 12.2431], 'trento': [46.0679, 11.1211],
+  'trieste': [45.6495, 13.7768], 'reggio emilia': [44.6989, 10.6297], 'brescia': [45.5416, 10.2118],
+  'sassari': [40.7259, 8.5557], 'pesaro': [43.9102, 12.9132], 'cremona': [45.1327, 10.0227], 'varese': [45.8206, 8.8251], 'tortona': [44.8983, 8.8659], 'roma': [41.9028, 12.4964],
+  'munich': [48.1351, 11.582], 'munich (bayern)': [48.1351, 11.582], 'berlin': [52.52, 13.405],
+  'bamberg': [49.8988, 10.9028], 'bonn': [50.7374, 7.0982], 'ludwigsburg': [48.8974, 9.1918],
+  'frankfurt': [50.1109, 8.6821], 'hamburgo': [53.5511, 9.9937], 'hamburg': [53.5511, 9.9937],
+  'bayreuth': [49.9456, 11.5713], 'rostock': [54.0887, 12.1405], 'chemnitz': [50.8278, 12.9214],
+  'gotinga': [51.5412, 9.9158], 'gottingen': [51.5412, 9.9158], 'oldenburg': [53.1435, 8.2146], 'wurzburgo': [49.7913, 9.9534], 'ulm': [48.4011, 9.9876],
+  'kaunas': [54.8985, 23.9036], 'vilna': [54.6872, 25.2797], 'vilnius': [54.6872, 25.2797],
+  'klaipeda': [55.7033, 21.1443], 'panevezys': [55.7347, 24.3571], 'utena': [55.4986, 25.6012],
+  'tel aviv': [32.0853, 34.7818], 'jerusalen': [31.7683, 35.2137], 'jerusalem': [31.7683, 35.2137],
+  'haifa': [32.794, 34.9896], 'rishon lezion': [31.9642, 34.8044], 'holon': [32.0159, 34.7743],
+  'zagreb': [45.815, 15.9819], 'liubliana': [46.0569, 14.5058], 'ljubljana': [46.0569, 14.5058],
+  'podgorica': [42.4304, 19.2594], 'cetinje': [42.3906, 18.9227], 'split': [43.5081, 16.4402], 'novi sad': [45.2671, 19.8335],
+  'paris': [48.8566, 2.3522], 'monaco': [43.7384, 7.4246], 'montecarlo': [43.7384, 7.4246],
+  'villeurbanne': [45.7667, 4.88], 'lyon': [45.764, 4.8357], 'bourges': [47.081, 2.3987],
+  'estrasburgo': [48.5734, 7.7521], 'strasbourg': [48.5734, 7.7521], 'dijon': [47.322, 5.0415],
+  'le mans': [48.0061, 0.1996], 'pau': [43.2951, -0.3708], 'chalon-sur-saone': [46.78, 4.8536],
+  'nanterre': [48.8924, 2.2069], 'cholet': [47.0603, -0.8794], 'burdeos': [44.8378, -0.5792], 'bordeaux': [44.8378, -0.5792],
+  'roanne': [46.0356, 4.0713], 'gravelinas': [50.9868, 2.1288], 'gravelines': [50.9868, 2.1288],
+  'moscu': [55.7558, 37.6173], 'moscow': [55.7558, 37.6173], 'san petersburgo': [59.9311, 30.3609],
+  'estambul (fenerbahce)': [41.0082, 28.9784],
+};
+function lookupCityCoords(tinfo) {
+  const key = normText([tinfo.ciudad, tinfo.pais].filter(Boolean).join(', ').split(',')[0] || tinfo.ciudad || '');
+  if (key && CITY_COORDS[key]) return { lat: CITY_COORDS[key][0], lng: CITY_COORDS[key][1] };
+  return null;
+}
+
+function ensureMapaMap() {
+  const isDark = document.body.classList.contains('dark-theme');
+  if (mapaLeafletMap) {
+    if (mapaTileIsDark !== isDark) applyMapaTileTheme(isDark);
+    return;
+  }
+  mapaLeafletMap = L.map('mapa-map', { worldCopyJump: true, zoomControl: true, attributionControl: true }).setView([48, 12], 4);
+  applyMapaTileTheme(isDark);
+  mapaMarkerCluster = L.markerClusterGroup({
+    // Antes, a partir de zoom 12 se desactivaba el clúster del todo para
+    // que cada pabellón se viera suelto. El problema: varios equipos de la
+    // MISMA ciudad comparten las mismas coordenadas exactas (cuando no
+    // tenemos el pabellón concreto, usamos el centro de la ciudad), así que
+    // al acercarte quedaban todos superpuestos exactamente uno encima de
+    // otro, sin agrupar ni nada que pinchar — el de arriba tapaba al resto.
+    // Ahora, en vez de apagar el clúster entero, reducimos mucho el radio
+    // de agrupación al acercarte: con 8px de radio, un pin sigue viéndose
+    // suelto salvo que esté literalmente encima de otro, en cuyo caso se
+    // agrupan en una burbuja con el número — pínchala y se separan en
+    // abanico (spiderfy) para poder ver y elegir cada equipo.
+    maxClusterRadius: function (zoom) { return zoom >= 12 ? 8 : 45; },
+    spiderfyOnMaxZoom: true,
+    zoomToBoundsOnClick: true,
+    iconCreateFunction: function (cluster) {
+      return L.divIcon({
+        html: `<div class="mapa-cluster-icon">${cluster.getChildCount()}</div>`,
+        className: '',
+        iconSize: [40, 40]
+      });
+    }
+  });
+  mapaLeafletMap.addLayer(mapaMarkerCluster);
+}
+
+// Estilo de mapa moderno (CartoDB Voyager/Dark Matter) que se adapta automáticamente
+// al tema claro/oscuro de la propia web, en vez del OSM estándar (siempre claro y con
+// colores muy saturados que desentonaban con el resto de la interfaz).
+function applyMapaTileTheme(isDark) {
+  if (mapaTileLayer) mapaLeafletMap.removeLayer(mapaTileLayer);
+  const url = isDark
+    ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
+    : 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png';
+  mapaTileLayer = L.tileLayer(url, {
+    maxZoom: 19,
+    subdomains: 'abcd',
+    attribution: '&copy; OpenStreetMap &copy; CARTO'
+  }).addTo(mapaLeafletMap);
+  mapaTileIsDark = isDark;
+}
+
+// Cola simple: Nominatim pide máx. ~1 petición/segundo. Procesamos una a una.
+function queueGeocode(taskFn, onDone) {
+  mapaGeocodeQueue.push({ taskFn, onDone });
+  processMapaGeocodeQueue();
+}
+function processMapaGeocodeQueue() {
+  if (mapaGeocodeQueueBusy || !mapaGeocodeQueue.length) return;
+  mapaGeocodeQueueBusy = true;
+  const { taskFn, onDone } = mapaGeocodeQueue.shift();
+  Promise.resolve(taskFn()).then(res => {
+    onDone(res);
+    setTimeout(() => { mapaGeocodeQueueBusy = false; processMapaGeocodeQueue(); }, 1100);
+  });
+}
+async function geocodeQuery(query) {
+  if (mapaGeocodeCache[query] !== undefined) return mapaGeocodeCache[query];
+  try {
+    const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(query)}`);
+    if (!res.ok) {
+      // Respuesta de error del servidor (p. ej. 429 por límite de peticiones,
+      // mantenimiento...): NO es un "no encontrado" real, así que no lo
+      // cacheamos ni en sesión ni de forma permanente (ver geoFailedAt en
+      // renderMapaView) — se reintentará sin penalización la próxima vez.
+      return { error: true };
+    }
+    const json = await res.json();
+    const result = (json && json[0]) ? { lat: parseFloat(json[0].lat), lng: parseFloat(json[0].lon) } : null;
+    mapaGeocodeCache[query] = result;
+    return result;
+  } catch (e) {
+    // Fallo de red (sin conexión, CORS puntual...): tampoco es un "no
+    // encontrado" real.
+    return { error: true };
+  }
+}
+// Ubica el equipo por su PABELLÓN si lo tenemos (más preciso: coloca el
+// escudo justo en el pabellón), y si no se encuentra o no está indicado,
+// cae a Ciudad/País.
+async function geocodeTeamLocation(tinfo) {
+  if (tinfo.pabellon) {
+    const q1 = [tinfo.pabellon, tinfo.ciudad, tinfo.pais].filter(Boolean).join(', ');
+    const res1 = await geocodeQuery(q1);
+    if (res1 && res1.error) return res1; // fallo transitorio: no seguimos probando, lo reflejamos tal cual
+    if (res1) return res1;
+  }
+  const q2 = [tinfo.ciudad, tinfo.pais].filter(Boolean).join(', ');
+  return geocodeQuery(q2);
+}
+// Botón "Probar ubicación automática" dentro del modal de editar equipo
+async function testGeocodeEqModal() {
+  const ciudad = document.getElementById('eq-ciudad').value.trim();
+  const pais = document.getElementById('eq-pais').value.trim();
+  const pabellon = document.getElementById('eq-pabellon').value.trim();
+  const statusEl = document.getElementById('eq-geocode-status');
+  if (!ciudad && !pais && !pabellon) { statusEl.textContent = 'Escribe al menos el pabellón, la ciudad o el país.'; return; }
+  statusEl.textContent = 'Buscando…';
+  const res = await geocodeTeamLocation({ ciudad, pais, pabellon });
+  if (res) {
+    document.getElementById('eq-lat').value = res.lat;
+    document.getElementById('eq-lng').value = res.lng;
+    statusEl.textContent = `✓ Encontrado (${res.lat.toFixed(3)}, ${res.lng.toFixed(3)}). Puedes ajustarlo a mano si no es exacto.`;
+  } else {
+    statusEl.textContent = '✗ No se ha encontrado esa ubicación. Prueba a escribir las coordenadas a mano.';
+  }
+}
+
+function addTeamMapMarker(team, lat, lng, tinfo, comps) {
+  const escTeam = team.replace(/'/g, "\\'");
+  const logo = TEAM_LOGOS[team];
+  const iconHtml = logo
+    ? `<div class="mapa-team-icon"><img src="${logo}" alt=""></div>`
+    : `<div class="mapa-team-icon mapa-team-icon-fallback">${team.slice(0, 2).toUpperCase()}</div>`;
+  const icon = L.divIcon({ html: iconHtml, className: '', iconSize: [34, 34] });
+  const marker = L.marker([lat, lng], { icon });
+  const lugar = [tinfo.pabellon, [tinfo.ciudad, tinfo.pais].filter(Boolean).join(', ')].filter(Boolean).join(' · ');
+  const badges = (comps || []).map(c => compBadgeHtml(c)).join(' ');
+  marker.bindPopup(`
+    <div class="mapa-popup">
+      ${logo ? `<img src="${logo}" class="mapa-popup-logo" alt="">` : ''}
+      <div class="mapa-popup-name">${team}</div>
+      <div class="mapa-popup-lugar">${lugar || 'Ubicación sin especificar'}</div>
+      <div class="mapa-popup-comps">${badges}</div>
+      <button class="btn-primary" style="width:100%; margin-top:8px; height:32px; font-size:12px;" onclick="showTeamPage('${escTeam}')">Ver equipo</button>
+    </div>
+  `);
+  mapaMarkerCluster.addLayer(marker);
+}
+
+function renderMapaView() {
+  if (typeof L === 'undefined') {
+    document.getElementById('mapa-status').textContent = 'No se ha podido cargar el mapa (sin conexión a internet).';
+    return;
+  }
+  ensureMapaMap();
+  mapaMarkerCluster.clearLayers();
+  // Leaflet necesita recalcular su tamaño si el contenedor estaba oculto (display:none) al crearse
+  setTimeout(() => mapaLeafletMap.invalidateSize(), 50);
+
+  const compFilter = document.getElementById('fm-comp').value;
+  const paisFilter = normText(document.getElementById('fm-pais').value.trim());
+
+  const teams = getAllTeams().filter(team => {
+    // Los equipos disueltos nunca aparecen en el Mapa, sea quien sea el usuario.
+    if (isTeamDisolved(team)) return false;
+    const comps = TEAM_COMPETITIONS[team] || [];
+    if (compFilter && !comps.includes(compFilter)) return false;
+    if (paisFilter) {
+      const tinfo = TEAM_INFO[team.toLowerCase()] || {};
+      if (!normText(tinfo.pais || '').includes(paisFilter)) return false;
+    }
+    return true;
+  });
+
+  let located = 0, geocoding = 0, missing = 0;
+
+  teams.forEach(team => {
+    const key = team.toLowerCase();
+    const tinfo = TEAM_INFO[key] || {};
+    const comps = TEAM_COMPETITIONS[team] || [];
+    if (tinfo.lat != null && tinfo.lng != null) {
+      // Ya teníamos coordenadas guardadas: instantáneo.
+      addTeamMapMarker(team, tinfo.lat, tinfo.lng, tinfo, comps);
+      located++;
+      return;
+    }
+    // Antes de ir a la red, probamos la caché estática de ciudades: cubre la inmensa
+    // mayoría de los equipos de las ligas soportadas y resuelve el marcador al instante.
+    // OJO: si el equipo tiene PABELLÓN indicado, nos saltamos esta caché a propósito,
+    // porque solo conoce coordenadas de ciudad y colocaría el marcador en el centro de
+    // la ciudad ignorando el pabellón. En ese caso vamos directos a geocodeTeamLocation,
+    // que sí intenta primero con el nombre del pabellón.
+    const cityHit = !tinfo.pabellon ? lookupCityCoords(tinfo) : null;
+    if (cityHit) {
+      TEAM_INFO[key] = { ...tinfo, lat: cityHit.lat, lng: cityHit.lng };
+      addTeamMapMarker(team, cityHit.lat, cityHit.lng, tinfo, comps);
+      located++;
+      saveDataDebounced();
+      return;
+    }
+    if (tinfo.ciudad || tinfo.pais || tinfo.pabellon) {
+      // Si ya intentamos geocodificar este equipo hace poco y falló (dirección
+      // no reconocida por Nominatim), no lo reintentamos en cada apertura del
+      // mapa — eso es lo que causaba la sensación de "carga uno a uno" eterna
+      // para equipos cuya ciudad/pabellón nunca se van a resolver tal cual
+      // están escritos. Se reintenta solo pasados 30 días (por si se corrige
+      // el dato del equipo, o Nominatim mejora su cobertura).
+      const GEO_RETRY_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
+      if (tinfo.geoFailedAt && (Date.now() - tinfo.geoFailedAt) < GEO_RETRY_COOLDOWN_MS) {
+        missing++;
+        return;
+      }
+      geocoding++;
+      queueGeocode(() => geocodeTeamLocation(tinfo), (res) => {
+        if (res && res.error) {
+          // Fallo transitorio (red, límite de peticiones...): no marcamos
+          // geoFailedAt, así que se reintentará normal la próxima vez. No
+          // sumamos a "missing" para no generar falsas alarmas por esto.
+        } else if (res) {
+          const updated = { ...tinfo, lat: res.lat, lng: res.lng };
+          delete updated.geoFailedAt; // Firestore no admite "undefined" como valor de campo
+          TEAM_INFO[key] = updated;
+          addTeamMapMarker(team, res.lat, res.lng, tinfo, comps);
+          located++;
+        } else {
+          TEAM_INFO[key] = { ...tinfo, geoFailedAt: Date.now() };
+          missing++;
+        }
+        saveDataDebounced();
+        geocoding--;
+        updateMapaStatus(located, geocoding, missing);
+      });
+    } else {
+      missing++;
+    }
+  });
+
+  updateMapaStatus(located, geocoding, missing);
+}
+
+function updateMapaStatus(located, geocoding, missing) {
+  const parts = [`📍 ${located} equipo${located === 1 ? '' : 's'} en el mapa`];
+  if (geocoding > 0) parts.push(`🔄 localizando ${geocoding}…`);
+  const statusEl = document.getElementById('mapa-status');
+  statusEl.textContent = parts.join(' · ');
+  if (isAdmin() && missing > 0) {
+    const btn = document.createElement('button');
+    btn.className = 'btn-secondary';
+    btn.style.cssText = 'height:26px; font-size:11px; padding:0 10px;';
+    btn.textContent = `⚠️ Revisar ${missing} sin ubicar`;
+    btn.onclick = openGeoReviewModal;
+    statusEl.appendChild(btn);
+  }
+}
+
+// ── REVISIÓN DE EQUIPOS SIN UBICAR EN EL MAPA (solo admin) ──────────────
+// Recorre TODOS los equipos (no solo los del filtro activo del Mapa) que
+// tienen ciudad, país o pabellón guardados pero no tienen lat/lng: o bien
+// nunca se ha intentado geocodificarlos, o bien falló la última vez (y
+// puede que aún esté en el margen de 30 días sin reintento automático, ver
+// renderMapaView/renderLigaMap). Deja reintentarlo a mano al momento, sin
+// esperar esos 30 días, y da acceso directo a editar el equipo por si el
+// texto de ciudad/pabellón está mal escrito.
+function getGeoReviewTeams() {
+  return getAllTeams()
+    .filter(team => !isTeamDisolved(team))
+    .map(team => ({ team, key: team.toLowerCase(), tinfo: TEAM_INFO[team.toLowerCase()] || {} }))
+    .filter(({ tinfo }) => (tinfo.ciudad || tinfo.pais || tinfo.pabellon) && (tinfo.lat == null || tinfo.lng == null))
+    .sort((a, b) => a.team.localeCompare(b.team, 'es'));
+}
+
+function timeAgoEs(ts) {
+  const diffMs = Date.now() - ts;
+  const days = Math.floor(diffMs / 86400000);
+  if (days <= 0) return 'hoy';
+  if (days === 1) return 'hace 1 día';
+  return `hace ${days} días`;
+}
+
+function openGeoReviewModal() {
+  renderGeoReviewList();
+  openModal('modal-geo-review');
+}
+
+function renderGeoReviewList() {
+  const items = getGeoReviewTeams();
+  document.getElementById('geo-review-count').textContent =
+    `${items.length} equipo${items.length === 1 ? '' : 's'} sin ubicar`;
+  const list = document.getElementById('geo-review-list');
+  if (!items.length) {
+    list.innerHTML = `<div style="text-align:center; color:var(--text-sub); font-size:13px; padding:20px;">🎉 No queda ningún equipo pendiente por ubicar.</div>`;
+    return;
+  }
+  list.innerHTML = items.map(({ team, tinfo }) => {
+    const escTeam = team.replace(/'/g, "\\'");
+    const lugar = [tinfo.pabellon, [tinfo.ciudad, tinfo.pais].filter(Boolean).join(', ')].filter(Boolean).join(' · ') || '(sin datos de ubicación)';
+    const status = tinfo.geoFailedAt
+      ? `✗ Falló la búsqueda ${timeAgoEs(tinfo.geoFailedAt)}`
+      : '— Todavía no se ha intentado';
+    return `
+      <div class="geo-review-row" id="${geoRowId(team)}" style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 12px; border:1px solid var(--border); border-radius:10px;">
+        <div style="min-width:0;">
+          <div style="font-weight:600; font-size:13px;">${team}</div>
+          <div style="font-size:11px; color:var(--text-sub); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${lugar}</div>
+          <div class="geo-row-status" style="font-size:11px; color:var(--text-sub); margin-top:2px;">${status}</div>
+        </div>
+        <div style="display:flex; gap:6px; flex-shrink:0;">
+          <button class="btn-secondary" style="height:28px; font-size:11px; padding:0 10px;" onclick="retryGeoForTeam('${escTeam}')">🔄 Reintentar</button>
+          <button class="btn-secondary" style="height:28px; font-size:11px; padding:0 10px;" onclick="closeModal('modal-geo-review'); editTeamFromTeamPage('${escTeam}');">✏️ Editar</button>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function geoRowId(team) {
+  return `geo-row-${btoa(unescape(encodeURIComponent(team))).replace(/[^a-zA-Z0-9]/g, '')}`;
+}
+
+async function retryGeoForTeam(team) {
+  const key = team.toLowerCase();
+  const tinfo = TEAM_INFO[key] || {};
+  const row = document.getElementById(geoRowId(team));
+  const statusEl = row ? row.querySelector('.geo-row-status') : null;
+  if (statusEl) statusEl.textContent = '🔄 Buscando…';
+  // Bypass explícito del enfriamiento de 30 días: es un reintento manual.
+  const res = await new Promise(resolve => queueGeocode(() => geocodeTeamLocation(tinfo), resolve));
+  if (res && res.error) {
+    if (statusEl) statusEl.textContent = '⚠️ Fallo de red/servidor al buscar — prueba otra vez en un momento.';
+    return;
+  }
+  if (res) {
+    const updated = { ...tinfo, lat: res.lat, lng: res.lng };
+    delete updated.geoFailedAt; // Firestore no admite "undefined" como valor de campo
+    TEAM_INFO[key] = updated;
+    saveDataDebounced();
+    if (row) row.remove();
+    document.getElementById('geo-review-count').textContent =
+      `${getGeoReviewTeams().length} equipo${getGeoReviewTeams().length === 1 ? '' : 's'} sin ubicar`;
+    if (!getGeoReviewTeams().length) renderGeoReviewList();
+    showToast(`✓ ${team} ubicado en el mapa.`);
+    // Si el Mapa está abierto, lo refrescamos para que aparezca ya.
+    if (document.getElementById('view-mapa').style.display !== 'none') renderMapaView();
+  } else {
+    TEAM_INFO[key] = { ...tinfo, geoFailedAt: Date.now() };
+    saveDataDebounced();
+    if (statusEl) statusEl.textContent = '✗ Sigue sin encontrarse — revisa cómo está escrita la ciudad/pabellón.';
+  }
+}
+
+async function retryAllGeoReview() {
+  const items = getGeoReviewTeams();
+  if (!items.length) return;
+  showToast(`🔄 Reintentando ${items.length} equipos… esto puede tardar un rato (≈1 seg. por equipo).`, null, 4000);
+  for (const { team } of items) {
+    await retryGeoForTeam(team);
+  }
+}
+
+const debouncedRenderMapaView = debounce(() => renderMapaView());
+
+// ════════════════════════════════════════════════════════════════
+// LIGAS — grid de competiciones + página dedicada (mapa de equipos
+// filtrable por temporada), calcada del patrón de Equipos/eq-page.
+// ════════════════════════════════════════════════════════════════
+
+// Nº de equipos que tiene actualmente cada competición (temporada actual).
+function getTeamsForComp(compKey, seasonYear) {
+  const isHistorical = typeof seasonYear === 'number';
+  return getAllTeams().filter(t => {
+    const comps = isHistorical ? getTeamCompsForYear(t, seasonYear) : (TEAM_COMPETITIONS[t] || []);
+    return comps.includes(compKey);
+  });
+}
+
+function renderLigas() {
+  const el = document.getElementById('ligas-list');
+  if (!el) return;
+  const q = normText(document.getElementById('lg-search') ? document.getElementById('lg-search').value : '').trim();
+  const comps = getAllCompetitions().filter(c => !q || normText(c.label || c.key).includes(q));
+
+  if (!comps.length) { el.innerHTML = '<div class="empty">No hay ligas que coincidan con la búsqueda</div>'; return; }
+
+  el.innerHTML = comps.map(c => {
+    const teamCount = getTeamsForComp(c.key).length;
+    const compLogo = getCompetitionLogo(c.key);
+    const logoHtml = compLogo
+      ? `<img class="liga-grid-logo" src="${compLogo}" alt="${c.label || c.key}" loading="lazy" decoding="async" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+         <div class="comp-logo-placeholder liga-grid-logo-placeholder" style="display:none;">${(c.label || c.key)[0]}</div>`
+      : `<div class="comp-logo-placeholder liga-grid-logo-placeholder">${(c.label || c.key)[0]}</div>`;
+    const escKey = c.key.replace(/'/g, "\\'");
+    return `
+    <div class="liga-card" onclick="openLigaPage('${escKey}')">
+      <div class="liga-card-logo-wrap">${logoHtml}</div>
+      <div class="liga-card-name">${c.label || c.key}</div>
+      <div class="liga-card-sub">${teamCount} equipo${teamCount === 1 ? '' : 's'}</div>
+    </div>`;
+  }).join('');
+}
+
+// ═══════════════════════════════════════════════════════════════
+// RESULTADOS HISTÓRICOS (partidos/rondas/clasificaciones de temporadas
+// antiguas, scrapeadas aparte y subidas aquí en JSON).
+// Viven en su PROPIA colección de Firestore ("resultados_historicos"),
+// con un documento por competición+temporada (ej. "euroleague_1991-92"),
+// en vez de meterse en los 4 shards de "mercado" — así nunca compiten por
+// espacio con el resto de datos, y solo se descargan cuando alguien abre
+// esa temporada concreta en la ficha de Liga (no se cargan todos de golpe
+// al abrir la app).
+// ═══════════════════════════════════════════════════════════════
+
+// Debe dar el mismo resultado que slugify() en scrape.js/match-teams.js,
+// para que el ID de documento que genera el importador coincida con el
+// que se busca al mostrar la ficha de liga.
+function slugifyCompForResultados(s) {
+  return (s || '')
+    .toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+}
+function resultadosDocId(compKey, seasonLabel) {
+  return `${slugifyCompForResultados(compKey)}_${seasonLabel}`;
+}
+
+// Caché en memoria: { docId: dataOrNull }. "null" significa "ya se buscó
+// y no hay datos para esa temporada" (para no repetir la consulta a
+// Firestore cada vez que se cambia de temporada y se vuelve).
+const _resultadosHistCache = {};
+
+async function fetchResultadosHistoricos(compKey, seasonLabel) {
+  const docId = resultadosDocId(compKey, seasonLabel);
+  if (docId in _resultadosHistCache) return _resultadosHistCache[docId];
+  if (!isFirebaseInitialized || !db) return null;
+  try {
+    const { doc, getDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+    const snap = await getDoc(doc(db, "resultados_historicos", docId));
+    const data = snap.exists() ? snap.data() : null;
+    _resultadosHistCache[docId] = data;
+    return data;
+  } catch (e) {
+    console.error('Error cargando resultados históricos:', e);
+    return null;
+  }
+}
+
+// Pide los datos de esa competición+temporada y pinta (o esconde) la
+// sección "Resultados" de la ficha de Liga. Se llama desde renderLigaPage().
+async function loadAndRenderLgpResultados(compKey, seasonYear) {
+  const wrap = document.getElementById('lgp-resultados-wrap');
+  if (!wrap) return;
+  if (!seasonYear) { wrap.style.display = 'none'; return; }
+
+  const seasonLabel = seasonEndYearToLabel(seasonYear);
+  // Evita pintar datos de una temporada vieja si el usuario ya cambió de
+  // temporada mientras la petición estaba en marcha.
+  const requestToken = `${compKey}__${seasonYear}`;
+  wrap._loadingToken = requestToken;
+
+  const data = await fetchResultadosHistoricos(compKey, seasonLabel);
+  if (wrap._loadingToken !== requestToken) return; // llegó tarde, ya no aplica
+
+  if (!data) { wrap.style.display = 'none'; return; }
+  wrap.style.display = '';
+  document.getElementById('lgp-resultados').innerHTML = renderResultadosHistoricosHtml(data, seasonYear);
+}
+
+// Los "legs" (partidos individuales) de un cruce a más de un partido vienen
+// con el marcador orientado a la SEDE REAL de ESE partido en concreto, no
+// al equipo que consta como "home" a nivel de cruce (m.home). Es decir: en
+// el primer partido (leg de índice 0) sí coincide — así se define quién es
+// m.home. Pero en el segundo partido (la vuelta, jugado en campo del OTRO
+// equipo), quien juega en casa de verdad ya es m.away — y el scraper
+// etiqueta "homeScore" como el marcador de quien juegue en casa ESE
+// partido en concreto, no como el marcador fijo de m.home. Por eso, sin
+// corregir esto, el marcador de la vuelta sale intercambiado respecto a
+// m.home/m.away.
+// Comprobado con datos reales (Grupo A, Euroliga 1998-99, contrastado con
+// eurobasket.com): el JSON trae, para la vuelta de Avtodor Saratov-Varese,
+// homeScore=95/awayScore=73, cuando el resultado real fue Avtodor 73 -
+// Varese 95 (justo al revés). Se comprobó en varios partidos más de la
+// misma jornada y el patrón se repite siempre igual: la sede se alterna
+// partido a partido, así que basta con intercambiar los marcadores en los
+// legs de índice IMPAR (1, 3, 5...) para que vuelvan a estar orientados
+// siempre a m.home/m.away, sea cual sea el partido de la serie (ida/vuelta,
+// grupo a doble vuelta, o al mejor de N con sede alterna).
+// Formatea una fecha "YYYY-MM-DD" (formato en el que vienen los legs) como
+// "24 sep 1998", para mostrarla junto al marcador de cada partido. Si el
+// string no tiene el formato esperado, se devuelve tal cual en vez de
+// romper el render.
+const RH_MONTHS_ES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+function rhFormatMatchDate(dateStr) {
+  if (!dateStr) return '';
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateStr);
+  if (!m) return dateStr;
+  const day = parseInt(m[3], 10);
+  const monthLabel = RH_MONTHS_ES[parseInt(m[2], 10) - 1] || m[2];
+  return `${day} ${monthLabel} ${m[1]}`;
+}
+
+function normalizedLeg(leg, legIndex) {
+  if (!leg) return leg;
+  if (legIndex % 2 === 0) return leg;
+  // El parcial al descanso ("halftime": "49-38") viene en el mismo orden
+  // que homeScore-awayScore, así que si se intercambia el marcador también
+  // hay que intercambiar el descanso, o quedaría desincronizado con el
+  // resultado final ya reorientado.
+  const half = leg.halftime && /^\s*\d+\s*-\s*\d+\s*$/.test(leg.halftime)
+    ? leg.halftime.split('-').map(s => s.trim()).reverse().join('-')
+    : leg.halftime;
+  return { ...leg, homeScore: leg.awayScore, awayScore: leg.homeScore, halftime: half };
+}
+
+// Quién gana una ELIMINATORIA (no aplica a fase de grupos, ahí no hay
+// "quién pasa", cada partido cuenta por separado para la clasificación).
+// Regla: gana quien más PARTIDOS se lleva de esa eliminatoria (así funciona
+// tanto en "al mejor de N" —se gana con mayoría de partidos, sin más— como
+// en un cruce a doble partido ida/vuelta: si cada equipo gana un partido,
+// se desempata por el marcador global, que es exactamente la norma de
+// "aggregate score" de estas competiciones antiguas).
+// Devuelve 'home', 'away', o null si no se puede determinar (por ejemplo
+// si algún resultado quedó incompleto).
+// IMPORTANTE: aquí se cuenta SIEMPRE con todos los partidos disponibles,
+// sin intentar "cortar" la serie en el partido en que se decidió — ver el
+// porqué en el comentario de computeBestOfSeriesScore. Cada leg se pasa
+// por normalizedLeg() antes de compararlo, para que el marcador de la
+// vuelta no salga intercambiado (ver comentario de esa función).
+function seriesWinner(match) {
+  const legs = match.legs || [];
+  if (legs.length === 0) return null;
+  let homeWins = 0, awayWins = 0, homeTotal = 0, awayTotal = 0;
+  legs.forEach((raw, i) => {
+    const l = normalizedLeg(raw, i);
+    homeTotal += l.homeScore; awayTotal += l.awayScore;
+    if (l.homeScore > l.awayScore) homeWins++;
+    else if (l.awayScore > l.homeScore) awayWins++;
+  });
+  if (homeWins !== awayWins) return homeWins > awayWins ? 'home' : 'away';
+  if (homeTotal !== awayTotal) return homeTotal > awayTotal ? 'home' : 'away';
+  return null; // empate real (no debería pasar en baloncesto, pero por si acaso)
+}
+
+// Formato de una ronda de eliminatoria, para saber cómo se decide el pase
+// y cómo hay que MOSTRAR el resultado del cruce:
+//  - 'single': partido único (Semifinales, 3er/4º puesto, Final del Final
+//    Four). No hay "cruce" que mostrar, solo el resultado del partido.
+//  - 'bestOf': al mejor de N partidos (ej. Cuartos de Final 1992-93, al
+//    mejor de 3). Gana quien más partidos se lleva — el AGREGADO de puntos
+//    no significa nada aquí, así que nunca se muestra "Global".
+//  - 'aggregate': eliminatoria a ida y vuelta (2 partidos). El agregado de
+//    puntos decide el pase si cada equipo gana un partido — aquí sí tiene
+//    sentido mostrar "Global".
+// Si los datos vienen de un JSON scrapeado con la versión antigua del
+// scraper (sin el campo "format"), se deduce con una heurística de
+// compatibilidad a partir de lo que sí había antes.
+function roundFormat(round) {
+  if (round.format) return round.format;
+  if ((round.matches || []).every(m => (m.legs || []).length === 1)) return 'single';
+  const raw = (round.dates && round.dates.raw) || '';
+  if (/best of\s+\d+\s+games?/i.test(raw)) return 'bestOf';
+  return 'aggregate';
+}
+
+// Averigua el "N" de una eliminatoria al mejor de N partidos (3, 5, 7...),
+// que es lo que hace falta para saber cuántos partidos hay que GANAR para
+// pasar de ronda (mayoría = Math.ceil(N/2)) y así poder detectar
+// resultados que no tienen ningún sentido (ej. un "3-0" en un mejor-de-3,
+// donde el 3er partido nunca se habría llegado a jugar porque la
+// eliminatoria ya estaba decidida 2-0).
+// Se busca primero un número explícito en el propio JSON (campo "bestOf",
+// o dentro del texto de fecha/formato/nombre de la ronda, tipo "Best of 3
+// games" o "al mejor de 3"). Si no aparece por ningún lado, se estima a
+// partir de la eliminatoria más larga que de verdad se ha jugado en esa
+// ronda (ninguna serie puede durar más partidos que el propio N, y como N
+// siempre es impar en este formato, se redondea hacia arriba al siguiente
+// impar si hiciera falta).
+function roundBestOfN(round) {
+  if (round.bestOf) return parseInt(round.bestOf, 10) || null;
+  const raw = `${round.format || ''} ${(round.dates && round.dates.raw) || ''} ${round.round || ''}`;
+  const m = raw.match(/(?:best of|al mejor de)\s+(\d+)/i);
+  if (m) return parseInt(m[1], 10);
+  let maxLegs = 0;
+  (round.matches || []).forEach(match => { maxLegs = Math.max(maxLegs, (match.legs || []).length); });
+  if (maxLegs === 0) return null;
+  return maxLegs % 2 === 0 ? maxLegs + 1 : maxLegs;
+}
+
+// Marcador de una eliminatoria al mejor de N: cuenta partidos ganados por
+// cada lado sobre TODOS los partidos disponibles (sin intentar adivinar en
+// cuál se decidió la serie).
+//
+// Antes esta función SÍ intentaba cortar la serie en el partido en que un
+// equipo llegaba a la mayoría necesaria (Math.ceil(N/2)), para que nunca
+// se pudiera ver un "3-0" en un mejor-de-3. Se ha quitado ese recorte
+// porque daba FALSOS POSITIVOS con eliminatorias reales: en los datos
+// históricos scrapeados no siempre está garantizado que "homeScore" se
+// refiera SIEMPRE al mismo lado del cruce en los 3 partidos — hay fuentes
+// que orientan cada partido según quién jugaba en casa ESE partido en
+// concreto (la sede alterna en un mejor-de-3/5), así que contar partido a
+// partido asumiendo un lado fijo puede "ver" una serie decidida 2-0 que en
+// realidad iba 1-1 y necesitaba ese último partido. Esto se comprobó con
+// dos eliminatorias reales (Euroliga 1991-92 y 1994-95, cuartos de final):
+// series 2-1 legítimas que esta función marcaba, por error, como si el
+// último partido "no debiera haberse jugado".
+// Lo único que SÍ se puede afirmar con certeza, sin necesidad de saber
+// quién ganó cada partido individual, es que no puede haber MÁS partidos
+// jugados que el propio N del formato (ej. 4 partidos en un mejor-de-3 es
+// imposible pase lo que pase) — eso es lo único que se sigue marcando como
+// "de más" en extraLegs.
+function computeBestOfSeriesScore(legs, bestOfN) {
+  let homeWins = 0, awayWins = 0;
+  legs.forEach((raw, i) => {
+    const l = normalizedLeg(raw, i);
+    if (l.homeScore > l.awayScore) homeWins++;
+    else if (l.awayScore > l.homeScore) awayWins++;
+  });
+  const extraLegs = (bestOfN && legs.length > bestOfN) ? legs.slice(bestOfN) : [];
+  return { homeWins, awayWins, extraLegs };
+}
+
+// Pinta UN leg (ida, vuelta, o partido suelto de un "al mejor de N") con su
+// fecha debajo del marcador — envuelto en rh-leg-block para que la fecha
+// caiga en su propia línea aunque haya varios legs seguidos en la misma
+// .rh-vs (separados por el "·" de rh-leg-sep).
+function rhLegHtml(l, extraClass, extraAttrs) {
+  const dateHtml = l.date ? `<span class="rh-date">${rhFormatMatchDate(l.date)}</span>` : '';
+  return `<span class="rh-leg-block"><span class="rh-leg${extraClass || ''}"${extraAttrs || ''}>${l.homeScore}-${l.awayScore}${l.halftime ? ` <em>(${l.halftime})</em>` : ''}</span>${dateHtml}</span>`;
+}
+
+function matchScoreLine(match, mode, bestOfN) {
+  const legs = match.legs || [];
+  if (legs.length === 0) return '';
+  if (legs.length === 1) {
+    const l = legs[0]; // índice 0: nunca hace falta normalizar (ver normalizedLeg)
+    const dateHtml = l.date ? `<span class="rh-date">${rhFormatMatchDate(l.date)}</span>` : '';
+    return `<span class="rh-score">${l.homeScore}-${l.awayScore}</span>${l.halftime ? `<span class="rh-half">(${l.halftime})</span>` : ''}${dateHtml}`;
+  }
+  if (mode === 'group') {
+    // Fase de grupos (liga): cada resultado es un partido de jornada
+    // independiente — no hay "marcador global" ni eliminatoria, así que se
+    // muestran los partidos por separado sin sumar nada. Cada leg se
+    // normaliza según su índice (ver normalizedLeg) para que el marcador
+    // de la vuelta se enseñe orientado a m.home/m.away, no a quien jugara
+    // en casa esa noche. La fecha de cada partido va debajo de su propio
+    // marcador.
+    return legs.map((raw, i) => rhLegHtml(normalizedLeg(raw, i))).join('<span class="rh-leg-sep">·</span>');
+  }
+
+  if (mode === 'bestOf') {
+    // Al mejor de N: lo que decide el pase son los PARTIDOS ganados, no la
+    // suma de puntos — mostrar un "Global" de puntos aquí no tiene ningún
+    // sentido (nadie gana una eliminatoria al mejor de 3 por más puntos
+    // totales si ha perdido más partidos). El "Serie: X-Y" cuenta partidos
+    // ganados sobre TODOS los legs disponibles (ver computeBestOfSeriesScore
+    // para el porqué de no intentar recortarla antes de tiempo). La fecha
+    // de cada partido va debajo de su propio marcador, igual que en grupos.
+    const { homeWins, awayWins, extraLegs } = computeBestOfSeriesScore(legs, bestOfN);
+    const legsHtml = legs.map((raw, i) => {
+      const isExtra = extraLegs.includes(raw);
+      const l = normalizedLeg(raw, i);
+      const extraAttrs = isExtra ? ' title="Este partido sobra: hay más partidos jugados de los que caben en este formato (al mejor de ' + bestOfN + '). Revisa este dato en el JSON."' : '';
+      return rhLegHtml(l, isExtra ? ' rh-leg-extra' : '', extraAttrs);
+    }).join('<span class="rh-leg-sep">·</span>');
+    const warn = extraLegs.length
+      ? ` <span class="rh-series-warn" title="Hay ${extraLegs.length} partido(s) de más para esta eliminatoria: no caben en un formato al mejor de ${bestOfN}. Revisa esos datos en el JSON.">⚠️</span>`
+      : '';
+    return `${legsHtml}<span class="rh-agg">Serie: ${homeWins}-${awayWins}</span>${warn}`;
+  }
+
+  // 'aggregate': eliminatoria a ida/vuelta — aquí sí tiene sentido el
+  // marcador global, porque decide quién pasa de ronda. También se
+  // normaliza cada leg según su índice. Aquí la fecha NO va debajo de cada
+  // leg (con solo dos partidos ya queda apretado); en su lugar se muestra
+  // una única fecha —la de la vuelta, que es la que decide el pase— a la
+  // derecha del marcador global.
+  const normLegs = legs.map((raw, i) => normalizedLeg(raw, i));
+  const legsHtml = normLegs.map(l => `<span class="rh-leg">${l.homeScore}-${l.awayScore}${l.halftime ? ` <em>(${l.halftime})</em>` : ''}</span>`).join('<span class="rh-leg-sep">·</span>');
+  let homeTotal = 0, awayTotal = 0;
+  normLegs.forEach(l => { homeTotal += l.homeScore; awayTotal += l.awayScore; });
+  const lastDate = normLegs[normLegs.length - 1] && normLegs[normLegs.length - 1].date;
+  const aggDateHtml = lastDate ? `<span class="rh-agg-date">${rhFormatMatchDate(lastDate)}</span>` : '';
+  return `${legsHtml}<span class="rh-agg">Global: ${homeTotal}-${awayTotal}${aggDateHtml}</span>`;
+}
+
+// Devuelve, para cada ronda de "rounds", el conjunto de nombres de equipo
+// que aparecen en CUALQUIER ronda POSTERIOR (no solo la siguiente). Sirve
+// para saber quién ha pasado de verdad una eliminatoria: un equipo
+// eliminado nunca vuelve a aparecer en ninguna ronda futura, así que si de
+// los dos lados de un cruce solo uno reaparece más adelante, ese es el que
+// ha ganado — es una señal mucho más fiable que fiarse a ciegas del
+// marcador global, porque en estos datos antiguos scrapeados no siempre
+// está claro qué lado del marcador corresponde a cada equipo en la vuelta.
+function buildFutureTeamsPool(rounds) {
+  const futurePools = new Array(rounds.length);
+  let acc = new Set();
+  for (let i = rounds.length - 1; i >= 0; i--) {
+    futurePools[i] = new Set(acc);
+    (rounds[i].matches || []).forEach(m => {
+      if (m.home) acc.add(m.home);
+      if (m.away) acc.add(m.away);
+    });
+  }
+  return futurePools;
+}
+
+// Ganador real de un cruce de eliminatoria: primero miramos si reaparece en
+// alguna ronda futura (ver buildFutureTeamsPool). Solo si no podemos saberlo
+// así — por ejemplo la propia Final, donde no hay ronda futura a la que
+// mirar, o el partido de 3er/4º puesto, cuyos participantes no vuelven a
+// aparecer en ningún sitio — recurrimos al marcador (seriesWinner).
+function eliminatoriaWinner(match, futurePool, bestOfN) {
+  if (!futurePool || futurePool.size === 0) return seriesWinner(match);
+  const homeIn = futurePool.has(match.home);
+  const awayIn = futurePool.has(match.away);
+  if (homeIn && !awayIn) return 'home';
+  if (awayIn && !homeIn) return 'away';
+  return seriesWinner(match); // ambiguo (los dos o ninguno reaparecen): último recurso
+}
+
+// Cuenta, para UNA ronda de fase de grupos, cuántos de sus equipos vuelven a
+// aparecer en cualquier ronda POSTERIOR (reutiliza el mismo "pool de equipos
+// futuros" que ya usamos para saber quién gana una eliminatoria — ver
+// buildFutureTeamsPool). Un equipo eliminado en la fase de grupos no vuelve
+// a aparecer en ningún sitio, así que este recuento nos da el nº REAL de
+// equipos que pasaron de ESE grupo en concreto.
+// Esto es lo que soluciona el caso de temporadas con DOS fases de grupos
+// (ej. Euroliga 2001-02: en la 1ª fase pasan los 4 primeros, en la 2ª solo
+// el 1º) — cada grupo se calcula por separado según lo que de verdad pasó,
+// en vez de aplicar el mismo número "a mano" a todos los grupos por igual.
+// Y como se recalcula cada vez que se pinta (no al importar), esto es
+// RETROACTIVO: corrige solas las temporadas que ya estaban importadas antes
+// de este cambio, sin tener que volver a subir ni tocar nada en Firestore.
+// Devuelve null si no hay ninguna ronda futura que mirar (por ejemplo, un
+// JSON que solo trae la fase de grupos y todavía no el resto del torneo) —
+// en ese caso se usa el valor manual (g.qualify) como respaldo.
+function detectGroupQualifyCount(round, futurePool) {
+  if (!futurePool || futurePool.size === 0) return null;
+  const teams = new Set();
+  (round.matches || []).forEach(m => { if (m.home) teams.add(m.home); if (m.away) teams.add(m.away); });
+  if (teams.size === 0) return null;
+  let count = 0;
+  teams.forEach(t => { if (futurePool.has(t)) count++; });
+  return count;
+}
+
+// Para un equipo que sale de una ronda de grupo (índice "fromIdx" dentro de
+// "rounds"), busca la PRIMERA ronda posterior en la que ese equipo vuelve a
+// aparecer, y devuelve su nombre (ej. "Grupo C", "Cuartos de Final"). Sirve
+// para el caso en que TODOS los equipos de un grupo pasan de fase: ahí el
+// aviso de "clasifican los N primeros" no dice nada útil (N = todos), así
+// que en su lugar se enseña a qué grupo/ronda siguiente va cada uno.
+// Devuelve null si el equipo no vuelve a aparecer en ningún sitio (quedó
+// eliminado en esta fase, o es la última ronda del torneo).
+function findNextRoundForTeam(rounds, fromIdx, team) {
+  for (let i = fromIdx + 1; i < rounds.length; i++) {
+    const r = rounds[i];
+    const inThisRound = (r.matches || []).some(m => m.home === team || m.away === team);
+    if (inThisRound) return r.round || null;
+  }
+  return null;
+}
+
+// Genera automáticamente la clasificación de un grupo (PJ, G, P, PF, PC,
+// Pts.) a partir de los partidos que sí tenemos, para cuando el JSON no
+// trae ya la tabla final (g.table) — así siempre se tiene la máxima
+// información posible aunque el scraper no haya sacado la clasificación de
+// esa fase concreta (algo que pasa sobre todo en grupos donde clasifican
+// TODOS los equipos: muchas fuentes ni se molestan en publicar una tabla
+// final ahí, porque "no decide nada"... aunque sí importa para el reparto
+// de bombos de la siguiente fase).
+// Reglas:
+//  - Un partido cuenta como jugado si tiene algún "leg" con marcador.
+//  - Puntos de clasificación: 2 por victoria, 1 por derrota (el sistema
+//    clásico FIBA/Euroliga de estas competiciones antiguas).
+//  - Orden: puntos de clasificación (desc) → diferencia de puntos
+//    anotados/recibidos (desc) → puntos anotados (desc). Sin datos de
+//    enfrentamientos directos no se puede aplicar ese criterio, así que se
+//    usa el siguiente más razonable disponible.
+function computeStandingsFromMatches(matches) {
+  const table = {};
+  const ensure = team => {
+    if (!table[team]) table[team] = { team, played: 0, won: 0, lost: 0, pf: 0, pc: 0 };
+    return table[team];
+  };
+  (matches || []).forEach(m => {
+    if (!m.home || !m.away) return;
+    // Cada leg se normaliza según su índice (ver normalizedLeg) antes de
+    // sumarlo: en el partido de vuelta, el JSON trae homeScore/awayScore
+    // orientado a quién jugaba en casa ESA noche, no siempre a m.home — sin
+    // esto, la clasificación calculada sale con las victorias/derrotas (y
+    // por tanto el PF/PC) de media temporada intercambiadas.
+    (m.legs || []).forEach((raw, li) => {
+      const l = normalizedLeg(raw, li);
+      if (l.homeScore == null || l.awayScore == null) return;
+      const home = ensure(m.home), away = ensure(m.away);
+      home.played++; away.played++;
+      home.pf += l.homeScore; home.pc += l.awayScore;
+      away.pf += l.awayScore; away.pc += l.homeScore;
+      if (l.homeScore > l.awayScore) { home.won++; away.lost++; }
+      else if (l.awayScore > l.homeScore) { away.won++; home.lost++; }
+    });
+  });
+  const rows = Object.values(table).map(t => ({ ...t, points: t.won * 2 + t.lost }));
+  if (!rows.length) return null;
+  rows.sort((a, b) => {
+    if (b.points !== a.points) return b.points - a.points;
+    const diffA = a.pf - a.pc, diffB = b.pf - b.pc;
+    if (diffB !== diffA) return diffB - diffA;
+    return b.pf - a.pf;
+  });
+  rows.forEach((r, i) => { r.position = i + 1; });
+  return rows;
+}
+
+// País del equipo (nombre completo, en español), a partir de TEAM_INFO.
+function teamCountryName(team) {
+  const pais = ((TEAM_INFO[(team || '').toLowerCase()] || {}).pais || '').trim();
+  return pais || null;
+}
+
+// Reparte los partidos de un grupo (fase de liga) en JORNADAS, de forma que
+// en cada jornada cada equipo juegue como mucho una vez — igual que en la
+// vida real. IMPORTANTE: el ORDEN en que linguasport (y por tanto nuestro
+// scraper) lista los cruces de un grupo YA es el orden real de jornadas —
+// los primeros "perRound" cruces son la jornada 1, los siguientes
+// "perRound" son la jornada 2, y así sucesivamente (perRound = mitad de los
+// equipos del grupo, redondeando hacia abajo si el grupo tiene un número
+// impar de equipos). No hay que recalcularlo con ningún algoritmo de
+// sorteo — con eso solo se conseguía un calendario "válido" pero inventado,
+// que no coincidía con las jornadas reales (por eso antes salían mal). Aquí
+// solo troceamos la lista tal cual viene.
+function buildGroupJornadas(matches) {
+  const list = matches || [];
+  const teams = new Set();
+  list.forEach(m => { if (m.home) teams.add(m.home); if (m.away) teams.add(m.away); });
+  const perRound = Math.floor(teams.size / 2);
+  if (perRound < 1 || list.length < perRound) return null;
+
+  const roundsPairs = [];
+  for (let i = 0; i < list.length; i += perRound) {
+    roundsPairs.push(list.slice(i, i + perRound));
+  }
+  return { numRounds: roundsPairs.length, roundsPairs };
+}
+
+// Pinta los partidos de un grupo ya organizados por jornada (ver arriba).
+// Si por lo que sea no se puede calcular un calendario (datos raros o
+// incompletos), cae de vuelta al listado plano de toda la vida.
+function renderGroupMatchesByJornada(matches, seasonYear) {
+  const sched = buildGroupJornadas(matches);
+  if (!sched) {
+    return `
+      <div class="rh-matches">
+        ${(matches || []).map(m => `
+          <div class="rh-match">
+            <div class="rh-side rh-home">${rhTeamChip(m.home, seasonYear, null)}</div>
+            <span class="rh-vs">${matchScoreLine(m, 'group')}</span>
+            <div class="rh-side rh-away">${rhTeamChip(m.away, seasonYear, null)}</div>
+          </div>`).join('')}
+      </div>`;
+  }
+
+  const { numRounds, roundsPairs } = sched;
+  let out = '';
+  // vuelta 0 = partidos de ida (jornadas 1..numRounds)
+  // vuelta 1 = partidos de vuelta (jornadas numRounds+1..numRounds*2)
+  for (let vuelta = 0; vuelta < 2; vuelta++) {
+    for (let ri = 0; ri < numRounds; ri++) {
+      const pairsThisRound = roundsPairs[ri].filter(m => m.legs && m.legs[vuelta]);
+      if (!pairsThisRound.length) continue;
+      const jornadaNum = vuelta * numRounds + ri + 1;
+      out += `
+      <div class="rh-jornada">
+        <div class="rh-jornada-title">Jornada ${jornadaNum}</div>
+        <div class="rh-matches">
+          ${pairsThisRound.map(m => {
+            // normalizedLeg reorienta el marcador (y el descanso) a
+            // m.home/m.away: en la vuelta, el JSON lo trae según quién
+            // jugaba en casa esa noche, que normalmente es el equipo que
+            // era visitante en la ida — sin esto, la mitad de los
+            // marcadores de la vuelta se enseñaban intercambiados.
+            const leg = normalizedLeg(m.legs[vuelta], vuelta);
+            return `
+            <div class="rh-match">
+              <div class="rh-side rh-home">${rhTeamChip(m.home, seasonYear, null)}</div>
+              <span class="rh-vs"><span class="rh-score">${leg.homeScore}-${leg.awayScore}</span>${leg.halftime ? `<span class="rh-half">(${leg.halftime})</span>` : ''}${leg.date ? `<span class="rh-date">${rhFormatMatchDate(leg.date)}</span>` : ''}</span>
+              <div class="rh-side rh-away">${rhTeamChip(m.away, seasonYear, null)}</div>
+            </div>`;
+          }).join('')}
+        </div>
+      </div>`;
+    }
+  }
+  return out || '<div class="pp-empty">Sin partidos.</div>';
+}
+
+function renderResultadosHistoricosHtml(data, seasonYear) {
+  const rounds = data.rounds || [];
+  const standings = data.standings || [];
+  const futurePools = buildFutureTeamsPool(rounds);
+
+  // Clasificaciones indexadas por nombre de grupo, para poder "engancharlas"
+  // justo debajo de los partidos de ESE grupo (antes salían todas juntas
+  // arriba del todo, antes incluso de ver un solo partido).
+  const standingsByGroup = {};
+  standings.forEach(g => { standingsByGroup[g.group || ''] = g; });
+  const usedGroupKeys = new Set();
+
+  // Puntos anotados / recibidos de una fila de clasificación. Se aceptan
+  // varios nombres de campo posibles, por si el .linked.json del scraper
+  // no los llama exactamente igual — así no hace falta tocar el importador
+  // si el nombre real difiere de estos.
+  function rowPointsFor(row) {
+    const v = row.pointsFor ?? row.ptsFor ?? row.favor ?? row.anotados ?? row.pf ?? row.PF;
+    return (v === undefined || v === null || v === '') ? null : v;
+  }
+  function rowPointsAgainst(row) {
+    const v = row.pointsAgainst ?? row.ptsAgainst ?? row.contra ?? row.recibidos ?? row.pc ?? row.PC;
+    return (v === undefined || v === null || v === '') ? null : v;
+  }
+
+  function renderStandingsCard(g, opts) {
+    opts = opts || {};
+    const nextRoundByTeam = opts.nextRoundByTeam || null;
+    return `
+        <div class="rh-standings-card">
+          ${g.group ? `<div class="rh-round-title">${g.group}</div>` : ''}
+          ${opts.generated && isAdmin() ? `<div class="rh-qualify-note rh-qualify-note-auto">ℹ️ Clasificación calculada a partir de los partidos (el JSON no traía la tabla final de este grupo)</div>` : ''}
+          ${nextRoundByTeam ? `<div class="rh-qualify-note">✅ Pasan todos los equipos a la siguiente fase</div>` : (g.qualify ? `<div class="rh-qualify-note">✅ Clasifican los ${g.qualify} primeros</div>` : '')}
+          <div class="tbl-wrap">
+            <table class="rh-standings-table">
+              <thead>
+                <tr>
+                  <th>#</th><th>Equipo</th><th>PJ</th><th>G</th><th>P</th>
+                  <th class="rh-col-desktop">PF</th><th class="rh-col-desktop">PC</th><th class="rh-col-desktop">+/-</th>
+                  <th>Pts.</th>
+                  ${nextRoundByTeam ? '<th>Pasa a</th>' : ''}
+                </tr>
+              </thead>
+              <tbody>
+                ${g.table.map(row => {
+                  const pf = rowPointsFor(row);
+                  const pc = rowPointsAgainst(row);
+                  const diff = (pf != null && pc != null) ? (pf - pc) : null;
+                  const diffStr = diff == null ? '—' : (diff > 0 ? `+${diff}` : `${diff}`);
+                  const diffClass = diff == null ? '' : (diff > 0 ? 'rh-diff-pos' : (diff < 0 ? 'rh-diff-neg' : ''));
+                  return `
+                  <tr class="${g.qualify && row.position <= g.qualify ? 'rh-qualified-row' : ''}">
+                    <td data-label="#">${row.position}</td>
+                    <td data-label="Equipo" class="rh-standings-team-cell">${rhTeamChip(row.team, seasonYear)}</td>
+                    <td data-label="PJ">${row.played}</td>
+                    <td data-label="G">${row.won}</td>
+                    <td data-label="P">${row.lost}</td>
+                    <td data-label="PF" class="rh-col-desktop">${pf != null ? pf : '—'}</td>
+                    <td data-label="PC" class="rh-col-desktop">${pc != null ? pc : '—'}</td>
+                    <td data-label="+/-" class="rh-col-desktop ${diffClass}">${diffStr}</td>
+                    <td data-label="Pts.">${row.points}</td>
+                    ${nextRoundByTeam ? `<td data-label="Pasa a" class="rh-next-round">${nextRoundByTeam[row.team] || '—'}</td>` : ''}
+                  </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+  }
+
+  const roundsHtml = rounds.map((r, idx) => {
+    // Compatibilidad con datos ya importados antes de que el scraper
+    // guardara "type": si no viene, lo deducimos del nombre de la ronda
+    // (las fases de grupos se llaman siempre "Grupo A", "Grupo B"...).
+    const isGroupStage = r.type ? r.type === 'grupo' : /^Grupo\s+/i.test(r.round);
+    const mode = isGroupStage ? 'group' : roundFormat(r);
+    const bestOfN = mode === 'bestOf' ? roundBestOfN(r) : null;
+
+    const matchesHtml = isGroupStage
+      ? renderGroupMatchesByJornada(r.matches, seasonYear)
+      : `
+      <div class="rh-matches">
+        ${r.matches.map(m => {
+          const winner = eliminatoriaWinner(m, futurePools[idx], bestOfN);
+          return `
+          <div class="rh-match">
+            <div class="rh-side rh-home">${rhTeamChip(m.home, seasonYear, winner ? winner === 'home' : null)}</div>
+            <span class="rh-vs">${matchScoreLine(m, mode, bestOfN)}</span>
+            <div class="rh-side rh-away">${rhTeamChip(m.away, seasonYear, winner ? winner === 'away' : null)}</div>
+          </div>`;
+        }).join('')}
+      </div>`;
+
+    // Si esta ronda es un grupo con clasificación asociada, se pinta justo
+    // debajo de sus partidos — no suelta arriba del todo. Si el JSON no
+    // trae ya la tabla final de este grupo, se calcula sola a partir de los
+    // partidos (ver computeStandingsFromMatches), para tener siempre la
+    // máxima información posible.
+    let standingsHtml = '';
+    if (isGroupStage) {
+      let g = standingsByGroup[r.round];
+      let generated = false;
+      if (!g) {
+        const table = computeStandingsFromMatches(r.matches);
+        if (table) { g = { group: r.round, table }; generated = true; }
+      }
+      if (g) {
+        usedGroupKeys.add(r.round);
+        // El nº de clasificados se recalcula SIEMPRE a partir de quién
+        // reaparece en rondas posteriores; solo si no se puede determinar
+        // (no hay rondas futuras en estos datos) se usa el valor guardado a
+        // mano en g.qualify como respaldo.
+        const autoQualify = detectGroupQualifyCount(r, futurePools[idx]);
+        const teamsInGroup = new Set();
+        (r.matches || []).forEach(m => { if (m.home) teamsInGroup.add(m.home); if (m.away) teamsInGroup.add(m.away); });
+        // Caso especial: TODOS los equipos del grupo pasan de fase (típico
+        // de un JSON que ya solo trae el "grupo único" antes del cuadro
+        // final). Ahí "clasifican los N primeros" no aporta nada útil (N =
+        // todos), así que en vez del aviso de clasificación se muestra a
+        // qué ronda/grupo siguiente va cada equipo.
+        const allQualify = autoQualify != null && teamsInGroup.size > 0 && autoQualify === teamsInGroup.size;
+        const effectiveG = (autoQualify != null && !allQualify) ? { ...g, qualify: autoQualify } : g;
+        const nextRoundByTeam = allQualify
+          ? Object.fromEntries(Array.from(teamsInGroup).map(t => [t, findNextRoundForTeam(rounds, idx, t)]))
+          : null;
+        standingsHtml = `<div class="rh-standings-grid rh-standings-grid-inline">${renderStandingsCard(effectiveG, { generated, nextRoundByTeam })}</div>`;
+      }
+    }
+
+    return `
+    <div class="rh-round">
+      <div class="rh-round-title">${r.round}</div>
+      ${matchesHtml}
+      ${standingsHtml}
+    </div>`;
+  }).join('');
+
+  // Por si hay alguna clasificación suelta que no se ha podido "enganchar" a
+  // ninguna ronda por nombre (dato raro / nombre distinto), se muestra al
+  // final igualmente, para no perder información.
+  const leftoverStandings = standings.filter(g => !usedGroupKeys.has(g.group || ''));
+  const leftoverHtml = leftoverStandings.length
+    ? `<div class="rh-standings-grid">${leftoverStandings.map(g => renderStandingsCard(g)).join('')}</div>`
+    : '';
+
+  return `${roundsHtml}${leftoverHtml}` || '<div class="pp-empty">Sin datos.</div>';
+}
+
+// Recorre todas las eliminatorias "al mejor de N" de un JSON de resultados
+// y detecta aquellas que traen partidos de más (jugados después de que la
+// serie ya estuviera decidida) — el mismo problema que soluciona
+// computeBestOfSeriesScore al pintar el resultado, pero aquí se usa para
+// avisar en el momento de importar, antes de que el admin tenga que ir a
+// mirar partido a partido en la ficha de Liga.
+// Recorre todas las eliminatorias "al mejor de N" de un JSON de resultados
+// y detecta aquellas con LITERALMENTE más partidos de los que caben en el
+// formato (ej. 4 partidos en un mejor-de-3, imposible pase lo que pase) —
+// un error real e inequívoco de los datos. Sirve para avisar en el momento
+// de importar, antes de que el admin tenga que ir a mirar partido a
+// partido en la ficha de Liga.
+function findInvalidBestOfSeries(data) {
+  const issues = [];
+  (data.rounds || []).forEach(r => {
+    const isGroupStage = r.type ? r.type === 'grupo' : /^Grupo\s+/i.test(r.round);
+    if (isGroupStage) return;
+    if (roundFormat(r) !== 'bestOf') return;
+    const bestOfN = roundBestOfN(r);
+    (r.matches || []).forEach(m => {
+      const { extraLegs } = computeBestOfSeriesScore(m.legs || [], bestOfN);
+      if (extraLegs.length) issues.push({ round: r.round, home: m.home, away: m.away, extra: extraLegs.length });
+    });
+  });
+  return issues;
+}
+
+// Saca el conjunto de nombres de equipo que aparecen en un JSON de
+// resultados históricos (tanto en los partidos de "rounds" como en las
+// tablas de "standings", por si algún equipo solo aparece en la
+// clasificación y nunca como local/visitante en el JSON).
+function extractTeamsFromResultadosData(data) {
+  const teams = new Set();
+  (data.rounds || []).forEach(r => (r.matches || []).forEach(m => {
+    if (m.home) teams.add(m.home);
+    if (m.away) teams.add(m.away);
+  }));
+  (data.standings || []).forEach(g => (g.table || []).forEach(row => {
+    if (row.team) teams.add(row.team);
+  }));
+  return teams;
+}
+
+// Da de alta automáticamente, en el historial de cada equipo
+// (TEAM_COMP_HISTORY), la competición+temporada de un JSON de resultados
+// recién importado: así no hace falta repetir a mano, equipo por equipo,
+// una información que ya está en el propio JSON. Devuelve cuántos equipos
+// se han tocado (para poder avisar al usuario).
+function applyResultadosDataToTeamCompHistory(data) {
+  const seasonYear = parseSeasonEndYear(data.season);
+  if (!seasonYear || !data.competition) return 0;
+  const teams = extractTeamsFromResultadosData(data);
+  const allTeams = getAllTeams();
+  teams.forEach(team => {
+    // Si el nombre que trae el JSON es un nombre antiguo ya registrado
+    // como alias de otro equipo (por ejemplo, tras un renombrado), lo
+    // llevamos al nombre canónico actual para no crear una entrada
+    // duplicada en el historial.
+    const alias = resolveTeamAlias(team);
+    const canonical = alias ? alias.canonical : team;
+    // Si el equipo del JSON todavía no existe como "Equipo" en la base de
+    // datos (getAllTeams), dar de alta SOLO su TEAM_COMP_HISTORY lo deja
+    // con historial pero invisible en todos lados —getTeamsForComp,
+    // Equipos, Ligas, Mapa...— porque esas vistas filtran por getAllTeams.
+    // Por eso primero se crea el equipo (igual que hace "+ Añadir equipo"
+    // a mano en la ficha de Liga), y solo entonces se le asigna la
+    // competición/temporada.
+    if (!allTeams.some(t => t.toLowerCase() === canonical.toLowerCase())) {
+      CUSTOM_TEAMS.push(canonical);
+      ROSTERS[canonical] = ROSTERS[canonical] || [];
+      TEAM_COMPETITIONS[canonical] = TEAM_COMPETITIONS[canonical] || [];
+      allTeams.push(canonical);
+    }
+    addTeamToSeasonComp(canonical, data.competition, seasonYear);
+  });
+  CUSTOM_TEAMS.sort();
+  return teams.size;
+}
+
+// ── EXTRACCIÓN DE ESTADÍSTICAS POR JUGADOR ──────────────────────
+async function extractAndUploadPlayerStats(data) {
+  if (!isFirebaseInitialized || !db) return 0;
+  if (!data.rounds) return 0;
+  
+  const season = data.season;
+  const comp = data.competition;
+  const statsByPlayer = {}; 
+
+  // Recolectar todos los partidos y puntos de los boxscores
+  data.rounds.forEach(r => {
+    const roundName = r.round;
+    (r.matches || []).forEach(m => {
+      (m.legs || []).forEach(leg => {
+        const date = leg.date || 'Desconocida';
+        
+        const processPlayers = (players, equipo, rival) => {
+          (players || []).forEach(p => {
+            if (!p.name || /^x{1,2}$/i.test(p.name)) return;
+            
+            if (!statsByPlayer[p.name]) statsByPlayer[p.name] = [];
+            statsByPlayer[p.name].push({
+              fecha: date,
+              ronda: roundName,
+              equipo: equipo,
+              rival: rival,
+              puntos: p.pts ?? null,
+              t2c: p.t2c ?? null, t2i: p.t2i ?? null,
+              t3c: p.t3c ?? null, t3i: p.t3i ?? null,
+              tlc: p.tlc ?? null, tli: p.tli ?? null,
+              rebO: p.rebO ?? null, rebD: p.rebD ?? null,
+              reb: p.reb ?? null,
+              ast: p.ast ?? null,
+              per: p.per ?? null,
+              rob: p.rob ?? null,
+              tap: p.tap ?? null,
+              val: p.val ?? null,
+              min: p.min ?? null,
+              dnp: p.dnp || false
+            });
+          });
+        };
+
+        processPlayers(leg.homePlayers, m.home, m.away);
+        processPlayers(leg.awayPlayers, m.away, m.home);
+      });
+    });
+  });
+
+  const playerNames = Object.keys(statsByPlayer);
+  if (playerNames.length === 0) return 0;
+
+  // Usamos lotes (Batches) para subir los datos eficientemente
+  const { writeBatch, doc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+  let batch = writeBatch(db);
+  let opCount = 0;
+  let totalUploaded = 0;
+
+  for (const playerName of playerNames) {
+    const safePlayerId = playerName.replace(/\//g, '_'); 
+    const docId = `${season}_${slugifyCompForResultados(comp)}`;
+    
+    // Ruta: jugadores_stats/{nombre_jugador}/stats_temporadas/{temporada_competicion}
+    const docRef = doc(db, "jugadores_stats", safePlayerId, "stats_temporadas", docId);
+    
+    // Ordenar cronológicamente si hay fechas
+    const partidosOrdenados = statsByPlayer[playerName].sort((a, b) => {
+      if (a.fecha === 'Desconocida') return 1;
+      if (b.fecha === 'Desconocida') return -1;
+      return a.fecha.localeCompare(b.fecha);
+    });
+
+    batch.set(docRef, {
+      temporada: season,
+      competicion: comp,
+      equipo: partidosOrdenados[0].equipo, // Asumimos el equipo del primer partido
+      partidos: partidosOrdenados
+    });
+
+    opCount++;
+    totalUploaded++;
+
+    // Firestore permite un máximo de 500 operaciones por lote
+    if (opCount >= 450) {
+      await batch.commit();
+      batch = writeBatch(db);
+      opCount = 0;
+    }
+  }
+
+  if (opCount > 0) {
+    await batch.commit();
+  }
+  
+  return totalUploaded;
+}
+
+// ── IMPORTADOR (Admin) ──────────────────────────────────────────
+async function importResultadosHistoricos() {
+  if (!isAdmin()) return;
+  const textarea = document.getElementById('admin-resultados-json');
+  const statusEl = document.getElementById('admin-resultados-status');
+  const raw = textarea ? textarea.value.trim() : '';
+  if (!raw) { if (statusEl) statusEl.innerHTML = '<span style="color:var(--c-red);">Pega o carga primero un archivo .linked.json</span>'; return; }
+
+  let data;
+  try {
+    data = JSON.parse(raw);
+  } catch (e) {
+    if (statusEl) statusEl.innerHTML = '<span style="color:var(--c-red);">Ese texto no es un JSON válido.</span>';
+    return;
+  }
+  if (!data.season || !data.competition || !Array.isArray(data.rounds)) {
+    if (statusEl) statusEl.innerHTML = '<span style="color:var(--c-red);">Falta "season", "competition" o "rounds" en el JSON. ¿Es el archivo .linked.json correcto?</span>';
+    return;
+  }
+  if (!isFirebaseInitialized || !db) {
+    if (statusEl) statusEl.innerHTML = '<span style="color:var(--c-red);">Firebase no está conectado ahora mismo.</span>';
+    return;
+  }
+
+  const docId = resultadosDocId(data.competition, data.season);
+
+  // Si se ha rellenado "Clasifican los primeros N", se aplica a todos los
+  // grupos que NO traigan ya su propio "qualify" en el JSON (así, si algún
+  // día pegas un JSON con valores distintos por grupo ya editados a mano,
+  // no se pisan).
+  const qualifyInput = document.getElementById('admin-resultados-qualify');
+  const qualifyN = qualifyInput && qualifyInput.value ? parseInt(qualifyInput.value, 10) : null;
+  if (qualifyN && Array.isArray(data.standings)) {
+    data.standings.forEach(g => { if (!g.qualify) g.qualify = qualifyN; });
+  }
+
+  if (statusEl) statusEl.innerHTML = `Subiendo <b>${docId}</b>...`;
+
+  try {
+    const { doc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+    await setDoc(doc(db, "resultados_historicos", docId), {
+      ...data,
+      importedAt: new Date().toISOString()
+    });
+
+    // NUEVO: Extraer y subir las estadísticas a la subcolección de cada jugador
+    const playersTouched = await extractAndUploadPlayerStats(data);
+
+    delete _resultadosHistCache[docId]; // fuerza a recargarlo la próxima vez que se pida
+    const totalMatches = data.rounds.reduce((sum, r) => sum + r.matches.length, 0);
+
+    // Da de alta automáticamente esta competición+temporada en el
+    // historial de cada equipo que aparece en el JSON, para no tener que
+    // repetirlo a mano en la pestaña "Ligas".
+    const teamsTouched = applyResultadosDataToTeamCompHistory(data);
+    if (teamsTouched > 0) saveDataDebounced();
+
+    // Aviso (no bloqueante) si alguna eliminatoria "al mejor de N" trae
+    // más partidos de los que caben en el formato
+    const seriesIssues = findInvalidBestOfSeries(data);
+    const seriesWarn = seriesIssues.length
+      ? ` ⚠️ ${seriesIssues.length} eliminatoria(s) al mejor de N con partidos de más (revísalas en la ficha de Liga: ${seriesIssues.slice(0, 3).map(i => `${i.home} vs ${i.away}`).join(', ')}${seriesIssues.length > 3 ? '...' : ''}).`
+      : '';
+
+    // Modificado para mostrar los jugadores procesados
+    if (statusEl) statusEl.innerHTML = `<span style="color:var(--c-green);">✅ Importado como "${docId}" — ${data.rounds.length} rondas, ${totalMatches} partidos${data.standings ? `, ${data.standings.length} grupo(s) con clasificación` : ''}${teamsTouched ? `. Historial actualizado para ${teamsTouched} equipo(s).` : ''} <br><b>${playersTouched ? `📊 Estadísticas importadas para ${playersTouched} jugador(es).` : ''}</b></span>${seriesWarn ? `<div style="color:var(--c-red); margin-top:4px;">${seriesWarn}</div>` : ''}`;
+    
+    if (textarea) textarea.value = '';
+    if (qualifyInput) qualifyInput.value = '';
+    showToast(`Resultados de ${data.competition} ${data.season} importados`);
+  } catch (e) {
+    console.error(e);
+    if (statusEl) statusEl.innerHTML = `<span style="color:var(--c-red);">Error al subir a Firestore: ${e.message}</span>`;
+  }
+}
+
+// Recorre TODAS las temporadas de resultados históricos ya subidas a
+// Firestore (colección "resultados_historicos") y, para cada una, da de
+// alta en TEAM_COMP_HISTORY a los equipos que falten, exactamente igual
+// que hace importResultadosHistoricos() con una temporada nueva. Es el
+// "modo retroactivo": sirve para rellenar de golpe todo lo que ya se
+// importó antes de tener esta función.
+async function backfillTeamCompHistoryFromResultados() {
+  if (!isAdmin()) return;
+  const statusEl = document.getElementById('admin-resultados-backfill-status');
+  if (!isFirebaseInitialized || !db) {
+    if (statusEl) statusEl.innerHTML = '<span style="color:var(--c-red);">Firebase no está conectado ahora mismo.</span>';
+    return;
+  }
+  if (statusEl) statusEl.innerHTML = 'Revisando temporadas ya importadas...';
+  try {
+    const { collection, getDocs } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+    const snap = await getDocs(collection(db, "resultados_historicos"));
+    let docsCount = 0;
+    let teamsTouchedTotal = 0;
+    snap.forEach(docSnap => {
+      const data = docSnap.data();
+      if (!data || !data.season || !data.competition) return;
+      docsCount++;
+      teamsTouchedTotal += applyResultadosDataToTeamCompHistory(data);
+    });
+    if (docsCount === 0) {
+      if (statusEl) statusEl.innerHTML = 'No hay ninguna temporada importada todavía.';
+      return;
+    }
+    saveDataDebounced();
+    if (statusEl) statusEl.innerHTML = `<span style="color:var(--c-green);">✅ Revisadas ${docsCount} temporada(s) — historial actualizado (${teamsTouchedTotal} entradas equipo/temporada tocadas).</span>`;
+    showToast('Historial de equipos actualizado de forma retroactiva');
+  } catch (e) {
+    console.error(e);
+    if (statusEl) statusEl.innerHTML = `<span style="color:var(--c-red);">Error al leer Firestore: ${e.message}</span>`;
+  }
+}
+
+// Carga el contenido de un .json elegido con el selector de archivo en el
+// textarea de importación (para no obligar a copiar/pegar a mano).
+function loadResultadosFileIntoTextarea(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    const textarea = document.getElementById('admin-resultados-json');
+    if (textarea) textarea.value = e.target.result;
+  };
+  reader.readAsText(file);
+}
+
+function openLigaPage(compKey, seasonYear) {
+  if (!compKey) return;
+  const overlay = document.getElementById('liga-page');
+  if (!overlay) return;
+  currentLgpComp = compKey;
+  lgpSeasonYear = (typeof seasonYear === 'number') ? seasonYear : null;
+  renderLigaPage(compKey);
+  overlay.classList.add('open');
+  document.body.style.overflow = 'hidden';
+  if (!isRouting) {
+    history.pushState({ route: 'liga', id: compKey }, '', '#/liga/' + encodeURIComponent(compKey));
+  }
+}
+
+function closeLigaPage() {
+  const overlay = document.getElementById('liga-page');
+  if (overlay) overlay.classList.remove('open');
+  document.body.style.overflow = '';
+  if (/^#\/liga\//.test(location.hash)) {
+    history.pushState(null, '', location.pathname + location.search);
+  }
+}
+
+// Construye la etiqueta de una temporada (ej. "2014-15") para el año de FIN
+// indicado, conservando el formato de dígitos (2 o 4) de una temporada de
+// muestra. Útil para partir un intervalo de temporadas en piezas más
+// pequeñas.
+function seasonLabelForEndYear(sampleSeason, endYear) {
+  const m = (sampleSeason || '').trim().match(/^(\d{4})\s*-\s*(\d{2,4})$/);
+  const fourDigit = !!(m && m[2].length === 4);
+  const startYear = endYear - 1;
+  // Cambio de siglo (ej. año de fin 2000): siempre 4 dígitos ("1999-2000"),
+  // aunque la temporada de muestra use formato de 2 dígitos, para no
+  // generar "1999-00" (ambiguo y no parseable correctamente).
+  const endStr = (fourDigit || endYear % 100 === 0) ? String(endYear) : String(endYear).slice(-2);
+  return `${startYear}-${endStr}`;
+}
+
+// Si "year" cae dentro de un tramo de varias temporadas seguidas (entrada
+// con "seasonTo"), separa ese tramo en piezas más pequeñas para que la
+// temporada "year" quede como una entrada propia, editable sin afectar al
+// resto de temporadas del tramo (igual que se hace al recortar la etapa de
+// un jugador por un punto intermedio). Devuelve la entrada de
+// TEAM_COMP_HISTORY correspondiente a "year", creándola vacía si no había
+// ninguna que la cubriera.
+function ensureCompHistoryEntryForYear(team, year) {
+  TEAM_COMP_HISTORY[team] = TEAM_COMP_HISTORY[team] || [];
+  const list = TEAM_COMP_HISTORY[team];
+  const idx = list.findIndex(e => compHistoryEntryCoversYear(e, year));
+  if (idx === -1) {
+    const entry = { season: seasonLabelForEndYear('2000-01', year), comps: [] };
+    list.push(entry);
+    return entry;
+  }
+  const entry = list[idx];
+  const range = getCompHistoryEntryRange(entry);
+  if (range.lo === range.hi) return entry; // ya es de una sola temporada, no hace falta partirla
+
+  const pieces = [];
+  if (year > range.lo) {
+    pieces.push({ season: entry.season, seasonTo: seasonLabelForEndYear(entry.season, year - 1), comps: (entry.comps || []).slice() });
+  }
+  const ownEntry = { season: seasonLabelForEndYear(entry.season, year), comps: (entry.comps || []).slice() };
+  pieces.push(ownEntry);
+  if (year < range.hi) {
+    pieces.push({ season: seasonLabelForEndYear(entry.season, year + 1), seasonTo: entry.seasonTo, comps: (entry.comps || []).slice() });
+  }
+  list.splice(idx, 1, ...pieces);
+  return ownEntry;
+}
+
+// Temporadas disponibles para esta liga: años en los que, según el
+// histórico de algún equipo (TEAM_COMP_HISTORY), esa liga aparece entre
+// sus competiciones de ese año (contando también las temporadas cubiertas
+// por un intervalo "Desde/Hasta").
+function populateLgpSeasonSelect(compKey) {
+  const sel = document.getElementById('lgp-season-select');
+  if (!sel) return;
+  const years = new Set();
+  Object.values(TEAM_COMP_HISTORY).forEach(hist => (hist || []).forEach(entry => {
+    if ((entry.comps || []).includes(compKey)) {
+      const range = getCompHistoryEntryRange(entry);
+      if (range) for (let y = range.lo; y <= range.hi; y++) years.add(y);
+    }
+  }));
+  const sorted = Array.from(years).sort((a, b) => b - a);
+  let opts = '<option value="">Temporada actual</option>';
+  sorted.forEach(y => { opts += `<option value="${y}">${seasonEndYearToLabel(y)}</option>`; });
+  sel.innerHTML = opts;
+  sel.value = lgpSeasonYear || '';
+}
+
+function onLgpSeasonChange() {
+  const sel = document.getElementById('lgp-season-select');
+  lgpSeasonYear = sel.value ? parseInt(sel.value, 10) : null;
+  renderLigaPage(currentLgpComp);
+}
+
+// Quita una competición del histórico de UN equipo para UNA temporada
+// concreta (o de sus competiciones "actuales" si no se pasa temporada), sin
+// tocar el resto de temporadas ni el resto de competiciones del equipo. Si
+// esa temporada formaba parte de un intervalo de varias temporadas
+// seguidas, el intervalo se parte automáticamente para no afectar al resto.
+function removeTeamFromSeasonComp(team, compKey, seasonYear) {
+  if (!team || !compKey) return;
+  if (!seasonYear) {
+    TEAM_COMPETITIONS[team] = (TEAM_COMPETITIONS[team] || []).filter(c => c !== compKey);
+    return;
+  }
+  const list = TEAM_COMP_HISTORY[team] || [];
+  if (!list.some(e => compHistoryEntryCoversYear(e, seasonYear))) return; // ya no pertenecía a esa liga esa temporada
+  const entry = ensureCompHistoryEntryForYear(team, seasonYear);
+  entry.comps = (entry.comps || []).filter(c => c !== compKey);
+}
+
+// Igual que removeTeamFromSeasonComp pero en sentido inverso: añade compKey
+// a las competiciones de "team" para la temporada indicada (o a sus
+// competiciones "actuales" si no se pasa temporada). Si esa temporada
+// formaba parte de un intervalo de varias temporadas seguidas, el intervalo
+// se parte automáticamente para no afectar al resto.
+function addTeamToSeasonComp(team, compKey, seasonYear) {
+  if (!team || !compKey) return;
+  if (!seasonYear) {
+    TEAM_COMPETITIONS[team] = TEAM_COMPETITIONS[team] || [];
+    if (!TEAM_COMPETITIONS[team].includes(compKey)) TEAM_COMPETITIONS[team].push(compKey);
+    return;
+  }
+  const entry = ensureCompHistoryEntryForYear(team, seasonYear);
+  entry.comps = entry.comps || [];
+  if (!entry.comps.includes(compKey)) entry.comps.push(compKey);
+}
+
+// Añade un equipo a la liga y temporada que se está viendo actualmente en
+// la página de Liga. Si el equipo escrito no existe todavía en la base de
+// datos, se ofrece crearlo sobre la marcha (igual que "+ Añadir equipo" en
+// Equipos) y se coloca directamente en esta liga/temporada.
+function addTeamToLigaSeason() {
+  if (!isAdmin() || !currentLgpComp) return;
+  const input = document.getElementById('lgp-add-team-input');
+  const typed = input ? input.value.trim() : '';
+  if (!typed) { showToast('Escribe o elige un equipo para añadir'); return; }
+  const allTeams = getAllTeams();
+  const existing = allTeams.find(t => t.toLowerCase() === typed.toLowerCase());
+  let team = existing;
+  if (!team) {
+    if (!confirm(`"${typed}" todavía no existe como equipo.\n\n¿Crearlo y añadirlo directamente a esta liga/temporada?`)) return;
+    team = typed;
+    CUSTOM_TEAMS.push(team);
+    CUSTOM_TEAMS.sort();
+    ROSTERS[team] = ROSTERS[team] || [];
+    TEAM_COMPETITIONS[team] = TEAM_COMPETITIONS[team] || [];
+  }
+  addTeamToSeasonComp(team, currentLgpComp, lgpSeasonYear);
+  saveData();
+  input.value = '';
+  updateTeamLists();
+  renderLigaPage(currentLgpComp);
+  renderLigas();
+  const seasonLabel = lgpSeasonYear ? `la temporada ${seasonEndYearToLabel(lgpSeasonYear)}` : 'la temporada actual';
+  showToast(`✅ ${team} añadido a ${seasonLabel} en esta liga`);
+}
+
+function removeTeamFromLigaSeason(team) {
+  if (!isAdmin() || !currentLgpComp) return;
+  const seasonYear = lgpSeasonYear;
+  const seasonLabel = seasonYear ? `la temporada ${seasonEndYearToLabel(seasonYear)}` : 'la temporada actual';
+  if (!confirm(`¿Quitar a ${team} de ${seasonLabel} en esta liga?\n\nEsto no elimina al equipo de la base de datos, solo su relación con esta competición en esa temporada concreta.`)) return;
+  removeTeamFromSeasonComp(team, currentLgpComp, seasonYear);
+  saveData();
+  renderLigaPage(currentLgpComp);
+  renderLigas();
+}
+
+// Año de fundación (numérico) de un equipo, o null si no está registrado.
+function getTeamFoundationYear(team) {
+  const f = (TEAM_INFO[team.toLowerCase()] || {}).fundacion;
+  const n = f ? parseInt(f, 10) : NaN;
+  return isNaN(n) ? null : n;
+}
+
+function renderLigaPage(compKey) {
+  if (!compKey) return;
+  const isHistorical = !!lgpSeasonYear;
+  const cfg = getAllCompetitions().find(c => c.key === compKey);
+  const displayName = isHistorical ? getCompetitionNameForYear(compKey, lgpSeasonYear) : (cfg ? (cfg.label || cfg.key) : compKey);
+  const logo = isHistorical ? getCompetitionLogoForYear(compKey, lgpSeasonYear) : getCompetitionLogo(compKey);
+  const rawTeams = getTeamsForComp(compKey, isHistorical ? lgpSeasonYear : null);
+
+  // ── RELACIÓN FUNDACIÓN ↔ TEMPORADA ──
+  // Si el equipo tiene año de fundación registrado y esa temporada es
+  // ANTERIOR a su fundación, no puede haber jugado ahí realmente: se separa
+  // de la lista/mapa principal y se avisa, en vez de mostrarlo mezclado
+  // como si fuera un dato válido más (fuente habitual de confusiones al
+  // consultar temporadas antiguas).
+  const teams = [];
+  const excludedByFoundation = [];
+  rawTeams.forEach(t => {
+    const foundation = getTeamFoundationYear(t);
+    if (isHistorical && foundation && lgpSeasonYear < foundation) {
+      excludedByFoundation.push({ team: t, foundation });
+    } else {
+      teams.push(t);
+    }
+  });
+
+  const countries = new Set(teams.map(t => (TEAM_INFO[t.toLowerCase()] || {}).pais).filter(Boolean));
+
+  // ── CABECERA ──
+  document.getElementById('lgp-header').innerHTML = `
+    <button class="pj-back" onclick="closeLigaPage()">← Volver</button>
+    <div class="pj-hero">
+      <div class="pj-hero-photo" style="border-radius:50%; background:var(--bg-card); padding:8px;">
+        ${logo ? `<img class="comp-logo-xl" src="${logo}" alt="${displayName}">` : `<div class="comp-logo-placeholder" style="width:108px; height:108px; font-size:32px;">${displayName[0]}</div>`}
+      </div>
+      <div class="pj-hero-info">
+        <div class="pj-hero-flags">${isHistorical ? `<span class="pj-flag">📅 Temporada ${seasonEndYearToLabel(lgpSeasonYear)}</span>` : `<span class="pj-flag">📅 Temporada actual</span>`}</div>
+        <h1 class="pj-hero-name">${displayName}</h1>
+        <div class="pj-hero-sub">${teams.length} equipo${teams.length === 1 ? '' : 's'}${countries.size ? ` · ${countries.size} país${countries.size === 1 ? '' : 'es'}` : ''}</div>
+      </div>
+    </div>`;
+
+  // ── RESUMEN ──
+  document.getElementById('lgp-quickstats').innerHTML = `
+    <div class="pj-qs-card"><div class="pj-qs-n">${teams.length}</div><div class="pj-qs-l">Equipos</div></div>
+    <div class="pj-qs-card"><div class="pj-qs-n">${countries.size}</div><div class="pj-qs-l">Países</div></div>
+    <div class="pj-qs-card"><div class="pj-qs-n" style="font-size:15px;">${isHistorical ? seasonEndYearToLabel(lgpSeasonYear) : 'Actual'}</div><div class="pj-qs-l">Temporada</div></div>`;
+
+  populateLgpSeasonSelect(compKey);
+
+  // ── AVISO DE FUNDACIÓN ──
+  const warningEl = document.getElementById('lgp-foundation-warning');
+  if (warningEl) {
+    warningEl.innerHTML = excludedByFoundation.length ? `
+      <div class="lgp-foundation-warning">
+        <strong>⚠ ${excludedByFoundation.length} equipo${excludedByFoundation.length === 1 ? '' : 's'} ocultado${excludedByFoundation.length === 1 ? '' : 's'} del mapa y del listado</strong>: según su fundación registrada, todavía no existía${excludedByFoundation.length === 1 ? '' : 'n'} en esta temporada.
+        <div style="margin-top:6px;">
+          ${excludedByFoundation.map(e => `
+            <span class="lgp-foundation-chip">
+              ${e.team} · fundado en ${e.foundation}
+              <button class="card-action-btn edit" onclick="editTeamFromLigaPage('${e.team.replace(/'/g, "\\'")}')" title="Corregir año de fundación o competiciones de ${e.team}">✏️</button>
+            </span>`).join('')}
+        </div>
+      </div>` : '';
+  }
+
+  // ── MAPA ──
+  renderLigaMap(teams, isHistorical ? lgpSeasonYear : null);
+
+  // ── LISTADO DE EQUIPOS ──
+  const teamsEl = document.getElementById('lgp-teams');
+  teamsEl.innerHTML = teams.length ? teams.map(t => {
+    const escTeam = t.replace(/'/g, "\\'");
+    const displayTeamName = isHistorical ? getTeamNameForYear(t, lgpSeasonYear) : t;
+    return `
+    <div class="pj-related-card lgp-team-card" onclick="closeLigaPage(); showTeamPage('${escTeam}', ${isHistorical ? lgpSeasonYear : 'null'}, {compKey:'${compKey}', seasonYear: ${isHistorical ? lgpSeasonYear : 'null'}})">
+      <div class="card-actions">
+        <button class="card-action-btn edit" onclick="event.stopPropagation(); editTeamFromLigaPage('${escTeam}')" title="Editar equipo">
+          <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+        </button>
+        <button class="card-action-btn del" onclick="event.stopPropagation(); removeTeamFromLigaSeason('${escTeam}')" title="Quitar equipo de esta temporada">
+          <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M6 18L18 6M6 6l12 12"></path></svg>
+        </button>
+      </div>
+      <div style="display:flex; justify-content:center; margin-bottom:8px;">${teamLogoHtml(t, 'lg', isHistorical ? lgpSeasonYear : undefined)}</div>
+      <div class="pj-related-name">${displayTeamName}</div>
+      <div class="pj-related-sub">${((TEAM_INFO[t.toLowerCase()] || {}).pais) || ''}</div>
+    </div>`;
+  }).join('') : '<div class="pp-empty">No se han encontrado equipos para esta liga en esta temporada.</div>';
+
+  // ── RESULTADOS HISTÓRICOS (si esta temporada tiene datos importados) ──
+  loadAndRenderLgpResultados(compKey, isHistorical ? lgpSeasonYear : null);
+}
+
+// ── MAPA DE LA PÁGINA DE LIGA (misma lógica que el mapa general, pero en
+// su propia instancia de Leaflet para no interferir con la pestaña "Mapa") ──
+let ligaLeafletMap = null;
+let ligaMarkerCluster = null;
+let ligaTileLayer = null;
+let ligaTileIsDark = null;
+
+function ensureLigaMap() {
+  const isDark = document.body.classList.contains('dark-theme');
+  if (ligaLeafletMap) {
+    if (ligaTileIsDark !== isDark) applyLigaTileTheme(isDark);
+    return;
+  }
+  ligaLeafletMap = L.map('lgp-map', { worldCopyJump: true, zoomControl: true, attributionControl: true }).setView([48, 12], 4);
+  applyLigaTileTheme(isDark);
+  ligaMarkerCluster = L.markerClusterGroup({
+    // Mismo ajuste que en el Mapa general (ver ensureMapaMap): en vez de
+    // apagar el clúster del todo a partir de cierto zoom, reducimos el
+    // radio de agrupación para que solo se agrupen equipos que comparten
+    // coordenadas prácticamente exactas (misma ciudad sin pabellón
+    // concreto), evitando que se tapen entre sí sin poder verse.
+    maxClusterRadius: function (zoom) { return zoom >= 12 ? 8 : 45; },
+    spiderfyOnMaxZoom: true,
+    zoomToBoundsOnClick: true,
+    iconCreateFunction: function (cluster) {
+      return L.divIcon({ html: `<div class="mapa-cluster-icon">${cluster.getChildCount()}</div>`, className: '', iconSize: [40, 40] });
+    }
+  });
+  ligaLeafletMap.addLayer(ligaMarkerCluster);
+}
+
+function applyLigaTileTheme(isDark) {
+  if (ligaTileLayer) ligaLeafletMap.removeLayer(ligaTileLayer);
+  const url = isDark
+    ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
+    : 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png';
+  ligaTileLayer = L.tileLayer(url, { maxZoom: 19, subdomains: 'abcd', attribution: '&copy; OpenStreetMap &copy; CARTO' }).addTo(ligaLeafletMap);
+  ligaTileIsDark = isDark;
+}
+
+function addLigaMapMarker(team, lat, lng, tinfo, comps, seasonYear) {
+  const escTeam = team.replace(/'/g, "\\'");
+  const logo = seasonYear ? getTeamLogoForYear(team, seasonYear) : getTeamLogo(team);
+  const displayName = seasonYear ? getTeamNameForYear(team, seasonYear) : team;
+  const iconHtml = logo
+    ? `<div class="liga-map-team-icon"><img src="${logo}" alt=""></div>`
+    : `<div class="liga-map-team-icon liga-map-team-icon-fallback">${displayName.slice(0, 2).toUpperCase()}</div>`;
+  const icon = L.divIcon({ html: iconHtml, className: '', iconSize: [46, 46] });
+  const marker = L.marker([lat, lng], { icon });
+  const lugar = [tinfo.pabellon, [tinfo.ciudad, tinfo.pais].filter(Boolean).join(', ')].filter(Boolean).join(' · ');
+  const badges = (comps || []).map(c => compBadgeHtml(c, seasonYear)).join(' ');
+  marker.bindPopup(`
+    <div class="mapa-popup">
+      ${logo ? `<img src="${logo}" class="mapa-popup-logo" alt="">` : ''}
+      <div class="mapa-popup-name">${displayName}</div>
+      <div class="mapa-popup-lugar">${lugar || 'Ubicación sin especificar'}</div>
+      <div class="mapa-popup-comps">${badges}</div>
+      <button class="btn-primary" style="width:100%; margin-top:8px; height:32px; font-size:12px;" onclick="closeLigaPage(); showTeamPage('${escTeam}', ${seasonYear ? seasonYear : 'null'}, {compKey:'${currentLgpComp}', seasonYear: ${seasonYear ? seasonYear : 'null'}})">Ver equipo</button>
+    </div>
+  `);
+  ligaMarkerCluster.addLayer(marker);
+}
+
+function updateLgpStatus(located, geocoding, total) {
+  const el = document.getElementById('lgp-status');
+  if (!el) return;
+  const parts = [`📍 ${located} de ${total} equipo${total === 1 ? '' : 's'} en el mapa`];
+  if (geocoding > 0) parts.push(`🔄 localizando ${geocoding}…`);
+  el.textContent = parts.join(' · ');
+}
+
+function renderLigaMap(teams, seasonYear) {
+  if (typeof L === 'undefined') {
+    const el = document.getElementById('lgp-status');
+    if (el) el.textContent = 'No se ha podido cargar el mapa (sin conexión a internet).';
+    return;
+  }
+  ensureLigaMap();
+  ligaMarkerCluster.clearLayers();
+  setTimeout(() => ligaLeafletMap.invalidateSize(), 50);
+
+  let located = 0, geocoding = 0;
+  const total = teams.length;
+
+  teams.forEach(team => {
+    const key = team.toLowerCase();
+    const tinfo = TEAM_INFO[key] || {};
+    const comps = seasonYear ? getTeamCompsForYear(team, seasonYear) : (TEAM_COMPETITIONS[team] || []);
+    if (tinfo.lat != null && tinfo.lng != null) {
+      addLigaMapMarker(team, tinfo.lat, tinfo.lng, tinfo, comps, seasonYear);
+      located++;
+      updateLgpStatus(located, geocoding, total);
+      return;
+    }
+    const cityHit = !tinfo.pabellon ? lookupCityCoords(tinfo) : null;
+    if (cityHit) {
+      TEAM_INFO[key] = { ...tinfo, lat: cityHit.lat, lng: cityHit.lng };
+      addLigaMapMarker(team, cityHit.lat, cityHit.lng, tinfo, comps, seasonYear);
+      located++;
+      saveDataDebounced();
+      updateLgpStatus(located, geocoding, total);
+      return;
+    }
+    if (tinfo.ciudad || tinfo.pais || tinfo.pabellon) {
+      // Mismo enfriamiento de 30 días que en el Mapa general: si ya falló
+      // hace poco, no lo reintentamos en cada apertura (ver renderMapaView).
+      const GEO_RETRY_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
+      if (tinfo.geoFailedAt && (Date.now() - tinfo.geoFailedAt) < GEO_RETRY_COOLDOWN_MS) {
+        return;
+      }
+      geocoding++;
+      updateLgpStatus(located, geocoding, total);
+      queueGeocode(() => geocodeTeamLocation(tinfo), (res) => {
+        if (res && res.error) {
+          // Fallo transitorio: no marcamos geoFailedAt (ver renderMapaView).
+        } else if (res) {
+          const updated = { ...tinfo, lat: res.lat, lng: res.lng };
+          delete updated.geoFailedAt; // Firestore no admite "undefined" como valor de campo
+          TEAM_INFO[key] = updated;
+          addLigaMapMarker(team, res.lat, res.lng, tinfo, comps, seasonYear);
+        } else {
+          TEAM_INFO[key] = { ...tinfo, geoFailedAt: Date.now() };
+        }
+        saveDataDebounced();
+        geocoding--;
+        located++;
+        updateLgpStatus(located, geocoding, total);
+      });
+    }
+  });
+
+  updateLgpStatus(located, geocoding, total);
+}
+
+function showTeamPage(teamName, seasonEndYear, origin) {
+  if (!teamName) return;
+  const overlay = document.getElementById('eq-page');
+  if (!overlay) { if (typeof goToPlantilla === 'function') goToPlantilla(teamName); return; }
+  currentEqpTeam = teamName;
+  // Si venimos de una pantalla que ya tiene una temporada concreta en
+  // contexto (p.ej. los partidos/clasificación de una liga en una temporada
+  // histórica), abrimos la ficha del equipo directamente en ESA temporada en
+  // vez de en la temporada actual, para que el roster que se vea coincida
+  // con la temporada desde la que se ha pinchado.
+  eqpSeasonYear = (typeof seasonEndYear === 'number') ? seasonEndYear : null;
+  // Guardamos de qué liga+temporada venimos (si viene de alguna) para poder
+  // volver exactamente ahí si se edita el equipo desde esta ficha. Si no se
+  // pasa "origin" (p.ej. se entra desde Plantillas, un jugador, etc.) se
+  // limpia, para no arrastrar un origen de una visita anterior.
+  teamPageOrigin = origin || null;
+  renderTeamPage(teamName);
+  overlay.classList.add('open');
+  document.body.style.overflow = 'hidden';
+  if (!isRouting) {
+    history.pushState({ route: 'equipo', id: teamName }, '', '#/equipo/' + encodeURIComponent(teamName));
+  }
+}
+
+function closeTeamPage() {
+  const overlay = document.getElementById('eq-page');
+  if (overlay) overlay.classList.remove('open');
+  document.body.style.overflow = '';
+  if (/^#\/equipo\//.test(location.hash)) {
+    history.pushState(null, '', location.pathname + location.search);
+  }
+}
+
+// Botón "Editar" de la ficha de equipo: antes de cerrar la ficha y abrir el
+// modal de edición, guardamos (si existe) la liga+temporada desde la que se
+// había abierto esa ficha, para poder volver exactamente ahí al terminar de
+// editar en vez de acabar en el listado general de Ligas (ver closeModal).
+function editTeamFromTeamPage(team) {
+  pendingTeamEditReturn = teamPageOrigin;
+  closeTeamPage();
+  openEditTeamModal(team);
+}
+
+// Lápiz de edición rápida de un equipo directamente desde el listado de la
+// página de liga (sin pasar por la ficha del equipo): igual que arriba,
+// recordamos la liga+temporada actual para reabrirla al cerrar el modal.
+function editTeamFromLigaPage(team) {
+  pendingTeamEditReturn = currentLgpComp ? { compKey: currentLgpComp, seasonYear: lgpSeasonYear } : null;
+  closeLigaPage();
+  openEditTeamModal(team);
+}
+
+// ════════════════════════════════════════════════════════════════
+// RENDER COMPLETO DE LA PÁGINA DE EQUIPO
+// ════════════════════════════════════════════════════════════════
+// playerName/team: de quién y en qué equipo. seasonEndYear (opcional): año de
+// FIN de la temporada que se quiere consultar (p.ej. 2025 = temporada
+// 2024-25; 2027 = temporada 2026-27), el mismo criterio que usa
+// getHistoricalRoster/populateEqpSeasonSelect en toda la app.
+//
+// Si se pasa seasonEndYear, la función es ESTRICTA: solo devuelve un salario
+// si hay uno registrado explícitamente PARA ESA TEMPORADA CONCRETA (bien en
+// un movimiento cuyo contrato empieza esa temporada, bien en el desglose
+// "salarios por año" de la etapa). Nunca "rellena" con el salario más
+// reciente de otra temporada distinta ni con el de una etapa distinta —
+// antes se devolvía siempre "el último salario conocido" sin mirar si
+// coincidía con la temporada que se estaba consultando, lo que hacía que al
+// mirar la plantilla histórica de 2026-27 aparecieran salarios que en
+// realidad eran de 2024-25 (u otra temporada cualquiera), mezclando datos de
+// años distintos sin ningún sentido.
+//
+// Si NO se pasa seasonEndYear (vista de "temporada actual"), se mantiene el
+// comportamiento de siempre: el salario más reciente conocido para ese
+// jugador en ese equipo, que es lo correcto para el contrato vigente hoy.
+function getPlayerSalaryAtTeam(playerName, team, seasonEndYear) {
+  // El salario que se escribe en un movimiento (Alta/Traspaso/Cesión/Renovación)
+  // es SIEMPRE el nuevo contrato en el equipo DESTINO, nunca lo que cobraba en
+  // el equipo de origen. Antes se aceptaba también m.origen === team, lo que
+  // hacía que, p.ej., un Alta "Gonzaga → Valencia Basket" con salario 1.5M
+  // apareciera como si esos 1.5M los hubiera cobrado en Gonzaga, cuando en
+  // realidad son el salario pactado en Valencia para la temporada siguiente.
+  let relevant = movements
+    .filter(m => !m.cancelado && m.jugador.toLowerCase() === playerName.toLowerCase() && m.salario && m.destino === team);
+
+  if (typeof seasonEndYear === 'number') {
+    // El movimiento marca el salario de la temporada que EMPIEZA el año del
+    // movimiento (ver upsertCareerFromMovement), así que su temporada de fin
+    // es movementYear(mov) + 1. Solo cuenta si coincide exactamente.
+    relevant = relevant.filter(m => movementYear(m) + 1 === seasonEndYear);
+  }
+  relevant = relevant.sort((a, b) => new Date(b.fecha || 0) - new Date(a.fecha || 0));
+  if (relevant.length) return relevant[0].salario;
+
+  const stints = getPlayerCareerWithIds(playerName);
+  const stint = [...stints].reverse().find(s => s.team === team);
+  if (!stint) return null;
+
+  if (typeof seasonEndYear === 'number') {
+    if (stint.salarios) {
+      const y = seasonEndYear;
+      return stint.salarios[`${y - 1}-${y}`] || stint.salarios[`${y - 1}/${y}`] || stint.salarios[String(y)] ||
+        // "General" es un salario único que el usuario ha marcado a propósito
+        // como válido para toda la etapa (sin desglosar por temporada), así
+        // que sí es correcto mostrarlo para cualquier temporada dentro de esa
+        // etapa. Lo que NO se hace es coger el importe de OTRA temporada
+        // distinta con año propio ya indicado.
+        stint.salarios['General'] || null;
+    }
+    return stint.salario || null;
+  }
+
+  if (stint.salarios) {
+    const entries = Object.entries(stint.salarios);
+    if (entries.length) {
+      entries.sort((a, b) => parseSeasonYear(b[0]) - parseSeasonYear(a[0]));
+      return entries[0][1];
+    }
+  }
+  if (stint.salario) return stint.salario;
+  return null;
+}
+
+function populateEqpSeasonSelect(team) {
+  const sel = document.getElementById('eqp-season-select');
+  const years = new Set();
+  Object.values(getCareerData()).forEach(stints => (stints || []).forEach(s => {
+    if (s.team !== team) return;
+    const from = s.from || null, to = s.to || (new Date().getFullYear() + 1);
+    if (from) for (let y = from; y <= to; y++) years.add(y);
+  }));
+  const sorted = Array.from(years).sort((a, b) => b - a);
+  let opts = '<option value="">Temporada actual</option>';
+  sorted.forEach(y => { opts += `<option value="${y}">${seasonEndYearToLabel(y)}</option>`; });
+  sel.innerHTML = opts;
+  sel.value = eqpSeasonYear || '';
+}
+
+function onEqpSeasonChange() {
+  const sel = document.getElementById('eqp-season-select');
+  eqpSeasonYear = sel.value ? parseInt(sel.value, 10) : null;
+  renderTeamPage(currentEqpTeam);
+}
+
+function renderTeamPage(team) {
+  const tinfo = TEAM_INFO[team.toLowerCase()] || {};
+  const comps = TEAM_COMPETITIONS[team] || [];
+  const isHistorical = !!eqpSeasonYear;
+  const rosterRaw = isHistorical ? getHistoricalRoster(team, eqpSeasonYear) : (ROSTERS[team] || []);
+  const players = sortPlayersByPosition(rosterRaw.filter(p => !(p.c && p.c.startsWith('DT')) && !p.isCoach));
+  const coach = rosterRaw.find(p => (p.c && p.c.startsWith('DT')) || p.isCoach);
+  // Si estamos viendo una temporada histórica, la edad de cada jugador se
+  // calcula A FECHA DE ESA TEMPORADA (mitad de temporada, 31 de diciembre
+  // del año de inicio), no con la fecha de hoy. Así un jugador de la
+  // temporada 2010-11 no sale con su edad actual, sino con la que tenía
+  // entonces.
+  const seasonRefDate = isHistorical ? `${eqpSeasonYear - 1}-12-31` : null;
+
+  // ── CABECERA ──
+  document.getElementById('eqp-header').innerHTML = `
+    <button class="pj-back" onclick="closeTeamPage()">← Volver</button>
+    <div class="pj-hero">
+      <div class="pj-hero-photo" style="border-radius:50%; background:var(--bg-card); padding:8px;">${teamLogoHtml(team, 'xl', eqpSeasonYear || undefined)}</div>
+      <div class="pj-hero-info">
+        <div class="pj-hero-flags">${tinfo.pais ? `<span class="pj-flag">${flagEmoji(tinfo.pais)} ${tinfo.pais}</span>` : ''}${tinfo.ciudad ? `<span class="pj-flag">📍 ${tinfo.ciudad}</span>` : ''}</div>
+        <h1 class="pj-hero-name">${team}</h1>
+        <div class="pj-hero-sub">
+          ${tinfo.pabellon ? `<span>🏟 ${tinfo.pabellon}</span>` : ''}
+          ${tinfo.capacidad ? `<span>👥 ${Number(tinfo.capacidad).toLocaleString('es-ES')} asientos</span>` : ''}
+          ${tinfo.fundacion ? `<span>Fundado en ${tinfo.fundacion}</span>` : ''}
+          ${tinfo.colores ? `<span>🎨 ${tinfo.colores}</span>` : ''}
+        </div>
+        <div class="pj-hero-team">
+          ${coach ? `<span>🧑‍💼 Entrenador: <strong style="cursor:pointer;color:var(--c-blue)" onclick="closeTeamPage(); showPlayerPage('${coach.n.replace(/'/g,"\\'")}')">${coach.n}</strong></span>` : ''}
+          ${tinfo.presidente ? `<span style="margin-left:10px;">🎖 Presidente: <strong>${tinfo.presidente}</strong></span>` : ''}
+        </div>
+        <div class="pj-hero-contract">
+          ${comps.map(c => compBadgeHtml(c, eqpSeasonYear || null)).join('')}
+          ${tinfo.web ? `<a class="pj-badge" href="${tinfo.web}" target="_blank" rel="noopener">🌐 Web oficial</a>` : ''}
+        </div>
+      </div>
+      <div class="pj-hero-actions">
+        <button class="pj-share-btn" onclick="copyTeamLink('${team.replace(/'/g,"\\'")}')" title="Copiar enlace">🔗 Compartir</button>
+        <button class="btn-secondary admin-only-tab" onclick="editTeamFromTeamPage('${team.replace(/'/g,"\\'")}')" title="Editar equipo">✏️ Editar</button>
+      </div>
+    </div>`;
+
+  // ── TARJETAS RÁPIDAS ──
+  const ages = players.map(p => calcAge((getPlayerInfo(p.n) || {}).fechaNacimiento, seasonRefDate)).filter(Boolean);
+  const heights = players.map(p => parseFloat((getPlayerInfo(p.n) || {}).altura)).filter(v => !isNaN(v));
+  const salaries = players.map(p => _parseSalary(getPlayerSalaryAtTeam(p.n, team, eqpSeasonYear || undefined))).filter(v => v > 0);
+  const totalSalary = salaries.reduce((a, b) => a + b, 0);
+  const expiring = players.filter(p => p.c && p.c.includes('2026')).length;
+  const teamRumorsCount = rumors.filter(r => r.origen === team || r.destino === team).length;
+  const teamMovsCount = movements.filter(m => !m.cancelado && (m.origen === team || m.destino === team)).length;
+
+  document.getElementById('eqp-quickstats').innerHTML = `
+    <div class="pj-qs-card"><div class="pj-qs-n">${players.length}</div><div class="pj-qs-l">Plantilla</div></div>
+    <div class="pj-qs-card"><div class="pj-qs-n">${ages.length ? (ages.reduce((a,b)=>a+b,0)/ages.length).toFixed(1) : '—'}</div><div class="pj-qs-l">Edad media</div></div>
+    <div class="pj-qs-card"><div class="pj-qs-n">${heights.length ? Math.round(heights.reduce((a,b)=>a+b,0)/heights.length) : '—'}</div><div class="pj-qs-l">Altura media (cm)</div></div>
+    <div class="pj-qs-card"><div class="pj-qs-n" style="color:var(--brand-orange)">${totalSalary ? maskSalary(_formatSalary(totalSalary)) : '—'}</div><div class="pj-qs-l">Salario total</div></div>
+    <div class="pj-qs-card"><div class="pj-qs-n" style="color:var(--brand-purple)">${expiring}</div><div class="pj-qs-l">Contratos expiran 2026</div></div>
+    <div class="pj-qs-card"><div class="pj-qs-n" style="color:var(--brand-purple)">${teamRumorsCount}</div><div class="pj-qs-l">Rumores activos</div></div>
+    <div class="pj-qs-card"><div class="pj-qs-n">${teamMovsCount}</div><div class="pj-qs-l">Movimientos</div></div>
+  `;
+
+  // ── PLANTILLA (tarjetas) + selector de temporada ──
+  populateEqpSeasonSelect(team);
+  document.getElementById('eqp-coach').innerHTML = coach
+    ? `<div class="pj-mov-card" style="cursor:pointer; margin-top:14px;" onclick="closeTeamPage(); showPlayerPage('${coach.n.replace(/'/g,"\\'")}')">
+        <div class="pj-mov-dot" style="background:var(--c-blue-bg); color:var(--c-blue);">🧑‍💼</div>
+        <div class="pj-mov-body"><div class="pj-mov-title">${coach.n}</div><div class="pj-mov-sub">Entrenador</div></div>
+      </div>` : '';
+  const ini = s => s.split(' ').slice(0, 2).map(w => w[0] || '').join('').toUpperCase();
+  document.getElementById('eqp-roster').innerHTML = players.length ? players.map(p => {
+    const pinfo = getPlayerInfo(p.n);
+    const age = calcAge(pinfo.fechaNacimiento, seasonRefDate);
+    const sal = getPlayerSalaryAtTeam(p.n, team, eqpSeasonYear || undefined);
+    const avatarHtml = pinfo.foto
+      ? `<img src="${pinfo.foto}" alt="${p.n}" onerror="this.parentElement.textContent='${ini(p.n)}';" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;">`
+      : ini(p.n);
+    return `<div class="eqp-player-card" onclick="closeTeamPage(); showPlayerPage('${p.n.replace(/'/g,"\\'")}')">
+      <div class="eqp-player-photo">${avatarHtml}</div>
+      <div class="eqp-player-name">${p.n}</div>
+      <div class="eqp-player-meta">${pinfo.posicion || '—'}${age ? ' · ' + age + ' años' : ''}</div>
+      <div class="eqp-player-meta">${pinfo.nacionalidad ? flagEmoji(pinfo.nacionalidad) + ' ' + pinfo.nacionalidad : ''}</div>
+      <div class="eqp-player-contract">${p.c && p.c !== '—' ? p.c : ''}</div>
+      ${sal ? `<div class="eqp-player-salary">${maskSalary(sal)}</div>` : ''}
+    </div>`;
+  }).join('') : '<div class="pp-empty">Sin jugadores registrados en esta temporada.</div>';
+
+  // ── MOVIMIENTOS ──
+  const teamMovs = movements.filter(m => !m.cancelado && (m.origen === team || m.destino === team))
+    .sort((a, b) => new Date(b.fecha || 0) - new Date(a.fecha || 0));
+  const bcColors = { Alta:'var(--c-green)', Baja:'var(--c-red)', Renovación:'var(--c-blue)', Traspaso:'var(--c-purple)', 'Cesión':'var(--c-amber)' };
+  const bcBg = { Alta:'var(--c-green-bg)', Baja:'var(--c-red-bg)', Renovación:'var(--c-blue-bg)', Traspaso:'var(--c-purple-bg)', 'Cesión':'var(--c-amber-bg)' };
+  document.getElementById('eqp-movements').innerHTML = teamMovs.length ? teamMovs.slice(0, 30).map(m => `
+    <div class="pj-mov-card" style="cursor:pointer;" onclick="closeTeamPage(); showPlayerPage('${m.jugador.replace(/'/g,"\\'")}')">
+      <div class="pj-mov-dot" style="background:${bcBg[m.tipo]||'var(--c-gray-bg)'}; color:${bcColors[m.tipo]||'var(--c-gray)'};">${m.tipo === 'Alta' ? '⬆' : m.tipo === 'Baja' ? '⬇' : m.tipo === 'Traspaso' ? '↔' : '🔄'}</div>
+      <div class="pj-mov-body">
+        <div class="pj-mov-title">${m.jugador} — ${m.tipo}</div>
+        <div class="pj-mov-sub">${m.origen || '—'} → ${m.destino || '—'} · ${formatDisplayDate(m.fecha)}</div>
+      </div>
+    </div>`).join('') : '<div class="pp-empty">Sin movimientos registrados.</div>';
+
+  // ── RUMORES (ordenados por importancia = fiabilidad) ──
+  const fiabOrder = { 'Alta': 0, 'Media': 1, 'Baja': 2 };
+  const teamRumors = rumors.filter(r => r.origen === team || r.destino === team)
+    .sort((a, b) => (fiabOrder[a.fiabilidad] ?? 3) - (fiabOrder[b.fiabilidad] ?? 3));
+  document.getElementById('eqp-rumors').innerHTML = teamRumors.length ? teamRumors.map(r => `
+    <div class="pj-mov-card" style="cursor:pointer;" onclick="closeTeamPage(); viewRumor(${r.id})">
+      <div class="pj-mov-dot" style="background:var(--c-amber-bg); color:var(--c-amber);">💬</div>
+      <div class="pj-mov-body">
+        <div class="pj-mov-title">${r.jugador} — ${r.origen || '—'} → ${r.destino || '—'}</div>
+        <div class="pj-mov-sub">Fiabilidad: ${r.fiabilidad} · ${formatDisplayDate(r.fecha)}</div>
+      </div>
+      <span class="pj-badge ${r.fiabilidad === 'Alta' ? 'green' : r.fiabilidad === 'Media' ? 'amber' : ''}">${r.fiabilidad}</span>
+    </div>`).join('') : '<div class="pp-empty">Sin rumores activos.</div>';
+
+  // ── SALARY TRACKER ──
+  renderTeamSalaryTracker(players, team, totalSalary, salaries, eqpSeasonYear || undefined);
+
+  // ── PALMARÉS ──
+  const trophyData = getTrophyData()[team.toLowerCase()] || {};
+  // Agrupamos por competición: un único card por competición con TODOS sus
+  // años debajo (de más reciente a más antiguo). Las competiciones se
+  // ordenan por número de títulos (de más a menos) y, en caso de empate,
+  // alfabéticamente.
+  const grouped = Object.entries(trophyData)
+    .map(([comp, entries]) => ({ comp, years: (entries || []).map(e => e.year).sort((a, b) => b - a) }))
+    .filter(g => g.years.length)
+    .sort((a, b) => b.years.length - a.years.length || a.comp.localeCompare(b.comp));
+  document.getElementById('eqp-trophies').innerHTML = grouped.length ? grouped.map(g => `
+    <div class="pj-trophy-card">
+      <div class="pj-trophy-icon">${getCompetitionLogo(g.comp) ? compLogoHtml(g.comp, 'lg') : '🏆'}</div>
+      <div class="pj-trophy-comp">${g.comp}</div>
+      <div class="pj-trophy-years">
+        ${g.years.map(y => `<span class="trophy-chip">${seasonLabelFromEndYear(y)}</span>`).join('')}
+      </div>
+    </div>`).join('') : '<div class="pp-empty">Sin títulos registrados. Añádelos con el botón 🏆 desde Equipos.</div>';
+
+  // ── ESTADÍSTICAS ──
+  const nats = players.map(p => (getPlayerInfo(p.n) || {}).nacionalidad).filter(Boolean);
+  const uniqueNats = new Set(nats).size;
+  const nationals = tinfo.pais ? players.filter(p => (getPlayerInfo(p.n) || {}).nacionalidad === tinfo.pais).length : null;
+  const foreigners = tinfo.pais ? players.length - (nationals || 0) : null;
+  document.getElementById('eqp-stats').innerHTML = `
+    <div class="pj-qs-card"><div class="pj-qs-n">${ages.length ? (ages.reduce((a,b)=>a+b,0)/ages.length).toFixed(1) : '—'}</div><div class="pj-qs-l">Edad media</div></div>
+    <div class="pj-qs-card"><div class="pj-qs-n">${heights.length ? Math.round(heights.reduce((a,b)=>a+b,0)/heights.length) : '—'}</div><div class="pj-qs-l">Altura media (cm)</div></div>
+    <div class="pj-qs-card"><div class="pj-qs-n">${uniqueNats || '—'}</div><div class="pj-qs-l">Nacionalidades</div></div>
+    <div class="pj-qs-card"><div class="pj-qs-n">${nationals ?? '—'}</div><div class="pj-qs-l">Jugadores nacionales</div></div>
+    <div class="pj-qs-card"><div class="pj-qs-n">${foreigners ?? '—'}</div><div class="pj-qs-l">Jugadores extranjeros</div></div>
+    <div class="pj-qs-card"><div class="pj-qs-n" style="color:var(--brand-purple)">${expiring}</div><div class="pj-qs-l">Contratos por vencer</div></div>
+  `;
+
+  // ── EQUIPOS RELACIONADOS ──
+  renderRelatedTeams(team, comps);
+}
+
+function renderTeamSalaryTracker(players, team, totalSalary, salaries, seasonEndYear) {
+  const el = document.getElementById('eqp-salary');
+  if (!players.length) { el.innerHTML = '<div class="pp-empty">Sin datos salariales.</div>'; return; }
+  if (!isPremiumUser()) { el.innerHTML = salaryGateHtml('El desglose salarial del equipo es solo para usuarios premium'); return; }
+  // Reparto por posiciones
+  const byPos = {};
+  players.forEach(p => {
+    const pos = (getPlayerInfo(p.n) || {}).posicion || 'Sin posición';
+    const sal = _parseSalary(getPlayerSalaryAtTeam(p.n, team, seasonEndYear));
+    if (!byPos[pos]) byPos[pos] = 0;
+    byPos[pos] += sal;
+  });
+  const posEntries = Object.entries(byPos).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+  const posColors = ['var(--c-blue)', 'var(--c-green)', 'var(--c-amber)', 'var(--c-purple)', 'var(--c-red)', 'var(--c-gray)'];
+  let cumPct = 0;
+  const gradientParts = posEntries.map(([pos, val], i) => {
+    const pct = totalSalary ? (val / totalSalary) * 100 : 0;
+    const part = `${posColors[i % posColors.length]} ${cumPct}% ${cumPct + pct}%`;
+    cumPct += pct;
+    return part;
+  });
+  const pieStyle = gradientParts.length ? `background: conic-gradient(${gradientParts.join(', ')});` : 'background: var(--border);';
+
+  let maxPlayer = null, maxSal = 0;
+  players.forEach(p => { const s = _parseSalary(getPlayerSalaryAtTeam(p.n, team, seasonEndYear)); if (s > maxSal) { maxSal = s; maxPlayer = p.n; } });
+  const avgSalary = salaries.length ? totalSalary / salaries.length : 0;
+
+  el.innerHTML = `
+    <div class="eqp-salary-grid">
+      <div class="eqp-pie-wrap">
+        <div class="eqp-pie" style="${pieStyle}"></div>
+        <div class="eqp-pie-legend">
+          ${posEntries.map(([pos, val], i) => `<div class="eqp-legend-item"><span class="eqp-legend-dot" style="background:${posColors[i % posColors.length]}"></span>${pos} · ${_formatSalary(val)}</div>`).join('') || '<div class="pp-empty">Sin desglose por posición.</div>'}
+        </div>
+      </div>
+      <div class="pj-quickstats" style="align-content:start;">
+        <div class="pj-qs-card"><div class="pj-qs-n" style="color:var(--brand-orange)">${totalSalary ? _formatSalary(totalSalary) : '—'}</div><div class="pj-qs-l">Salario total</div></div>
+        <div class="pj-qs-card"><div class="pj-qs-n">${avgSalary ? _formatSalary(avgSalary) : '—'}</div><div class="pj-qs-l">Salario medio</div></div>
+        <div class="pj-qs-card"><div class="pj-qs-n" style="font-size:15px;">${maxPlayer || '—'}</div><div class="pj-qs-l">Jugador más caro${maxSal ? ' · ' + _formatSalary(maxSal) : ''}</div></div>
+        <div class="pj-qs-card"><div class="pj-qs-n">N/D</div><div class="pj-qs-l">Espacio salarial</div></div>
+      </div>
+    </div>`;
+}
+
+function renderRelatedTeams(team, comps) {
+  const el = document.getElementById('eqp-related');
+  // Mismos equipos de la misma competición
+  const sameLeague = Object.keys(TEAM_COMPETITIONS).filter(t => t !== team && comps.some(c => (TEAM_COMPETITIONS[t] || []).includes(c)));
+  // Equipos con más movimientos entre sí
+  const movCounts = {};
+  movements.forEach(m => {
+    if (m.cancelado) return;
+    if (m.origen === team && m.destino && m.destino !== '—' && m.destino !== team) movCounts[m.destino] = (movCounts[m.destino] || 0) + 1;
+    if (m.destino === team && m.origen && m.origen !== '—' && m.origen !== team) movCounts[m.origen] = (movCounts[m.origen] || 0) + 1;
+  });
+  const rivals = Object.entries(movCounts).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([t]) => t);
+  const combined = Array.from(new Set([...rivals, ...sameLeague])).slice(0, 8);
+  el.innerHTML = combined.length ? combined.map(t => `
+    <div class="pj-related-card" onclick="showTeamPage('${t.replace(/'/g,"\\'")}')">
+      <div style="display:flex; justify-content:center; margin-bottom:8px;">${teamLogoHtml(t, 'sm')}</div>
+      <div class="pj-related-name">${t}</div>
+      <div class="pj-related-sub">${movCounts[t] ? movCounts[t] + ' movimientos entre sí' : (TEAM_COMPETITIONS[t] || [])[0] || ''}</div>
+    </div>`).join('') : '<div class="pp-empty">No se han encontrado equipos relacionados.</div>';
+}
+
+function calcAge(dateStr, referenceDate) {
+  if (!dateStr) return null;
+  const b = new Date(dateStr);
+  if (isNaN(b.getTime())) return null;
+  // Si se pasa una fecha de referencia (p.ej. una temporada histórica),
+  // calculamos la edad en ESE momento en lugar de con la fecha de hoy.
+  const t = referenceDate ? new Date(referenceDate) : new Date();
+  if (isNaN(t.getTime())) return null;
+  let age = t.getFullYear() - b.getFullYear();
+  const m = t.getMonth() - b.getMonth();
+  if (m < 0 || (m === 0 && t.getDate() < b.getDate())) age--;
+  return age;
+}
+
+function flagEmoji(nat) {
+  // Mini-diccionario de banderas para las nacionalidades más habituales del
+  // mercado europeo de baloncesto. Si no está mapeada, se usa un globo.
+  const map = {
+    'España':'🇪🇸','Estados Unidos':'🇺🇸','USA':'🇺🇸','Serbia':'🇷🇸','Francia':'🇫🇷','Grecia':'🇬🇷',
+    'Italia':'🇮🇹','Lituania':'🇱🇹','Turquía':'🇹🇷','Alemania':'🇩🇪','Croacia':'🇭🇷','Eslovenia':'🇸🇮',
+    'Montenegro':'🇲🇪','Israel':'🇮🇱','Rusia':'🇷🇺','Canadá':'🇨🇦','Australia':'🇦🇺','Bélgica':'🇧🇪',
+    'Polonia':'🇵🇱','República Checa':'🇨🇿','Georgia':'🇬🇪','Letonia':'🇱🇻','Ucrania':'🇺🇦','Portugal':'🇵🇹',
+    'Bosnia':'🇧🇦','Macedonia del Norte':'🇲🇰','Finlandia':'🇫🇮','Suecia':'🇸🇪','Angola':'🇦🇴','Senegal':'🇸🇳',
+    'Nigeria':'🇳🇬','Brasil':'🇧🇷','Argentina':'🇦🇷','Puerto Rico':'🇵🇷','República Dominicana':'🇩🇴',
+    'Camerún':'🇨🇲','Congo':'🇨🇩','Mali':'🇲🇱','Reino Unido':'🇬🇧','Suiza':'🇨🇭','Países Bajos':'🇳🇱',
+    'Hungría':'🇭🇺','Eslovaquia':'🇸🇰','Austria':'🇦🇹','Japón':'🇯🇵','China':'🇨🇳','Nueva Zelanda':'🇳🇿'
+  };
+  return map[nat] || '🌍';
+}
+
+// Abreviatura de 3 letras (estilo FIBA) para el país de un equipo, a partir
+// del nombre de país guardado en TEAM_INFO (en español). Si no se conoce el
+// país o no está en el diccionario, devuelve null (y simplemente no se
+// muestra nada, en vez de un texto raro).
+const COUNTRY_ABBREV = {
+  'España':'ESP','Estados Unidos':'USA','USA':'USA','Serbia':'SRB','Francia':'FRA','Grecia':'GRE',
+  'Italia':'ITA','Lituania':'LTU','Turquía':'TUR','Alemania':'GER','Croacia':'CRO','Eslovenia':'SLO',
+  'Montenegro':'MNE','Israel':'ISR','Rusia':'RUS','Canadá':'CAN','Australia':'AUS','Bélgica':'BEL',
+  'Polonia':'POL','República Checa':'CZE','Georgia':'GEO','Letonia':'LAT','Ucrania':'UKR','Portugal':'POR',
+  'Bosnia':'BIH','Macedonia del Norte':'MKD','Finlandia':'FIN','Suecia':'SWE','Angola':'ANG','Senegal':'SEN',
+  'Nigeria':'NGR','Brasil':'BRA','Argentina':'ARG','Puerto Rico':'PUR','República Dominicana':'DOM',
+  'Camerún':'CMR','Congo':'COD','Mali':'MLI','Reino Unido':'GBR','Suiza':'SUI','Países Bajos':'NED',
+  'Hungría':'HUN','Eslovaquia':'SVK','Austria':'AUT','Japón':'JPN','China':'CHN','Nueva Zelanda':'NZL',
+  'Chipre':'CYP','Albania':'ALB','Inglaterra':'ENG','Escocia':'SCO'
+};
+function countryAbbrev(team) {
+  const pais = ((TEAM_INFO[(team || '').toLowerCase()] || {}).pais || '').trim();
+  return COUNTRY_ABBREV[pais] || null;
+}
+// Chip pequeño con escudo + nombre + país, reutilizado en partidos y
+// clasificaciones de "Resultados históricos". Todo el chip es clicable y
+// lleva a la ficha del equipo si existe en tu base de datos.
+function rhTeamChip(team, seasonYear, isWinner) {
+  const code = countryAbbrev(team);
+  // En móvil se sustituye la abreviatura de 3 letras por el emoji de la
+  // bandera del país (ocupa menos y se lee más rápido en pantallas
+  // pequeñas); en escritorio se sigue viendo la abreviatura. Se pintan los
+  // dos en el HTML y es el CSS (@media) el que decide cuál se ve según el
+  // ancho de pantalla, sin depender de detectar el dispositivo en JS.
+  const flag = code ? flagEmoji(teamCountryName(team)) : null;
+  const escTeam = (team || '').replace(/'/g, "\\'");
+  // Pasamos la temporada de la liga que se está viendo (partidos/clasificación
+  // de "Resultados históricos") a showTeamPage, para que la ficha del equipo
+  // se abra directamente con el roster de ESA temporada, no el actual.
+  const seasonArg = (typeof seasonYear === 'number') ? seasonYear : 'null';
+  return `
+    <span class="rh-team-chip${isWinner === true ? ' rh-team-winner' : ''}${isWinner === false ? ' rh-team-loser' : ''}" onclick="closeLigaPage(); showTeamPage('${escTeam}', ${seasonArg}, {compKey:'${currentLgpComp}', seasonYear: ${seasonArg}})" title="Ver ficha de ${team}">
+      <span class="rh-team-logo">${teamLogoHtml(team, 'sm', seasonYear)}</span>
+      <span class="rh-team-name">${team}${code ? ` <span class="rh-team-country">${code}</span>` : ''}${flag ? `<span class="rh-team-flag" aria-hidden="true">${flag}</span>` : ''}</span>
+      ${isWinner === true ? '<span class="rh-winner-badge" title="Gana la eliminatoria">✔</span>' : ''}
+    </span>`;
+}
+
+function showPlayerPage(playerName) {
+  if (!playerName) return;
+  const overlay = document.getElementById('pj-page');
+  if (!overlay) return;
+  currentPanelPlayer = playerName;
+  renderPlayerPage(playerName);
+  overlay.classList.add('open');
+  document.body.style.overflow = 'hidden';
+  if (!isRouting) {
+    history.pushState({ route: 'jugador', id: playerName }, '', '#/jugador/' + encodeURIComponent(playerName));
+  }
+}
+
+function closePlayerPage() {
+  const overlay = document.getElementById('pj-page');
+  if (overlay) overlay.classList.remove('open');
+  document.body.style.overflow = '';
+  if (/^#\/jugador\//.test(location.hash)) {
+    history.pushState(null, '', location.pathname + location.search);
+  }
+}
+
+function getPlayerCurrentTeam(playerName) {
+  let team = null, contrato = null, isCoach = false;
+  Object.entries(ROSTERS).forEach(([t, players]) => {
+    const found = players.find(p => p.n.toLowerCase() === playerName.toLowerCase());
+    if (found) { team = t; contrato = found.c; isCoach = !!found.isCoach; }
+  });
+  return { team, contrato, isCoach };
+}
+
+function findRelatedPlayers(playerName, pinfo, team) {
+  const nameLower = playerName.toLowerCase();
+  const currentYear = new Date().getFullYear() + 1;
+
+  // 1. Temporadas (equipo+año) en las que ha jugado el propio jugador, según
+  // su historial de carrera guardado en la base de datos.
+  const myStints = getPlayerCareerWithIds(playerName);
+  const mySeasons = new Set();
+  myStints.forEach(s => {
+    if (!s.team || !s.from) return;
+    const to = s.to || currentYear;
+    for (let y = s.from; y < to; y++) mySeasons.add(s.team.toLowerCase() + '|' + y);
+  });
+
+  const candidates = new Map(); // lowerKey -> { name, sharedSeasons, team, info, score }
+
+  // 2. Para cada jugador con historial de carrera, contamos cuántas
+  // temporadas coinciden exactamente (mismo equipo, mismo año) con el jugador actual.
+  const careerData = getCareerData();
+  Object.entries(careerData).forEach(([lowerKey, stints]) => {
+    if (lowerKey === nameLower || !mySeasons.size) return;
+    let shared = 0;
+    (stints || []).forEach(s => {
+      if (!s.team || !s.from) return;
+      const to = s.to || currentYear;
+      for (let y = s.from; y < to; y++) {
+        if (mySeasons.has(s.team.toLowerCase() + '|' + y)) shared++;
+      }
+    });
+    if (shared > 0) {
+      candidates.set(lowerKey, { name: resolvePlayerDisplayName(lowerKey, stints[0]), sharedSeasons: shared });
+    }
+  });
+
+  // 3. Añadimos candidatos por equipo actual / posición / nacionalidad como
+  // señal secundaria, sobre todo útil cuando no hay suficiente historial.
+  Object.entries(ROSTERS).forEach(([t, players]) => {
+    players.forEach(p => {
+      if (p.n.toLowerCase() === nameLower || p.isCoach) return;
+      const key = p.n.toLowerCase();
+      const pi = getPlayerInfo(p.n);
+      let score = 0;
+      if (t === team) score += 3;
+      if (pinfo.posicion && pi.posicion === pinfo.posicion) score += 2;
+      if (pinfo.nacionalidad && pi.nacionalidad === pinfo.nacionalidad) score += 1;
+      const existing = candidates.get(key);
+      if (existing) {
+        existing.team = t; existing.info = pi; existing.score = score;
+      } else if (score > 0) {
+        candidates.set(key, { name: p.n, sharedSeasons: 0, team: t, info: pi, score });
+      }
+    });
+  });
+
+  // Rellenamos equipo/info para los que solo vinieron del historial de carrera
+  candidates.forEach((c, key) => {
+    if (!c.info) {
+      c.info = getPlayerInfo(c.name);
+      let curTeam = null;
+      Object.entries(ROSTERS).forEach(([t, players]) => { if (players.some(p => p.n.toLowerCase() === key)) curTeam = t; });
+      c.team = curTeam;
+      c.score = c.score || 0;
+    }
+  });
+
+  const all = Array.from(candidates.values());
+  // Orden principal: temporadas jugadas juntos (de más a menos). Empate: la
+  // señal secundaria (mismo equipo actual / posición / nacionalidad).
+  all.sort((a, b) => (b.sharedSeasons - a.sharedSeasons) || ((b.score || 0) - (a.score || 0)));
+  return all.slice(0, 8);
+}
+
+function renderPlayerPage(playerName) {
+  const pinfo = getPlayerInfo(playerName);
+  const { team, contrato, isCoach } = getPlayerCurrentTeam(playerName);
+  const ini = s => s.split(' ').slice(0, 2).map(w => w[0] || '').join('').toUpperCase();
+  // Orden: se respeta el orden MANUAL que el usuario fija en el editor de
+  // carrera (campo "order", el mismo que usa el panel de admin), no solo el
+  // año de fichaje. Antes esta vista ordenaba solo por "from", así que dos
+  // etapas con el mismo año (p.ej. una etapa nueva colocada a mano al final)
+  // podían salir en un orden distinto al del editor.
+  const stints = enforceNestedStintsBelowParent(
+    getPlayerCareerWithIds(playerName).slice().sort((a, b) => (a.order || 0) - (b.order || 0))
+  );
+  const playerMovs = movements.filter(m => m.jugador.toLowerCase() === playerName.toLowerCase() && !m.cancelado)
+    .sort((a, b) => new Date(b.fecha || 0) - new Date(a.fecha || 0));
+  const playerRumors = rumors.filter(r => r.jugador.toLowerCase() === playerName.toLowerCase());
+  const age = calcAge(pinfo.fechaNacimiento);
+  const nacionalidades = [pinfo.nacionalidad, pinfo.nacionalidad2].filter(Boolean);
+  const isFreeAgent = !team && !isCoach;
+  const lastSalary = playerMovs.find(m => m.salario)?.salario;
+
+  // ── CABECERA ──
+  const avatarHtml = pinfo.foto
+    ? `<img src="${pinfo.foto}" alt="${playerName}" onerror="this.parentElement.textContent='${ini(playerName)}';" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;">`
+    : ini(playerName);
+  const flagsHtml = nacionalidades.length
+    ? nacionalidades.map(n => `<span class="pj-flag" title="${n}">${flagEmoji(n)} ${n}</span>`).join('')
+    : '<span class="pj-flag">🌍 Nacionalidad no registrada</span>';
+  const teamBlockHtml = team
+    ? `${teamLogoHtml(team, 'sm')} <span class="pj-team-name" onclick="closePlayerPage(); showTeamPage('${team.replace(/'/g,"\\'")}')" style="cursor:pointer;">${team}</span>`
+    : (isFreeAgent ? '<span class="pj-badge free">Agente libre</span>' : '—');
+  const teamComps = team ? (TEAM_COMPETITIONS[team] || []) : [];
+
+  document.getElementById('pj-header').innerHTML = `
+    <button class="pj-back" onclick="closePlayerPage()">← Volver</button>
+    <div class="pj-hero">
+      <div class="pj-hero-photo">${avatarHtml}</div>
+      <div class="pj-hero-info">
+        <div class="pj-hero-flags">${flagsHtml}</div>
+        <h1 class="pj-hero-name">${playerName} ${isCoach ? getDtBadgeHtml() : ''}</h1>
+        <div class="pj-hero-sub">
+          ${pinfo.posicion ? `<span>${pinfo.posicion}</span>` : ''}
+          ${age ? `<span>${age} años</span>` : ''}
+          ${pinfo.fechaNacimiento ? `<span>${formatDisplayDate(pinfo.fechaNacimiento)}</span>` : ''}
+          ${pinfo.altura ? `<span>${pinfo.altura} cm</span>` : ''}
+          ${pinfo.peso ? `<span>${pinfo.peso} kg</span>` : ''}
+          ${pinfo.mano ? `<span>Mano ${pinfo.mano}</span>` : ''}
+          ${pinfo.dorsal ? `<span>Dorsal #${pinfo.dorsal}</span>` : ''}
+        </div>
+        <div class="pj-hero-team">${teamBlockHtml} ${teamComps.map(c => compBadgeHtml(c)).join('')}</div>
+        <div class="pj-hero-contract">
+          ${contrato ? `<span class="pj-badge">📄 ${contrato}</span>` : ''}
+          ${lastSalary ? `<span class="pj-badge green">💰 ${maskSalary(lastSalary)}</span>` : ''}
+        </div>
+      </div>
+      <div class="pj-hero-actions">
+        <button class="pj-share-btn" onclick="copyPlayerLink('${playerName.replace(/'/g,"\\'")}')" title="Copiar enlace">🔗 Compartir</button>
+        <button class="btn-secondary admin-only-tab" onclick="closePlayerPage(); openPlayerEditPanel('${playerName.replace(/'/g,"\\'")}')" title="Editar ficha">✏️ Editar</button>
+      </div>
+    </div>`;
+
+  // ── INFO RÁPIDA ──
+  const titulos = stints.filter(s => s.titulo).length;
+  document.getElementById('pj-quickstats').innerHTML = `
+    <div class="pj-qs-card"><div class="pj-qs-n">${stints.length || '—'}</div><div class="pj-qs-l">Etapas / Equipos</div></div>
+    <div class="pj-qs-card"><div class="pj-qs-n">${new Set(stints.map(s => s.team)).size || '—'}</div><div class="pj-qs-l">Equipos distintos</div></div>
+    <div class="pj-qs-card"><div class="pj-qs-n" style="color:var(--brand-purple)">${playerRumors.length}</div><div class="pj-qs-l">Rumores activos</div></div>
+    <div class="pj-qs-card"><div class="pj-qs-n" style="color:var(--brand-orange)">${lastSalary ? maskSalary(lastSalary) : '—'}</div><div class="pj-qs-l">Salario actual</div></div>
+    <div class="pj-qs-card"><div class="pj-qs-n">${playerMovs.length}</div><div class="pj-qs-l">Movimientos oficiales</div></div>
+    <div class="pj-qs-card"><div class="pj-qs-n">${titulos || 0}</div><div class="pj-qs-l">Títulos registrados</div></div>
+  `;
+
+  // ── TIMELINE DE CARRERA ──
+  const careerEl = document.getElementById('pj-career-timeline');
+  if (!stints.length) {
+    careerEl.innerHTML = '<div class="pp-empty">Sin historial de carrera registrado todavía.</div>';
+  } else {
+    // "Regreso" solo debe salir cuando el jugador VUELVE a un equipo en el
+    // que ya había estado antes (2ª etapa o siguientes), nunca en la
+    // primera vez que llega a ese club. Por eso recorremos las etapas en
+    // orden CRONOLÓGICO y solo marcamos regreso si ese equipo ya apareció
+    // antes en la carrera del jugador.
+    const seenTeams = new Set();
+    let prevTeam = null;
+    const stintsWithReturnFlag = stints.map(s => {
+      const isReturn = seenTeams.has(s.team);
+      seenTeams.add(s.team);
+      // "Promoción" al primer equipo: la etapa anterior era en un equipo
+      // filial/asociado, y esta nueva etapa es justo en su equipo padre.
+      // No hace falta marcarlo a mano al fichar: se detecta solo a partir
+      // de los "Equipos asociados" configurados en la ficha de cada equipo.
+      const isPromotion = !!(prevTeam && prevTeam !== s.team && getParentTeam(prevTeam) === s.team);
+      prevTeam = s.team;
+      return { s, isReturn, isPromotion };
+    });
+    careerEl.innerHTML = stintsWithReturnFlag.slice().reverse().map(({ s, isReturn, isPromotion }) => {
+      const years = `${s.from || '—'}–${s.to || 'actualidad'}`;
+      const isCoachStint = s.rol === 'Entrenador';
+      // Nombre y escudo a mostrar: si la etapa se guardó con un nombre
+      // anterior del equipo (alias, ver "Nombres anteriores" en el editor de
+      // equipo), mostramos ese nombre/escudo de época en vez del actual,
+      // aunque por debajo cuente como el mismo club (s.team) a efectos de
+      // estadísticas y del enlace al equipo.
+      const displayName = s.aliasNombre || s.team || '—';
+      const displayLogo = getStintLogoHtml(s, 'sm');
+      // Las etapas "Cedido" y "Two-Way" se muestran ligeramente desplazadas
+      // hacia la derecha en la línea de tiempo, como si colgaran del equipo
+      // "principal" de esa etapa (el que cede al jugador, o el equipo NBA
+      // en un contrato two-way), para que se note de un vistazo que no es
+      // un fichaje normal sino una situación especial dentro de esa etapa.
+      const isLoan = s.vinculo === 'cedido';
+      const isTwoWay = s.vinculo === 'two_way';
+      const isNested = isLoan || isTwoWay;
+      return `
+      <div class="pj-tl-item ${isCoachStint ? 'pj-tl-coach' : ''} ${isNested ? 'pj-tl-loan' : ''}">
+        <div class="pj-tl-dot">${displayLogo}</div>
+        <div class="pj-tl-card">
+          <div class="pj-tl-top">
+            <span class="pj-tl-team" onclick="closePlayerPage(); showTeamPage('${(s.team||'').replace(/'/g,"\\'")}')" title="${s.aliasNombre ? displayName + ' (hoy: ' + s.team + ')' : displayName}">${displayName}</span>
+            ${isCoachStint ? `<span class="pj-badge" style="background:var(--brand-orange-bg); color:var(--brand-orange);">🧑‍💼 Entrenador${s.cargo ? ' · ' + s.cargo : ''}</span>` : ''}
+            ${isLoan ? '<span class="pj-badge amber">🔄 Cedido</span>' : ''}
+            ${isTwoWay ? '<span class="pj-badge" style="background:var(--brand-purple-bg); color:var(--brand-purple);">⇄ Two-Way</span>' : ''}
+            ${isReturn ? '<span class="pj-badge amber">🔁 Regreso</span>' : ''}
+            ${isPromotion ? `<span class="pj-badge" style="background:var(--brand-orange-bg); color:var(--brand-orange);">⬆️ Ascenso al primer equipo</span>` : ''}
+            <span class="pj-tl-years">${years}</span>
+          </div>
+          <div class="pj-tl-meta">
+            ${s.comp ? compBadgeHtml(s.comp, s.to || s.from) : ''}
+            ${s.contrato ? `<span>${s.contrato}</span>` : ''}
+          </div>
+        </div>
+      </div>`;
+    }).join('');
+  }
+
+  // ── EVOLUCIÓN SALARIAL ──
+  renderPlayerSalaryChart(stints);
+
+  // ── MOVIMIENTOS OFICIALES ──
+  const bcColors = { Alta:'var(--c-green)', Baja:'var(--c-red)', Renovación:'var(--c-blue)', Traspaso:'var(--c-purple)', 'Cesión':'var(--c-amber)' };
+  const bcBg = { Alta:'var(--c-green-bg)', Baja:'var(--c-red-bg)', Renovación:'var(--c-blue-bg)', Traspaso:'var(--c-purple-bg)', 'Cesión':'var(--c-amber-bg)' };
+  const movEl = document.getElementById('pj-movements');
+  movEl.innerHTML = playerMovs.length ? playerMovs.map(m => `
+    <div class="pj-mov-card">
+      <div class="pj-mov-dot" style="background:${bcBg[m.tipo]||'var(--c-gray-bg)'}; color:${bcColors[m.tipo]||'var(--c-gray)'};">${m.tipo === 'Alta' ? '⬆' : m.tipo === 'Baja' ? '⬇' : m.tipo === 'Traspaso' ? '↔' : '🔄'}</div>
+      <div class="pj-mov-body">
+        <div class="pj-mov-title">${m.tipo}: ${m.origen || '—'} → ${m.destino || '—'}</div>
+        <div class="pj-mov-sub">${formatDisplayDate(m.fecha)}${m.contrato && m.contrato !== '—' ? ' · ' + m.contrato : ''}${m.salario ? ' · ' + maskSalary(m.salario) : ''}</div>
+      </div>
+      <span class="pj-badge ${m.estado === 'Oficial' ? 'green' : ''}">${m.estado || 'Oficial'}</span>
+    </div>`).join('') : '<div class="pp-empty">Sin movimientos oficiales registrados.</div>';
+
+  // ── PALMARÉS ──
+  renderPlayerTrophies(playerName, stints);
+
+  // ── JUGADORES RELACIONADOS ──
+  const related = findRelatedPlayers(playerName, pinfo, team);
+  const relEl = document.getElementById('pj-related');
+  relEl.innerHTML = related.length ? related.map(r => `
+    <div class="pj-related-card" onclick="showPlayerPage('${r.name.replace(/'/g,"\\'")}')">
+      <div class="pj-related-avatar">${ini(r.name)}</div>
+      <div class="pj-related-name">${r.name}</div>
+      <div class="pj-related-sub">${r.sharedSeasons > 0 ? '🤝 ' + r.sharedSeasons + (r.sharedSeasons === 1 ? ' temporada juntos' : ' temporadas juntos') : (r.team || 'Agente libre') + (r.info.posicion ? ' · ' + r.info.posicion : '')}</div>
+    </div>`).join('') : '<div class="pp-empty">No se han encontrado jugadores relacionados.</div>';
+
+  // ── ESTADÍSTICAS PARTIDO A PARTIDO ── (async: no bloquea el resto de la ficha)
+  loadAndRenderPlayerStats(playerName);
+}
+
+// ── ESTADÍSTICAS DE JUGADOR (jugadores_stats, subido por el pipeline de
+// scraping — ver scrape-pearlbasket.js / match-players.js / extractAndUpload
+// PlayerStats). Todo lo que se muestra aquí (medias, máximos) se calcula EN
+// EL MOMENTO a partir de los partidos guardados; no se guarda ninguna media
+// "a mano" que se pudiera desincronizar al importar más temporadas.
+let _currentPlayerStatsSeasons = []; // [{temporada, competicion, equipo, partidos:[...]}] del jugador abierto ahora mismo
+
+// Etiquetas y orden de las estadísticas que sabemos mostrar. Solo se
+// muestran las columnas que realmente existan en los partidos importados
+// (hoy, con el scraper histórico de Pearlbasket, normalmente solo "puntos";
+// si en el futuro se importan box scores completos —p.ej. desde la API
+// oficial de EuroLeague—, las columnas de rebotes/asistencias/etc.
+// aparecerán solas, sin tocar este código).
+const PLAYER_STAT_FIELDS = [
+  { key: 'puntos', label: 'PTS' },
+  { key: 'reb', label: 'REB' },
+  { key: 'ast', label: 'AST' },
+  { key: 'rob', label: 'ROB' },
+  { key: 'tap', label: 'TAP' },
+  { key: 'val', label: 'VAL' },
+  { key: 'min', label: 'MIN' }
+];
+
+async function loadAndRenderPlayerStats(playerName) {
+  const section = document.getElementById('pj-stats-section');
+  if (!section) return;
+  _currentPlayerStatsSeasons = [];
+  if (!isFirebaseInitialized || !db) { section.style.display = 'none'; return; }
+
+  try {
+    const { collection, getDocs } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+    const safePlayerId = playerName.replace(/\//g, '_');
+    const snap = await getDocs(collection(db, "jugadores_stats", safePlayerId, "stats_temporadas"));
+    const seasons = [];
+    snap.forEach(d => seasons.push(d.data()));
+    // Más reciente primero (parseSeasonYear ya existe en la app para esto).
+    seasons.sort((a, b) => (parseSeasonYear(b.temporada) || 0) - (parseSeasonYear(a.temporada) || 0));
+    _currentPlayerStatsSeasons = seasons;
+  } catch (e) {
+    console.error('No se pudieron cargar las estadísticas del jugador:', e);
+    section.style.display = 'none';
+    return;
+  }
+
+  if (!_currentPlayerStatsSeasons.length) { section.style.display = 'none'; return; }
+  section.style.display = '';
+
+  const filterSel = document.getElementById('pj-stats-season-filter');
+  filterSel.innerHTML = '<option value="">Toda la carrera</option>' + _currentPlayerStatsSeasons.map((s, i) =>
+    `<option value="${i}">${s.temporada} · ${s.competicion}${s.equipo ? ' · ' + s.equipo : ''}</option>`
+  ).join('');
+  filterSel.value = '';
+
+  renderPlayerStatsFiltered();
+}
+
+function renderPlayerStatsFiltered() {
+  const filterSel = document.getElementById('pj-stats-season-filter');
+  const idx = filterSel ? filterSel.value : '';
+  const seasons = idx === '' ? _currentPlayerStatsSeasons : [_currentPlayerStatsSeasons[parseInt(idx, 10)]].filter(Boolean);
+
+  // Partidos jugados (excluimos los "dnp": no jugó) de todas las temporadas
+  // seleccionadas, ordenados del más reciente al más antiguo.
+  const partidos = [];
+  seasons.forEach(s => {
+    (s.partidos || []).forEach(p => partidos.push({ ...p, temporada: s.temporada, competicion: s.competicion }));
+  });
+  const jugados = partidos.filter(p => !p.dnp);
+  jugados.sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
+
+  // ── Tarjetas de resumen: partidos jugados + media/máximo de cada
+  // estadística que realmente tenga datos numéricos en este conjunto.
+  const summaryEl = document.getElementById('pj-stats-summary');
+  const cards = [`<div class="pj-qs-card"><div class="pj-qs-n">${jugados.length}</div><div class="pj-qs-l">Partidos jugados</div></div>`];
+  PLAYER_STAT_FIELDS.forEach(({ key, label }) => {
+    // "min" se guarda como texto "MM:SS" (tal cual en el acta), así que para
+    // poder calcular su media hay que pasarlo antes a decimal; el resto de
+    // estadísticas ya son numéricas de por sí.
+    const vals = key === 'min'
+      ? jugados.map(p => minToDecimal(p[key])).filter(v => typeof v === 'number' && !isNaN(v))
+      : jugados.map(p => p[key]).filter(v => typeof v === 'number' && !isNaN(v));
+    if (!vals.length) return;
+    const avg = (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1);
+    const max = Math.max(...vals);
+    cards.push(`<div class="pj-qs-card"><div class="pj-qs-n">${avg}</div><div class="pj-qs-l">${label} media (máx. ${key === 'min' ? max.toFixed(1) : max})</div></div>`);
+  });
+  summaryEl.innerHTML = cards.join('');
+
+  // ── Log de partidos ──
+  const logEl = document.getElementById('pj-stats-gamelog');
+  if (!jugados.length) {
+    logEl.innerHTML = '<div class="pp-empty">No hay partidos jugados registrados en este filtro (puede que solo haya partidos "no jugó").</div>';
+    return;
+  }
+  // "min" es texto ("MM:SS"), no number, así que no puede exigirse
+  // typeof === 'number' para decidir si la columna tiene datos — con eso
+  // nunca se le mostraría. Basta con que el valor no sea null/undefined.
+  const activeFields = PLAYER_STAT_FIELDS.filter(({ key }) => jugados.some(p => p[key] != null));
+  logEl.innerHTML = `
+    <div class="pj-stats-table-wrap" style="overflow-x:auto;">
+      <table class="pj-stats-table" style="width:100%; border-collapse:collapse; font-size:12px;">
+        <thead>
+          <tr style="text-align:left; color:var(--text-sub); border-bottom:1px solid var(--border);">
+            <th style="padding:6px 8px;">Fecha</th>
+            <th style="padding:6px 8px;">Competición</th>
+            <th style="padding:6px 8px;">Rival</th>
+            ${activeFields.map(f => `<th style="padding:6px 8px; text-align:right;">${f.label}</th>`).join('')}
+          </tr>
+        </thead>
+        <tbody>
+          ${jugados.map(p => `
+            <tr style="border-bottom:1px solid var(--border);">
+              <td style="padding:6px 8px; white-space:nowrap;">${p.fecha && p.fecha !== 'Desconocida' ? formatDisplayDate(p.fecha) : '—'}</td>
+              <td style="padding:6px 8px;">${p.competicion || ''}${p.ronda ? ' · ' + p.ronda : ''}</td>
+              <td style="padding:6px 8px;">${p.rival || '—'}</td>
+              ${activeFields.map(f => `<td style="padding:6px 8px; text-align:right; font-weight:600;">${p[f.key] != null ? p[f.key] : '—'}</td>`).join('')}
+            </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>`;
+}
+
+function renderPlayerSalaryChart(stints) {
+  const el = document.getElementById('pj-salary-chart');
+  if (!isPremiumUser()) { el.innerHTML = salaryGateHtml('La evolución salarial por temporada es solo para usuarios premium'); return; }
+  // Reunimos salario por temporada desde los desgloses de cada etapa. Las
+  // claves de "salarios" son el texto tal cual lo escribió el admin (p.ej.
+  // "2024-25", "2024", "General"), así que las recorremos directamente en
+  // vez de asumir que son años numéricos, y las ordenamos con parseSeasonYear.
+  const rows = [];
+  stints.forEach(s => {
+    const entries = Object.entries(s.salarios || {});
+    if (entries.length) {
+      entries.forEach(([temporada, salario]) => {
+        rows.push({ temporada, team: s.team, salario, sortKey: parseSeasonYear(temporada) });
+      });
+    } else if (s.from) {
+      // Sin desglose por temporada: mostramos la etapa igualmente como "No disponible"
+      const to = s.to || (new Date().getFullYear() + 1);
+      for (let y = s.from; y < to; y++) {
+        rows.push({ temporada: seasonEndYearToLabel(y + 1), team: s.team, salario: null, sortKey: y });
+      }
+    }
+  });
+  rows.sort((a, b) => a.sortKey - b.sortKey);
+  if (!rows.length) { el.innerHTML = '<div class="pp-empty">No hay datos salariales disponibles.</div>'; return; }
+  // Usamos _parseSalary (ya definida más abajo en el fichero) para interpretar
+  // correctamente sufijos "K" y "M" (300K = 300.000, 1.5M = 1.500.000).
+  const parseNum = v => _parseSalary(v);
+  const max = Math.max(...rows.map(r => parseNum(r.salario)), 1);
+
+  // Gráfico en SVG: barras (como antes) + una línea que conecta las temporadas
+  // con salario conocido, para ver la tendencia de un vistazo. Las temporadas
+  // sin dato ("No disponible") se siguen mostrando como barra vacía, pero no
+  // participan en la línea (no se interpola un valor que no existe).
+  const colW = 76, barW = 30, chartH = 170, padTop = 26, padBottom = 34;
+  const width = Math.max(rows.length * colW, 320);
+  const height = chartH + padTop + padBottom;
+
+  let bars = '', labels = '';
+  const points = [];
+  rows.forEach((r, i) => {
+    const val = parseNum(r.salario);
+    const barH = val ? Math.max(6, Math.round((val / max) * chartH)) : 4;
+    const colX = i * colW;
+    const barX = colX + (colW - barW) / 2;
+    const y = padTop + (chartH - barH);
+    bars += `<rect x="${barX}" y="${y}" width="${barW}" height="${barH}" rx="6" style="fill:${val ? 'var(--c-blue)' : 'var(--border)'}; opacity:${val ? 0.85 : 0.5};"><title>${r.temporada} · ${r.team}: ${r.salario ? r.salario : 'No disponible'}</title></rect>`;
+    labels += `<text x="${colX + colW / 2}" y="${y - 8}" text-anchor="middle" style="font-size:10px; font-weight:700; fill:var(--text-sub);">${r.salario ? r.salario : 'N/D'}</text>`;
+    labels += `<text x="${colX + colW / 2}" y="${height - 12}" text-anchor="middle" style="font-size:10px; font-weight:600; fill:var(--text-sub);">${r.temporada}</text>`;
+    if (val) points.push({ x: barX + barW / 2, y });
+  });
+  const linePath = points.length > 1 ? 'M ' + points.map(p => `${p.x} ${p.y}`).join(' L ') : '';
+  const circles = points.map(p => `<circle cx="${p.x}" cy="${p.y}" r="4" style="fill:var(--c-green); stroke:var(--bg-card); stroke-width:2;"></circle>`).join('');
+
+  el.innerHTML = `<div class="pj-salary-chart-scroll">
+    <svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" style="display:block;">
+      ${bars}
+      ${linePath ? `<path d="${linePath}" fill="none" style="stroke:var(--c-green); stroke-width:2.5;" stroke-linecap="round" stroke-linejoin="round"></path>` : ''}
+      ${circles}
+      ${labels}
+    </svg>
+  </div>`;
+}
+
+// ── PALMARÉS / TROFEOS DEL JUGADOR (editable) ──
+const TROPHIES_KEY = 'em_trophies'; // { [teamLower]: { [competicion]: [ {year, id} ] } }
+function getTrophyData() { return JSON.parse(localStorage.getItem(TROPHIES_KEY) || '{}'); }
+function saveTrophyData(data) { localStorage.setItem(TROPHIES_KEY, JSON.stringify(data)); saveDataDebounced(); }
+
+function renderPlayerTrophies(playerName, stints) {
+  const el = document.getElementById('pj-trophies');
+  const trophyData = getTrophyData();
+  // Un jugador "gana" un título de un equipo si jugó en ese equipo la
+  // temporada del título. IMPORTANTE: igual que en el resto de la app
+  // (getTeamCompsForYear, salarios por temporada, plantillas históricas...),
+  // el "año" de un título es el año en que TERMINÓ esa temporada. Por
+  // ejemplo, un título de la temporada 2023-24 se guarda como año 2024.
+  // Por eso la comparación es INCLUSIVA con el año de salida (s.to): si el
+  // jugador se fue en 2024, todavía cuenta la temporada 2023-24 (año 2024).
+  const won = [];
+  Object.entries(trophyData).forEach(([teamLower, comps]) => {
+    Object.entries(comps).forEach(([comp, entries]) => {
+      (entries || []).forEach(entry => {
+        const match = stints.find(s => {
+          if ((s.team || '').toLowerCase() !== teamLower || !s.from) return false;
+          const { start, end } = stintSeasonRange(s.from, s.to || 9999);
+          return entry.year >= start && entry.year <= end;
+        });
+        if (match) won.push({ comp, year: entry.year, teamName: match.team });
+      });
+    });
+  });
+  // Agrupamos por competición: un único card por competición con TODOS los
+  // años ganados debajo (junto al equipo con el que lo ganó, por si cambió
+  // de equipo dentro de la misma competición).
+  const byComp = {};
+  won.forEach(w => { (byComp[w.comp] = byComp[w.comp] || []).push(w); });
+  const wonGrouped = Object.entries(byComp)
+    .map(([comp, list]) => ({ comp, list: list.sort((a, b) => b.year - a.year) }))
+    .sort((a, b) => b.list.length - a.list.length || a.comp.localeCompare(b.comp));
+  el.innerHTML = wonGrouped.length ? wonGrouped.map(g => `
+    <div class="pj-trophy-card">
+      <div class="pj-trophy-icon">${getCompetitionLogo(g.comp) ? compLogoHtml(g.comp, 'lg') : '🏆'}</div>
+      <div class="pj-trophy-comp">${g.comp}</div>
+      <div class="pj-trophy-years">
+        ${g.list.map(w => `<span class="trophy-chip">${seasonLabelFromEndYear(w.year)}${w.teamName ? ' · ' + w.teamName : ''}</span>`).join('')}
+      </div>
+    </div>`).join('') : '<div class="pp-empty">Sin títulos registrados todavía. Los títulos se añaden desde la página del equipo (Editar palmarés).</div>';
+}
+
+// ── EDICIÓN DE PALMARÉS/TROFEOS POR EQUIPO ─────────────────────
+// Permite añadir campeones de cada temporada para las competiciones en
+// las que juega (o ha jugado) el equipo. Los jugadores de la plantilla
+// de esa temporada heredan automáticamente el título en su página.
+let trophyEditingTeam = null;
+
+function getTeamCompetitionOptions(team) {
+  const set = new Set(TEAM_COMPETITIONS[team] || []);
+  (TEAM_COMP_HISTORY[team] || []).forEach(entry => (entry.comps || []).forEach(c => set.add(c)));
+  return Array.from(set);
+}
+
+// Convierte un año de FIN de temporada (ej. 2024) en su etiqueta legible
+// (ej. "2023-24"), con el mismo criterio que usa el resto de la app.
+function seasonLabelFromEndYear(year) {
+  if (!year) return '';
+  return seasonEndYearToLabel(year);
+}
+
+function updateTrophySeasonPreview() {
+  const year = parseInt(document.getElementById('trophy-year-input').value, 10);
+  const el = document.getElementById('trophy-season-preview');
+  el.textContent = year
+    ? `→ Pertenecerá a la temporada ${seasonLabelFromEndYear(year)}`
+    : 'Ej: si lo ganó en la temporada 2023-24, escribe 2024';
+}
+
+function openTrophyModal(team) {
+  trophyEditingTeam = team;
+  document.getElementById('trophy-modal-title').textContent = '🏆 Palmarés: ' + team;
+  const comps = getTeamCompetitionOptions(team);
+  const compSel = document.getElementById('trophy-comp-select');
+  compSel.innerHTML = comps.length
+    ? comps.map(c => `<option value="${c}">${c}</option>`).join('') + '<option value="__otra__">Otra competición…</option>'
+    : '<option value="__otra__">Otra competición…</option>';
+  document.getElementById('trophy-comp-other').style.display = comps.length ? 'none' : 'block';
+  document.getElementById('trophy-year-input').value = '';
+  updateTrophySeasonPreview();
+  renderTrophyModalList();
+  openModal('modal-trophy');
+}
+
+function onTrophyCompChange() {
+  const sel = document.getElementById('trophy-comp-select');
+  document.getElementById('trophy-comp-other').style.display = sel.value === '__otra__' ? 'block' : 'none';
+}
+
+function renderTrophyModalList() {
+  const team = trophyEditingTeam;
+  const listEl = document.getElementById('trophy-list');
+  if (!team) return;
+  const data = getTrophyData();
+  const teamTrophies = data[team.toLowerCase()] || {};
+  const comps = Object.keys(teamTrophies).filter(c => (teamTrophies[c] || []).length);
+  if (!comps.length) {
+    listEl.innerHTML = '<div class="pp-empty">Aún no hay títulos añadidos para este equipo.</div>';
+    return;
+  }
+  listEl.innerHTML = comps.map(comp => {
+    const years = (teamTrophies[comp] || []).slice().sort((a, b) => b.year - a.year);
+    return `<div class="trophy-group">
+      <div class="trophy-group-title">${comp}</div>
+      <div class="trophy-group-chips">
+        ${years.map(y => `<span class="trophy-chip">🏆 ${seasonLabelFromEndYear(y.year)}
+          <button onclick="deleteTrophy('${team.replace(/'/g,"\\'")}','${comp.replace(/'/g,"\\'")}','${y.id}')" title="Eliminar">✕</button>
+        </span>`).join('')}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function addTrophy() {
+  const team = trophyEditingTeam;
+  if (!team) return;
+  const sel = document.getElementById('trophy-comp-select');
+  let comp = sel.value;
+  if (comp === '__otra__') {
+    comp = document.getElementById('trophy-comp-other-input').value.trim();
+  }
+  const year = parseInt(document.getElementById('trophy-year-input').value, 10);
+  if (!comp) { alert('Indica la competición.'); return; }
+  if (!year || year < 1900 || year > 2100) { alert('Indica un año válido.'); return; }
+
+  const data = getTrophyData();
+  const key = team.toLowerCase();
+  if (!data[key]) data[key] = {};
+  if (!data[key][comp]) data[key][comp] = [];
+  // Evitar duplicados exactos (misma competición + año)
+  if (data[key][comp].some(e => e.year === year)) {
+    alert('Ese título ya está registrado para esa temporada.');
+    return;
+  }
+  data[key][comp].push({ year, id: 'tr_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6) });
+  saveTrophyData(data);
+  document.getElementById('trophy-year-input').value = '';
+  renderTrophyModalList();
+  showToast('🏆 Título añadido');
+}
+
+function deleteTrophy(team, comp, id) {
+  const data = getTrophyData();
+  const key = team.toLowerCase();
+  if (!data[key] || !data[key][comp]) return;
+  data[key][comp] = data[key][comp].filter(e => e.id !== id);
+  if (!data[key][comp].length) delete data[key][comp];
+  saveTrophyData(data);
+  renderTrophyModalList();
+}
+
+// ── ADMIN: revisión centralizada de la temporada de todos los trofeos ──
+// Permite ver y corregir, en un único sitio, el año (= año de FIN de
+// temporada) de cada título de cada equipo, sin tener que entrar en la
+// ficha de cada equipo uno a uno.
+function renderAdminTrophyReview() {
+  const listEl = document.getElementById('admin-trophy-review-list');
+  if (!listEl) return;
+  const filterInput = document.getElementById('admin-trophy-filter');
+  const filter = filterInput ? normText(filterInput.value.trim()) : '';
+  const data = getTrophyData();
+  const rows = [];
+  Object.entries(data).forEach(([teamLower, comps]) => {
+    const teamName = getAllTeams().find(t => t.toLowerCase() === teamLower) || teamLower;
+    Object.entries(comps).forEach(([comp, entries]) => {
+      (entries || []).forEach(entry => {
+        rows.push({ teamLower, teamName, comp, year: entry.year, id: entry.id });
+      });
+    });
+  });
+  const filtered = filter
+    ? rows.filter(r => normText(r.teamName).includes(filter) || normText(r.comp).includes(filter))
+    : rows;
+  filtered.sort((a, b) => a.teamName.localeCompare(b.teamName) || a.comp.localeCompare(b.comp) || b.year - a.year);
+
+  if (!filtered.length) {
+    listEl.innerHTML = '<div class="pp-empty">No hay títulos registrados todavía. Se añaden desde el botón 🏆 en la pestaña Equipos.</div>';
+    return;
+  }
+  listEl.innerHTML = filtered.map(r => `
+    <div class="admin-trophy-row">
+      <div class="admin-trophy-team">${r.teamName}</div>
+      <div class="admin-trophy-comp">${compBadgeHtml(r.comp, r.year)}</div>
+      <input type="number" class="form-input admin-trophy-year-input" value="${r.year}" min="1900" max="2100"
+        onchange="updateAdminTrophyYear('${r.teamLower.replace(/'/g,"\\'")}','${r.comp.replace(/'/g,"\\'")}','${r.id}', this.value)">
+      <div class="admin-trophy-season">→ ${seasonLabelFromEndYear(r.year)}</div>
+      <button class="eq-action-btn" onclick="if(confirm('¿Eliminar este título?')){deleteTrophy('${r.teamName.replace(/'/g,"\\'")}','${r.comp.replace(/'/g,"\\'")}','${r.id}'); renderAdminTrophyReview();}" title="Eliminar">🗑</button>
+    </div>`).join('');
+}
+
+function updateAdminTrophyYear(teamLower, comp, id, newYearStr) {
+  const newYear = parseInt(newYearStr, 10);
+  if (!newYear || newYear < 1900 || newYear > 2100) { alert('Introduce un año válido.'); renderAdminTrophyReview(); return; }
+  const data = getTrophyData();
+  const entry = ((data[teamLower] || {})[comp] || []).find(e => e.id === id);
+  if (entry) {
+    entry.year = newYear;
+    saveTrophyData(data);
+    renderAdminTrophyReview();
+    showToast('🏆 Temporada actualizada a ' + seasonLabelFromEndYear(newYear));
+  }
+}
+
+// ── ADMIN: GESTIÓN DE COMPETICIONES (logo actual + por temporada) ──────
+// Convierte una clave de competición (puede llevar espacios, ej. "ABA
+// League") en un id de DOM seguro, para poder generar los ids únicos de
+// cada fila del panel sin colisiones.
+function slugifyCompKey(key) {
+  return (key || '').replace(/[^a-zA-Z0-9]+/g, '_');
+}
+
+function renderAdminCompetitions() {
+  const listEl = document.getElementById('admin-comp-list');
+  if (!listEl) return;
+  const filterInput = document.getElementById('admin-comp-filter');
+  const filter = filterInput ? normText(filterInput.value.trim()) : '';
+  const comps = getAllCompetitions().filter(c => !filter || normText(c.label).includes(filter));
+
+  if (!comps.length) {
+    listEl.innerHTML = '<div class="pp-empty">No se encuentra ninguna competición con ese filtro.</div>';
+    return;
+  }
+
+  listEl.innerHTML = comps.map(c => {
+    const slug = slugifyCompKey(c.key);
+    const logo = COMPETITION_LOGOS[c.key] || '';
+    return `
+    <details class="eq-section admin-comp-row">
+      <summary class="eq-header">
+        <div class="eq-title-group">
+          <svg class="chevron" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" onclick="event.preventDefault(); event.stopPropagation(); this.closest('details').open = !this.closest('details').open;" style="cursor:pointer;"><path d="M19 9l-7 7-7-7"></path></svg>
+          ${logo ? `<img class="comp-logo" src="${logo}" alt="${c.key}" onerror="this.style.display='none';">` : `<div class="comp-logo-placeholder" style="width:18px; height:18px; font-size:9px;">${(c.key[0]||'?').toUpperCase()}</div>`}
+          <div><span class="eq-name">${c.key}</span></div>
+        </div>
+      </summary>
+      <div class="admin-comp-body">
+        <div class="eq-logo-edit">
+          <img id="acl-modal-preview-${slug}" class="eq-logo-preview" style="${logo ? '' : 'display:none;'}" src="${logo}">
+          <div id="acl-modal-placeholder-${slug}" class="eq-logo-placeholder" style="${logo ? 'display:none;' : ''}">Sin<br>logo</div>
+          <div style="flex:1;">
+            <label>URL del logo actual</label>
+            <div style="display:flex; gap:8px;">
+              <input class="form-input" id="acl-url-${slug}" value="${logo}" placeholder="https://...logo.png" oninput="previewCompLogo('${slug}')" style="flex:1;">
+              <button type="button" class="btn-secondary" onclick="document.getElementById('acl-file-${slug}').click()" title="Subir imagen" style="height:40px;">📁</button>
+              <input type="file" id="acl-file-${slug}" accept="image/*" style="display:none" onchange="handleCompLogoFileUpload(event,'${slug}')">
+            </div>
+          </div>
+        </div>
+        <div style="margin-bottom:1rem;">
+          <label>Nombre y logo por temporada <span style="font-weight:400; color:var(--text-sub); font-size:11px;">(ej. rebrandings tipo ACB → Liga Endesa, en nombre y/o logo; si una temporada no tiene datos propios, se usa el nombre/logo actual)</span></label>
+          <div id="acl-history-${slug}"></div>
+          <div class="add-comp-row">
+            <button type="button" onclick="addCompLogoHistoryRowAuto('${slug}')" style="width:100%;">+ Añadir temporada</button>
+          </div>
+        </div>
+        <button class="btn-primary" onclick="saveCompetitionLogo('${c.key.replace(/'/g,"\\'")}','${slug}')" style="width:100%;">💾 Guardar logo de ${c.key}</button>
+      </div>
+    </details>`;
+  }).join('');
+
+  // Rellenar el historial por temporada de cada competición (igual patrón
+  // que en "Editar Equipo": limpiar el contenedor y añadir una fila por
+  // cada entrada guardada).
+  comps.forEach(c => {
+    const slug = slugifyCompKey(c.key);
+    const container = document.getElementById(`acl-history-${slug}`);
+    if (!container) return;
+    container.innerHTML = '';
+    (COMPETITION_LOGO_HISTORY[c.key] || []).forEach(entry => addCompLogoHistoryRow(slug, entry.season, entry.logo || '', entry.name || ''));
+  });
+}
+
+function previewCompLogo(slug) {
+  const urlInput = document.getElementById(`acl-url-${slug}`);
+  const img = document.getElementById(`acl-modal-preview-${slug}`);
+  const placeholder = document.getElementById(`acl-modal-placeholder-${slug}`);
+  if (!urlInput || !img || !placeholder) return;
+  const url = urlInput.value.trim();
+  if (url) {
+    img.src = url;
+    img.style.display = 'block';
+    img.onerror = () => { img.style.display = 'none'; placeholder.style.display = 'flex'; };
+    img.onload = () => { placeholder.style.display = 'none'; };
+    placeholder.style.display = 'none';
+  } else {
+    img.style.display = 'none';
+    placeholder.style.display = 'flex';
+  }
+}
+
+function handleCompLogoFileUpload(event, slug) {
+  const file = event.target.files[0];
+  if (!file) return;
+  if (file.size > 1.5 * 1024 * 1024) {
+    alert('La imagen es demasiado grande. Usa un archivo de menos de 1.5MB, o mejor, una URL.');
+    event.target.value = '';
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    document.getElementById(`acl-url-${slug}`).value = e.target.result;
+    previewCompLogo(slug);
+  };
+  reader.readAsDataURL(file);
+  event.target.value = '';
+}
+
+function addCompLogoHistoryRow(slug, season = '', logo = '', name = '') {
+  const container = document.getElementById(`acl-history-${slug}`);
+  if (!container) return;
+  const row = document.createElement('div');
+  row.className = 'tch-row acl-hist-row';
+  row.innerHTML = `
+    <input type="text" class="acl-season" placeholder="Temporada (ej. 2015-16)" value="${season}">
+    <input type="text" class="acl-name" placeholder="Nombre esa temporada (opcional, ej. Liga Endesa)" value="${name}">
+    <input type="text" class="acl-logo" placeholder="Logo de esa temporada (URL, opcional)" value="${logo}" oninput="const p=this.parentElement.querySelector('.acl-logo-preview'); p.style.display = this.value.trim() ? 'inline-block' : 'none'; p.src = this.value.trim();">
+    <img class="acl-logo-preview tch-logo-preview" src="${logo}" style="${logo ? '' : 'display:none;'}" onerror="this.style.display='none'">
+    <button type="button" class="pp-tl-action-btn del" onclick="this.parentElement.remove()" style="border:1px solid var(--border); background:var(--bg-card); flex-shrink:0;"><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"></path></svg></button>
+  `;
+  container.appendChild(row);
+}
+
+// Añade una fila de historial de competición ya rellenada con la temporada
+// ANTERIOR a la última fila existente (mismo comportamiento que en el
+// historial de equipos).
+function addCompLogoHistoryRowAuto(slug) {
+  const container = document.getElementById(`acl-history-${slug}`);
+  const rows = container ? container.querySelectorAll('.acl-hist-row') : [];
+  const lastSeason = rows.length ? rows[rows.length - 1].querySelector('.acl-season').value.trim() : '';
+  addCompLogoHistoryRow(slug, prevSeasonLabel(lastSeason));
+}
+
+function collectCompLogoHistory(slug) {
+  const container = document.getElementById(`acl-history-${slug}`);
+  if (!container) return [];
+  return Array.from(container.querySelectorAll('.acl-hist-row')).map(row => {
+    const season = row.querySelector('.acl-season').value.trim();
+    const logo = row.querySelector('.acl-logo').value.trim();
+    const name = row.querySelector('.acl-name').value.trim();
+    return { season, logo, name };
+  }).filter(e => e.season || e.logo || e.name);
+}
+
+function saveCompetitionLogo(compKey, slug) {
+  const urlInput = document.getElementById(`acl-url-${slug}`);
+  const url = urlInput ? urlInput.value.trim() : '';
+  if (url) COMPETITION_LOGOS[compKey] = url; else delete COMPETITION_LOGOS[compKey];
+
+  const history = collectCompLogoHistory(slug);
+  if (history.length) COMPETITION_LOGO_HISTORY[compKey] = history; else delete COMPETITION_LOGO_HISTORY[compKey];
+
+  saveData();
+  renderAdminCompetitions();
+  // Refrescar cualquier vista visible que pueda mostrar badges/logos de
+  // esta competición, para que el cambio se note al momento sin recargar.
+  if (typeof renderPlantillas === 'function') renderPlantillas();
+  if (typeof renderAdminTrophyReview === 'function') renderAdminTrophyReview();
+  showToast(`🏅 Logo de ${compKey} guardado`);
+}
+
+// ── HISTORIAL DE CARRERA (ETAPAS POR CLUB) ────────────────────
+const CAREER_KEY = 'em_player_career';
+let editingCareerId = null;
+
+function getCareerData() {
+  return JSON.parse(localStorage.getItem(CAREER_KEY) || '{}');
+}
+function saveCareerData(data) {
+  localStorage.setItem(CAREER_KEY, JSON.stringify(data));
+}
+// Calcula el siguiente "order" libre para una lista de etapas, para que
+// cualquier etapa NUEVA (venga de un Alta automático, del alta rápida o del
+// formulario manual) nazca ya colocada al final de la trayectoria (abajo del
+// todo) en vez de quedar "sin orden" y tener que recalcularse/reordenarse
+// sola cada vez que se abre el panel del jugador.
+// OJO: si TODAVÍA hay etapas antiguas sin "order" (p.ej. la primera vez que
+// se toca la carrera de este jugador desde que existe este campo), el
+// máximo numérico existente puede ser muy bajo (o no haber ninguno), así
+// que además nos aseguramos de dejar sitio de sobra usando también el
+// número total de etapas — si no, la etapa nueva podía nacer con un "order"
+// bajísimo (p.ej. 0) y quedar por delante de etapas antiguas que se
+// rellenan justo después, haciendo que una etapa vieja "se suba arriba" en
+// vez de la que se acaba de añadir.
+function nextCareerOrder(stints) {
+  const list = stints || [];
+  const maxNumeric = list.reduce((m, s) => typeof s.order === 'number' ? Math.max(m, s.order) : m, -1);
+  return Math.max(maxNumeric + 1, list.length);
+}
+
+// Coloca una etapa NUEVA en su hueco cronológico correcto (según su año
+// "from") entre las demás etapas YA guardadas de ese jugador, en vez de
+// mandarla siempre al final con nextCareerOrder().
+// ANTES: cualquier etapa nueva (desde el panel, desde un Alta automática o
+// desde la Carga Rápida) nacía con el "order" más alto de todos, así que si
+// añadías a posteriori un equipo antiguo (p.ej. el primer club de la
+// carrera, o una etapa olvidada de hace años), aparecía DEBAJO de etapas
+// mucho más recientes en vez de arriba — descuadrando el orden cronológico
+// de toda la trayectoria y dando la sensación de que las etapas "cambiaban
+// de sitio" o "desaparecían" de donde se esperaban.
+// AHORA: se inserta justo antes de la primera etapa existente cuyo "from"
+// sea posterior al de la nueva, y se renumeran todas de forma consecutiva
+// (0,1,2...) para que el orden quede siempre limpio y coherente con los años.
+// El orden manual (flechas subir/bajar) de las etapas YA existentes entre sí
+// se respeta: solo se decide dónde encaja la pieza nueva, no se reordenan
+// las demás entre ellas.
+function insertStintChronologically(stints, newStint) {
+  const list = stints || [];
+  const withOrder = list.filter(s => s !== newStint && typeof s.order === 'number').sort((a, b) => a.order - b.order);
+  const newFrom = typeof newStint.from === 'number' ? newStint.from : 9999;
+  let insertAt = withOrder.length;
+  for (let i = 0; i < withOrder.length; i++) {
+    const f = typeof withOrder[i].from === 'number' ? withOrder[i].from : 9999;
+    if (newFrom < f) { insertAt = i; break; }
+  }
+  withOrder.splice(insertAt, 0, newStint);
+  withOrder.forEach((s, i) => { s.order = i; });
+  return newStint.order;
+}
+function getPlayerCareer(playerName) {
+  const data = getCareerData();
+  return data[playerName.toLowerCase()] || [];
+}
+
+// Cada etapa necesita un identificador propio y estable (no basado en su
+// posición en el array), porque la sincronización automática de movimientos
+// puede añadir etapas en segundo plano y desordenar/desplazar los índices.
+// Sin un id fijo, "editar" o "borrar" por índice podría acabar afectando a
+// la etapa equivocada.
+function ensureStintId(stint) {
+  if (!stint.id) stint.id = 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+  return stint.id;
+}
+
+// Rellena el "order" que falte, para las etapas que TODAVÍA no lo tengan
+// (etapas antiguas guardadas antes de este campo, o casos límite). A
+// diferencia de un simple "añadir al final", cada etapa sin order se
+// INSERTA en su hueco cronológico correcto respecto a TODAS las demás
+// (tengan o no order ya asignado), y solo entonces se renumera el conjunto
+// entero de forma consecutiva (0,1,2...). Esto evita que una etapa recién
+// creada (que ya trae su propio "order") se quede mal colocada porque el
+// resto de etapas antiguas se rellenan después con números más altos.
+// Si TODAS las etapas ya tienen order, no toca nada (para no deshacer
+// nunca una reordenación manual del usuario).
+function ensureCareerOrder(stints) {
+  const list = stints || [];
+  const withoutOrder = list.filter(s => typeof s.order !== 'number');
+  if (!withoutOrder.length) return false;
+
+  const chronoKey = s => [s.from || 9999, s.to || s.from || 9999];
+  const merged = list.filter(s => typeof s.order === 'number').sort((a, b) => a.order - b.order);
+
+  withoutOrder
+    .slice()
+    .sort((a, b) => {
+      const [af, at] = chronoKey(a), [bf, bt] = chronoKey(b);
+      return af - bf || at - bt;
+    })
+    .forEach(s => {
+      const [f] = chronoKey(s);
+      let insertAt = merged.length;
+      for (let i = 0; i < merged.length; i++) {
+        if (f < chronoKey(merged[i])[0]) { insertAt = i; break; }
+      }
+      merged.splice(insertAt, 0, s);
+    });
+
+  merged.forEach((s, i) => { s.order = i; });
+  return true;
+}
+
+// Migración: a las etapas antiguas (guardadas antes de este cambio) que no
+// tengan id, les asigna uno la primera vez que se leen, y lo persiste.
+// También rellena el "order" que falte (ver comentario en renderCareer):
+// antes solo se rellenaba al abrir el panel de admin de ese jugador, así que
+// la vista pública podía usar un orden distinto (solo por "from") y no
+// respetar lo que el usuario había colocado a mano en el editor. Ahora se
+// rellena aquí, que es el punto de entrada común para admin y vista pública.
+function getPlayerCareerWithIds(playerName) {
+  const data = getCareerData();
+  const key = playerName.toLowerCase();
+  const stints = data[key] || [];
+  let changed = false;
+  stints.forEach(s => { if (!s.id) { ensureStintId(s); changed = true; } });
+
+  if (ensureCareerOrder(stints)) changed = true;
+
+  if (changed) saveCareerData(data);
+  return stints;
+}
+
+// ── AUTO-SINCRONIZACIÓN: MOVIMIENTOS → ETAPAS DE CARRERA ───────
+// Cada vez que se guarda un movimiento oficial (Alta/Traspaso/Cesión/Renovación),
+// se crea o actualiza automáticamente la etapa correspondiente en el historial
+// del jugador, para no tener que rellenar los mismos datos dos veces.
+function movementYear(mov) {
+  if (mov && mov.fecha) {
+    const m = String(mov.fecha).match(/^(\d{4})-/);
+    if (m) return parseInt(m[1]);
+  }
+  return new Date().getFullYear();
+}
+
+function upsertCareerFromMovement(mov) {
+  if (!mov || !mov.jugador) return;
+  const key = mov.jugador.toLowerCase();
+  const year = movementYear(mov);
+  const data = getCareerData();
+  if (!data[key]) data[key] = [];
+  const stints = data[key];
+
+  // Resolvemos alias: si el origen/destino del movimiento es un nombre
+  // anterior de algún equipo, lo tratamos como el equipo actual para agrupar
+  // bien las etapas, conservando el nombre/escudo de esa época para mostrarlo.
+  const origenAlias = mov.origen ? resolveTeamAlias(mov.origen) : null;
+  const origenTeam = origenAlias ? origenAlias.canonical : mov.origen;
+  const destinoAlias = mov.destino ? resolveTeamAlias(mov.destino) : null;
+  const destinoTeam = destinoAlias ? destinoAlias.canonical : mov.destino;
+
+  // Baja / retiro: cerramos la etapa abierta en el equipo de origen (si existe)
+  if (mov.tipo === 'Baja') {
+    if (origenTeam && origenTeam !== '—') {
+      const open = [...stints].reverse().find(s => s.team === origenTeam && !s.to);
+      if (open) open.to = year;
+    }
+    saveCareerData(data);
+    return;
+  }
+
+  if (!destinoTeam || destinoTeam === '—') return; // sin equipo destino no hay etapa que crear
+
+  // Si es traspaso/cesión, cerramos cualquier etapa abierta en otro equipo
+  if ((mov.tipo === 'Traspaso' || mov.tipo === 'Cesión' || mov.tipo === 'Alta') && origenTeam && origenTeam !== '—' && origenTeam !== destinoTeam) {
+    const openElsewhere = [...stints].reverse().find(s => s.team === origenTeam && !s.to);
+    if (openElsewhere) openElsewhere.to = year;
+  }
+
+  // Buscamos una etapa abierta ya existente en el equipo destino para actualizarla,
+  // si no existe, creamos una nueva.
+  let stint = [...stints].reverse().find(s => s.team === destinoTeam && !s.to);
+  if (!stint) {
+    const logoHistMatch = destinoAlias ? findTeamLogoHistoryEntry(destinoTeam, year) : null;
+    stint = { id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team: destinoTeam, aliasNombre: destinoAlias ? mov.destino : '', aliasLogo: logoHistMatch ? logoHistMatch.logo : '', from: year, to: null, contrato: '', comp: (TEAM_COMPETITIONS[destinoTeam] || [])[0] || '', salarios: {}, playerName: mov.jugador };
+    stints.push(stint);
+    insertStintChronologically(stints, stint);
+  }
+  ensureStintId(stint);
+  if (mov.contrato && mov.contrato !== '—') stint.contrato = mov.contrato;
+  if (!stint.comp) stint.comp = (TEAM_COMPETITIONS[destinoTeam] || [])[0] || '';
+  if (mov.salario) {
+    if (!stint.salarios) stint.salarios = {};
+    // El año del movimiento (ej. 2026) marca el INICIO de la temporada de
+    // mercado (ej. 2026-2027), no su final. Guardamos la clave como rango
+    // "2026-2027" para que se asigne a la temporada correcta y no a la
+    // anterior (2025-2026).
+    stint.salarios[`${year}-${year + 1}`] = mov.salario;
+  }
+  stint.playerName = mov.jugador;
+
+  saveCareerData(data);
+}
+
+// Regenera el historial de carrera de TODOS los jugadores a partir de TODOS
+// los movimientos oficiales ya registrados (útil para rellenar de golpe el
+// historial cuando ya tienes muchos movimientos guardados).
+function backfillCareerFromMovements() {
+  if (!confirm('Esto revisará todos los movimientos oficiales guardados y añadirá o actualizará las etapas de carrera de cada jugador automáticamente. Las etapas añadidas a mano no se eliminan. ¿Continuar?')) return;
+  const chronological = [...movements].sort((a, b) => {
+    const pa = (!a.fecha || a.fecha === 'Hoy' || a.fecha === 'Reciente') ? '2024-01-01' : a.fecha;
+    const pb = (!b.fecha || b.fecha === 'Hoy' || b.fecha === 'Reciente') ? '2024-01-01' : b.fecha;
+    return pa.localeCompare(pb);
+  });
+  chronological.forEach(mov => upsertCareerFromMovement(mov));
+  saveData();
+  populateFpTemporadaSelect();
+  if (currentPanelPlayer) renderCareer();
+  showToast(`✓ Historial de carrera regenerado a partir de ${chronological.length} movimientos`);
+}
+
+function renderCareer() {
+  if (!currentPanelPlayer) return;
+  // getPlayerCareerWithIds ya garantiza que todas las etapas tengan id Y
+  // "order" (ver ensureCareerOrder), así que aquí solo hace falta ordenar.
+  const career = getPlayerCareerWithIds(currentPanelPlayer);
+  const el = document.getElementById('pp-career');
+
+  const sorted = [...career].sort((a, b) => a.order - b.order);
+
+  if (!sorted.length) {
+    el.innerHTML = '<div class="pp-empty">Sin etapas registradas. Añade los clubes y temporadas en los que ha jugado.</div>';
+    return;
+  }
+
+  el.innerHTML = sorted.map((c, idx) => {
+    const isFirst = idx === 0;
+    const isLast = idx === sorted.length - 1;
+    const years = c.from && c.to ? `${c.from}–${c.to}` : c.from ? `${c.from}–actualidad` : '—';
+    const hasSalary = (c.salarios && Object.keys(c.salarios).length > 0) || c.salario;
+    // Si la etapa se guardó con un nombre anterior del equipo (ver alias en
+    // el editor de equipo), mostramos ese nombre/escudo de época en vez del
+    // actual, aunque por debajo cuente como el mismo club (c.team).
+    const displayName = c.aliasNombre || c.team;
+    const displayLogo = getStintLogoHtml(c, 'sm');
+
+    return `<div class="pp-career-row" data-id="${c.id}">
+      <div class="pcr-top">
+        <div class="pcr-move-buttons">
+          <button class="pcr-move-btn" onclick="moveCareerStint('${c.id}','up')" title="Subir etapa" ${isFirst ? 'disabled' : ''}>
+            <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path d="M18 15l-6-6-6 6"></path></svg>
+          </button>
+          <button class="pcr-move-btn" onclick="moveCareerStint('${c.id}','down')" title="Bajar etapa" ${isLast ? 'disabled' : ''}>
+            <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"></path></svg>
+          </button>
+        </div>
+        <div class="pcr-team">
+          ${displayLogo}
+          <span title="${c.aliasNombre ? displayName + ' (hoy: ' + c.team + ')' : displayName}">${displayName}</span>
+        </div>
+        <div class="pp-career-actions">
+          <button class="pp-tl-action-btn" onclick="editCareerStint('${c.id}')" title="Editar etapa">
+            <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+          </button>
+          <button class="pp-tl-action-btn del" onclick="deleteCareerStint('${c.id}')" title="Eliminar etapa">
+            <svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"></path></svg>
+          </button>
+        </div>
+      </div>
+      <div class="pcr-bottom">
+        <div class="pcr-years">${years}</div>
+        ${c.vinculo === 'cedido' ? `<span class="comp-badge" style="font-size:10px; background:var(--brand-orange-bg); color:var(--brand-orange);">🔄 Cedido</span>` : ''}
+        ${c.vinculo === 'two_way' ? `<span class="comp-badge" style="font-size:10px; background:var(--brand-purple-bg); color:var(--brand-purple);">⇄ Two-Way</span>` : ''}
+        ${c.comp ? compBadgeHtml(c.comp, c.to || c.from, 'font-size:10px;') : ''}
+        ${c.contrato ? `<div class="pcr-cont">${c.contrato}</div>` : ''}
+        ${hasSalary ? `<div title="Salario registrado" style="font-size:13px; cursor:help;">💰</div>` : ''}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+// ── SUBIR / BAJAR ETAPAS A MANO (orden manual de la trayectoria) ───────
+// En vez de arrastrar, cada etapa tiene dos flechitas para moverla una
+// posición arriba o abajo. El orden de partida respeta siempre los años que
+// el usuario ha escrito en cada etapa (from/to); a partir de ahí, si hace
+// falta corregir algo (dos etapas con el mismo año, un fichaje puntual fuera
+// de orden, etc.), se puede reordenar a mano con las flechas y ese orden
+// queda guardado en localStorage sin que vuelva a recalcularse solo.
+function moveCareerStint(id, direction) {
+  if (!currentPanelPlayer) return;
+  const data = getCareerData();
+  const key = currentPanelPlayer.toLowerCase();
+  const stints = data[key] || [];
+  const sorted = [...stints].sort((a, b) => (a.order || 0) - (b.order || 0));
+  const idx = sorted.findIndex(s => s.id === id);
+  if (idx === -1) return;
+  const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
+  if (swapIdx < 0 || swapIdx >= sorted.length) return;
+  // Intercambiamos el "order" entre las dos etapas afectadas.
+  const tmp = sorted[idx].order;
+  sorted[idx].order = sorted[swapIdx].order;
+  sorted[swapIdx].order = tmp;
+  saveCareerData(data);
+  saveData();
+  renderCareer();
+}
+
+// Extrae un año numérico de una etiqueta de temporada (ej. "2024", "2024-2025",
+// "2024/25") para poder ordenar cronológicamente. Las etiquetas sin año
+// (ej. "General") se mandan al final.
+function parseSeasonYear(label) {
+  const m = String(label || '').match(/\d{4}/);
+  return m ? parseInt(m[0], 10) : 9999;
+}
+
+function toggleCargoField() {
+  const rol = document.getElementById('pcf-rol').value;
+  document.getElementById('pcf-cargo-wrap').style.display = rol === 'Entrenador' ? 'block' : 'none';
+}
+
+function toggleCareerForm() {
+  const wrap = document.getElementById('pp-career-form-wrap');
+  if (wrap.style.display === 'none') {
+    editingCareerId = null;
+
+    // Novedad: Calcular el último año jugado para pre-rellenarlo
+    let defaultFrom = '';
+    if (currentPanelPlayer) {
+        const career = getPlayerCareerWithIds(currentPanelPlayer);
+        if (career.length > 0) {
+            // Encuentra el año "to" más alto registrado
+            const lastYear = Math.max(...career.map(c => c.to || 0));
+            if (lastYear > 0) defaultFrom = lastYear;
+        }
+    }
+
+    showCareerForm({ from: defaultFrom }); // Le pasamos el año pre-calculado
+  } else {
+    wrap.style.display = 'none';
+    wrap.innerHTML = '';
+  }
+}
+
+function showCareerForm(stint) {
+  const wrap = document.getElementById('pp-career-form-wrap');
+  const currentYear = new Date().getFullYear();
+
+  wrap.innerHTML = `
+    <div class="pp-career-form">
+      <div style="grid-column:1 / -1;">
+        <label>Equipo</label>
+        <input type="text" id="pcf-team" list="team-list" placeholder="Escribe o elige un equipo..." value="${stint ? (stint.aliasNombre || stint.team || '') : ''}" style="width:100%;">
+      </div>
+      <div>
+        <label>Etapa como</label>
+        <select id="pcf-rol" onchange="toggleCargoField()">
+          <option value="Jugador" ${(!stint || !stint.rol || stint.rol === 'Jugador') ? 'selected' : ''}>🏀 Jugador</option>
+          <option value="Entrenador" ${stint && stint.rol === 'Entrenador' ? 'selected' : ''}>🧑‍💼 Entrenador</option>
+        </select>
+      </div>
+      <div id="pcf-cargo-wrap" style="display:${stint && stint.rol === 'Entrenador' ? 'block' : 'none'};">
+        <label>Cargo técnico</label>
+        <input type="text" id="pcf-cargo" placeholder="Ej. Primer entrenador, Asistente..." value="${stint ? stint.cargo || '' : ''}">
+      </div>
+      <div>
+        <label>Desde</label>
+        <input type="number" id="pcf-from" placeholder="${currentYear}" value="${stint ? stint.from || '' : ''}" min="1990" max="2099" onchange="autoFillSalaries()">
+      </div>
+      <div>
+        <label>Hasta</label>
+        <input type="number" id="pcf-to" placeholder="Actual" value="${stint ? stint.to || '' : ''}" min="1990" max="2099" onchange="autoFillSalaries()">
+      </div>
+      <div>
+        <label>Contrato</label>
+        <input type="text" id="pcf-contrato" placeholder="Ej. Cesión..." value="${stint ? stint.contrato || '' : ''}">
+      </div>
+      <div>
+        <label>Situación</label>
+        <select id="pcf-vinculo">
+          <option value="" ${(!stint || !stint.vinculo) ? 'selected' : ''}>Plantilla (normal)</option>
+          <option value="cedido" ${stint && stint.vinculo === 'cedido' ? 'selected' : ''}>🔄 Cedido (préstamo)</option>
+          <option value="two_way" ${stint && stint.vinculo === 'two_way' ? 'selected' : ''}>⇄ Two-Way (NBA/G-League)</option>
+        </select>
+      </div>
+      <div>
+        <label>Competición</label>
+        <input type="text" id="pcf-comp" placeholder="Ej. EuroLeague..." list="pcf-comp-list" value="${stint ? stint.comp || '' : ''}">
+        <datalist id="pcf-comp-list">${getAllCompetitions().map(c=>`<option value="${c.label}">`).join('')}</datalist>
+      </div>
+      
+      <div class="pcf-salaries-wrap">
+        <label style="font-size:11px; font-weight:600; color:var(--text-main);">Desglose salarial por temporada</label>
+        <div id="pcf-salarios-list"></div>
+        <button type="button" class="pcf-btn-add-salary" onclick="window.addSalaryRow()">+ Añadir salario por año</button>
+      </div>
+
+      <div class="pp-career-form-actions">
+        <button class="pp-career-cancel" onclick="toggleCareerForm()">Cancelar</button>
+        <button class="pp-career-save" onclick="saveCareerStint()">Guardar etapa</button>
+      </div>
+    </div>
+  `;
+  wrap.style.display = 'block';
+
+  // Lógica para añadir salarios dinámicamente
+  window.addSalaryRow = function(year = '', val = '') {
+      const container = document.getElementById('pcf-salarios-list');
+      const row = document.createElement('div');
+      row.className = 'pcf-salary-row';
+      row.innerHTML = `
+          <input type="text" class="pcf-s-year" placeholder="Año (ej. 2024)" value="${year}" style="width:100px;">
+          <input type="text" class="pcf-s-val" placeholder="Salario (ej. 500k)" value="${val}" style="flex:1;">
+          <button type="button" class="pp-tl-action-btn del" onclick="this.parentElement.remove()" style="border:1px solid var(--border); background:var(--bg-card);"><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"></path></svg></button>
+      `;
+      container.appendChild(row);
+  };
+
+  // Novedad: auto-genera las filas de salario en blanco al rellenar Desde/Hasta
+  window.autoFillSalaries = function() {
+      const from = parseInt(document.getElementById('pcf-from').value);
+      const to = parseInt(document.getElementById('pcf-to').value);
+      const container = document.getElementById('pcf-salarios-list');
+
+      // Solo autogenera si has puesto ambos años y la lista de salarios está vacía
+      if (from && to && from < to && container.children.length === 0) {
+          for (let y = from; y < to; y++) {
+              window.addSalaryRow(`${y}-${y + 1}`, '');
+          }
+      }
+  };
+
+  // Cargar salarios existentes si estamos editando
+  let salariosObj = stint ? (stint.salarios || {}) : {};
+  if (stint && stint.salario && Object.keys(salariosObj).length === 0) {
+      salariosObj["General"] = stint.salario; // migración por si guardaste un único salario antes
+  }
+  // Mostrarlos ya ordenados por temporada para no liarse al editar
+  Object.entries(salariosObj)
+    .sort((a, b) => parseSeasonYear(a[0]) - parseSeasonYear(b[0]))
+    .forEach(([y, v]) => window.addSalaryRow(y, v));
+}
+
+function editCareerStint(id) {
+  if (!currentPanelPlayer) return;
+  editingCareerId = id;
+  const career = getPlayerCareerWithIds(currentPanelPlayer);
+  const stint = career.find(s => s.id === id);
+  showCareerForm(stint);
+}
+
+function saveCareerStint() {
+  if (!currentPanelPlayer) return;
+  const team = document.getElementById('pcf-team').value.trim();
+  if (!team) { alert('Escribe el nombre de un equipo.'); return; }
+
+  // Si el nombre escrito coincide con un nombre anterior registrado para
+  // algún equipo (ver "Nombres anteriores" en el editor de equipo), la etapa
+  // se asigna al equipo actual (para que las estadísticas, trofeos y filtros
+  // agrupen bien todo bajo el mismo club), pero se conserva el nombre con el
+  // que se jugó en aquel momento para mostrarlo en la etapa. El escudo de
+  // esa época (si lo hay) se busca aparte, por año, en "Escudos anteriores".
+  const aliasHit = resolveTeamAlias(team);
+  const finalTeam = aliasHit ? aliasHit.canonical : team;
+  const aliasNombre = aliasHit ? team : '';
+  if (aliasHit) showToast(`ℹ️ "${team}" se ha asignado a ${aliasHit.canonical}`);
+
+  addNewTeams(finalTeam);
+  const from = document.getElementById('pcf-from').value.trim();
+  const to = document.getElementById('pcf-to').value.trim();
+  const logoHistMatch = aliasHit ? findTeamLogoHistoryEntry(finalTeam, parseInt(to || from) || null) : null;
+  const aliasLogo = logoHistMatch ? logoHistMatch.logo : '';
+  const contrato = document.getElementById('pcf-contrato').value.trim();
+  const vinculo = document.getElementById('pcf-vinculo').value;
+  const comp = document.getElementById('pcf-comp').value.trim();
+  const rol = document.getElementById('pcf-rol').value;
+  const cargo = rol === 'Entrenador' ? document.getElementById('pcf-cargo').value.trim() : '';
+  
+  // Recogemos las filas de salario y las ordenamos por temporada (año) antes
+  // de guardarlas, para que la etapa quede siempre en orden cronológico y
+  // no se mezclen las temporadas al volver a abrirla para editar.
+  const salarioRows = [];
+  document.querySelectorAll('.pcf-salary-row').forEach(row => {
+      const y = row.querySelector('.pcf-s-year').value.trim();
+      const v = row.querySelector('.pcf-s-val').value.trim();
+      if (y || v) salarioRows.push({ y: y || 'General', v });
+  });
+  salarioRows.sort((a, b) => parseSeasonYear(a.y) - parseSeasonYear(b.y));
+  const salarios = {};
+  salarioRows.forEach(({ y, v }) => { salarios[y] = v; });
+
+  const data = getCareerData();
+  const key = currentPanelPlayer.toLowerCase();
+  if (!data[key]) data[key] = [];
+
+  if (editingCareerId !== null) {
+    const idx = data[key].findIndex(s => s.id === editingCareerId);
+    if (idx !== -1) {
+      // Conservamos el id Y el order existentes para no romper referencias
+      // ni perder la posición manual que el usuario le había dado con las flechas.
+      const prevOrder = data[key][idx].order;
+      data[key][idx] = { id: editingCareerId, team: finalTeam, aliasNombre, aliasLogo, from: from ? parseInt(from) : null, to: to ? parseInt(to) : null, contrato, vinculo, comp, salarios, rol, cargo, playerName: currentPanelPlayer, order: typeof prevOrder === 'number' ? prevOrder : nextCareerOrder(data[key]) };
+    } else {
+      // No debería pasar, pero por seguridad la añadimos como nueva en vez de perderla
+      const newStint = { id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team: finalTeam, aliasNombre, aliasLogo, from: from ? parseInt(from) : null, to: to ? parseInt(to) : null, contrato, vinculo, comp, salarios, rol, cargo, playerName: currentPanelPlayer };
+      data[key].push(newStint);
+      insertStintChronologically(data[key], newStint);
+    }
+  } else {
+    // Etapa nueva: la colocamos en su hueco cronológico correcto (según el
+    // año "Desde") en vez de mandarla siempre al final de la lista, para que
+    // añadir un equipo antiguo a posteriori no descuadre el orden de toda la
+    // trayectoria ni "desplace" las etapas que ya estaban bien colocadas.
+    const newStint = { id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team: finalTeam, aliasNombre, aliasLogo, from: from ? parseInt(from) : null, to: to ? parseInt(to) : null, contrato, vinculo, comp, salarios, rol, cargo, playerName: currentPanelPlayer };
+    data[key].push(newStint);
+    insertStintChronologically(data[key], newStint);
+  }
+  saveCareerData(data);
+
+  editingCareerId = null;
+  document.getElementById('pp-career-form-wrap').style.display = 'none';
+  document.getElementById('pp-career-form-wrap').innerHTML = '';
+  renderCareer();
+  populateFpTemporadaSelect();
+  saveData();
+}
+
+function deleteCareerStint(id) {
+  if (!currentPanelPlayer) return;
+  const data = getCareerData();
+  const key = currentPanelPlayer.toLowerCase();
+  if (!data[key]) return;
+  const idx = data[key].findIndex(s => s.id === id);
+  if (idx === -1) return;
+  const removed = data[key].splice(idx, 1)[0];
+  saveCareerData(data);
+  renderCareer();
+  saveData();
+  showToast(`🗑 Etapa en ${removed.team} eliminada`, () => {
+    const d2 = getCareerData();
+    if (!d2[key]) d2[key] = [];
+    d2[key].push(removed);
+    saveCareerData(d2);
+    renderCareer();
+    saveData();
+  });
+}
+
+// ── ADMIN: CARGA RÁPIDA DE ETAPAS (JUGADOR + EQUIPO + SALARIOS EN UN PASO) ──
+// Pensado para meter datos históricos rápido sin tener que abrir el panel
+// lateral de cada jugador uno a uno. Crea/actualiza directamente una etapa
+// en el mismo historial de carrera que usa el panel lateral (misma fuente
+// de datos), así que todo lo que aparece aquí se ve también en el jugador.
+const QA_LOG_KEY = 'em_admin_quickadd_log';
+
+function getAllPlayerNamesGlobal() {
+  const names = new Set();
+  Object.values(ROSTERS).forEach(list => {
+    (list || []).forEach(p => { if (p && p.n) names.add(p.n); });
+  });
+  const career = getCareerData();
+  Object.values(career).forEach(stints => {
+    (stints || []).forEach(s => { if (s.playerName) names.add(s.playerName); });
+  });
+  return [...names].sort((a, b) => a.localeCompare(b));
+}
+
+function populateAllPlayerList() {
+  const dl = document.getElementById('all-player-list');
+  if (dl) dl.innerHTML = getAllPlayerNamesGlobal().map(n => `<option value="${n}">`).join('');
+}
+
+// Generador de filas de salario propio de la Carga Rápida (independiente del
+// que usa el panel lateral, para que no puedan pisarse entre sí).
+function qaAddSalaryRow(year = '', val = '') {
+  const container = document.getElementById('qa-salarios-list');
+  const row = document.createElement('div');
+  row.className = 'pcf-salary-row qa-salary-row';
+  row.innerHTML = `
+      <input type="text" class="qa-s-year" placeholder="Año (ej. 2024)" value="${year}" style="width:100px;">
+      <input type="text" class="qa-s-val" placeholder="Salario (ej. 500k)" value="${val}" style="flex:1;">
+      <button type="button" class="pp-tl-action-btn del" onclick="this.parentElement.remove()" style="border:1px solid var(--border); background:var(--bg-card);"><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"></path></svg></button>
+  `;
+  container.appendChild(row);
+}
+
+function qaAutoFillSalaries() {
+  const from = parseInt(document.getElementById('qa-from').value);
+  const to = parseInt(document.getElementById('qa-to').value);
+  const container = document.getElementById('qa-salarios-list');
+  if (from && to && from < to && container.children.length === 0) {
+    for (let y = from; y < to; y++) {
+      qaAddSalaryRow(`${y}-${y + 1}`, '');
+    }
+  }
+}
+
+function clearQuickAdminForm(keepPlayer) {
+  if (!keepPlayer) {
+    document.getElementById('qa-jugador').value = '';
+    document.getElementById('qa-posicion').value = '';
+    document.getElementById('qa-altura').value = '';
+    document.getElementById('qa-nacionalidad').value = '';
+    document.getElementById('qa-nacionalidad2').value = '';
+  }
+  document.getElementById('qa-team').value = '';
+  document.getElementById('qa-from').value = '';
+  document.getElementById('qa-to').value = '';
+  document.getElementById('qa-contrato').value = '';
+  document.getElementById('qa-comp').value = '';
+  document.getElementById('qa-salarios-list').innerHTML = '';
+  renderQaExistingCareer();
+}
+
+// Pinta debajo del nombre todas las etapas que ya tiene registradas ese
+// jugador, para poder detectar de un vistazo duplicados, huecos o años que
+// se solapan entre dos equipos antes de añadir una etapa nueva.
+function renderQaExistingCareer() {
+  const el = document.getElementById('qa-existing-career');
+  if (!el) return;
+  const name = document.getElementById('qa-jugador').value.trim();
+  if (!name) { el.innerHTML = ''; return; }
+
+  const career = getPlayerCareerWithIds(name).slice().sort((a, b) => (a.from || 0) - (b.from || 0));
+  if (!career.length) {
+    el.innerHTML = `<div style="margin-top:6px; font-size:11px; color:var(--text-sub);">Jugador nuevo — todavía no tiene etapas registradas.</div>`;
+    return;
+  }
+
+  // Detecta pares de etapas de EQUIPOS DISTINTOS cuyos años se solapan
+  // (fichó por dos sitios el mismo año sin que una de ellas se cerrara).
+  const overlapIds = new Set();
+  for (let i = 0; i < career.length; i++) {
+    for (let j = i + 1; j < career.length; j++) {
+      const a = career[i], b = career[j];
+      if (a.team === b.team) continue;
+      const aTo = a.to || 9999, bTo = b.to || 9999;
+      if ((a.from || 0) < bTo && (b.from || 0) < aTo) {
+        overlapIds.add(a.id); overlapIds.add(b.id);
+      }
+    }
+  }
+
+  el.innerHTML = `
+    <div style="margin-top:6px; padding:8px 10px; background:var(--bg-app); border:1px dashed var(--border); border-radius:8px;">
+      <div style="font-size:11px; font-weight:700; color:var(--text-sub); margin-bottom:6px;">Etapas ya registradas de ${name} (${career.length})</div>
+      ${career.map(s => {
+        const years = `${s.from || '?'}–${s.to || 'actual'}`;
+        const nSal = s.salarios ? Object.keys(s.salarios).length : 0;
+        const warn = overlapIds.has(s.id);
+        return `
+        <div style="display:flex; align-items:center; gap:6px; padding:4px 0; font-size:12px; flex-wrap:wrap; ${warn ? 'color:var(--c-red); font-weight:600;' : ''}">
+          <span>${warn ? '⚠️' : '🏀'}</span>
+          <strong>${s.team}</strong>
+          <span style="color:${warn ? 'var(--c-red)' : 'var(--text-sub)'};">${years}</span>
+          ${nSal ? `<span style="color:${warn ? 'var(--c-red)' : 'var(--text-sub)'};">· ${nSal} temporada${nSal === 1 ? '' : 's'} con salario</span>` : `<span style="color:var(--c-amber);">· sin salarios</span>`}
+          ${s.contrato ? `<span style="color:${warn ? 'var(--c-red)' : 'var(--text-sub)'};">· ${s.contrato}</span>` : ''}
+        </div>`;
+      }).join('')}
+      ${overlapIds.size ? `<div style="margin-top:6px; font-size:11px; color:var(--c-red); font-weight:700;">⚠️ Hay etapas de equipos distintos con años que se solapan — revisa las fechas.</div>` : ''}
+    </div>
+  `;
+}
+
+// Al escribir/elegir un jugador ya existente, rellena su posición, altura y
+// nacionalidad(es) actuales para poder revisarlas o corregirlas aquí mismo.
+// Si el nombre no coincide con nadie conocido, deja los campos en blanco
+// (para no dejar pegado el perfil del jugador anterior por error).
+function qaLoadPlayerInfo() {
+  const name = document.getElementById('qa-jugador').value.trim();
+  const info = name ? getPlayerInfo(name) : {};
+  document.getElementById('qa-posicion').value = info.posicion || '';
+  document.getElementById('qa-altura').value = info.altura || '';
+  document.getElementById('qa-nacionalidad').value = info.nacionalidad || '';
+  document.getElementById('qa-nacionalidad2').value = info.nacionalidad2 || '';
+  renderQaExistingCareer();
+}
+
+function getQaLog() {
+  return JSON.parse(localStorage.getItem(QA_LOG_KEY) || '[]');
+}
+function saveQaLog(log) {
+  localStorage.setItem(QA_LOG_KEY, JSON.stringify(log.slice(0, 15)));
+}
+
+
+// Guarda posición/altura/nacionalidad para un jugador dado, conservando la
+// foto si ya tenía una. Se usa tanto al guardar una etapa como al guardar
+// solo el perfil sin necesidad de crear ninguna etapa.
+function qaPersistProfile(jugador) {
+  const key = jugador.toLowerCase();
+  const posicion = document.getElementById('qa-posicion').value;
+  const altura = document.getElementById('qa-altura').value.trim();
+  const nacionalidad = document.getElementById('qa-nacionalidad').value.trim();
+  const nacionalidad2 = document.getElementById('qa-nacionalidad2').value.trim();
+  const fotoPrevia = (PLAYER_INFO[key] || {}).foto || '';
+  if (posicion || altura || nacionalidad || nacionalidad2 || fotoPrevia) {
+    PLAYER_INFO[key] = { posicion, altura, nacionalidad, nacionalidad2, foto: fotoPrevia };
+  } else {
+    delete PLAYER_INFO[key];
+  }
+  refreshNacionalidadList();
+}
+
+// Guarda solo posición/altura/nacionalidad, SIN tocar el historial de
+// etapas ni exigir un equipo — para cuando solo quieres corregir el perfil.
+function saveQaProfileOnly() {
+  const jugador = document.getElementById('qa-jugador').value.trim();
+  if (!jugador) { alert('Escribe el nombre del jugador.'); return; }
+
+  qaPersistProfile(jugador);
+  populateAllPlayerList();
+  saveData();
+
+  showToast(`✅ Perfil actualizado: ${jugador}`);
+  renderQaExistingCareer();
+}
+
+function saveQuickAdminEntry() {
+  const jugador = document.getElementById('qa-jugador').value.trim();
+  const teamRaw = document.getElementById('qa-team').value.trim();
+  if (!jugador) { alert('Escribe el nombre del jugador.'); return; }
+  if (!teamRaw) { alert('Escribe el nombre de un equipo.'); return; }
+
+  // Igual que en Carga Rápida de etapas: si el nombre escrito es un nombre
+  // antiguo registrado de algún equipo, la etapa se asigna al equipo actual
+  // para no crear un equipo duplicado ni perder el vínculo con su historial.
+  const aliasHit = resolveTeamAlias(teamRaw);
+  const team = aliasHit ? aliasHit.canonical : teamRaw;
+  if (aliasHit) showToast(`ℹ️ "${teamRaw}" se ha asignado a ${aliasHit.canonical}`);
+
+  addNewTeams(team);
+
+  const from = document.getElementById('qa-from').value.trim();
+  const to = document.getElementById('qa-to').value.trim();
+  const contrato = document.getElementById('qa-contrato').value.trim();
+  const comp = document.getElementById('qa-comp').value.trim();
+
+  const salarioRows = [];
+  document.querySelectorAll('#qa-salarios-list .qa-salary-row').forEach(row => {
+    const y = row.querySelector('.qa-s-year').value.trim();
+    const v = row.querySelector('.qa-s-val').value.trim();
+    if (y || v) salarioRows.push({ y: y || 'General', v });
+  });
+  salarioRows.sort((a, b) => parseSeasonYear(a.y) - parseSeasonYear(b.y));
+  const salarios = {};
+  salarioRows.forEach(({ y, v }) => { salarios[y] = v; });
+
+  const fromNum = from ? parseInt(from) : null;
+  const toNum = to ? parseInt(to) : null;
+
+  const data = getCareerData();
+  const key = jugador.toLowerCase();
+  if (!data[key]) data[key] = [];
+
+  // Si ya existe una etapa de ese jugador en ese equipo empezando el mismo
+  // año, la actualizamos en vez de duplicarla (por si se corrige un dato).
+  let stint = data[key].find(s => s.team === team && s.from === fromNum);
+  if (stint) {
+    stint.to = toNum;
+    if (contrato) stint.contrato = contrato;
+    if (comp) stint.comp = comp;
+    stint.salarios = Object.assign({}, stint.salarios || {}, salarios);
+    stint.playerName = jugador;
+    ensureStintId(stint);
+  } else {
+    stint = { id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team, from: fromNum, to: toNum, contrato, comp, salarios, playerName: jugador };
+    data[key].push(stint);
+    insertStintChronologically(data[key], stint);
+  }
+  saveCareerData(data);
+  populateFpTemporadaSelect();
+  populateAllPlayerList();
+
+  // Guardamos también el perfil (posición/altura/nacionalidad) si se ha
+  // escrito o cambiado algo, conservando la foto si ya tenía una guardada.
+  qaPersistProfile(jugador);
+
+  saveData();
+
+  // Registro local de "últimas añadidas aquí", para poder revisar/deshacer
+  // rápido mientras se mete una tanda larga de datos.
+  const log = getQaLog();
+  log.unshift({ playerKey: key, playerName: jugador, stintId: stint.id, team, from: fromNum, to: toNum, seasons: Object.keys(salarios).length, ts: Date.now() });
+  saveQaLog(log);
+
+  showToast(`✅ Etapa guardada: ${jugador} · ${team}`);
+
+  clearQuickAdminForm(true); // mantiene el jugador puesto para encadenar etapas suyas en otros equipos
+  document.getElementById('qa-team').focus();
+  renderAdminRecentEntries();
+}
+
+function qaDeleteEntry(playerKey, stintId) {
+  const data = getCareerData();
+  if (!data[playerKey]) return;
+  const idx = data[playerKey].findIndex(s => s.id === stintId);
+  if (idx !== -1) {
+    data[playerKey].splice(idx, 1);
+    saveCareerData(data);
+    saveData();
+  }
+  const log = getQaLog().filter(e => e.stintId !== stintId);
+  saveQaLog(log);
+  renderAdminRecentEntries();
+  showToast('🗑 Etapa eliminada');
+}
+
+function renderAdminRecentEntries() {
+  const el = document.getElementById('qa-recent-list');
+  if (!el) return;
+  const log = getQaLog();
+  if (!log.length) {
+    el.innerHTML = '<div class="pp-empty">Todavía no has añadido nada aquí en esta sesión.</div>';
+    return;
+  }
+  el.innerHTML = log.map(e => {
+    const years = e.from ? `${e.from}${e.to ? '–' + e.to : '–actual'}` : '—';
+    return `
+      <div class="pp-timeline-item" style="align-items:center;">
+        <div class="pp-tl-dot" style="background:var(--c-blue-bg); color:var(--c-blue);">🏀</div>
+        <div style="flex:1;">
+          <div class="pp-tl-main">${e.playerName} · ${e.team}</div>
+          <div class="pp-tl-sub">${years} · ${e.seasons} temporada${e.seasons === 1 ? '' : 's'} con salario</div>
+        </div>
+        <button class="pp-tl-action-btn del" onclick="qaDeleteEntry('${e.playerKey}','${e.stintId}')" title="Deshacer"><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"></path></svg></button>
+      </div>`;
+  }).join('');
+}
+
+// ── PERFIL DEL JUGADOR (posición, altura, nacionalidad, foto) ──
+function previewPlayerPhoto() {
+  const url = document.getElementById('pp-foto-url').value.trim();
+  const img = document.getElementById('pp-foto-preview-img');
+  const placeholder = document.getElementById('pp-foto-placeholder');
+  if (url) {
+    img.src = url;
+    img.style.display = 'block';
+    img.onerror = () => { img.style.display = 'none'; placeholder.style.display = 'flex'; };
+    img.onload = () => { placeholder.style.display = 'none'; };
+    placeholder.style.display = 'none';
+  } else {
+    img.style.display = 'none';
+    placeholder.style.display = 'flex';
+  }
+}
+
+function handlePlayerPhotoUpload(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  if (file.size > 1.5 * 1024 * 1024) {
+    alert('La imagen es demasiado grande. Usa un archivo de menos de 1.5MB, o mejor, una URL.');
+    event.target.value = '';
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    document.getElementById('pp-foto-url').value = e.target.result;
+    previewPlayerPhoto();
+    savePlayerInfo();
+  };
+  reader.readAsDataURL(file);
+  event.target.value = '';
+}
+
+function savePlayerInfo() {
+  if (!currentPanelPlayer) return;
+  const key = currentPanelPlayer.toLowerCase();
+  const posicion = document.getElementById('pp-posicion').value;
+  const altura = document.getElementById('pp-altura').value.trim();
+  const nacionalidad = document.getElementById('pp-nacionalidad').value.trim();
+  const nacionalidad2 = document.getElementById('pp-nacionalidad2').value.trim();
+  const foto = document.getElementById('pp-foto-url').value.trim();
+  const fnEl = document.getElementById('pp-fecha-nac');
+  const pesoEl = document.getElementById('pp-peso');
+  const manoEl = document.getElementById('pp-mano');
+  const dorsalEl = document.getElementById('pp-dorsal');
+  const fechaNacimiento = fnEl ? fnEl.value : '';
+  const peso = pesoEl ? pesoEl.value.trim() : '';
+  const mano = manoEl ? manoEl.value : '';
+  const dorsal = dorsalEl ? dorsalEl.value.trim() : '';
+
+  if (!posicion && !altura && !nacionalidad && !nacionalidad2 && !foto && !fechaNacimiento && !peso && !mano && !dorsal) {
+    delete PLAYER_INFO[key];
+  } else {
+    PLAYER_INFO[key] = { posicion, altura, nacionalidad, nacionalidad2, foto, fechaNacimiento, peso, mano, dorsal };
+  }
+  refreshNacionalidadList();
+
+  // Actualizar avatar en caliente
+  const ini = s => s.split(' ').slice(0,2).map(w=>w[0]||'').join('').toUpperCase();
+  const avatarEl = document.getElementById('pp-avatar');
+  if (foto) {
+    avatarEl.innerHTML = `<img src="${foto}" alt="${currentPanelPlayer}" decoding="async" style="width:100%; height:100%; object-fit:cover; border-radius:inherit;" onerror="this.parentElement.textContent='${ini(currentPanelPlayer)}';">`;
+  } else {
+    avatarEl.textContent = ini(currentPanelPlayer);
+  }
+
+  saveDataDebounced();
+}
+
+// ── NOTAS DEL JUGADOR ──────────────────────────────────────────
+let notesSaveTimer = null;
+function savePlayerNote() {
+  if (!currentPanelPlayer) return;
+  const notesKey = 'em_player_notes';
+  const allNotes = JSON.parse(localStorage.getItem(notesKey) || '{}');
+  const val = document.getElementById('pp-notes').value;
+  if (val.trim()) allNotes[currentPanelPlayer.toLowerCase()] = val;
+  else delete allNotes[currentPanelPlayer.toLowerCase()];
+  localStorage.setItem(notesKey, JSON.stringify(allNotes));
+
+  const savedEl = document.getElementById('pp-notes-saved');
+  savedEl.classList.add('show');
+  clearTimeout(notesSaveTimer);
+  notesSaveTimer = setTimeout(() => savedEl.classList.remove('show'), 1500);
+  saveDataDebounced();
+}
+
+// ── EDITAR / ELIMINAR / AÑADIR MOVIMIENTO DESDE EL PANEL ──────
+function editMovFromPanel(id) {
+  editMov(id);
+}
+
+function deleteMovFromPanel(id) {
+  const m = movements.find(x => x.id === id);
+  if (!m) return;
+  const player = currentPanelPlayer;
+  const backup = JSON.parse(JSON.stringify(m));
+  movements = movements.filter(x => x.id !== id);
+  recomputePlayerRoster(m.jugador); // deshace el efecto de este movimiento en la plantilla
+  updateStats(); renderMov(); renderPlantillas(); saveData();
+  if (player) openPlayerEditPanel(player); // refrescar panel
+  showToast(`🗑 Movimiento de ${m.jugador} eliminado`, () => {
+    movements.unshift(backup);
+    recomputePlayerRoster(backup.jugador); // restaura la plantilla al deshacer el borrado
+    updateStats(); renderMov(); renderPlantillas(); saveData();
+    if (player) openPlayerEditPanel(player);
+  });
+}
+
+function addMovementForPlayer() {
+  if (!currentPanelPlayer) return;
+  clearMForm();
+  document.getElementById('m-jugador').value = currentPanelPlayer;
+  // Preseleccionar equipo actual como origen si existe
+  let currentTeam = null;
+  Object.entries(ROSTERS).forEach(([team, players]) => {
+    if (players.some(p => p.n.toLowerCase() === currentPanelPlayer.toLowerCase())) currentTeam = team;
+  });
+  if (currentTeam) document.getElementById('m-origen').value = currentTeam;
+  openModal('modal-m');
+}
+
+// Abrir modal para añadir directamente un jugador retirado / sin equipo
+function openAddFaModal() {
+  document.getElementById('fa-jugador').value = '';
+  document.getElementById('fa-is-dt').checked = false;
+  document.getElementById('fa-status').value = 'fa';
+  document.getElementById('fa-exteam').value = '';
+  document.getElementById('fa-duplicate-warning').innerHTML = '';
+  openModal('modal-fa');
+  setTimeout(() => document.getElementById('fa-jugador').focus(), 50);
+}
+
+// Mientras se escribe el nombre en "+ Añadir jugador", si ya existe un
+// jugador con ese mismo nombre (en cualquier plantilla, agentes libres,
+// retirados, o con ficha/carrera guardada aunque ahora mismo no esté en
+// ningún roster), se muestra un expandible con sus datos para poder
+// comprobar de un vistazo si es la MISMA persona (y entonces cancelar y
+// editar su ficha ya existente en vez de crear un duplicado) o si de verdad
+// es un homónimo distinto (y entonces seguir adelante con normalidad).
+function checkFaPlayerNameDuplicate() {
+  const el = document.getElementById('fa-duplicate-warning');
+  if (!el) return;
+  const name = document.getElementById('fa-jugador').value.trim();
+  if (!name) { el.innerHTML = ''; return; }
+  const key = name.toLowerCase();
+
+  const inTeams = Object.keys(ROSTERS).filter(t =>
+    (ROSTERS[t] || []).some(p => p.n.toLowerCase() === key)
+  );
+  const career = getPlayerCareerWithIds(name).slice().sort((a, b) => (a.from || 0) - (b.from || 0));
+  const hasInfo = !!PLAYER_INFO[key];
+
+  if (!inTeams.length && !career.length && !hasInfo) { el.innerHTML = ''; return; }
+
+  const info = getPlayerInfo(name);
+  const avatarHtml = info.foto
+    ? `<img src="${info.foto}" alt="${name}" style="width:32px;height:32px;border-radius:50%;object-fit:cover;">`
+    : `<div style="width:32px;height:32px;border-radius:50%;background:var(--bg-app);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--text-sub);">${name.split(' ').slice(0,2).map(w=>w[0]||'').join('').toUpperCase()}</div>`;
+  const quickFacts = [info.posicion, info.nacionalidad, inTeams.length ? `en: ${inTeams.join(', ')}` : null].filter(Boolean).join(' · ');
+
+  el.innerHTML = `
+    <details style="margin-top:8px; padding:8px 10px; background:var(--c-amber-bg, #fef3c7); border:1px solid var(--c-amber, #d97706); border-radius:8px; font-size:12px;">
+      <summary style="cursor:pointer; font-weight:700; color:var(--c-amber, #92400e); display:flex; align-items:center; gap:8px;">
+        ⚠️ Ya existe un jugador llamado "${name}" — pincha para revisar
+      </summary>
+      <div style="margin-top:8px; display:flex; align-items:center; gap:8px;">
+        ${avatarHtml}
+        <div>
+          <div style="font-weight:600;">${name}</div>
+          ${quickFacts ? `<div style="color:var(--text-sub);">${quickFacts}</div>` : ''}
+        </div>
+      </div>
+      ${career.length ? `
+        <div style="margin-top:8px;">
+          ${career.map(s => `<div>🏀 <strong>${s.team}</strong> <span style="color:var(--text-sub);">(${s.from || '?'}–${s.to || 'actual'})</span></div>`).join('')}
+        </div>` : ''}
+      <div style="margin-top:8px; color:var(--text-sub);">
+        Si es la misma persona, cierra esto y edita su ficha en vez de crear un duplicado. Si es un homónimo distinto, puedes seguir con normalidad.
+      </div>
+    </details>`;
+}
+
+// Guardar un jugador nuevo directamente como Agente Libre o Retirado,
+// sin necesidad de registrar un movimiento de Baja.
+function saveFaPlayer() {
+  const name = document.getElementById('fa-jugador').value.trim();
+  if (!name) { alert('El nombre del jugador es obligatorio.'); return; }
+
+  const isDt = document.getElementById('fa-is-dt').checked;
+  const status = document.getElementById('fa-status').value; // 'fa' | 'ret'
+  const exTeam = document.getElementById('fa-exteam').value.trim() || '—';
+  const faTeam = status === 'ret' ? 'RETIRADOS' : 'AGENTES LIBRES';
+
+  // Comprobar que no exista ya en alguna plantilla (activa, FA o retirados)
+  const allTeamsWithPlayer = Object.keys(ROSTERS).filter(t =>
+    (ROSTERS[t] || []).some(p => p.n.toLowerCase() === name.toLowerCase())
+  );
+  if (allTeamsWithPlayer.length) {
+    if (!confirm(`"${name}" ya existe en: ${allTeamsWithPlayer.join(', ')}.\n¿Quieres moverlo/añadirlo también a ${faTeam}?`)) return;
+    // Quitarlo de cualquier plantilla activa u otra lista especial antes de reubicarlo
+    allTeamsWithPlayer.forEach(t => {
+      ROSTERS[t] = ROSTERS[t].filter(p => p.n.toLowerCase() !== name.toLowerCase());
+    });
+  }
+
+  if (!ROSTERS[faTeam]) ROSTERS[faTeam] = [];
+  ROSTERS[faTeam].push({
+    n: name,
+    c: status === 'ret' ? 'RETIRADO' : 'FA',
+    exTeam,
+    isDt
+  });
+
+  saveData();
+  closeModal('modal-fa');
+  renderAgentes();
+  if (typeof updateTeamLists === 'function') updateTeamLists();
+  if (typeof updateStats === 'function') updateStats();
+  showToast(`${name} añadido a ${faTeam === 'RETIRADOS' ? 'Retirados' : 'Agentes Libres'}`);
+}
+
+// Eliminar un jugador directamente desde la tabla de Agentes Libres / Retirados
+function deleteAgentRow(name, status) {
+  const faTeam = status === 'ret' ? 'RETIRADOS' : 'AGENTES LIBRES';
+  const inMovements = movements.filter(m => m.jugador.toLowerCase() === name.toLowerCase()).length;
+  const inRumors = rumors.filter(r => r.jugador.toLowerCase() === name.toLowerCase()).length;
+
+  let msg = `¿Qué quieres hacer con "${name}"?\n\n`;
+  msg += `  1. Eliminar solo de ${faTeam} (conserva movimientos y rumores)\n`;
+  if (inMovements || inRumors) {
+    msg += `  2. Borrado completo (${faTeam}${inMovements ? `, ${inMovements} movimiento(s)` : ''}${inRumors ? `, ${inRumors} rumor(es)` : ''})\n`;
+  }
+  msg += `  0. Cancelar\n\nEscribe el número:`;
+
+  const resp = prompt(msg);
+  if (!resp || resp.trim() === '0' || resp.trim() === '') return;
+
+  if (resp.trim() === '1') {
+    // Solo quitar del roster especial
+    if (ROSTERS[faTeam]) {
+      ROSTERS[faTeam] = ROSTERS[faTeam].filter(p => p.n.toLowerCase() !== name.toLowerCase());
+    }
+    reconcileMovements();
+    saveData();
+    renderAgentes();
+    return;
+  }
+
+  if (resp.trim() === '2' && (inMovements || inRumors)) {
+    if (!confirm(`¿Borrado completo de "${name}"? Esta acción no se puede deshacer.`)) return;
+
+    // Quitar de todos los rosters
+    Object.keys(ROSTERS).forEach(team => {
+      ROSTERS[team] = ROSTERS[team].filter(p => p.n.toLowerCase() !== name.toLowerCase());
+    });
+    movements.splice(0, movements.length, ...movements.filter(m => m.jugador.toLowerCase() !== name.toLowerCase()));
+    rumors.splice(0, rumors.length, ...rumors.filter(r => r.jugador.toLowerCase() !== name.toLowerCase()));
+
+    // Limpiar localStorage
+    try {
+      const notesRaw = JSON.parse(localStorage.getItem('em_player_notes') || '{}');
+      delete notesRaw[name.toLowerCase()];
+      localStorage.setItem('em_player_notes', JSON.stringify(notesRaw));
+      const careerRaw = JSON.parse(localStorage.getItem('em_player_career') || '{}');
+      delete careerRaw[name.toLowerCase()];
+      localStorage.setItem('em_player_career', JSON.stringify(careerRaw));
+    } catch(e) {}
+
+    reconcileMovements();
+    saveData();
+    updateTeamLists();
+    updateStats();
+    renderMov();
+    renderPlantillas();
+    renderAgentes();
+  }
+}
+
+function closePlayerPanel() {
+  document.getElementById('player-panel').classList.remove('open');
+  document.getElementById('pp-overlay').classList.remove('open');
+  // Quitar la ruta del jugador de la URL al cerrar el panel (si sigue ahí)
+  if (!isRouting && /^#\/jugador\//.test(location.hash)) {
+    history.pushState(null, '', location.pathname + location.search);
+  }
+}
+
+function deleteCurrentPlayer() {
+  if (!currentPanelPlayer) return;
+  const name = currentPanelPlayer;
+
+  const inRosters = Object.entries(ROSTERS)
+    .filter(([, players]) => players.some(p => p.n.toLowerCase() === name.toLowerCase()))
+    .map(([team]) => team);
+  const inMovements = movements.filter(m => m.jugador.toLowerCase() === name.toLowerCase()).length;
+  const inRumors = rumors.filter(r => r.jugador.toLowerCase() === name.toLowerCase()).length;
+
+  // Construir menú de opciones
+  let opts = '';
+  if (inRosters.length > 1) {
+    opts += `\nPlantillas donde aparece:\n` + inRosters.map((t, i) => `  ${i+1}. Solo de "${t}"`).join('\n');
+    opts += `\n  ${inRosters.length + 1}. De TODAS las plantillas + movimientos + rumores (borrado completo)`;
+    opts += `\n  0. Cancelar`;
+    const resp = prompt(`¿Qué quieres eliminar de "${name}"?\n${opts}\n\nEscribe el número:`);
+    if (!resp || resp.trim() === '0' || resp.trim() === '') return;
+    const n = parseInt(resp.trim());
+    if (n >= 1 && n <= inRosters.length) {
+      // Borrar solo de esa plantilla
+      const team = inRosters[n - 1];
+      if (!confirm(`¿Eliminar a "${name}" solo de la plantilla de "${team}"?\n\nSus movimientos y rumores se conservan.`)) return;
+      ROSTERS[team] = ROSTERS[team].filter(p => p.n.toLowerCase() !== name.toLowerCase());
+      reconcileMovements();
+      saveData();
+      renderPlantillas();
+      openPlayerEditPanel(name); // refrescar panel
+      return;
+    } else if (n === inRosters.length + 1) {
+      if (!confirm(`¿Eliminar a "${name}" de TODA la base de datos?\n\nSe borrará de ${inRosters.length} plantilla(s), ${inMovements} movimiento(s) y ${inRumors} rumor(es).\n\nEsta acción no se puede deshacer.`)) return;
+    } else {
+      return; // número inválido
+    }
+  } else if (inRosters.length === 1) {
+    // Solo aparece en una plantilla: preguntar si quiere borrar solo de ahí o todo
+    const team = inRosters[0];
+    const extras = [inMovements ? `${inMovements} movimiento(s)` : '', inRumors ? `${inRumors} rumor(es)` : ''].filter(Boolean);
+    const resp = prompt(
+      `¿Qué quieres eliminar de "${name}"?\n\n` +
+      `  1. Solo de la plantilla de "${team}" (conserva movimientos y rumores)\n` +
+      `  2. Borrado completo (plantilla${extras.length ? ', ' + extras.join(', ') : ''})\n` +
+      `  0. Cancelar\n\nEscribe el número:`
+    );
+    if (!resp || resp.trim() === '0' || resp.trim() === '') return;
+    if (resp.trim() === '1') {
+      if (!confirm(`¿Eliminar a "${name}" solo de la plantilla de "${team}"?`)) return;
+      ROSTERS[team] = ROSTERS[team].filter(p => p.n.toLowerCase() !== name.toLowerCase());
+      reconcileMovements();
+      saveData();
+      renderPlantillas();
+      openPlayerEditPanel(name);
+      return;
+    } else if (resp.trim() !== '2') {
+      return;
+    }
+    if (!confirm(`¿Borrado completo de "${name}"? Esta acción no se puede deshacer.`)) return;
+  } else {
+    // No está en ninguna plantilla: solo movimientos/rumores
+    const details = [inMovements ? `${inMovements} movimiento(s)` : '', inRumors ? `${inRumors} rumor(es)` : ''].filter(Boolean);
+    if (!confirm(`"${name}" no está en ninguna plantilla.\n\nSe eliminarán: ${details.join(', ') || 'ningún registro'}.\n\n¿Continuar?`)) return;
+  }
+
+  // ── Borrado completo ──
+  Object.keys(ROSTERS).forEach(team => {
+    ROSTERS[team] = ROSTERS[team].filter(p => p.n.toLowerCase() !== name.toLowerCase());
+  });
+  movements.splice(0, movements.length, ...movements.filter(m => m.jugador.toLowerCase() !== name.toLowerCase()));
+  rumors.splice(0, rumors.length, ...rumors.filter(r => r.jugador.toLowerCase() !== name.toLowerCase()));
+
+  // Borrar notas y carrera de localStorage
+  try {
+    const notesRaw = JSON.parse(localStorage.getItem('em_player_notes') || '{}');
+    delete notesRaw[name.toLowerCase()];
+    localStorage.setItem('em_player_notes', JSON.stringify(notesRaw));
+    const careerRaw = JSON.parse(localStorage.getItem('em_player_career') || '{}');
+    delete careerRaw[name.toLowerCase()];
+    localStorage.setItem('em_player_career', JSON.stringify(careerRaw));
+  } catch(e) {}
+  delete PLAYER_INFO[name.toLowerCase()];
+
+  reconcileMovements();
+  saveData();
+  updateTeamLists();
+  updateStats();
+  renderMov();
+  renderPlantillas();
+  closePlayerPanel();
+  setTimeout(() => alert(`"${name}" eliminado correctamente de toda la base de datos.`), 100);
+}
+
+// Cerrar panel con Escape
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') closePlayerPanel();
+});
+
+// Cerrar páginas dedicadas de jugador/equipo con Escape, volviendo a donde estaba
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  const pj = document.getElementById('pj-page');
+  const eqp = document.getElementById('eq-page');
+  if (pj && pj.classList.contains('open')) { closePlayerPage(); return; }
+  if (eqp && eqp.classList.contains('open')) { closeTeamPage(); }
+});
+
+// ── ORDENACIÓN DE TABLAS ──────────────────────────────────────
+let sortState = { mov: { col: null, dir: 1 }, fa: { col: null, dir: 1 } };
+
+function sortTable(table, col, thEl) {
+  const state = sortState[table];
+  if (state.col === col) {
+    state.dir *= -1;
+  } else {
+    state.col = col;
+    state.dir = 1;
+  }
+  // Update header classes
+  const scope = table === 'mov' ? '#view-movimientos' : '#view-agentes';
+  document.querySelectorAll(`${scope} th.sortable`).forEach(th => {
+    th.classList.remove('asc','desc');
+  });
+  thEl.classList.add(state.dir === 1 ? 'asc' : 'desc');
+
+  if (table === 'mov') renderMov();
+  else renderAgentes();
+}
+
+function getSortedMovements(rows) {
+  const { col, dir } = sortState.mov;
+  if (!col) return rows;
+  return [...rows].sort((a, b) => {
+    const av = (a[col] || '').toString().toLowerCase();
+    const bv = (b[col] || '').toString().toLowerCase();
+    return av < bv ? -dir : av > bv ? dir : 0;
+  });
+}
+
+function getSortedAgentes(rows) {
+  const { col, dir } = sortState.fa;
+  if (!col) return rows;
+  return [...rows].sort((a, b) => {
+    let av, bv;
+    if (col === 'rumores') { av = a.rumores.length; bv = b.rumores.length; return (av - bv) * dir; }
+    av = (a[col] || '').toString().toLowerCase();
+    bv = (b[col] || '').toString().toLowerCase();
+    return av < bv ? -dir : av > bv ? dir : 0;
+  });
+}
+
+// ── GRÁFICO SALARIOS ──────────────────────────────────────────
+window.currentSalaryYears = window.currentSalaryYears || ['movimientos'];
+
+function toggleSalaryYear(val, checked) {
+  let cur = window.currentSalaryYears.slice();
+  if (val === 'movimientos') {
+    cur = checked ? ['movimientos'] : [];
+  } else {
+    cur = cur.filter(v => v !== 'movimientos'); // "Últimos Movs." es exclusivo
+    if (checked) { if (!cur.includes(val)) cur.push(val); }
+    else { cur = cur.filter(v => v !== val); }
+  }
+  if (cur.length === 0) cur = ['movimientos'];
+  window.currentSalaryYears = cur;
+  renderChartSalarios(document.getElementById('chart-container'));
+}
+
+function toggleSalarySeasonDropdown(ev) {
+  ev.stopPropagation();
+  const dd = document.getElementById('salary-season-dropdown');
+  if (!dd) return;
+  const isOpen = dd.style.display === 'block';
+  dd.style.display = isOpen ? 'none' : 'block';
+  if (!isOpen) {
+    const closeOnce = (e) => {
+      if (!dd.contains(e.target) && e.target.id !== 'salary-season-btn') {
+        dd.style.display = 'none';
+        document.removeEventListener('click', closeOnce);
+      }
+    };
+    setTimeout(()=>document.addEventListener('click', closeOnce), 10);
+  }
+}
+
+// Resuelve el nombre "bonito" (con su capitalización real) de un jugador
+// a partir de la clave en minúsculas usada como índice en la Trayectoria.
+// Prioridad: 1) playerName guardado en el propio stint, 2) nombre tal cual
+// aparece en alguna plantilla (ROSTERS), 3) capitalización automática como último recurso.
+function resolvePlayerDisplayName(lowerKey, stint) {
+  if (stint && stint.playerName) return stint.playerName;
+  for (const team in ROSTERS) {
+    const found = (ROSTERS[team] || []).find(p => p.n && p.n.toLowerCase() === lowerKey);
+    if (found) return found.n;
+  }
+  // Fallback: capitalizar cada palabra
+  return lowerKey.replace(/(^|\s|-)\S/g, c => c.toUpperCase());
+}
+
+// Recopila entradas individuales de salario (jugador+equipo+valor) para uno o varios años,
+// combinando la Trayectoria de carrera y los Movimientos Oficiales. Reutilizada por el
+// gráfico de Inversión salarial (agregado por equipo) y por el de Top Jugadores (individual).
+function collectSalaryEntries(selectedYears, liga) {
+  const isMovimientosMode = selectedYears.includes('movimientos');
+  const entries = []; // { team, jugador, val, display, temporadaLabel }
+
+  if (!isMovimientosMode) {
+    const targetYears = selectedYears.map(y => parseInt(y)).filter(y => !isNaN(y));
+    const careerData = JSON.parse(localStorage.getItem(CAREER_KEY) || '{}');
+
+    targetYears.forEach(targetYear => {
+      const processedPlayers = new Set(); // por temporada, para no duplicar el mismo jugador/equipo
+
+      // 1. Prioridad: Buscar el salario exacto en la Trayectoria
+      Object.entries(careerData).forEach(([playerName, stints]) => {
+        stints.forEach(stint => {
+          if (!stint.salario && (!stint.salarios || Object.keys(stint.salarios).length === 0)) return;
+
+          const from = stint.from || 1990;
+          const to = stint.to || 2099;
+
+          if (targetYear >= from && targetYear <= to) {
+            const t = stint.team;
+            // Filtramos por la/s competición/es del equipo EN ESA TEMPORADA
+            // (usando su historial), no por sus competiciones actuales.
+            if (liga && !getTeamCompsForYear(t, targetYear).includes(liga)) return;
+
+            let salToUse = null;
+            if (stint.salarios) {
+              // Recorremos todas las claves de temporada guardadas y usamos parseSeasonEndYear
+              // para reconocer el año de fin sin importar el formato ("2020-21", "2020-2021",
+              // "2020/21", "21", etc.). Así no dependemos de que el texto coincida exactamente.
+              const matchedKey = Object.keys(stint.salarios).find(k =>
+                k.toLowerCase() !== 'general' && parseSeasonEndYear(k) === targetYear
+              );
+              if (matchedKey) {
+                salToUse = stint.salarios[matchedKey];
+              } else if (stint.salarios["General"]) {
+                salToUse = stint.salarios["General"];
+              }
+            } else if (stint.salario) {
+              salToUse = stint.salario;
+            }
+
+            if (salToUse) {
+              const val = _parseSalary(salToUse);
+              const jugador = resolvePlayerDisplayName(playerName, stint);
+              entries.push({ team: t, jugador, val, display: _formatSalary(val), temporadaLabel: `${targetYear-1}-${targetYear}` });
+              processedPlayers.add(playerName.toLowerCase());
+            }
+          }
+        });
+      });
+
+      // 2. Si no estaba en la Trayectoria, leemos los Movimientos Oficiales
+      activeMovements().forEach(m => {
+        if (!m.salario) return;
+        if (processedPlayers.has(m.jugador.toLowerCase())) return;
+
+        const team = m.destino && m.destino !== '—' ? m.destino : m.origen;
+        if (!team || team === '—') return;
+
+        let startYear = 2027;
+        let endYear = 2027;
+        if (m.contrato) {
+          const yearMatch = m.contrato.match(/20\d{2}/);
+          if (yearMatch) {
+            endYear = parseInt(yearMatch[0]);
+            if (endYear < 2027) startYear = endYear;
+          }
+          if (m.contrato.includes('+1') || m.contrato.includes('+ 1')) endYear += 1;
+          else if (m.contrato.includes('+2') || m.contrato.includes('+ 2')) endYear += 2;
+        }
+
+        if (targetYear >= startYear && targetYear <= endYear) {
+          team.split(',').map(t=>t.trim()).forEach(t => {
+            if (liga && !getTeamCompsForYear(t, targetYear).includes(liga)) return;
+            const val = _parseSalary(m.salario);
+            entries.push({ team: t, jugador: m.jugador, val, display: _formatSalary(val), temporadaLabel: `${targetYear-1}-${targetYear}` });
+          });
+          processedPlayers.add(m.jugador.toLowerCase());
+        }
+      });
+    });
+
+  } else {
+    // "Últimos Movimientos": no hay una temporada concreta seleccionada,
+    // así que usamos las competiciones ACTUALES de cada equipo.
+    activeMovements().forEach(m => {
+      if (!m.salario) return;
+      const team = m.destino && m.destino !== '—' ? m.destino : m.origen;
+      if (!team || team === '—') return;
+      team.split(',').map(t=>t.trim()).forEach(t => {
+        if (liga && !(TEAM_COMPETITIONS[t] || []).includes(liga)) return;
+        const val = _parseSalary(m.salario);
+        entries.push({ team: t, jugador: m.jugador, val, display: _formatSalary(val), temporadaLabel: 'Últ. mov.' });
+      });
+    });
+  }
+
+  return entries;
+}
+
+function renderChartSalarios(el) {
+  if (!el) return;
+  if (!isPremiumUser()) { el.innerHTML = salaryGateHtml('El gráfico de inversión salarial es solo para usuarios premium'); return; }
+  const liga = document.getElementById('chart-liga') ? document.getElementById('chart-liga').value : '';
+  // Parsear salario (acepta "1.5M", "800k", etc.)
+  const parseSalary = s => {
+    if (!s) return 0;
+    s = s.toString().replace(/,/g,'').replace(/\s/g,'').toUpperCase();
+    if (s.endsWith('M')) return parseFloat(s) * 1_000_000;
+    if (s.endsWith('K')) return parseFloat(s) * 1_000;
+    return parseFloat(s) || 0;
+  };
+  const formatSalary = n => {
+    if (n >= 1_000_000) return (n/1_000_000).toFixed(1) + 'M';
+    if (n >= 1_000) return Math.round(n/1_000) + 'K';
+    return n.toString();
+  };
+
+  const selectedYears = (window.currentSalaryYears && window.currentSalaryYears.length) ? window.currentSalaryYears : ['movimientos'];
+  const isMovimientosMode = selectedYears.includes('movimientos');
+
+  const entries = collectSalaryEntries(selectedYears, liga);
+  const teamSalary = {};
+  // teamDetails[equipo] = [{ jugador, salario, val, temporada }]
+  const teamDetails = {};
+  entries.forEach(e => {
+    teamSalary[e.team] = (teamSalary[e.team] || 0) + e.val;
+    if (!teamDetails[e.team]) teamDetails[e.team] = [];
+    teamDetails[e.team].push({ jugador: e.jugador, val: e.val, salDisplay: e.display, temporadaLabel: e.temporadaLabel });
+  });
+
+  const data = Object.entries(teamSalary)
+    .map(([label, val]) => ({ label, val, display: formatSalary(val) }))
+    .filter(d => d.val > 0)
+    .sort((a,b) => b.val - a.val)
+    .slice(0, 20);
+
+  // Guardamos el detalle calculado para que el modal lo pueda leer al hacer clic
+  window._salaryTeamDetails = teamDetails;
+  window._salarySelectedYearsLabel = isMovimientosMode
+    ? 'Basado en los últimos movimientos registrados'
+    : 'Temporadas: ' + selectedYears.map(y => `${y-1}-${y}`).join(', ');
+
+  // Dropdown multi-selección de temporadas (2000-01 a 2029-30) + Últimos Movs.
+  let seasonCheckboxes = '';
+  for (let y = 2030; y >= 2000; y--) {
+    const checked = selectedYears.includes(String(y)) || selectedYears.includes(y);
+    seasonCheckboxes += `
+      <label style="display:flex; align-items:center; gap:8px; padding:6px 10px; font-size:13px; cursor:pointer; border-radius:6px;" onmouseover="this.style.background='var(--bg-app)'" onmouseout="this.style.background='transparent'">
+        <input type="checkbox" value="${y}" ${checked?'checked':''} onchange="toggleSalaryYear('${y}', this.checked)" style="cursor:pointer;">
+        Temporada ${y-1}-${y}
+      </label>`;
+  }
+
+  const movChecked = isMovimientosMode;
+  const btnLabel = isMovimientosMode
+    ? 'General: Últimos Movs.'
+    : (selectedYears.length === 1 ? `Temporada ${selectedYears[0]-1}-${selectedYears[0]}` : `${selectedYears.length} temporadas seleccionadas`);
+
+  let selectHtml = `
+    <div style="position:relative; margin-left:auto;">
+      <button id="salary-season-btn" onclick="toggleSalarySeasonDropdown(event)" type="button" style="height:32px; font-size:12px; padding:0 10px; border-radius:6px; border:1px solid var(--border); background:var(--bg-card); color:var(--text-main); outline:none; cursor:pointer; display:flex; align-items:center; gap:6px;">
+        ${btnLabel}
+        <svg width="10" height="10" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"></path></svg>
+      </button>
+      <div id="salary-season-dropdown" style="display:none; position:absolute; right:0; top:38px; z-index:50; background:var(--bg-card); border:1px solid var(--border); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,0.15); width:230px; max-height:320px; overflow-y:auto; padding:6px;">
+        <label style="display:flex; align-items:center; gap:8px; padding:6px 10px; font-size:13px; cursor:pointer; border-radius:6px; font-weight:600; border-bottom:1px solid var(--border); margin-bottom:4px;" onmouseover="this.style.background='var(--bg-app)'" onmouseout="this.style.background='transparent'">
+          <input type="checkbox" value="movimientos" ${movChecked?'checked':''} onchange="toggleSalaryYear('movimientos', this.checked)" style="cursor:pointer;">
+          General: Últimos Movs.
+        </label>
+        ${seasonCheckboxes}
+      </div>
+    </div>
+  `;
+
+  if (!data.length) {
+    el.innerHTML = `<div class="chart-card">
+      <div style="display:flex; align-items:center; margin-bottom:1.25rem;">
+        <h4 style="margin:0;">Inversión salarial por equipo${getChartLigaLabel()}</h4>
+        ${selectHtml}
+      </div>
+      <div class="empty">No hay salarios registrados para esta selección.</div>
+    </div>`;
+    return;
+  }
+
+ const escFor = s => s.replace(/'/g,"\\'");
+  const chartHtml = buildVerticalBarChart(data, {
+    // Mismo estilo de degradado que el resto de gráficos de "Análisis
+    // detallado" (verde, a juego con el color que ya usa esta pestaña en el
+    // resto de sus elementos — valor, total, Top Jugadores...). Antes esta
+    // pestaña construía las barras a mano y no fijaba ningún degradado
+    // propio, así que dependía de lo que hubiera por defecto en el CSS en
+    // vez de tenerlo definido explícitamente aquí como las demás.
+    fillColor: () => `linear-gradient(0deg, var(--c-green) 0%, #4ade80 100%)`,
+    valColor: 'var(--c-green)',
+    valBg: 'var(--c-green-bg)',
+    display: d => d.display,
+    onClick: d => `openSalaryDetail('${escFor(d.label)}')`,
+    title: d => `Ver desglose de ${d.label}`
+  });
+
+  const totalSalary = data.reduce((s,d)=>s+d.val,0);
+  el.innerHTML = `<div class="chart-card">
+    <div style="display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:1.25rem;">
+      <h4 style="margin:0; width:100%;">Inversión salarial${getChartLigaLabel()} <span style="font-size:13px;font-weight:400;color:var(--text-sub);margin-left:8px;">Total: ${formatSalary(totalSalary)}</span></h4>
+      ${selectHtml}
+    </div>
+    ${chartHtml}
+  </div>`;
+}
+
+// ── SELECTOR DE TEMPORADAS PARA TOP JUGADORES (idéntico al de Inversión salarial) ──
+window.currentTopSalaryYears = window.currentTopSalaryYears || ['movimientos'];
+
+function toggleTopSalaryYear(val, checked) {
+  let cur = window.currentTopSalaryYears.slice();
+  if (val === 'movimientos') {
+    cur = checked ? ['movimientos'] : [];
+  } else {
+    cur = cur.filter(v => v !== 'movimientos'); // "Últimos Movs." es exclusivo
+    if (checked) { if (!cur.includes(val)) cur.push(val); }
+    else { cur = cur.filter(v => v !== val); }
+  }
+  if (cur.length === 0) cur = ['movimientos'];
+  window.currentTopSalaryYears = cur;
+  renderChartTopJugadores(document.getElementById('chart-container'));
+}
+
+function toggleTopSalarySeasonDropdown(ev) {
+  ev.stopPropagation();
+  const dd = document.getElementById('top-salary-season-dropdown');
+  if (!dd) return;
+  const isOpen = dd.style.display === 'block';
+  dd.style.display = isOpen ? 'none' : 'block';
+  if (!isOpen) {
+    const closeOnce = (e) => {
+      if (!dd.contains(e.target) && e.target.id !== 'top-salary-season-btn') {
+        dd.style.display = 'none';
+        document.removeEventListener('click', closeOnce);
+      }
+    };
+    setTimeout(()=>document.addEventListener('click', closeOnce), 10);
+  }
+}
+
+function renderChartTopJugadores(el) {
+  if (!isPremiumUser()) { el.innerHTML = salaryGateHtml('El ranking de Top Jugadores por salario es solo para usuarios premium'); return; }
+  const liga = document.getElementById('chart-liga') ? document.getElementById('chart-liga').value : '';
+  const selectedYears = (window.currentTopSalaryYears && window.currentTopSalaryYears.length) ? window.currentTopSalaryYears : ['movimientos'];
+  const isMovimientosMode = selectedYears.includes('movimientos');
+
+  const entries = collectSalaryEntries(selectedYears, liga);
+
+  // Nos quedamos con el salario más alto registrado por jugador dentro de la selección
+  const byPlayer = {};
+  entries.forEach(e => {
+    const key = e.jugador.toLowerCase();
+    if (!byPlayer[key] || e.val > byPlayer[key].val) {
+      byPlayer[key] = { jugador: e.jugador, equipo: e.team, val: e.val, display: e.display, temporadaLabel: e.temporadaLabel };
+    }
+  });
+
+  const data = Object.values(byPlayer).sort((a,b) => b.val - a.val).slice(0, 15);
+
+  // Dropdown multi-selección de temporadas (2000-01 a 2029-30) + Últimos Movs.
+  let seasonCheckboxes = '';
+  for (let y = 2030; y >= 2000; y--) {
+    const checked = selectedYears.includes(String(y)) || selectedYears.includes(y);
+    seasonCheckboxes += `
+      <label style="display:flex; align-items:center; gap:8px; padding:6px 10px; font-size:13px; cursor:pointer; border-radius:6px;" onmouseover="this.style.background='var(--bg-app)'" onmouseout="this.style.background='transparent'">
+        <input type="checkbox" value="${y}" ${checked?'checked':''} onchange="toggleTopSalaryYear('${y}', this.checked)" style="cursor:pointer;">
+        Temporada ${y-1}-${y}
+      </label>`;
+  }
+
+  const movChecked = isMovimientosMode;
+  const btnLabel = isMovimientosMode
+    ? 'General: Últimos Movs.'
+    : (selectedYears.length === 1 ? `Temporada ${selectedYears[0]-1}-${selectedYears[0]}` : `${selectedYears.length} temporadas seleccionadas`);
+
+  const selectHtml = `
+    <div style="position:relative; margin-left:auto;">
+      <button id="top-salary-season-btn" onclick="toggleTopSalarySeasonDropdown(event)" type="button" style="height:32px; font-size:12px; padding:0 10px; border-radius:6px; border:1px solid var(--border); background:var(--bg-card); color:var(--text-main); outline:none; cursor:pointer; display:flex; align-items:center; gap:6px;">
+        ${btnLabel}
+        <svg width="10" height="10" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"></path></svg>
+      </button>
+      <div id="top-salary-season-dropdown" style="display:none; position:absolute; right:0; top:38px; z-index:50; background:var(--bg-card); border:1px solid var(--border); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,0.15); width:230px; max-height:320px; overflow-y:auto; padding:6px;">
+        <label style="display:flex; align-items:center; gap:8px; padding:6px 10px; font-size:13px; cursor:pointer; border-radius:6px; font-weight:600; border-bottom:1px solid var(--border); margin-bottom:4px;" onmouseover="this.style.background='var(--bg-app)'" onmouseout="this.style.background='transparent'">
+          <input type="checkbox" value="movimientos" ${movChecked?'checked':''} onchange="toggleTopSalaryYear('movimientos', this.checked)" style="cursor:pointer;">
+          General: Últimos Movs.
+        </label>
+        ${seasonCheckboxes}
+      </div>
+    </div>
+  `;
+
+  if (!data.length) {
+    el.innerHTML = `<div class="chart-card">
+      <div style="display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:1.25rem;">
+        <h4 style="margin:0;">Jugadores mejor pagados${getChartLigaLabel()}</h4>
+        ${selectHtml}
+      </div>
+      <div class="empty">No hay salarios registrados para esta selección.</div>
+    </div>`;
+    return;
+  }
+
+  const chartHtml = buildVerticalBarChart(data, {
+    fillColor: () => `linear-gradient(0deg, var(--c-green) 0%, #4ade80 100%)`,
+    valColor: 'var(--c-green)',
+    valBg: 'var(--c-green-bg)',
+    display: d => d.display,
+    logo: d => teamLogoHtml(d.equipo, 'lg'),
+    nameLabel: d => `<span class="v-bar-team-name" title="${d.jugador}">${d.jugador}</span>`,
+    title: d => `${d.jugador} — ${d.display}${d.temporadaLabel ? ' · ' + d.temporadaLabel : ''}`,
+    onClick: d => `showPlayerPage('${d.jugador.replace(/'/g,"\\'")}')`,
+    badge: (d, i) => {
+      const medal = i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : `<span style="color:var(--text-sub);font-size:11px;font-weight:700;">${i+1}</span>`;
+      return `<div style="font-size:15px; line-height:1;">${medal}</div>`;
+    }
+  });
+
+  el.innerHTML = `<div class="chart-card">
+    <div style="display:flex; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:1.5rem;">
+      <h4 style="margin:0; width:100%;">Ranking: Contratos más altos${getChartLigaLabel()}</h4>
+      ${selectHtml}
+    </div>
+    ${chartHtml}
+  </div>`;
+}
+  
+// ── DETALLE DE MOVIMIENTOS POR EQUIPO (click en gráfico Actividad por equipo) ──
+function openTeamMovsDetail(team) {
+  const list = (window._actividadTeamDetails && window._actividadTeamDetails[team]) || [];
+  const bcColors = { Alta:'var(--c-green)', Baja:'var(--c-red)', Renovación:'var(--c-blue)', Traspaso:'var(--c-purple)', 'Cesión':'var(--c-amber)' };
+  const bcBg = { Alta:'var(--c-green-bg)', Baja:'var(--c-red-bg)', Renovación:'var(--c-blue-bg)', Traspaso:'var(--c-purple-bg)', 'Cesión':'var(--c-amber-bg)' };
+  const bcEmoji = { Alta:'⬆', Baja:'⬇', Renovación:'🔄', Traspaso:'↔', 'Cesión':'🔁' };
+
+  document.getElementById('tmd-team').innerHTML = `${teamLogoHtml(team, 'sm')} ${team}`;
+  document.getElementById('tmd-count').textContent = list.length + (list.length === 1 ? ' movimiento' : ' movimientos');
+
+  if (!list.length) {
+    document.getElementById('tmd-rows').innerHTML = `<div class="empty" style="padding:1.5rem;">Sin movimientos registrados.</div>`;
+  } else {
+    document.getElementById('tmd-rows').innerHTML = list.map((m, i) => `
+      <div style="display:flex; align-items:center; gap:10px; padding:10px 14px; ${i>0?'border-top:1px solid var(--border);':''}">
+        <div style="width:26px; height:26px; border-radius:7px; display:flex; align-items:center; justify-content:center; flex-shrink:0; background:${bcBg[m.tipo]||'var(--c-gray-bg)'}; color:${bcColors[m.tipo]||'var(--c-gray)'};">${bcEmoji[m.tipo]||'•'}</div>
+        <div style="flex:1; cursor:pointer;" onclick="closeModal('modal-team-movs-detail'); showPlayerPage('${m.jugador.replace(/'/g,"\\'")}')">
+          <div style="font-weight:700; font-size:15px; color:var(--text-main);">${m.jugador}</div>
+          <div style="font-size:11px; color:var(--text-sub);">${m.tipo}: ${m.origen} → ${m.destino} · ${m.fecha||'—'}${m.contrato && m.contrato!=='—' ? ' · '+m.contrato : ''}${m.salario ? ' · '+maskSalary(m.salario) : ''}</div>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  openModal('modal-team-movs-detail');
+}
+
+// ── DETALLE DE RUMORES POR EQUIPO (click en gráfico Rumores por equipo) ──
+function openTeamRumorsDetail(team) {
+  const list = (window._rumoresTeamDetails && window._rumoresTeamDetails[team]) || [];
+
+  document.getElementById('trd-team').innerHTML = `${teamLogoHtml(team, 'sm')} ${team}`;
+  document.getElementById('trd-count').textContent = list.length + (list.length === 1 ? ' rumor' : ' rumores');
+
+  if (!list.length) {
+    document.getElementById('trd-rows').innerHTML = `<div class="empty" style="padding:1.5rem;">Sin rumores registrados.</div>`;
+  } else {
+    document.getElementById('trd-rows').innerHTML = list.map((r, i) => `
+      <div style="display:flex; align-items:center; gap:10px; padding:10px 14px; ${i>0?'border-top:1px solid var(--border);':''}">
+        <div style="width:26px; height:26px; border-radius:7px; display:flex; align-items:center; justify-content:center; flex-shrink:0; background:var(--c-amber-bg); color:var(--c-amber);">💬</div>
+        <div style="flex:1; cursor:pointer;" onclick="closeModal('modal-team-rumors-detail'); showPlayerPage('${r.jugador.replace(/'/g,"\\'")}')">
+          <div style="font-weight:700; font-size:15px; color:var(--text-main);">${r.jugador}</div>
+          <div style="font-size:11px; color:var(--text-sub);">${r.origen} → ${r.destino} · Fiabilidad: ${r.fiabilidad} · ${r.fecha||'—'}${r.fuente ? ' · '+r.fuente : ''}</div>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  openModal('modal-team-rumors-detail');
+}
+
+function openSalaryDetail(team) {
+  const details = (window._salaryTeamDetails && window._salaryTeamDetails[team]) || [];
+  const sorted = details.slice().sort((a,b) => b.val - a.val);
+  const total = sorted.reduce((s,d)=>s+d.val,0);
+  const formatSalary = n => {
+    if (n >= 1_000_000) return (n/1_000_000).toFixed(1) + 'M';
+    if (n >= 1_000) return Math.round(n/1_000) + 'K';
+    return n.toString();
+  };
+
+  document.getElementById('sd-team').innerHTML = `${teamLogoHtml(team, 'sm')} ${team}`;
+  document.getElementById('sd-total').textContent = 'Total: ' + formatSalary(total);
+  document.getElementById('sd-seasons').textContent = window._salarySelectedYearsLabel || '';
+
+  if (!sorted.length) {
+    document.getElementById('sd-rows').innerHTML = `<div class="empty" style="padding:1.5rem;">No hay jugadores con salario registrado para esta selección.</div>`;
+  } else {
+    document.getElementById('sd-rows').innerHTML = sorted.map((d, i) => `
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 14px; ${i>0?'border-top:1px solid var(--border);':''}">
+        <div style="display:flex; flex-direction:column;">
+          <span style="font-weight:600; color:var(--text-main); cursor:pointer;" onclick="closeModal('modal-salary-detail'); showPlayerPage('${d.jugador.replace(/'/g,"\\'")}')">${d.jugador}</span>
+          <span style="font-size:11px; color:var(--text-sub);">${d.temporadaLabel}</span>
+        </div>
+        <span style="font-weight:700; color:var(--c-green); white-space:nowrap;">${d.salDisplay}</span>
+      </div>
+    `).join('');
+  }
+
+  openModal('modal-salary-detail');
+}
+
+// ── REEMPLAZAR delMov y delRumor con versión undo ─────────────
+function delMov(id){ delMovWithUndo(id); }
+function delRumor(id){ delRumorWithUndo(id); }
+
+
+// ── AÑADIR EQUIPO NUEVO ────────────────────────────────────────
+function openAddTeamModal() {
+  document.getElementById('neweq-name').value = '';
+  document.getElementById('neweq-logo-url').value = '';
+  previewTeamLogo('neweq');
+  buildCompCheckboxes('neweq-comp-checkboxes', []);
+  openModal('modal-neweq');
+}
+
+function saveNewTeam() {
+  const name = document.getElementById('neweq-name').value.trim();
+  if (!name) { alert('El nombre del equipo es obligatorio.'); return; }
+  if (isEuroleagueTeam(name) || CUSTOM_TEAMS.includes(name)) {
+    alert('Ya existe un equipo con ese nombre.'); return;
+  }
+  const comps = getCheckedComps('neweq-comp-checkboxes');
+  const logo = document.getElementById('neweq-logo-url').value.trim();
+  CUSTOM_TEAMS.push(name);
+  CUSTOM_TEAMS.sort();
+  ROSTERS[name] = [];
+  TEAM_COMPETITIONS[name] = comps;
+  if (logo) TEAM_LOGOS[name] = logo;
+  closeModal('modal-neweq');
+  updateTeamLists();
+  renderPlantillas();
+  saveData();
+}
+
+// ── EXPORTAR / IMPORTAR ────────────────────────────────────────
+function exportData() {
+  const data = {
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    rumors,
+    movements,
+    ROSTERS,
+    CUSTOM_TEAMS,
+    HIDDEN_DEFAULT_TEAMS,
+    TEAM_ALIASES,
+    EUROLEAGUE_RENAMES,
+    TEAM_COMPETITIONS,
+    CUSTOM_COMPETITIONS,
+    TEAM_LOGOS,
+    COMPETITION_LOGOS,
+    COMPETITION_LOGO_HISTORY,
+    PLAYER_INFO,
+    TEAM_COMP_HISTORY,
+    TEAM_LOGO_HISTORY,
+    TEAM_INFO,
+    TEAM_ASSOCIATES,
+    PLAYER_NOTES: JSON.parse(localStorage.getItem('em_player_notes') || '{}'),
+    PLAYER_CAREER: JSON.parse(localStorage.getItem(CAREER_KEY) || '{}'),
+    TROPHIES: JSON.parse(localStorage.getItem(TROPHIES_KEY) || '{}')
+  };
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `euroleague-mercado-${new Date().toISOString().slice(0,10)}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function importData(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    try {
+      const data = JSON.parse(e.target.result);
+      if (!data.rumors || !data.movements || !data.ROSTERS) {
+        alert('El archivo no tiene el formato correcto.'); return;
+      }
+      if (!confirm('¿Importar estos datos? Se sobreescribirán los datos actuales.')) return;
+      rumors = data.rumors;
+      movements = data.movements;
+      ROSTERS = data.ROSTERS;
+      reconcileLoanRosters();
+      if (data.CUSTOM_TEAMS) { CUSTOM_TEAMS.length = 0; data.CUSTOM_TEAMS.forEach(t => CUSTOM_TEAMS.push(t)); }
+      if (data.HIDDEN_DEFAULT_TEAMS) { HIDDEN_DEFAULT_TEAMS.length = 0; data.HIDDEN_DEFAULT_TEAMS.forEach(t => HIDDEN_DEFAULT_TEAMS.push(t)); }
+      if (data.TEAM_ALIASES) TEAM_ALIASES = data.TEAM_ALIASES;
+      if (data.EUROLEAGUE_RENAMES) EUROLEAGUE_RENAMES = data.EUROLEAGUE_RENAMES;
+      if (data.TEAM_COMPETITIONS) TEAM_COMPETITIONS = data.TEAM_COMPETITIONS;
+      if (data.CUSTOM_COMPETITIONS) { CUSTOM_COMPETITIONS.length = 0; data.CUSTOM_COMPETITIONS.forEach(c => CUSTOM_COMPETITIONS.push(c)); }
+      if (data.TEAM_LOGOS) { TEAM_LOGOS = data.TEAM_LOGOS; }
+      if (data.COMPETITION_LOGOS) { COMPETITION_LOGOS = data.COMPETITION_LOGOS; }
+      if (data.COMPETITION_LOGO_HISTORY) { COMPETITION_LOGO_HISTORY = data.COMPETITION_LOGO_HISTORY; }
+      if (data.PLAYER_INFO) { PLAYER_INFO = data.PLAYER_INFO; }
+      if (data.TEAM_COMP_HISTORY) { TEAM_COMP_HISTORY = data.TEAM_COMP_HISTORY; }
+      if (data.TEAM_LOGO_HISTORY) { TEAM_LOGO_HISTORY = data.TEAM_LOGO_HISTORY; }
+      if (data.TEAM_INFO) { TEAM_INFO = data.TEAM_INFO; }
+      if (data.TEAM_ASSOCIATES) { TEAM_ASSOCIATES = data.TEAM_ASSOCIATES; }
+      if (data.PLAYER_NOTES) localStorage.setItem('em_player_notes', JSON.stringify(data.PLAYER_NOTES));
+      if (data.PLAYER_CAREER) localStorage.setItem(CAREER_KEY, JSON.stringify(data.PLAYER_CAREER));
+      if (data.TROPHIES) localStorage.setItem(TROPHIES_KEY, JSON.stringify(data.TROPHIES));
+      saveData();
+      reconcileMovements();
+      updateTeamLists();
+      updateStats();
+      renderRumores();
+      renderMov();
+      renderPlantillas();
+      alert('Datos importados correctamente.');
+    } catch(err) {
+      alert('Error al leer el archivo JSON: ' + err.message);
+    }
+  };
+  reader.readAsText(file);
+  event.target.value = ''; // reset para poder volver a importar el mismo archivo
+}
+
+  function updatePlantillasCompSelect() {
+  const sel = document.getElementById('fp-comp');
+  if (!sel) return;
+  const cur = sel.value; // Guardar la selección actual
+  const allComps = getAllCompetitions(); // Coge las de defecto + las tuyas personalizadas
+  
+  sel.innerHTML = '<option value="">Todas las competiciones</option>' + 
+                  allComps.map(c => `<option value="${c.key}">${c.label}</option>`).join('');
+                  
+  // Si la liga que tenías seleccionada sigue existiendo, la mantiene marcada
+  if (Array.from(sel.options).some(o => o.value === cur)) {
+    sel.value = cur;
+  }
+}
+
+// ── DRAG-TO-SCROLL PARA GRÁFICOS VERTICALES (click y arrastrar con el ratón) ──
+(function initVerticalChartDragScroll() {
+  let isDown = false, activeEl = null, startX = 0, scrollStart = 0, moved = false, suppressClick = false;
+
+  document.addEventListener('mousedown', (e) => {
+    const wrap = e.target.closest('.vertical-chart-wrap');
+    if (!wrap) return;
+    if (wrap.scrollWidth <= wrap.clientWidth) return; // nada que arrastrar, deja pasar el click normal
+    isDown = true;
+    activeEl = wrap;
+    moved = false;
+    startX = e.pageX;
+    scrollStart = wrap.scrollLeft;
+  });
+
+  document.addEventListener('mousemove', (e) => {
+    if (!isDown || !activeEl) return;
+    const dx = e.pageX - startX;
+    if (Math.abs(dx) > 8) {
+      if (!moved) activeEl.classList.add('dragging'); // solo al confirmar arrastre real (evita que un clic normal quede bloqueado por pointer-events:none)
+      moved = true;
+    }
+    if (moved) e.preventDefault();
+    activeEl.scrollLeft = scrollStart - dx;
+  });
+
+  function endDrag() {
+    if (activeEl) {
+      activeEl.classList.remove('dragging');
+      if (moved) suppressClick = true;
+    }
+    isDown = false;
+    activeEl = null;
+  }
+  document.addEventListener('mouseup', endDrag);
+  document.addEventListener('mouseleave', endDrag);
+
+  // Evita que soltar el ratón tras arrastrar dispare el click del elemento (abrir detalle, panel, etc.)
+  document.addEventListener('click', (e) => {
+    if (suppressClick && e.target.closest('.vertical-chart-wrap')) {
+      e.preventDefault();
+      e.stopPropagation();
+      suppressClick = false;
+    }
+  }, true);
+})();
+
+// ── ADMIN: MANTENIMIENTO DE DATOS Y DUPLICADOS ────────────────────────────
+function detectDuplicatedPlayers() {
+  const occurrences = {};
+
+  // 1. Recorrer todos los rosters (incluyendo FA y Retirados)
+  Object.entries(ROSTERS).forEach(([team, players]) => {
+    players.forEach(p => {
+      const key = p.n.toLowerCase();
+      if (!occurrences[key]) {
+        occurrences[key] = { name: p.n, teams: [] };
+      }
+
+      // Evitar contar el mismo equipo 2 veces si el jugador se duplicó dentro de la misma plantilla
+      if (!occurrences[key].teams.includes(team)) {
+        occurrences[key].teams.push(team);
+      } else {
+        occurrences[key].teams.push(team + " (Repetido en la misma plantilla)");
+      }
+    });
+  });
+
+  // 2. Determinar qué "duplicados" son en realidad cesiones legítimas
+  //    (el jugador está a la vez en su equipo de origen y en el de destino
+  //    porque hay una Cesión activa entre esos dos equipos exactos)
+  function isLegitimateLoan(playerName, uniqueTeams) {
+    if (uniqueTeams.length !== 2) return false;
+    const [t1, t2] = uniqueTeams;
+    return movements.some(m => {
+      if (m.tipo !== 'Cesión') return false;
+      if (m.jugador.toLowerCase() !== playerName.toLowerCase()) return false;
+      const origens = (m.origen || '').split(',').map(x => x.trim());
+      const destinos = (m.destino || '').split(',').map(x => x.trim());
+      return (origens.includes(t1) && destinos.includes(t2)) ||
+             (origens.includes(t2) && destinos.includes(t1));
+    });
+  }
+
+  // 3. Filtrar los que aparecen en más de un sitio, excluyendo cesiones legítimas.
+  //    Los "repetidos en la misma plantilla" (error real) siempre se mantienen.
+  const duplicates = Object.values(occurrences).filter(item => {
+    if (item.teams.length <= 1) return false;
+    const hasRepeatedInSameTeam = item.teams.some(t => t.includes('(Repetido en la misma plantilla)'));
+    if (hasRepeatedInSameTeam) return true;
+    const uniqueTeams = [...new Set(item.teams)];
+    if (isLegitimateLoan(item.name, uniqueTeams)) return false;
+    return true;
+  });
+  const container = document.getElementById('admin-duplicates-list');
+
+  // 4. Renderizar resultados
+  if (duplicates.length === 0) {
+    container.innerHTML = `
+      <div style="padding: 10px; background: var(--c-green-bg); color: var(--c-green); border-radius: 8px; font-weight: 600; text-align: center;">
+        ✅ Todo limpio. No hay jugadores atascados ni duplicados.
+      </div>`;
+    return;
+  }
+
+  let html = `<div style="color: var(--c-red); font-weight: 600; margin-bottom: 10px;">⚠️ Se han encontrado ${duplicates.length} jugador(es) duplicado(s):</div>`;
+  html += `<div style="display: flex; flex-direction: column; gap: 8px; max-height: 300px; overflow-y: auto; padding-right: 4px;">`;
+
+  duplicates.forEach(d => {
+    const safeName = d.name.replace(/'/g, "\\'");
+    html += `
+      <div style="background: var(--bg-app); border: 1px solid var(--border); padding: 8px 12px; border-radius: 8px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
+        <strong style="color: var(--text-main); cursor: pointer;" onclick="showPlayerPage('${safeName}')" title="Abrir perfil">
+          ${d.name}
+        </strong>
+        <span style="background: var(--c-amber-bg); color: var(--c-amber); padding: 3px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; text-align: right;">
+          ${d.teams.join(' / ')}
+        </span>
+      </div>
+    `;
+  });
+
+  html += `</div>`;
+  html += `<div style="margin-top: 12px; font-size: 11px;">💡 Usa el botón "Auto-sincronizar plantillas" para limpiarlos todos de golpe basándose en su último movimiento oficial.</div>`;
+
+  container.innerHTML = html;
+}
+
+// Aprovecha la función que ya tenías creada para forzar la sincronización masiva
+function forceRecomputeAllRosters() {
+  if (!confirm("Esto recalculará en qué equipo debe estar cada jugador basándose estrictamente en sus movimientos oficiales.\n\nLimpiará jugadores atascados en Agentes Libres (como Isaac Nogués) y borrará duplicados.\n\n¿Continuar?")) return;
+
+  // 1. Obtener todos los jugadores únicos en la base de movimientos
+  const allPlayersInMovs = [...new Set(movements.map(m => m.jugador))];
+
+  // 2. Recalcular la plantilla de cada uno de ellos
+  allPlayersInMovs.forEach(jugador => {
+    recomputePlayerRoster(jugador); // Tu función mágica hace el trabajo pesado
+  });
+
+  // 3. Limpiar también duplicados dentro de la lista de FA que no tengan movimientos
+  ['AGENTES LIBRES', 'RETIRADOS'].forEach(faTeam => {
+     if (ROSTERS[faTeam]) {
+        const unicos = [];
+        const nombres = new Set();
+        ROSTERS[faTeam].forEach(p => {
+           if(!nombres.has(p.n.toLowerCase())) {
+              nombres.add(p.n.toLowerCase());
+              unicos.push(p);
+           }
+        });
+        ROSTERS[faTeam] = unicos;
+     }
+  });
+
+  saveData();
+  renderPlantillas();
+  renderAgentes();
+
+  if (typeof showToast === 'function') {
+    showToast("🔄 Plantillas y Agentes Libres auto-sincronizados");
+  } else {
+    alert("Plantillas y Agentes Libres auto-sincronizados correctamente.");
+  }
+
+  // Refrescar la lista de duplicados si estaba abierta
+  detectDuplicatedPlayers();
+}
+
+// ════════════════════════════════════════════════════════════════
+// FASE 1 — NAVEGACIÓN POR URLs ÚNICAS
+// Cada jugador (#/jugador/<nombre>), equipo (#/equipo/<nombre>) y
+// competición (#/competicion/<clave>) tiene su propia URL, compartible
+// y compatible con el botón atrás/adelante del navegador. No sustituye
+// las vistas existentes (paneles/pestañas): simplemente las hace
+// direccionables por URL.
+// ════════════════════════════════════════════════════════════════
+let isRouting = false; // evita que el propio router dispare de nuevo cambios de URL
+
+function findTabButton(labelLower) {
+  return Array.from(document.querySelectorAll('.tab')).find(b => {
+    const span = b.querySelector('span');
+    const label = (span ? span.textContent : b.textContent).trim().toLowerCase();
+    return label === labelLower;
+  });
+}
+
+function onCompFilterChange(value) {
+  if (isRouting) return;
+  if (value) {
+    history.pushState({ route: 'competicion', id: value }, '', '#/competicion/' + encodeURIComponent(value));
+  } else if (/^#\/competicion\//.test(location.hash)) {
+    history.pushState(null, '', location.pathname + location.search);
+  }
+}
+
+function parseRoute() {
+  const raw = (location.hash || '').replace(/^#\/?/, '');
+  if (!raw) return null;
+  const parts = raw.split('/').filter(Boolean);
+  if (parts.length < 2) return null;
+  let id;
+  try { id = decodeURIComponent(parts[1]); } catch (e) { id = parts[1]; }
+  return { type: parts[0], id };
+}
+
+function router() {
+  const route = parseRoute();
+  if (!route) {
+    // Navegación hacia atrás sin ruta: cerramos páginas dedicadas si están abiertas
+    const pj = document.getElementById('pj-page');
+    if (pj && pj.classList.contains('open')) { pj.classList.remove('open'); document.body.style.overflow = ''; }
+    const eqp = document.getElementById('eq-page');
+    if (eqp && eqp.classList.contains('open')) { eqp.classList.remove('open'); document.body.style.overflow = ''; }
+    const lgp = document.getElementById('liga-page');
+    if (lgp && lgp.classList.contains('open')) { lgp.classList.remove('open'); document.body.style.overflow = ''; }
+    return;
+  }
+
+  isRouting = true;
+  try {
+    if (route.type !== 'jugador') {
+      const pj = document.getElementById('pj-page');
+      if (pj && pj.classList.contains('open')) { pj.classList.remove('open'); document.body.style.overflow = ''; }
+    }
+    if (route.type !== 'equipo') {
+      const eqp = document.getElementById('eq-page');
+      if (eqp && eqp.classList.contains('open')) { eqp.classList.remove('open'); document.body.style.overflow = ''; }
+    }
+    if (route.type !== 'liga') {
+      const lgp = document.getElementById('liga-page');
+      if (lgp && lgp.classList.contains('open')) { lgp.classList.remove('open'); document.body.style.overflow = ''; }
+    }
+    if (route.type === 'jugador') {
+      if (typeof getPlayerInfo === 'function') {
+        showPlayerPage(route.id);
+      }
+    } else if (route.type === 'equipo') {
+      showTeamPage(route.id);
+    } else if (route.type === 'liga') {
+      const btn = findTabButton('ligas');
+      if (btn) setTab('ligas', btn);
+      openLigaPage(route.id);
+    } else if (route.type === 'competicion') {
+      const btn = findTabButton('equipos') || findTabButton('plantillas');
+      if (btn) setTab('plantillas', btn);
+      const compSel = document.getElementById('fp-comp');
+      if (compSel) {
+        compSel.value = route.id;
+        renderPlantillas();
+      }
+    }
+  } finally {
+    isRouting = false;
+  }
+}
+
+window.addEventListener('popstate', router);
+
+init();
+
+// Al cargar, si la URL ya apunta a un jugador/equipo/competición (enlace
+// compartido), la abrimos directamente en cuanto los datos estén listos.
+router();
+
+// ── RESINCRONIZAR NOMBRES EN PARTIDOS YA GUARDADOS ──────────────────────
+// Cuando se renombra un equipo o un jugador, estas dos funciones "viajan"
+// por los partidos ya importados en "partidos_recientes" (la vista rápida
+// de Inicio) y actualizan el nombre ahí también, sin crear fichas
+// duplicadas: el id del documento es determinista (equipos+fecha+
+// temporada), así que si el nombre cambia, movemos el documento a su
+// nuevo id en vez de dejarlo huérfano con el nombre antiguo.
+async function syncTeamRenameInMatches(oldName, newName) {
+  if (!isFirebaseInitialized || !db || !oldName || !newName || oldName === newName) return;
+  try {
+    const { collection, getDocs, doc, setDoc, deleteDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+    const snap = await getDocs(collection(db, 'partidos_recientes'));
+    for (const d of snap.docs) {
+      const data = d.data();
+      let changed = false;
+      if (data.homeTeam === oldName) { data.homeTeam = newName; changed = true; }
+      if (data.awayTeam === oldName) { data.awayTeam = newName; changed = true; }
+      if (!changed) continue;
+      const newId = buildMatchDocId(data.homeTeam, data.awayTeam, data.date, data.season);
+      await setDoc(doc(db, 'partidos_recientes', newId), data);
+      if (newId !== d.id) await deleteDoc(doc(db, 'partidos_recientes', d.id));
+    }
+  } catch (e) {
+    console.error('No se pudo resincronizar el nombre del equipo en partidos:', e);
+  }
+}
+
+async function syncPlayerRenameInMatches(oldName, newName) {
+  if (!isFirebaseInitialized || !db || !oldName || !newName || oldName === newName) return;
+  try {
+    const { collection, getDocs, doc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+    const snap = await getDocs(collection(db, 'partidos_recientes'));
+    for (const d of snap.docs) {
+      const data = d.data();
+      let changed = false;
+      ['homePlayers', 'awayPlayers'].forEach(key => {
+        (data[key] || []).forEach(p => { if (p.name === oldName) { p.name = newName; changed = true; } });
+      });
+      if (changed) await setDoc(doc(db, 'partidos_recientes', d.id), data);
+    }
+  } catch (e) {
+    console.error('No se pudo resincronizar el nombre del jugador en partidos:', e);
+  }
+}
+
+// Botón manual de Admin: repasa TODOS los partidos guardados (tanto el
+// histórico completo de "resultados_historicos", que alimenta las
+// estadísticas por jugador, como el índice rápido "partidos_recientes" de
+// Inicio) y corrige cualquier nombre de equipo o jugador que ya no
+// coincida con la base de datos actual — típicamente porque se renombró
+// ANTES de que existiera esta sincronización automática, o porque el
+// scraper trajo una variante que no se emparejó bien en su momento. Usa la
+// misma lógica de coincidencia que la importación (alias exactos primero,
+// similitud de texto después), así que nunca "inventa" una fusión que no
+// esté razonablemente clara.
+async function resyncMatchNamesWithDatabase() {
+  if (!isAdmin() || !isFirebaseInitialized || !db) return;
+  if (!confirm('Esto revisará todos los partidos guardados y actualizará los nombres de equipos/jugadores que ya no coincidan con tu base de datos actual (por ejemplo, tras un renombrado), sin crear duplicados. ¿Continuar?')) return;
+
+  const btn = document.getElementById('admin-resync-matches-btn');
+  const statusEl = document.getElementById('admin-resync-matches-status');
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ Resincronizando...'; }
+  if (statusEl) statusEl.textContent = '';
+
+  let fixedTeams = 0, fixedPlayers = 0, fixedDocs = 0;
+  try {
+    const { collection, getDocs, doc, setDoc, deleteDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+
+    // 1) Fuente de verdad de las estadísticas por jugador.
+    const rhSnap = await getDocs(collection(db, 'resultados_historicos'));
+    for (const d of rhSnap.docs) {
+      const data = d.data();
+      if (!Array.isArray(data.rounds)) continue;
+      let docChanged = false;
+      data.rounds.forEach(r => {
+        (r.matches || []).forEach(m => {
+          const homeMatch = matchTeamName(m.home);
+          const awayMatch = matchTeamName(m.away);
+          if (!homeMatch.unmatched && homeMatch.name !== m.home) { m.home = homeMatch.name; docChanged = true; fixedTeams++; }
+          if (!awayMatch.unmatched && awayMatch.name !== m.away) { m.away = awayMatch.name; docChanged = true; fixedTeams++; }
+          (m.legs || []).forEach(leg => {
+            (leg.homePlayers || []).forEach(p => {
+              const pm = matchPlayerName(p.name, m.home);
+              if (!pm.unmatched && pm.name !== p.name) { p.name = pm.name; docChanged = true; fixedPlayers++; }
+            });
+            (leg.awayPlayers || []).forEach(p => {
+              const pm = matchPlayerName(p.name, m.away);
+              if (!pm.unmatched && pm.name !== p.name) { p.name = pm.name; docChanged = true; fixedPlayers++; }
+            });
+          });
+        });
+      });
+      if (docChanged) {
+        await setDoc(doc(db, 'resultados_historicos', d.id), data);
+        delete _resultadosHistCache[d.id];
+        await extractAndUploadPlayerStats(data); // regenera jugadores_stats con los nombres ya corregidos
+        fixedDocs++;
+      }
+    }
+
+    // 2) Índice rápido de "Últimos partidos" en Inicio.
+    const prSnap = await getDocs(collection(db, 'partidos_recientes'));
+    for (const d of prSnap.docs) {
+      const data = d.data();
+      let changed = false;
+      const homeMatch = matchTeamName(data.homeTeam);
+      const awayMatch = matchTeamName(data.awayTeam);
+      if (!homeMatch.unmatched && homeMatch.name !== data.homeTeam) { data.homeTeam = homeMatch.name; changed = true; }
+      if (!awayMatch.unmatched && awayMatch.name !== data.awayTeam) { data.awayTeam = awayMatch.name; changed = true; }
+      ['homePlayers', 'awayPlayers'].forEach((key, idx) => {
+        const team = idx === 0 ? data.homeTeam : data.awayTeam;
+        (data[key] || []).forEach(p => {
+          const pm = matchPlayerName(p.name, team);
+          if (!pm.unmatched && pm.name !== p.name) { p.name = pm.name; changed = true; }
+        });
+      });
+      if (changed) {
+        const newId = buildMatchDocId(data.homeTeam, data.awayTeam, data.date, data.season);
+        await setDoc(doc(db, 'partidos_recientes', newId), data);
+        if (newId !== d.id) await deleteDoc(doc(db, 'partidos_recientes', d.id));
+      }
+    }
+
+    const msg = `Resincronizado: ${fixedDocs} partido(s) con cambios, ${fixedTeams} nombre(s) de equipo y ${fixedPlayers} de jugador actualizados.`;
+    if (statusEl) statusEl.textContent = msg;
+    showToast('✅ Nombres de partidos resincronizados');
+    loadLatestMatches();
+  } catch (e) {
+    console.error(e);
+    if (statusEl) statusEl.innerHTML = `<span style="color:var(--c-red);">Error: ${e.message}</span>`;
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '🔄 Resincronizar nombres en partidos y stats'; }
+  }
+}
+
+// FUNCIONES DE MATCHING PARA EVITAR DUPLICADOS
+function normalizeForMatch(s) {
+  return (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function nameSimilarity(a, b) {
+  a = normalizeForMatch(a); b = normalizeForMatch(b);
+  if (a === b) return 1;
+  const m = a.length, n = b.length;
+  const dp = Array.from({length:m+1},()=>new Array(n+1).fill(0));
+  for (let i=0;i<=m;i++) dp[i][0]=i;
+  for (let j=0;j<=n;j++) dp[0][j]=j;
+  for (let i=1;i<=m;i++) for (let j=1;j<=n;j++)
+    dp[i][j] = a[i-1]===b[j-1] ? dp[i-1][j-1] : 1+Math.min(dp[i-1][j],dp[i][j-1],dp[i-1][j-1]);
+  return 1 - dp[m][n]/Math.max(m,n);
+}
+
+function matchTeamName(rawTeam) {
+  const teams = getAllTeams();
+  if (teams.includes(rawTeam)) return { name: rawTeam, confidence: 1 };
+  // 1) Nombres anteriores registrados (TEAM_ALIASES): cuando un equipo se
+  // renombra desde el editor, su nombre viejo se guarda ahí automáticamente
+  // (ver saveTeamEdit). Si el scraper trae ese nombre viejo, lo resolvemos
+  // al nombre ACTUAL directamente, sin depender de similitud de texto — así
+  // un partido reimportado con el nombre antiguo nunca genera una ficha
+  // duplicada aunque el nombre haya cambiado por completo.
+  const alias = resolveTeamAlias(rawTeam);
+  if (alias && teams.includes(alias.canonical)) return { name: alias.canonical, confidence: 1 };
+  // 2) Si no hay alias exacto, similitud de texto (para erratas del OCR).
+  let best = null, bestScore = 0;
+  teams.forEach(t => { const s = nameSimilarity(rawTeam, t); if (s > bestScore) { bestScore = s; best = t; } });
+  return bestScore >= 0.82 ? { name: best, confidence: bestScore } : { name: rawTeam, confidence: bestScore, unmatched: true };
+}
+
+function matchPlayerName(rawName, resolvedTeam) {
+  // ROSTERS debe ser el objeto/array donde guardas la plantilla actual
+  const roster = ROSTERS[resolvedTeam] || []; 
+  let best = null, bestScore = 0;
+  roster.forEach(p => { const s = nameSimilarity(rawName, p.n || p.name); if (s > bestScore) { bestScore = s; best = p.n || p.name; } });
+  
+  return bestScore >= 0.78
+    ? { name: best, confidence: bestScore }
+    : { name: rawName, confidence: bestScore, unmatched: true };
+}
+
+// Lista plana (sin duplicados) de todos los nombres de jugadores que ya
+// tenemos en ROSTERS, a través de todos los equipos. Se la pasamos a Gemini
+// como referencia obligatoria para que devuelva ya el nombre canónico exacto
+// (mismos acentos y grafía) aunque el acta traiga abreviaturas, el orden
+// invertido o erratas de OCR — antes incluso de que entre en juego el
+// matching por similitud (matchPlayerName) que actúa como red de seguridad.
+function getKnownPlayerNames() {
+  const nombres = new Set();
+  Object.values(ROSTERS || {}).forEach(roster => {
+    (roster || []).forEach(p => {
+      const n = p && (p.n || p.name);
+      if (n) nombres.add(n.trim());
+    });
+  });
+  return Array.from(nombres);
+}
+
+// PROCESAMIENTO DEL ARCHIVO
+async function importBoxscoreFromPhoto(file) {
+  const wrap = document.getElementById('boxscore-review');
+  if (wrap) { wrap.style.display = ''; wrap.innerHTML = '<p style="font-size:12px; color:var(--text-sub);">🔎 Analizando acta con IA (si el modelo está saturado reintenta solo, puede tardar hasta ~15s)...</p>'; }
+
+  const base64 = await new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(r.result.split(',')[1]);
+    r.onerror = rej; r.readAsDataURL(file);
+  });
+
+  // Llamada al backend que acabamos de crear
+  const response = await fetch('/api/extract-boxscore', {
+    method: 'POST', 
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ base64, mediaType: file.type, knownPlayers: getKnownPlayerNames() })
+  });
+  
+  const extracted = await response.json();
+  if (extracted.error) {
+    if (wrap) wrap.innerHTML = `<p style="color:var(--c-red); font-size:12px;">Error leyendo la imagen: ${extracted.error}</p>`;
+    return;
+  }
+
+  const home = matchTeamName(extracted.homeTeam);
+  const away = matchTeamName(extracted.awayTeam);
+
+  // Normaliza aquí mismo, nada más recibir el acta: si a Gemini se le olvidó
+  // alguna columna para algún jugador, que quede como null desde el
+  // principio (no como "undefined"), así todo lo que se construya después
+  // a partir de este objeto —revisión en pantalla, guardado en
+  // resultados_historicos, índice de Partidos, medias del jugador— parte
+  // ya de un dato limpio.
+  extracted.homePlayers = (extracted.homePlayers || []).map(sanitizePlayerStatFields);
+  extracted.awayPlayers = (extracted.awayPlayers || []).map(sanitizePlayerStatFields);
+
+  const resolvePlayers = (players, team) => players.map(p => ({ ...p, _raw: p.name, ...matchPlayerName(p.name, team.name) }));
+  const homePlayers = resolvePlayers(extracted.homePlayers, home);
+  const awayPlayers = resolvePlayers(extracted.awayPlayers, away);
+  
+  const flagged = [...homePlayers, ...awayPlayers].filter(p => p.unmatched);
+  
+  // Aquí llamamos a la UI para revisar
+  renderBoxscoreReview({ extracted, home, away, homePlayers, awayPlayers, flagged });
+}
+
+// Conector del <input id="boxscoreInput"> del panel admin (faltaba: el
+// onchange del HTML llamaba a esta función pero no existía).
+function handleBoxscoreUpload() {
+  const input = document.getElementById('boxscoreInput');
+  const file = input && input.files[0];
+  if (file) importBoxscoreFromPhoto(file);
+  if (input) input.value = '';
+}
+
+// Estado en memoria del acta que se está revisando (se vuelca a Firestore
+// solo cuando el admin pulsa "Confirmar e importar").
+let _boxscoreReviewState = null;
+
+// Si el admin corrige a mano el equipo (Local/Visitante) porque el
+// auto-match falló, hay que re-emparejar los nombres de esa columna contra
+// LA PLANTILLA DEL NUEVO EQUIPO (si no, seguiría comparando contra el
+// roster equivocado).
+function _bxrOnTeamChange(side) {
+  const sel = document.getElementById(`bxr-${side}-team`);
+  const teamName = sel.value;
+  const players = side === 'home' ? _boxscoreReviewState.homePlayers : _boxscoreReviewState.awayPlayers;
+  players.forEach(p => {
+    const m = matchPlayerName(p._raw || p.name, teamName);
+    p.name = m.name; p.unmatched = m.unmatched; p.confidence = m.confidence;
+  });
+  if (side === 'home') _boxscoreReviewState.home = { name: teamName };
+  else _boxscoreReviewState.away = { name: teamName };
+  _boxscoreReviewState.flagged = [..._boxscoreReviewState.homePlayers, ..._boxscoreReviewState.awayPlayers].filter(p => p.unmatched);
+  renderBoxscoreReview(_boxscoreReviewState);
+}
+
+// Etiqueta de temporada "2025-26" por defecto para el importador de actas:
+// usamos la misma convención que el resto de la app (temporada que EMPIEZA
+// en verano), para que un partido "oficial" quede en la temporada correcta
+// y aparezca automáticamente en la ficha de Liga.
+function defaultSeasonLabel() {
+  const now = new Date();
+  const endYear = now.getMonth() >= 6 ? now.getFullYear() + 1 : now.getFullYear();
+  return seasonEndYearToLabel(endYear);
+}
+
+// Al cambiar "Amistoso" ⇄ "Competición Oficial" solo mostramos/ocultamos el
+// selector de competición (sin volver a pintar todo el panel), para no
+// perder marcador/fecha/nombres que el admin ya haya corregido a mano.
+function _bxrOnKindChange() {
+  const kindSel = document.getElementById('bxr-match-kind');
+  const kind = kindSel ? kindSel.value : 'amistoso';
+  const compWrap = document.getElementById('bxr-competition-wrap');
+  if (compWrap) compWrap.style.display = kind === 'oficial' ? '' : 'none';
+  if (_boxscoreReviewState) _boxscoreReviewState.matchKind = kind;
+}
+
+function renderBoxscoreReview(state) {
+  // Conserva la selección de tipo/competición/temporada si ya se había
+  // elegido en un render anterior de este mismo acta (p.ej. al corregir el
+  // equipo local/visitante, que vuelve a llamar a esta función).
+  state.matchKind = state.matchKind || 'amistoso';
+  state.season = state.season || defaultSeasonLabel();
+  _boxscoreReviewState = state;
+  const wrap = document.getElementById('boxscore-review');
+  if (!wrap) { console.error('Falta <div id="boxscore-review"> en index.html'); return; }
+  wrap.style.display = '';
+
+  const allTeams = getAllTeams();
+  const compOptions = getAllCompetitions().map(c =>
+    `<option value="${c.key}" ${c.key === state.competition ? 'selected' : ''}>${c.label}</option>`
+  ).join('');
+  const matchKindHtml = `
+    <div style="display:flex; gap:16px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
+      <label>Tipo de partido
+        <select id="bxr-match-kind" onchange="_bxrOnKindChange()">
+          <option value="amistoso" ${state.matchKind === 'amistoso' ? 'selected' : ''}>Amistoso / Pretemporada</option>
+          <option value="oficial" ${state.matchKind === 'oficial' ? 'selected' : ''}>Competición Oficial</option>
+        </select>
+      </label>
+      <label id="bxr-competition-wrap" style="${state.matchKind === 'oficial' ? '' : 'display:none;'}">Competición
+        <select id="bxr-competition">${compOptions}</select>
+      </label>
+      <label>Temporada <input type="text" id="bxr-season" value="${state.season}" style="width:90px;" placeholder="2025-26"></label>
+    </div>`;
+  const teamSelect = (side, team) => {
+    const opts = allTeams.map(t => `<option value="${t.replace(/"/g,'&quot;')}" ${t === team.name ? 'selected' : ''}>${t}</option>`).join('');
+    const extra = allTeams.includes(team.name) ? '' : `<option value="${team.name.replace(/"/g,'&quot;')}" selected>${team.name} (sin confirmar)</option>`;
+    return `<select id="bxr-${side}-team" onchange="_bxrOnTeamChange('${side}')" style="max-width:220px;">${extra}${opts}</select>`;
+  };
+
+  const playerRow = (p, side, i) => `
+    <div style="display:flex; gap:8px; align-items:center; padding:4px 6px; border-radius:6px; ${p.unmatched ? 'background:var(--c-amber-bg);' : ''}">
+      <input type="text" value="${(p.name || '').replace(/"/g,'&quot;')}" data-side="${side}" data-i="${i}" class="bxr-name-input" style="flex:1; min-width:140px;">
+      <span style="font-size:11px; color:var(--text-sub); width:100px; white-space:nowrap;">${p.unmatched ? '⚠️ sin match' : `✓ ${Math.round((p.confidence||0)*100)}%`}${p.dnp ? ' · DNP' : ''}</span>
+      <span style="font-size:11px; color:var(--text-sub); width:170px; white-space:nowrap;">PTS ${p.pts ?? '-'} · REB ${p.reb ?? '-'} · AST ${p.ast ?? '-'} · VAL ${p.val ?? '-'}</span>
+    </div>`;
+
+  wrap.innerHTML = `
+    ${matchKindHtml}
+    <div style="display:flex; gap:16px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
+      <label>Local ${teamSelect('home', state.home)}</label>
+      <input type="number" id="bxr-home-score" value="${state.extracted.homeScore ?? ''}" style="width:60px;" title="Marcador local">
+      <span>—</span>
+      <input type="number" id="bxr-away-score" value="${state.extracted.awayScore ?? ''}" style="width:60px;" title="Marcador visitante">
+      <label>Visitante ${teamSelect('away', state.away)}</label>
+      <label>Fecha <input type="date" id="bxr-date" value="${state.extracted.date || ''}"></label>
+      <label>Hora <input type="time" id="bxr-hora" value="${state.extracted.hora || ''}" style="width:100px;" title="Hora del partido (opcional)"></label>
+      <label>Pabellón <input type="text" id="bxr-sede" value="${state.extracted.sede || ''}" placeholder="(vacío = el del local)" style="width:180px;" title="Solo si es distinto al del equipo local (p.ej. sede neutral)"></label>
+    </div>
+    ${state.flagged.length ? `<p style="color:var(--c-amber); font-size:12px; margin:0 0 8px;">⚠️ ${state.flagged.length} jugador(es) sin coincidencia clara en la plantilla — corrige el nombre a mano (fila en ámbar) antes de importar, o el jugador se creará como ficha nueva sin vincular.</p>` : ''}
+    <div style="font-weight:600; margin-bottom:4px;">${state.home.name}</div>
+    <div style="display:flex; flex-direction:column; gap:2px; margin-bottom:10px;">${state.homePlayers.map((p,i)=>playerRow(p,'home',i)).join('')}</div>
+    <div style="font-weight:600; margin-bottom:4px;">${state.away.name}</div>
+    <div style="display:flex; flex-direction:column; gap:2px;">${state.awayPlayers.map((p,i)=>playerRow(p,'away',i)).join('')}</div>
+    <div style="margin-top:14px; display:flex; gap:10px; align-items:center;">
+      <button class="pp-career-save" onclick="confirmBoxscoreImport()">✅ Confirmar e importar</button>
+      <button class="btn-secondary" onclick="document.getElementById('boxscore-review').style.display='none'; _boxscoreReviewState=null;">Cancelar</button>
+      <span id="boxscore-review-status" style="font-size:12px;"></span>
+    </div>`;
+}
+
+// Guarda el acta revisada/corregida en Firestore. Acumula sobre el
+// documento "Amistosos" ya existente (en vez de sobrescribirlo) y luego
+// recalcula TODOS los partidos acumulados con extractAndUploadPlayerStats,
+// para no perder amistosos importados en sesiones anteriores.
+async function confirmBoxscoreImport() {
+  const s = _boxscoreReviewState;
+  if (!s || !isAdmin() || !isFirebaseInitialized || !db) return;
+
+  document.querySelectorAll('.bxr-name-input').forEach(inp => {
+    const arr = inp.dataset.side === 'home' ? s.homePlayers : s.awayPlayers;
+    arr[parseInt(inp.dataset.i, 10)].name = inp.value.trim();
+  });
+  const homeName = document.getElementById('bxr-home-team').value;
+  const awayName = document.getElementById('bxr-away-team').value;
+  const homeScore = parseInt(document.getElementById('bxr-home-score').value, 10);
+  const awayScore = parseInt(document.getElementById('bxr-away-score').value, 10);
+  const date = document.getElementById('bxr-date').value;
+  const hora = (document.getElementById('bxr-hora') || {}).value || '';
+  const sede = (document.getElementById('bxr-sede') || {}).value || '';
+  const statusEl = document.getElementById('boxscore-review-status');
+
+  const matchKind = (document.getElementById('bxr-match-kind') || {}).value || 'amistoso';
+  const compSelect = document.getElementById('bxr-competition');
+  const comp = matchKind === 'oficial' ? ((compSelect && compSelect.value) || '') : 'Amistosos';
+  if (matchKind === 'oficial' && !comp) { if (statusEl) statusEl.innerHTML = '<span style="color:var(--c-red);">Elige una competición.</span>'; return; }
+  const seasonInput = document.getElementById('bxr-season');
+  const season = (seasonInput && seasonInput.value.trim()) || defaultSeasonLabel();
+  const docId = resultadosDocId(comp, season);
+  if (statusEl) statusEl.textContent = 'Subiendo...';
+
+  try {
+    const { doc, getDoc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+    const snap = await getDoc(doc(db, "resultados_historicos", docId));
+    const existing = snap.exists() ? snap.data() : { season, competition: comp, rounds: [{ round: matchKind === 'oficial' ? 'Jornada' : 'Pretemporada', matches: [] }] };
+    if (!Array.isArray(existing.rounds) || !existing.rounds.length) existing.rounds = [{ round: matchKind === 'oficial' ? 'Jornada' : 'Pretemporada', matches: [] }];
+
+    const clean = players => players.map(({ name, min, pts, t2c, t2i, t3c, t3i, tlc, tli, rebO, rebD, reb, ast, per, rob, tap, val, dnp }) =>
+      sanitizePlayerStatFields({ name, min, pts, t2c, t2i, t3c, t3i, tlc, tli, rebO, rebD, reb, ast, per, rob, tap, val, dnp: !!dnp }));
+    const newMatch = {
+      home: homeName, away: awayName, matchType: matchKind,
+      legs: [{ date, homeScore, awayScore, homePlayers: clean(s.homePlayers), awayPlayers: clean(s.awayPlayers) }]
+    };
+    // Evita duplicar si se reimporta la misma foto dos veces
+    existing.rounds[0].matches = (existing.rounds[0].matches || [])
+      .filter(m => !(m.home === newMatch.home && m.away === newMatch.away && m.legs[0] && m.legs[0].date === date))
+      .concat(newMatch);
+
+    await setDoc(doc(db, "resultados_historicos", docId), { ...existing, importedAt: new Date().toISOString() });
+    await extractAndUploadPlayerStats(existing);
+    delete _resultadosHistCache[docId];
+    const teamsTouched = applyResultadosDataToTeamCompHistory(existing);
+    if (teamsTouched > 0) saveDataDebounced();
+
+    // Índice ligero para "Últimos partidos" en Inicio (id determinista por
+    // equipos+fecha+temporada: reimportar el mismo partido actualiza su
+    // ficha en vez de duplicarla).
+    await upsertLatestMatchDoc({
+      homeTeam: homeName, awayTeam: awayName, homeScore, awayScore, date, hora, sede,
+      matchType: matchKind, competition: comp, season,
+      homePlayers: s.homePlayers, awayPlayers: s.awayPlayers
+    });
+    loadLatestMatches();
+    if (_allPartidosCache) loadAllPartidosIfNeeded(true); // refresca el listado completo de Partidos si ya se había abierto
+
+    showToast(matchKind === 'oficial' ? 'Partido oficial importado correctamente' : 'Amistoso importado correctamente');
+    document.getElementById('boxscore-review').style.display = 'none';
+    _boxscoreReviewState = null;
+  } catch (e) {
+    console.error(e);
+    if (statusEl) statusEl.innerHTML = `<span style="color:var(--c-red);">Error: ${e.message}</span>`;
+  }
+}
+
+// ── ÍNDICE DE "ÚLTIMOS PARTIDOS" (colección plana, rápida de leer en
+// Inicio, separada de resultados_historicos que está organizada por
+// competición+temporada y no es práctica de consultar "los 5 más
+// recientes de todos lados" sin leer muchos documentos). ──
+function _slugifyForMatchId(s) {
+  return normalizeForMatch(s).replace(/\s+/g, '-') || 'x';
+}
+// Id determinista: mismo partido (equipos+fecha+temporada) siempre cae en
+// el mismo documento, así reimportar una foto o corregir datos actualiza
+// la ficha existente en vez de crear una tarjeta duplicada en Inicio.
+function buildMatchDocId(home, away, date, season) {
+  return `${_slugifyForMatchId(home)}__${_slugifyForMatchId(away)}__${date || 'sf'}__${_slugifyForMatchId(season)}`;
+}
+
+async function upsertLatestMatchDoc({ homeTeam, awayTeam, homeScore, awayScore, date, hora, sede, matchType, competition, season, homePlayers, awayPlayers }) {
+  if (!isFirebaseInitialized || !db) return;
+  try {
+    const { doc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+    const clean = players => (players || []).map(({ name, min, pts, t2c, t2i, t3c, t3i, tlc, tli, rebO, rebD, reb, ast, per, rob, tap, val, dnp }) =>
+      sanitizePlayerStatFields({ name, min, pts, t2c, t2i, t3c, t3i, tlc, tli, rebO, rebD, reb, ast, per, rob, tap, val, dnp: !!dnp }));
+    const id = buildMatchDocId(homeTeam, awayTeam, date, season);
+    await setDoc(doc(db, 'partidos_recientes', id), {
+      homeTeam, awayTeam,
+      homeScore: Number.isFinite(homeScore) ? homeScore : null,
+      awayScore: Number.isFinite(awayScore) ? awayScore : null,
+      date: date || null,
+      hora: (hora || '').trim() || null, // hora del partido, "HH:MM" — sirve para ordenar/desempatar partidos del mismo día
+      sede: (sede || '').trim() || null, // pabellón, solo si es distinto al del equipo local (sede neutral, Final Four...)
+      matchType, competition, season,
+      homePlayers: clean(homePlayers), awayPlayers: clean(awayPlayers),
+      updatedAt: new Date().toISOString()
+    });
+  } catch (e) {
+    console.error('No se pudo indexar el partido en "Últimos partidos":', e);
+  }
+}
+
+// Caché en memoria de partidos ya cargados desde Firestore (índice
+// "partidos_recientes"), por id — la comparten el widget de Inicio (últimos
+// 5), la sección completa de Partidos y el modal de detalle, para no tener
+// que volver a pedir el documento a Firestore solo para abrir sus stats.
+let _partidosCacheById = {};
+
+// Estado del modal de detalle de partido (ver viewMatchStats más abajo):
+// qué partido está abierto y si está en modo edición de estadísticas.
+let _mmsCurrentMatchId = null;
+let _mmsEditMode = false;
+
+// Devuelve el pabellón donde se juega un partido: usa la sede propia del
+// partido si se indicó explícitamente (útil para sedes neutrales, como una
+// Final Four), y si no, el pabellón habitual del equipo local.
+function getMatchVenue(m) {
+  if (m.sede) return m.sede;
+  const tinfo = TEAM_INFO[(m.homeTeam || '').toLowerCase()] || {};
+  return tinfo.pabellon || null;
+}
+
+function renderPartidoRow(m) {
+  const isOficial = m.matchType === 'oficial';
+  const kindLabel = isOficial ? (m.competition || 'Oficial') : 'Amistoso';
+  const venue = getMatchVenue(m);
+  return `
+      <div class="podio-row match-row" onclick="viewMatchStats('${m.id}')">
+        <div style="flex:1; min-width:0;">
+          <div style="display:flex; align-items:center; gap:6px; margin-bottom:5px; flex-wrap:wrap;">
+            <span class="match-kind-badge ${isOficial ? 'oficial' : 'amistoso'}">${kindLabel}</span>
+            <span style="font-size:11px; color:var(--text-sub);">${formatDisplayDate(m.date)}${m.hora ? ' · ' + m.hora : ''}</span>
+            ${venue ? `<span style="font-size:11px; color:var(--text-sub);">🏟 ${venue}</span>` : ''}
+          </div>
+          <div style="display:flex; align-items:center; gap:6px; font-size:13px; font-weight:600; color:var(--text-main); overflow:hidden;">
+            ${teamLogoHtml(m.homeTeam, 'sm')}
+            <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${m.homeTeam}</span>
+            <span style="color:var(--text-sub); font-weight:400; flex-shrink:0;">vs</span>
+            ${teamLogoHtml(m.awayTeam, 'sm')}
+            <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${m.awayTeam}</span>
+          </div>
+        </div>
+        <span class="podio-val" style="background:var(--bg-card); color:var(--text-main); border:1px solid var(--border); font-size:13px; flex-shrink:0;">${m.homeScore ?? '-'}&nbsp;-&nbsp;${m.awayScore ?? '-'}</span>
+        <button class="card-action-btn edit" style="flex-shrink:0;" title="Editar partido" onclick="event.stopPropagation(); openEditMatchModal('${m.id}')">
+          <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
+        </button>
+        <button class="card-action-btn del" style="flex-shrink:0;" title="Eliminar partido" onclick="event.stopPropagation(); deleteMatch('${m.id}')">
+          <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 6h18M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"></path></svg>
+        </button>
+      </div>`;
+}
+
+// Solo isAdmin() ve el botón de editar (misma regla que el de eliminar, ver
+// arriba): abre el modal con los datos del partido ya cargados y, al
+// guardar, hace setDoc (merge) sobre el mismo documento de
+// "partidos_recientes" — así conserva homePlayers/awayPlayers (el acta
+// detallada) tal cual estaban, aunque el formulario solo edite los datos
+// básicos del partido (equipos, marcador, fecha, competición...).
+let _editingMatchId = null;
+
+function onEmTipoChange() {
+  const tipo = document.getElementById('em-tipo').value;
+  document.getElementById('em-comp-wrap').style.display = tipo === 'oficial' ? '' : 'none';
+}
+
+function openEditMatchModal(matchId) {
+  if (!isAdmin()) return;
+  const m = _partidosCacheById[matchId];
+  if (!m) return;
+  _editingMatchId = matchId;
+
+  document.getElementById('em-home').value = m.homeTeam || '';
+  document.getElementById('em-away').value = m.awayTeam || '';
+  document.getElementById('em-home-score').value = m.homeScore ?? '';
+  document.getElementById('em-away-score').value = m.awayScore ?? '';
+  document.getElementById('em-date').value = m.date || '';
+  document.getElementById('em-hora').value = m.hora || '';
+  document.getElementById('em-season').value = m.season || '';
+  document.getElementById('em-sede').value = m.sede || '';
+
+  const compSel = document.getElementById('em-comp');
+  compSel.innerHTML = '<option value="">Selecciona…</option>'
+    + getAllCompetitions().map(c => `<option value="${c.key}">${c.label}</option>`).join('');
+
+  const tipoSel = document.getElementById('em-tipo');
+  tipoSel.value = m.matchType === 'amistoso' ? 'amistoso' : 'oficial';
+  compSel.value = m.competition || '';
+  onEmTipoChange();
+
+  openModal('modal-edit-partido');
+}
+
+async function saveMatchEdit() {
+  if (!isAdmin() || !_editingMatchId) return;
+  const homeTeam = document.getElementById('em-home').value.trim();
+  const awayTeam = document.getElementById('em-away').value.trim();
+  if (!homeTeam || !awayTeam) { showToast('❌ Faltan los equipos'); return; }
+
+  const tipo = document.getElementById('em-tipo').value;
+  const homeScoreRaw = document.getElementById('em-home-score').value;
+  const awayScoreRaw = document.getElementById('em-away-score').value;
+
+  const data = {
+    homeTeam, awayTeam,
+    homeScore: homeScoreRaw === '' ? null : Number(homeScoreRaw),
+    awayScore: awayScoreRaw === '' ? null : Number(awayScoreRaw),
+    date: document.getElementById('em-date').value || null,
+    hora: document.getElementById('em-hora').value || null,
+    sede: document.getElementById('em-sede').value.trim() || null,
+    matchType: tipo,
+    competition: tipo === 'oficial' ? (document.getElementById('em-comp').value || null) : null,
+    season: document.getElementById('em-season').value.trim() || null,
+    updatedAt: new Date().toISOString()
+  };
+
+  try {
+    const { doc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+    // merge:true para no perder homePlayers/awayPlayers (el acta detallada,
+    // si se importó), que este formulario no toca.
+    await setDoc(doc(db, 'partidos_recientes', _editingMatchId), data, { merge: true });
+
+    _partidosCacheById[_editingMatchId] = { ..._partidosCacheById[_editingMatchId], ...data };
+    if (_allPartidosCache) {
+      const idx = _allPartidosCache.findIndex(x => x.id === _editingMatchId);
+      if (idx !== -1) _allPartidosCache[idx] = { ..._allPartidosCache[idx], ...data };
+    }
+
+    closeModal('modal-edit-partido');
+    _editingMatchId = null;
+    renderPartidosView();
+    loadLatestMatches();
+    showToast('✅ Partido actualizado');
+  } catch (e) {
+    console.error('No se pudo guardar el partido:', e);
+    showToast('❌ No se pudo guardar el partido');
+  }
+}
+
+// Solo isAdmin() ve este botón: la propia clase "card-action-btn" ya está
+// oculta globalmente para quien no sea admin (ver body:not(.admin-mode) en
+// style.css), igual que los botones de editar/borrar de Rumores y Mercado.
+async function deleteMatch(matchId) {
+  if (!isAdmin() || !isFirebaseInitialized || !db) return;
+  const m = _partidosCacheById[matchId];
+  const label = m ? `${m.homeTeam} ${m.homeScore ?? '-'} - ${m.awayScore ?? '-'} ${m.awayTeam} (${formatDisplayDate(m.date)})` : matchId;
+  if (!confirm(`¿Eliminar el partido "${label}"?\n\nEsto solo borra su ficha del listado de Partidos (el acta con las estadísticas detalladas, si se importó, no se toca). Esta acción no se puede deshacer.`)) return;
+  try {
+    const { doc, deleteDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+    await deleteDoc(doc(db, 'partidos_recientes', matchId));
+    delete _partidosCacheById[matchId];
+    if (_allPartidosCache) _allPartidosCache = _allPartidosCache.filter(x => x.id !== matchId);
+    renderPartidosView();
+    loadLatestMatches();
+    showToast('🗑 Partido eliminado');
+  } catch (e) {
+    console.error('No se pudo eliminar el partido:', e);
+    showToast('❌ No se pudo eliminar el partido');
+  }
+}
+
+async function loadLatestMatches() {
+  const grid = document.getElementById('inicio-partidos');
+  const tickerContainer = document.getElementById('inicio-partidos-ticker');
+  if (!grid && !tickerContainer) return;
+  if (!isFirebaseInitialized || !db) { if (grid) grid.innerHTML = ''; if (tickerContainer) tickerContainer.innerHTML = ''; return; }
+  try {
+    const { collection, query, orderBy, limit, getDocs } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+    const q = query(collection(db, 'partidos_recientes'), orderBy('date', 'desc'), limit(5));
+    const snap = await getDocs(q);
+    const matches = [];
+    snap.forEach(d => { const m = { id: d.id, ...d.data() }; matches.push(m); _partidosCacheById[m.id] = m; });
+
+    renderPartidosTicker(matches);
+
+    if (!grid) return;
+    if (!matches.length) {
+      grid.innerHTML = '<div class="empty" style="padding:1rem;">Aún no hay partidos importados. Sube un acta desde Admin → Importar Acta.</div>';
+      return;
+    }
+
+    grid.innerHTML = matches.map(renderPartidoRow).join('');
+  } catch (e) {
+    console.error('No se pudieron cargar los últimos partidos:', e);
+    if (grid) grid.innerHTML = '<div class="empty" style="padding:1rem;">Error cargando los últimos partidos.</div>';
+    if (tickerContainer) tickerContainer.innerHTML = '';
+  }
+}
+
+// Barra "PARTIDOS RECIENTES" en Inicio: mismo estilo de carrusel animado que
+// "ÚLTIMA HORA EUROLIGA" (Fichajes Estrella), pero con los últimos partidos
+// importados, y colocada por encima de esa barra.
+function renderPartidosTicker(matches) {
+  const container = document.getElementById('inicio-partidos-ticker');
+  if (!container) return;
+  if (!matches || !matches.length) { container.innerHTML = ''; return; }
+
+  const buildTickerCard = m => {
+    const isOficial = m.matchType === 'oficial';
+    const kindLabel = isOficial ? (m.competition || 'Oficial') : 'Amistoso';
+    return `
+      <div class="partido-ticker-card" onclick="viewMatchStats('${m.id}')">
+        <div class="partido-ticker-meta">
+          <span class="match-kind-badge ${isOficial ? 'oficial' : 'amistoso'}">${kindLabel}</span>
+          <span>${formatDisplayDate(m.date)}</span>
+        </div>
+        <div class="partido-ticker-row">
+          <div class="partido-ticker-team">${teamLogoHtml(m.homeTeam, 'sm')} <span>${m.homeTeam}</span></div>
+          <div class="partido-ticker-score">${m.homeScore ?? '-'}&nbsp;-&nbsp;${m.awayScore ?? '-'}</div>
+        </div>
+        <div class="partido-ticker-row">
+          <div class="partido-ticker-team">${teamLogoHtml(m.awayTeam, 'sm')} <span>${m.awayTeam}</span></div>
+        </div>
+      </div>
+    `;
+  };
+
+  // Igual que el ticker de Fichajes Estrella: duplicamos las tarjetas para
+  // que el scroll infinito (--estrella-count) no se note al reiniciar.
+  const tickerHtml = matches.map(buildTickerCard).join('') + matches.map(buildTickerCard).join('');
+
+  container.innerHTML = `
+    <div class="dash-widget-title" style="font-size:13px; color:var(--brand-blue); display:flex; align-items:center; gap:6px; margin-bottom:10px;">
+      <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M12 6v6l4 2"></path></svg>
+      PARTIDOS RECIENTES
+    </div>
+    <div class="estrella-ticker-wrap">
+      <div class="estrella-ticker-track" style="--estrella-count:${matches.length};">
+        ${tickerHtml}
+      </div>
+    </div>
+  `;
+}
+
+// ── SECCIÓN "PARTIDOS" (listado completo, con filtros) ──────────────────
+// A diferencia del widget de Inicio (solo los 5 últimos), aquí cargamos
+// todo el índice "partidos_recientes" una vez y filtramos/ordenamos en
+// memoria — igual que Rumores o Movimientos — para que buscar por equipo,
+// competición o día sea instantáneo sin volver a pedir nada a Firestore.
+let _allPartidosCache = null; // null = todavía no se ha cargado
+window.partidosLimit = 20; // Límite inicial de paginación
+
+function populatePartidosCompSelect() {
+  const sel = document.getElementById('fpt-comp');
+  if (!sel || sel.dataset.filled) return;
+  const comps = getAllCompetitions();
+  sel.innerHTML = '<option value="">Todas las competiciones</option>'
+    + comps.map(c => `<option value="${c.key}">${c.label}</option>`).join('')
+    + '<option value="Amistosos">Amistosos</option>';
+  sel.dataset.filled = '1';
+}
+
+async function loadAllPartidosIfNeeded(force) {
+  if (_allPartidosCache && !force) { renderPartidosView(); return; }
+  const listEl = document.getElementById('partidos-list');
+  if (listEl) listEl.innerHTML = '<div class="empty">Cargando partidos…</div>';
+  if (!isFirebaseInitialized || !db) { _allPartidosCache = []; renderPartidosView(); return; }
+  try {
+    const { collection, query, orderBy, limit, getDocs } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+    // orderBy('date','desc') ya nos trae lo más reciente primero desde
+    // Firestore; el desempate fino por hora dentro del mismo día se hace
+    // luego en renderPartidosView, en memoria.
+    const q = query(collection(db, 'partidos_recientes'), orderBy('date', 'desc'), limit(500));
+    const snap = await getDocs(q);
+    const arr = [];
+    snap.forEach(d => { const m = { id: d.id, ...d.data() }; arr.push(m); _partidosCacheById[m.id] = m; });
+    _allPartidosCache = arr;
+  } catch (e) {
+    console.error('No se pudieron cargar los partidos:', e);
+    _allPartidosCache = [];
+  }
+  renderPartidosView();
+}
+
+function renderPartidosView() {
+  if (!_allPartidosCache) { loadAllPartidosIfNeeded(); return; }
+  const searchEl = document.getElementById('spt-equipo');
+  const rolEl = document.getElementById('fpt-rol');
+  const compEl = document.getElementById('fpt-comp');
+  const diaEl = document.getElementById('fpt-dia');
+  if (!searchEl || !rolEl || !compEl || !diaEl) return;
+
+  const q = normText(searchEl.value);
+  const rol = rolEl.value; // '', 'local', 'visitante'
+  const fcomp = compEl.value;
+  const fdia = diaEl.value;
+
+  let list = _allPartidosCache.filter(m => {
+    if (fcomp) {
+      const compVal = m.matchType === 'oficial' ? (m.competition || '') : 'Amistosos';
+      if (compVal !== fcomp) return false;
+    }
+    if (fdia && m.date !== fdia) return false;
+    if (q) {
+      const home = normText(m.homeTeam || '');
+      const away = normText(m.awayTeam || '');
+      if (rol === 'local' && !home.includes(q)) return false;
+      if (rol === 'visitante' && !away.includes(q)) return false;
+      if (!rol && !home.includes(q) && !away.includes(q)) return false;
+    }
+    return true;
+  });
+
+  // Orden por más actual: fecha y, a igualdad de fecha, hora del partido.
+  list = list.slice().sort((a, b) => {
+    const ka = `${a.date || ''}T${a.hora || '00:00'}`;
+    const kb = `${b.date || ''}T${b.hora || '00:00'}`;
+    return kb.localeCompare(ka);
+  });
+
+  const countEl = document.getElementById('partidos-count');
+  if (countEl) countEl.textContent = `(${list.length})`;
+
+  const el = document.getElementById('partidos-list');
+  if (!el) return;
+  if (!list.length) { el.innerHTML = '<div class="empty">No hay partidos que coincidan con la búsqueda.</div>'; return; }
+
+  const toShow = list.slice(0, window.partidosLimit); // Paginación
+  let html = toShow.map(renderPartidoRow).join('');
+  if (list.length > window.partidosLimit) {
+    html += `<button class="load-more-btn" style="margin:10px auto 0; width:auto; padding:0 20px;" onclick="window.partidosLimit += 20; renderPartidosView()">
+      ⬇ Cargar más partidos (${list.length - window.partidosLimit} restantes)
+    </button>`;
+  }
+  el.innerHTML = html;
+}
+
+function viewMatchStats(matchId) {
+  const m = _partidosCacheById[matchId];
+  if (!m) return;
+  _mmsCurrentMatchId = matchId;
+  _mmsEditMode = false;
+  _mmsCurrentTab = 'ambos';
+  renderMatchStatsHeader(m);
+  renderMatchStatsBody();
+  openModal('modal-match-stats');
+  // Asocia esta vista a un hash en la URL para que el botón "Atrás" del
+  // móvil o del navegador la cierre de forma natural, como una pantalla más.
+  if (!window.location.hash.startsWith('#partido-')) {
+    window.location.hash = `partido-${matchId}`;
+  }
+}
+
+// Si el hash cambia (botón Atrás del navegador/móvil) y ya no apunta a un
+// partido, cerramos la vista a pantalla completa sin volver a tocar el hash
+// (closeModal ya no necesita limpiarlo: el propio cambio de hash es lo que
+// dispara este cierre).
+// Cerrar la vista a pantalla completa del partido con Escape (igual que el
+// resto de paneles/páginas dedicadas de la app).
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  const modal = document.getElementById('modal-match-stats');
+  if (modal && modal.classList.contains('active')) closeModal('modal-match-stats');
+});
+
+window.addEventListener('hashchange', () => {
+  const modal = document.getElementById('modal-match-stats');
+  if (modal && modal.classList.contains('active') && !window.location.hash.startsWith('#partido-')) {
+    closeModal('modal-match-stats');
+  }
+});
+
+function renderMatchStatsHeader(m) {
+  const titleEl = document.getElementById('mms-title');
+  const subEl = document.getElementById('mms-sub');
+  if (!titleEl || !subEl) return;
+  // Escudos junto a cada nombre en el marcador de cabecera.
+  titleEl.innerHTML = `
+    <span class="mms-title-team">${teamLogoHtml(m.homeTeam, 'sm')}<span>${m.homeTeam}</span></span>
+    <span class="mms-title-score">${m.homeScore ?? '-'}&nbsp;-&nbsp;${m.awayScore ?? '-'}</span>
+    <span class="mms-title-team">${teamLogoHtml(m.awayTeam, 'sm')}<span>${m.awayTeam}</span></span>
+  `;
+  const venue = getMatchVenue(m);
+  subEl.textContent = `${formatDisplayDate(m.date)}${m.hora ? ' · ' + m.hora : ''} · ${m.matchType === 'oficial' ? (m.competition || 'Competición oficial') : 'Amistoso / Pretemporada'}${venue ? ' · 🏟 ' + venue : ''}`;
+}
+
+// Columnas de la tabla del acta en modo LECTURA: {key, label, tipo}. "tipo:
+// 'shot'" junta dos campos (convertidos/intentados) en una sola celda "C/I".
+// Solo se muestran las columnas que realmente tengan algún dato en ESTE
+// partido (el scraper no siempre saca tiros/rebotes O-D si el acta no los
+// trae), igual que ya hace la tabla de estadísticas de temporada del jugador.
+const MMS_VIEW_COLS = [
+  { label: 'MIN', tipo: 'num', key: 'min' },
+  { label: 'PTS', tipo: 'num', key: 'pts', destacar: true },
+  { label: 'TC', tipo: 'tc' },
+  { label: 'T2', tipo: 'shot', c: 't2c', i: 't2i' },
+  { label: 'T3', tipo: 'shot', c: 't3c', i: 't3i' },
+  { label: 'TL', tipo: 'shot', c: 'tlc', i: 'tli' },
+  { label: 'REB', tipo: 'reb' },
+  { label: 'AST', tipo: 'num', key: 'ast' },
+  { label: 'PER', tipo: 'num', key: 'per' },
+  { label: 'ROB', tipo: 'num', key: 'rob' },
+  { label: 'TAP', tipo: 'num', key: 'tap' },
+  { label: 'VAL', tipo: 'val', key: 'val', destacar: true },
+];
+
+// "C/I (pct%)" para una celda de tiro, con el porcentaje siempre visible.
+function formatShotCell(c, i) {
+  c = c || 0; i = i || 0;
+  if (i === 0) return `${c}/${i} <span class="stat-pct muted">(0.0%)</span>`;
+  return `${c}/${i} <span class="stat-pct">(${((c / i) * 100).toFixed(1)}%)</span>`;
+}
+
+// Aproximación del PIR oficial cuando el acta no trae la columna de
+// valoración: puntos + rebotes + asistencias + robos + tapones a favor,
+// menos tiros fallados (T2+T3+TL) y pérdidas. Esta hoja de estadísticas no
+// registra faltas cometidas/recibidas ni tapones en contra, así que el
+// resultado es una aproximación, no el PIR exacto de la FEB/Euroliga.
+function calcularValoracionAprox(p) {
+  const pts = p.pts || 0;
+  const reb = p.reb != null ? p.reb : ((p.rebO || 0) + (p.rebD || 0));
+  const ast = p.ast || 0;
+  const rob = p.rob || 0;
+  const tap = p.tap || 0;
+  const fallosT2 = Math.max(0, (p.t2i || 0) - (p.t2c || 0));
+  const fallosT3 = Math.max(0, (p.t3i || 0) - (p.t3c || 0));
+  const fallosTL = Math.max(0, (p.tli || 0) - (p.tlc || 0));
+  const per = p.per || 0;
+  return (pts + reb + ast + rob + tap) - (fallosT2 + fallosT3 + fallosTL + per);
+}
+
+// Mismas claves que MMS_VIEW_COLS pero "aplanadas" (sin pares C/I ni REB
+// combinado) — son las columnas que se editan una a una en modo edición.
+const MMS_EDIT_COLS = [
+  { key: 'min', label: 'MIN' },
+  { key: 'pts', label: 'PTS' },
+  { key: 't2c', label: 'T2 C' }, { key: 't2i', label: 'T2 I' },
+  { key: 't3c', label: 'T3 C' }, { key: 't3i', label: 'T3 I' },
+  { key: 'tlc', label: 'TL C' }, { key: 'tli', label: 'TL I' },
+  { key: 'rebO', label: 'REB-O' }, { key: 'rebD', label: 'REB-D' },
+  { key: 'ast', label: 'AST' }, { key: 'per', label: 'PER' },
+  { key: 'rob', label: 'ROB' }, { key: 'tap', label: 'TAP' },
+  { key: 'val', label: 'VAL' },
+];
+
+function renderMatchStatsBody() {
+  const m = _partidosCacheById[_mmsCurrentMatchId];
+  const bodyEl = document.getElementById('mms-body');
+  if (!m || !bodyEl) return;
+
+  const editBtn = document.getElementById('mms-edit-btn');
+  const saveBtn = document.getElementById('mms-save-edit-btn');
+  const cancelBtn = document.getElementById('mms-cancel-edit-btn');
+  const showEdit = isAdmin() && !_mmsEditMode;
+  if (editBtn) editBtn.style.display = isAdmin() ? (showEdit ? '' : 'none') : 'none';
+  if (saveBtn) saveBtn.style.display = _mmsEditMode ? '' : 'none';
+  if (cancelBtn) cancelBtn.style.display = _mmsEditMode ? '' : 'none';
+
+  const table = (side) => {
+    const teamName = side === 'home' ? m.homeTeam : m.awayTeam;
+    const players = side === 'home' ? m.homePlayers : m.awayPlayers;
+    return _mmsEditMode ? editableTeamTable(teamName, players, side) : readonlyTeamTable(teamName, players);
+  };
+  bodyEl.innerHTML = `<div id="mms-side-home">${table('home')}</div><div id="mms-side-away">${table('away')}</div>`;
+
+  // Pestañas Local / Visitante / Ambos: nombres de los botones y estado
+  // actual (por defecto "ambos", igual que se veía antes de tener pestañas).
+  const tabHome = document.getElementById('mms-tab-home');
+  const tabAway = document.getElementById('mms-tab-away');
+  if (tabHome) tabHome.innerHTML = `${teamLogoHtml(m.homeTeam, 'sm')}<span>${m.homeTeam || 'Local'}</span>`;
+  if (tabAway) tabAway.innerHTML = `${teamLogoHtml(m.awayTeam, 'sm')}<span>${m.awayTeam || 'Visitante'}</span>`;
+  setMmsTab(_mmsCurrentTab || 'ambos');
+}
+
+// Alterna qué tabla(s) se ven dentro de mms-body: solo local, solo
+// visitante, o ambas a la vez (como antes de añadir las pestañas).
+let _mmsCurrentTab = 'ambos';
+function setMmsTab(side) {
+  _mmsCurrentTab = side;
+  document.querySelectorAll('#mms-tabs .mms-tab-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.side === side);
+  });
+  const home = document.getElementById('mms-side-home');
+  const away = document.getElementById('mms-side-away');
+  if (home) home.style.display = (side === 'home' || side === 'ambos') ? '' : 'none';
+  if (away) away.style.display = (side === 'away' || side === 'ambos') ? '' : 'none';
+}
+
+// ── Tabla en modo LECTURA: solo columnas con datos, nombre clickable para
+// ir directamente a la ficha del jugador. ──
+function readonlyTeamTable(teamName, players) {
+  const allPlayers = players || [];
+  const activeCols = MMS_VIEW_COLS.filter(c => {
+    const hasAny = (pred) => allPlayers.some(p => !p.dnp && pred(p));
+    if (c.tipo === 'tc') return hasAny(p => p.t2c != null || p.t2i != null || p.t3c != null || p.t3i != null);
+    if (c.tipo === 'shot') return hasAny(p => p[c.c] != null || p[c.i] != null);
+    if (c.tipo === 'reb') return hasAny(p => p.reb != null || p.rebO != null || p.rebD != null);
+    if (c.tipo === 'val') return true; // si falta en el acta, se calcula solo
+    return hasAny(p => p[c.key] != null);
+  });
+  if (!activeCols.length) {
+    return `<div class="empty" style="padding:0.75rem; margin-bottom:14px;">Sin estadísticas detalladas para ${teamName}</div>`;
+  }
+  const cell = (col, p) => {
+    if (p.dnp) return '';
+    if (col.tipo === 'tc') {
+      if (p.t2c == null && p.t2i == null && p.t3c == null && p.t3i == null) return '—';
+      return formatShotCell((p.t2c || 0) + (p.t3c || 0), (p.t2i || 0) + (p.t3i || 0));
+    }
+    if (col.tipo === 'shot') {
+      const c = p[col.c], i = p[col.i];
+      if (c == null && i == null) return '—';
+      return formatShotCell(c, i);
+    }
+    if (col.tipo === 'reb') {
+      if (p.rebO == null && p.rebD == null) return p.reb ?? '—';
+      return `${p.reb ?? ((p.rebO || 0) + (p.rebD || 0))} <span class="bxt-sub">(${p.rebO ?? '-'}+${p.rebD ?? '-'})</span>`;
+    }
+    if (col.tipo === 'val') {
+      if (p.val != null) return p.val;
+      return `<span class="val-auto" title="Valoración calculada automáticamente: no venía en el acta">${calcularValoracionAprox(p)}&nbsp;*</span>`;
+    }
+    const v = p[col.key];
+    return v == null ? '—' : v;
+  };
+  return `
+    <div class="team-header-table">
+      ${teamLogoHtml(teamName, 'sm')}
+      <h4 style="margin:0; font-size:14px; color:var(--text-main);">${teamName}</h4>
+    </div>
+    <div class="table-responsive">
+      <table class="boxscore-table">
+        <thead>
+          <tr>
+            <th class="col-name">Jugador</th>
+            ${activeCols.map(c => `<th>${c.label}</th>`).join('')}
+          </tr>
+        </thead>
+        <tbody>
+          ${allPlayers.map(p => {
+            const safeName = (p.name || '').replace(/'/g, "\\'");
+            const nameHtml = `<span class="mms-player-link" onclick="closeModal('modal-match-stats'); showPlayerPage('${safeName}')" title="Ver ficha del jugador">${p.name}</span>`;
+            return p.dnp ? `
+              <tr class="player-row dnp-row">
+                <td class="col-name">${nameHtml} <span class="dnp-tag">(DNP)</span></td>
+                <td colspan="${activeCols.length}" class="dnp-text">No jugó</td>
+              </tr>` : `
+              <tr class="player-row">
+                <td class="col-name">${nameHtml}</td>
+                ${activeCols.map(c => `<td class="${c.destacar ? 'highlight-stat' : ''}">${cell(c, p)}</td>`).join('')}
+              </tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>`;
+}
+
+// ── Tabla en modo EDICIÓN (solo admin): todas las columnas siempre
+// visibles como inputs (para poder rellenar datos que faltaban), con fila
+// para añadir/quitar jugadores. El guardado (saveBoxscoreEdit) lee estos
+// inputs directamente del DOM, así que no hace falta mantener un estado
+// aparte sincronizado. ──
+function editableTeamTable(teamName, players, side) {
+  const rows = (players || []).map(p => bxeRowHtml(side, p)).join('');
+  return `
+    <div class="team-header-table">
+      ${teamLogoHtml(teamName, 'sm')}
+      <h4 style="margin:0; font-size:14px; color:var(--text-main);">${teamName}</h4>
+    </div>
+    <div class="table-responsive">
+      <table class="boxscore-table bxe-table">
+        <thead>
+          <tr>
+            <th class="col-name">Jugador</th>
+            <th>DNP</th>
+            ${MMS_EDIT_COLS.map(c => `<th>${c.label}</th>`).join('')}
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="bxe-tbody-${side}">${rows}</tbody>
+      </table>
+    </div>
+    <button class="btn-secondary bxe-add-row-btn" style="height:32px; font-size:12px; margin:8px 0 14px;" onclick="addBoxscoreRow('${side}')">+ Añadir jugador</button>`;
+}
+
+function bxeRowHtml(side, p) {
+  p = p || {};
+  const safeName = (p.name || '').replace(/"/g, '&quot;');
+  return `<tr class="bxe-row" data-side="${side}">
+    <td class="col-name"><input type="text" class="bxe-input bxe-name-input" value="${safeName}" placeholder="Nombre del jugador"></td>
+    <td><input type="checkbox" class="bxe-dnp" ${p.dnp ? 'checked' : ''}></td>
+    ${MMS_EDIT_COLS.map(c => `<td><input type="number" class="bxe-input" data-key="${c.key}" value="${p[c.key] ?? ''}"></td>`).join('')}
+    <td><button class="action-btn del bxe-row-del" title="Quitar jugador" onclick="this.closest('tr').remove()">✕</button></td>
+  </tr>`;
+}
+
+function addBoxscoreRow(side) {
+  const tbody = document.getElementById('bxe-tbody-' + side);
+  if (!tbody) return;
+  tbody.insertAdjacentHTML('beforeend', bxeRowHtml(side, {}));
+  const lastInput = tbody.lastElementChild.querySelector('.bxe-name-input');
+  if (lastInput) lastInput.focus();
+}
+
+// Entra/sale del modo edición del acta. Al salir sin guardar (cancelar) se
+// descarta cualquier cambio hecho en los inputs, porque se vuelve a pintar
+// la tabla desde _partidosCacheById (los datos tal y como estaban en el
+// último guardado real).
+function toggleBoxscoreEditMode(forceOn) {
+  if (!isAdmin()) return;
+  _mmsEditMode = typeof forceOn === 'boolean' ? forceOn : !_mmsEditMode;
+  renderMatchStatsBody();
+}
+
+async function saveBoxscoreEdit() {
+  if (!isAdmin() || !_mmsCurrentMatchId) return;
+  const readSide = (side) => {
+    const rows = Array.from(document.querySelectorAll(`.bxe-row[data-side="${side}"]`));
+    return rows.map(row => {
+      const name = row.querySelector('.bxe-name-input').value.trim();
+      const dnp = row.querySelector('.bxe-dnp').checked;
+      const p = { name, dnp };
+      row.querySelectorAll('.bxe-input[data-key]').forEach(inp => {
+        const v = inp.value;
+        p[inp.dataset.key] = v === '' ? null : Number(v);
+      });
+      // Total de rebotes derivado de O+D si se rellenó alguno de los dos.
+      if (p.rebO != null || p.rebD != null) p.reb = (p.rebO || 0) + (p.rebD || 0);
+      return sanitizePlayerStatFields(p);
+    }).filter(p => p.name); // descarta filas sin nombre (fila vacía sin usar)
+  };
+
+  const homePlayers = readSide('home');
+  const awayPlayers = readSide('away');
+
+  try {
+    const { doc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+    await setDoc(doc(db, 'partidos_recientes', _mmsCurrentMatchId), {
+      homePlayers, awayPlayers, updatedAt: new Date().toISOString()
+    }, { merge: true });
+
+    _partidosCacheById[_mmsCurrentMatchId] = { ..._partidosCacheById[_mmsCurrentMatchId], homePlayers, awayPlayers };
+    if (_allPartidosCache) {
+      const idx = _allPartidosCache.findIndex(x => x.id === _mmsCurrentMatchId);
+      if (idx !== -1) _allPartidosCache[idx] = { ..._allPartidosCache[idx], homePlayers, awayPlayers };
+    }
+
+    toggleBoxscoreEditMode(false);
+    showToast('✅ Estadísticas guardadas');
+  } catch (e) {
+    console.error('No se pudieron guardar las estadísticas del partido:', e);
+    showToast('❌ No se pudieron guardar las estadísticas');
+  }
 }

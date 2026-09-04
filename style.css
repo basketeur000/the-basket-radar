@@ -1336,6 +1336,41 @@ body:not(.admin-mode) .player-card.has-edit {
   .estrella-ticker-track { animation: none; }
 }
 
+/* ── PARTIDOS RECIENTES: carrusel animado en Inicio (mismo mecanismo que
+   el ticker de Fichajes Estrella, reutilizando .estrella-ticker-wrap/track
+   para el scroll infinito) ── */
+.partido-ticker-card {
+  display: flex; flex-direction: column; gap: 10px;
+  background: linear-gradient(135deg, var(--bg-card), var(--brand-blue-bg));
+  border: 1px solid rgba(37, 99, 235, 0.22);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  box-shadow: var(--shadow-md);
+  cursor: pointer;
+  transition: transform 0.2s;
+  width: 300px;
+  flex-shrink: 0;
+}
+.partido-ticker-card:hover { transform: translateY(-2px); }
+.partido-ticker-meta {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  font-size: 11px; color: var(--text-sub);
+}
+.partido-ticker-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.partido-ticker-team {
+  display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0;
+  font-size: 13px; font-weight: 700; color: var(--text-main);
+}
+.partido-ticker-team span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.partido-ticker-score {
+  font-size: 14px; font-weight: 800; color: var(--brand-blue); flex-shrink: 0;
+}
+@media (max-width: 640px) {
+  .partido-ticker-card { width: 240px; }
+}
+
 /* ════════════════════════════════════════════════════════════════
    PIE DE PÁGINA — beta, agradecimientos, donaciones, premium, contacto
    ════════════════════════════════════════════════════════════════ */

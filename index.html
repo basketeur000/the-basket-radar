@@ -1098,10 +1098,11 @@
 </div>
 </div>
 
-<div class="modal-bg" id="modal-match-stats" onclick="if(event.target===this)closeModal('modal-match-stats')">
-<div class="modal" style="max-width:760px;">
-  <div style="margin-bottom:0.25rem; display:flex; align-items:flex-start; justify-content:space-between; gap:10px;">
-    <div>
+<div class="modal-bg match-fullscreen-bg" id="modal-match-stats" onclick="if(event.target===this)closeModal('modal-match-stats')">
+<div class="modal match-fullscreen-modal">
+  <div class="match-fullscreen-header">
+    <button class="btn-volver-partido" onclick="closeModal('modal-match-stats')">← Volver</button>
+    <div style="min-width:0; text-align:center; flex:1;">
       <h3 id="mms-title" style="margin:0; font-size:19px;"></h3>
       <div id="mms-sub" style="font-size:12px; color:var(--text-sub); margin-top:2px;"></div>
     </div>
@@ -1110,12 +1111,20 @@
     </button>
   </div>
 
-  <div id="mms-body" style="max-height:55vh; overflow-y:auto; margin-top:1rem;"></div>
+  <!-- Pestañas Local / Visitante / Ambos (solo alternan la visibilidad de las
+       tablas ya renderizadas por readonlyTeamTable/editableTeamTable en
+       mms-body; por defecto se ven ambas, como hasta ahora). -->
+  <div class="mms-tabs" id="mms-tabs">
+    <button class="mms-tab-btn" data-side="home" onclick="setMmsTab('home')" id="mms-tab-home"></button>
+    <button class="mms-tab-btn" data-side="away" onclick="setMmsTab('away')" id="mms-tab-away"></button>
+    <button class="mms-tab-btn active" data-side="ambos" onclick="setMmsTab('ambos')">Ambos equipos</button>
+  </div>
+
+  <div id="mms-body" class="mms-fullscreen-body"></div>
 
   <div class="modal-actions">
     <button class="btn-cancel" id="mms-cancel-edit-btn" style="display:none;" onclick="toggleBoxscoreEditMode(false)">Cancelar</button>
     <button class="btn-save" id="mms-save-edit-btn" style="display:none;" onclick="saveBoxscoreEdit()">Guardar Estadísticas</button>
-    <button class="btn-cancel" onclick="closeModal('modal-match-stats')">Cerrar</button>
   </div>
 </div>
 </div>

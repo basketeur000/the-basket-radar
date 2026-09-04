@@ -363,6 +363,48 @@ body.dark-theme .team-link:hover { color: #bfdbfe; }
 .modal::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 4px; background: var(--brand-gradient); border-radius: var(--radius-lg) var(--radius-lg) 0 0; z-index: 10; }
 .modal-bg.active .modal { transform: translateY(0); }
 .modal h3 { font-size: 19px; font-weight: 700; letter-spacing: -0.2px; margin-bottom: 1.6rem; color: var(--text-main); }
+
+/* ── VISTA A PANTALLA COMPLETA: estadísticas de un partido ──
+   Reutiliza el mismo sistema de modal (.modal-bg / .modal / openModal /
+   closeModal) pero, para ESTE modal en concreto, ocupa toda la pantalla en
+   vez de aparecer como una ventana centrada estrecha: una tabla de
+   baloncesto completa (MIN, PTS, T2, T3, TL, REB, AST, PER, ROB, TAP, VAL)
+   necesita mucho ancho para no apretujarse. */
+.modal-bg.match-fullscreen-bg { padding: 0; align-items: stretch; }
+.modal-bg.match-fullscreen-bg .modal.match-fullscreen-modal {
+  width: 100vw; max-width: 100vw; height: 100vh; max-height: 100vh;
+  border-radius: 0; padding: 0; margin: 0;
+  display: flex; flex-direction: column;
+}
+.match-fullscreen-header {
+  display: flex; align-items: center; gap: 12px;
+  padding: 14px 20px; border-bottom: 1px solid var(--border);
+  background: var(--bg-card); position: sticky; top: 0; z-index: 5; flex-shrink: 0;
+}
+.btn-volver-partido {
+  background: var(--bg-app); color: var(--text-main); border: 1px solid var(--border);
+  padding: 8px 16px; border-radius: 8px; font-weight: 600; font-size: 13px;
+  cursor: pointer; transition: background 0.15s; flex-shrink: 0; white-space: nowrap;
+}
+.btn-volver-partido:hover { background: var(--brand-purple-bg); }
+.mms-tabs {
+  display: flex; justify-content: center; gap: 8px;
+  padding: 12px 20px 0; flex-shrink: 0;
+}
+.mms-tab-btn {
+  background: var(--bg-app); color: var(--text-sub); border: 1px solid var(--border);
+  padding: 8px 16px; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 13px;
+  transition: all 0.15s;
+}
+.mms-tab-btn.active { background: var(--brand-purple); color: #fff; border-color: var(--brand-purple); }
+.mms-fullscreen-body {
+  flex: 1; overflow-y: auto; padding: 16px 20px 24px; margin-top: 0.5rem;
+}
+@media (max-width: 640px) {
+  .match-fullscreen-header { padding: 10px 14px; }
+  .mms-tabs { padding: 10px 14px 0; }
+  .mms-fullscreen-body { padding: 10px 14px 20px; }
+}
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 1.15rem; }
 .form-row.full { grid-template-columns: 1fr; }
 label { font-size: 13px; color: var(--text-main); display: block; margin-bottom: 6px; font-weight: 600; }

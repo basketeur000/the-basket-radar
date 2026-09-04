@@ -1,7 +1,7 @@
 // api/extract-boxscore.js
 export const config = { api: { bodyParser: { sizeLimit: '10mb' } } };
 
-const SCHEMA_PROMPT = `Eres un extractor de actas de baloncesto. Te paso una imagen o PDF de una hoja de estadísticas.
+const BASE_SCHEMA_PROMPT = `Eres un extractor de actas de baloncesto. Te paso una imagen o PDF de una hoja de estadísticas.
 Devuelve SOLO JSON (sin texto, sin markdown), con este esquema exacto:
 {
   "date": "YYYY-MM-DD",
@@ -22,7 +22,21 @@ Reglas:
 - "val" = valoración (columna "VAL" o "EFF"), si aparece impresa; si no, deja null.
 - Si un campo no aparece impreso en el acta, usa null (no inventes ceros).
 - Si un jugador no jugó (Min "--:--" o 00:00), dnp:true y el resto de campos numéricos null.
-- Usa Mayúscula inicial normal para los nombres (no TODO MAYÚSCULAS), respeta acentos.`;
+- Usa Mayúscula inicial normal para los nombres (no TODO MAYÚSCULAS), respeta acentos.
+- FORMATO DE NOMBRE OBLIGATORIO: "name" siempre en formato "Nombre Apellido" (ej. "Facundo Campazzo"), NUNCA "APELLIDO, NOMBRE" ni "APELLIDO NOMBRE" ni todo en mayúsculas. Si el acta trae el apellido primero (ej. "Campazzo, Facundo" o "Tavares Walter"), inviértelo al orden Nombre Apellido antes de devolverlo.`;
+
+// Si tenemos la lista de jugadores ya registrados en la base de datos, se la
+// pasamos a Gemini como referencia obligatoria (ground truth): así resuelve
+// abreviaturas ("W. Hernangómez"), formatos invertidos ("Campazzo, Facundo")
+// o erratas de OCR contra el nombre canónico que ya usamos en la app, en vez
+// de dejarlo solo en manos del matching por similitud del frontend.
+function buildSchemaPrompt(knownPlayers) {
+  if (!Array.isArray(knownPlayers) || knownPlayers.length === 0) return BASE_SCHEMA_PROMPT;
+  return `${BASE_SCHEMA_PROMPT}
+- COTEJO CON BASE DE DATOS: aquí tienes la lista de jugadores ya registrados en la base de datos, úsala como referencia obligatoria para el campo "name":
+${JSON.stringify(knownPlayers)}
+  Si el nombre que aparece en el acta (abreviado, invertido, con erratas de OCR, etc.) corresponde claramente a uno de esta lista, DEVUELVE el nombre EXACTO tal cual está escrito en la lista (mismos acentos y grafía). Ejemplos: "RUBIO, R." o "R. RUBIO" -> si en la lista existe "Ricky Rubio", devuelve "Ricky Rubio". Si un jugador del acta no aparece en la lista, deduce su nombre real y aplica igualmente el formato "Nombre Apellido" en Capital Case.`;
+}
 
 // gemini-2.5-flash acabó descontinuado; a día de hoy el vigente es este.
 // Si vuelve a pasar, revisa en Google AI Studio qué modelo tienes disponible.
@@ -30,9 +44,10 @@ const MODEL = 'gemini-3.5-flash-lite';
 
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 
-async function callGemini(base64, mediaType) {
+async function callGemini(base64, mediaType, knownPlayers) {
   const maxAttempts = 4;
   let lastError;
+  const schemaPrompt = buildSchemaPrompt(knownPlayers);
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${process.env.GEMINI_API_KEY}`, {
       method: 'POST',
@@ -40,7 +55,7 @@ async function callGemini(base64, mediaType) {
       body: JSON.stringify({
         contents: [{
           parts: [
-            { text: SCHEMA_PROMPT },
+            { text: schemaPrompt },
             { inlineData: { mimeType: mediaType, data: base64 } }
           ]
         }],
@@ -69,10 +84,10 @@ async function callGemini(base64, mediaType) {
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).end();
-  const { base64, mediaType } = req.body; // 'image/png', 'image/jpeg' o 'application/pdf'
+  const { base64, mediaType, knownPlayers = [] } = req.body; // 'image/png', 'image/jpeg' o 'application/pdf'
 
   try {
-    const data = await callGemini(base64, mediaType);
+    const data = await callGemini(base64, mediaType, knownPlayers);
     // Gemini devuelve el JSON en formato string dentro de parts[0].text
     const jsonString = data.candidates[0].content.parts[0].text;
     const parsed = JSON.parse(jsonString);

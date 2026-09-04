@@ -10479,6 +10479,23 @@ function matchPlayerName(rawName, resolvedTeam) {
     : { name: rawName, confidence: bestScore, unmatched: true };
 }
 
+// Lista plana (sin duplicados) de todos los nombres de jugadores que ya
+// tenemos en ROSTERS, a través de todos los equipos. Se la pasamos a Gemini
+// como referencia obligatoria para que devuelva ya el nombre canónico exacto
+// (mismos acentos y grafía) aunque el acta traiga abreviaturas, el orden
+// invertido o erratas de OCR — antes incluso de que entre en juego el
+// matching por similitud (matchPlayerName) que actúa como red de seguridad.
+function getKnownPlayerNames() {
+  const nombres = new Set();
+  Object.values(ROSTERS || {}).forEach(roster => {
+    (roster || []).forEach(p => {
+      const n = p && (p.n || p.name);
+      if (n) nombres.add(n.trim());
+    });
+  });
+  return Array.from(nombres);
+}
+
 // PROCESAMIENTO DEL ARCHIVO
 async function importBoxscoreFromPhoto(file) {
   const wrap = document.getElementById('boxscore-review');
@@ -10494,7 +10511,7 @@ async function importBoxscoreFromPhoto(file) {
   const response = await fetch('/api/extract-boxscore', {
     method: 'POST', 
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ base64, mediaType: file.type })
+    body: JSON.stringify({ base64, mediaType: file.type, knownPlayers: getKnownPlayerNames() })
   });
   
   const extracted = await response.json();
@@ -10912,8 +10929,9 @@ async function deleteMatch(matchId) {
 
 async function loadLatestMatches() {
   const grid = document.getElementById('inicio-partidos');
-  if (!grid) return;
-  if (!isFirebaseInitialized || !db) { grid.innerHTML = ''; return; }
+  const tickerContainer = document.getElementById('inicio-partidos-ticker');
+  if (!grid && !tickerContainer) return;
+  if (!isFirebaseInitialized || !db) { if (grid) grid.innerHTML = ''; if (tickerContainer) tickerContainer.innerHTML = ''; return; }
   try {
     const { collection, query, orderBy, limit, getDocs } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
     const q = query(collection(db, 'partidos_recientes'), orderBy('date', 'desc'), limit(5));
@@ -10921,6 +10939,9 @@ async function loadLatestMatches() {
     const matches = [];
     snap.forEach(d => { const m = { id: d.id, ...d.data() }; matches.push(m); _partidosCacheById[m.id] = m; });
 
+    renderPartidosTicker(matches);
+
+    if (!grid) return;
     if (!matches.length) {
       grid.innerHTML = '<div class="empty" style="padding:1rem;">Aún no hay partidos importados. Sube un acta desde Admin → Importar Acta.</div>';
       return;
@@ -10929,8 +10950,54 @@ async function loadLatestMatches() {
     grid.innerHTML = matches.map(renderPartidoRow).join('');
   } catch (e) {
     console.error('No se pudieron cargar los últimos partidos:', e);
-    grid.innerHTML = '<div class="empty" style="padding:1rem;">Error cargando los últimos partidos.</div>';
+    if (grid) grid.innerHTML = '<div class="empty" style="padding:1rem;">Error cargando los últimos partidos.</div>';
+    if (tickerContainer) tickerContainer.innerHTML = '';
   }
+}
+
+// Barra "PARTIDOS RECIENTES" en Inicio: mismo estilo de carrusel animado que
+// "ÚLTIMA HORA EUROLIGA" (Fichajes Estrella), pero con los últimos partidos
+// importados, y colocada por encima de esa barra.
+function renderPartidosTicker(matches) {
+  const container = document.getElementById('inicio-partidos-ticker');
+  if (!container) return;
+  if (!matches || !matches.length) { container.innerHTML = ''; return; }
+
+  const buildTickerCard = m => {
+    const isOficial = m.matchType === 'oficial';
+    const kindLabel = isOficial ? (m.competition || 'Oficial') : 'Amistoso';
+    return `
+      <div class="partido-ticker-card" onclick="viewMatchStats('${m.id}')">
+        <div class="partido-ticker-meta">
+          <span class="match-kind-badge ${isOficial ? 'oficial' : 'amistoso'}">${kindLabel}</span>
+          <span>${formatDisplayDate(m.date)}</span>
+        </div>
+        <div class="partido-ticker-row">
+          <div class="partido-ticker-team">${teamLogoHtml(m.homeTeam, 'sm')} <span>${m.homeTeam}</span></div>
+          <div class="partido-ticker-score">${m.homeScore ?? '-'}&nbsp;-&nbsp;${m.awayScore ?? '-'}</div>
+        </div>
+        <div class="partido-ticker-row">
+          <div class="partido-ticker-team">${teamLogoHtml(m.awayTeam, 'sm')} <span>${m.awayTeam}</span></div>
+        </div>
+      </div>
+    `;
+  };
+
+  // Igual que el ticker de Fichajes Estrella: duplicamos las tarjetas para
+  // que el scroll infinito (--estrella-count) no se note al reiniciar.
+  const tickerHtml = matches.map(buildTickerCard).join('') + matches.map(buildTickerCard).join('');
+
+  container.innerHTML = `
+    <div class="dash-widget-title" style="font-size:13px; color:var(--brand-blue); display:flex; align-items:center; gap:6px; margin-bottom:10px;">
+      <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M12 6v6l4 2"></path></svg>
+      PARTIDOS RECIENTES
+    </div>
+    <div class="estrella-ticker-wrap">
+      <div class="estrella-ticker-track" style="--estrella-count:${matches.length};">
+        ${tickerHtml}
+      </div>
+    </div>
+  `;
 }
 
 // ── SECCIÓN "PARTIDOS" (listado completo, con filtros) ──────────────────

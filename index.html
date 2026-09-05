@@ -619,6 +619,16 @@
       </button>
       <span id="admin-resync-matches-status" style="font-size:12px; color:var(--text-sub);"></span>
     </div>
+
+    <p style="font-size:12px; color:var(--text-sub); margin: 14px 0 8px; padding-top:12px; border-top:1px solid var(--border);">
+      Algunas actas antiguas se importaron con un bug que a veces guardaba en "Puntos" el valor de la valoración/eficiencia (EF, VAL, PIR...) en vez de los puntos reales. Esto recalcula el campo "Puntos" de cada jugador, en TODOS los partidos guardados, a partir de sus propios tiros de 2, tiros de 3 y tiros libres ya registrados EN ESE MISMO PARTIDO. No toca el nombre del jugador ni ningún otro dato del partido, y tampoco modifica la ficha ni las estadísticas de carrera del jugador.
+    </p>
+    <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+      <button id="admin-fix-points-btn" class="btn-secondary" onclick="fixMatchPointsInDatabase()" style="border-color: var(--c-purple); color: var(--c-purple);">
+        🎯 Corregir puntos en todos los partidos
+      </button>
+      <span id="admin-fix-points-status" style="font-size:12px; color:var(--text-sub);"></span>
+    </div>
   </div>
 
   <div class="chart-card">

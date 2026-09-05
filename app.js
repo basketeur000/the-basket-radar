@@ -64,7 +64,7 @@ function minToDecimal(v) {
 // falla el guardado ENTERO, no solo ese jugador — así que hay que
 // normalizarlo a null explícito antes de escribir nada. Esta función lo
 // hace de una sola vez para un jugador.
-const PLAYER_STAT_FIELD_KEYS = ['min', 'pts', 't2c', 't2i', 't3c', 't3i', 'tlc', 'tli', 'rebO', 'rebD', 'reb', 'ast', 'per', 'rob', 'tap', 'val'];
+const PLAYER_STAT_FIELD_KEYS = ['min', 'pts', 't2c', 't2i', 't3c', 't3i', 'tlc', 'tli', 'rebO', 'rebD', 'reb', 'ast', 'per', 'rob', 'tap', 'pf', 'fr', 'val'];
 function sanitizePlayerStatFields(p) {
   if (!p) return p;
   const out = { ...p };
@@ -10439,6 +10439,100 @@ async function resyncMatchNamesWithDatabase() {
   }
 }
 
+// ── CORREGIR "PUNTOS" DE TODOS LOS PARTIDOS YA GUARDADOS ────────────────
+// Bug histórico de extracción: en algunas actas (sobre todo formato FIBA,
+// donde "+/-", "EF" y "PTS" van pegados al final de la fila) Gemini guardó
+// en "pts" el valor de la valoración/eficiencia en vez de los puntos reales.
+// Recalculamos "pts" a partir de los tiros de ESE MISMO jugador en ESE
+// MISMO partido (2×t2c + 3×t3c + tlc), que es el único dato fiable
+// disponible sin volver a subir el acta. Si un jugador no tiene ningún
+// tiro registrado (todo null), no se puede recalcular nada con garantías
+// y se deja su "pts" tal cual estaba.
+//
+// ALCANCE DELIBERADAMENTE LIMITADO: esto solo reescribe el campo "pts"
+// dentro del propio documento del partido (tanto en "resultados_historicos"
+// como en "partidos_recientes"). NO toca el nombre del jugador, NI ningún
+// otro campo del partido (minutos, rebotes, asistencias, valoración...),
+// NI la ficha/estadísticas de carrera del jugador en "jugadores_stats" —
+// esa colección no se regenera aquí a propósito, para no arrastrar el
+// cambio más allá del dato puntual que se está corrigiendo.
+function recomputePlayerPoints(p) {
+  if (!p || p.dnp) return false;
+  if (p.t2c == null && p.t3c == null && p.tlc == null) return false; // sin tiros guardados: no tocar
+  const newPts = (p.t2c || 0) * 2 + (p.t3c || 0) * 3 + (p.tlc || 0);
+  if (p.pts === newPts) return false; // ya estaba bien
+  p.pts = newPts;
+  return true;
+}
+
+// Botón manual de Admin: recorre TODOS los partidos guardados (tanto
+// "resultados_historicos" como el índice rápido "partidos_recientes" de
+// Inicio) y recalcula el campo "pts" de cada jugador con el criterio de
+// arriba. No modifica nombres, no modifica ningún otro campo del partido,
+// y no toca la ficha/estadísticas agregadas del jugador.
+async function fixMatchPointsInDatabase() {
+  if (!isAdmin() || !isFirebaseInitialized || !db) return;
+  if (!confirm('Esto recorrerá TODOS los partidos guardados y recalculará los puntos ("PTS") de cada jugador a partir de sus propios tiros ya registrados en ese partido (2 puntos, 3 puntos y tiros libres), por si alguna acta antigua guardó ahí la valoración/eficiencia por error.\n\nSolo se toca el campo "PTS" de cada partido. NO se modifican nombres de jugadores, ni minutos, rebotes, asistencias, valoración u otros campos, ni la ficha/estadísticas de carrera del jugador.\n\n¿Continuar?')) return;
+
+  const btn = document.getElementById('admin-fix-points-btn');
+  const statusEl = document.getElementById('admin-fix-points-status');
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ Corrigiendo puntos...'; }
+  if (statusEl) statusEl.textContent = '';
+
+  let fixedPlayers = 0, fixedDocs = 0;
+  try {
+    const { collection, getDocs, doc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+
+    // 1) Histórico completo de partidos (no se toca jugadores_stats aquí).
+    const rhSnap = await getDocs(collection(db, 'resultados_historicos'));
+    for (const d of rhSnap.docs) {
+      const data = d.data();
+      if (!Array.isArray(data.rounds)) continue;
+      let docChanged = false;
+      data.rounds.forEach(r => {
+        (r.matches || []).forEach(m => {
+          (m.legs || []).forEach(leg => {
+            (leg.homePlayers || []).forEach(p => { if (recomputePlayerPoints(p)) { docChanged = true; fixedPlayers++; } });
+            (leg.awayPlayers || []).forEach(p => { if (recomputePlayerPoints(p)) { docChanged = true; fixedPlayers++; } });
+          });
+        });
+      });
+      if (docChanged) {
+        await setDoc(doc(db, 'resultados_historicos', d.id), data);
+        delete _resultadosHistCache[d.id];
+        fixedDocs++;
+      }
+    }
+
+    // 2) Índice rápido de "Últimos partidos" en Inicio.
+    const prSnap = await getDocs(collection(db, 'partidos_recientes'));
+    for (const d of prSnap.docs) {
+      const data = d.data();
+      let changed = false;
+      (data.homePlayers || []).forEach(p => { if (recomputePlayerPoints(p)) { changed = true; fixedPlayers++; } });
+      (data.awayPlayers || []).forEach(p => { if (recomputePlayerPoints(p)) { changed = true; fixedPlayers++; } });
+      if (changed) {
+        await setDoc(doc(db, 'partidos_recientes', d.id), { homePlayers: data.homePlayers, awayPlayers: data.awayPlayers }, { merge: true });
+        if (_allPartidosCache) {
+          const idx = _allPartidosCache.findIndex(x => x.id === d.id);
+          if (idx !== -1) _allPartidosCache[idx] = { ..._allPartidosCache[idx], homePlayers: data.homePlayers, awayPlayers: data.awayPlayers };
+        }
+        fixedDocs++;
+      }
+    }
+
+    const msg = `Corregido: ${fixedDocs} partido(s) con cambios, ${fixedPlayers} jugador(es) con los puntos recalculados. (La ficha/estadísticas de carrera del jugador no se han tocado.)`;
+    if (statusEl) statusEl.textContent = msg;
+    showToast('✅ Puntos de partidos corregidos');
+    loadLatestMatches();
+  } catch (e) {
+    console.error(e);
+    if (statusEl) statusEl.innerHTML = `<span style="color:var(--c-red);">Error: ${e.message}</span>`;
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '🎯 Corregir puntos en todos los partidos'; }
+  }
+}
+
 // FUNCIONES DE MATCHING PARA EVITAR DUPLICADOS
 function normalizeForMatch(s) {
   return (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
@@ -10544,8 +10638,12 @@ async function importBoxscoreFromPhoto(file) {
   
   const flagged = [...homePlayers, ...awayPlayers].filter(p => p.unmatched);
   
-  // Aquí llamamos a la UI para revisar
-  renderBoxscoreReview({ extracted, home, away, homePlayers, awayPlayers, flagged });
+  // Guardamos la imagen (base64 + tipo) dentro del estado de revisión, no
+  // solo en esta función: así, si el admin pulsa luego "Regenerar análisis
+  // IA", podemos volver a llamar a Gemini con la MISMA foto sin pedirle que
+  // la vuelva a subir. Nunca se manda a Firestore (confirmBoxscoreImport y
+  // upsertLatestMatchDoc filtran explícitamente los campos que guardan).
+  renderBoxscoreReview({ extracted, home, away, homePlayers, awayPlayers, flagged, _base64: base64, _mediaType: file.type });
 }
 
 // Conector del <input id="boxscoreInput"> del panel admin (faltaba: el
@@ -10639,6 +10737,7 @@ function renderBoxscoreReview(state) {
       <input type="text" value="${(p.name || '').replace(/"/g,'&quot;')}" data-side="${side}" data-i="${i}" class="bxr-name-input" style="flex:1; min-width:140px;">
       <span style="font-size:11px; color:var(--text-sub); width:100px; white-space:nowrap;">${p.unmatched ? '⚠️ sin match' : `✓ ${Math.round((p.confidence||0)*100)}%`}${p.dnp ? ' · DNP' : ''}</span>
       <span style="font-size:11px; color:var(--text-sub); width:170px; white-space:nowrap;">PTS ${p.pts ?? '-'} · REB ${p.reb ?? '-'} · AST ${p.ast ?? '-'} · VAL ${p.val ?? '-'}</span>
+      <span style="font-size:11px; color:var(--text-sub); width:70px; white-space:nowrap;">FC ${p.pf ?? '-'} · FR ${p.fr ?? '-'}</span>
     </div>`;
 
   wrap.innerHTML = `
@@ -10658,11 +10757,101 @@ function renderBoxscoreReview(state) {
     <div style="display:flex; flex-direction:column; gap:2px; margin-bottom:10px;">${state.homePlayers.map((p,i)=>playerRow(p,'home',i)).join('')}</div>
     <div style="font-weight:600; margin-bottom:4px;">${state.away.name}</div>
     <div style="display:flex; flex-direction:column; gap:2px;">${state.awayPlayers.map((p,i)=>playerRow(p,'away',i)).join('')}</div>
-    <div style="margin-top:14px; display:flex; gap:10px; align-items:center;">
+    <div style="margin-top:14px; display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
       <button class="pp-career-save" onclick="confirmBoxscoreImport()">✅ Confirmar e importar</button>
+      <button id="bxr-regenerate-btn" class="btn-secondary" onclick="regenerateBoxscoreAnalysis()" title="Vuelve a analizar la misma imagen con la IA y actualiza minutos, puntos, tiros, rebotes, asistencias, pérdidas, robos, tapones, faltas y valoración de cada jugador. Los nombres que ves aquí (ya revisados/corregidos) NO se tocan.">
+        🔄 Regenerar análisis IA (mantiene nombres)
+      </button>
       <button class="btn-secondary" onclick="document.getElementById('boxscore-review').style.display='none'; _boxscoreReviewState=null;">Cancelar</button>
       <span id="boxscore-review-status" style="font-size:12px;"></span>
     </div>`;
+}
+
+// ── REGENERAR ANÁLISIS IA (mismo botón que pediste: recalcula TODAS las
+// estadísticas, deja el nombre de cada jugador tal cual está en pantalla) ──
+// Vuelve a llamar al backend de extracción con la MISMA imagen que ya se
+// subió (guardada en _boxscoreReviewState._base64), y para cada jugador que
+// ya se ve en la tabla de revisión, sustituye TODOS sus campos numéricos
+// (min, pts, tiros, rebotes, asistencias, pérdidas, robos, tapones, faltas,
+// valoración, dnp) por lo que devuelva esta nueva pasada — pero conserva
+// intacto el "name" que ya está en pantalla (que puede llevar correcciones
+// manuales del admin, o el emparejamiento con la base de datos ya resuelto).
+//
+// Como Gemini no promete devolver los jugadores siempre en el mismo orden
+// ni con el mismo texto exacto, el emparejamiento entre "jugador ya en
+// pantalla" y "jugador de la nueva pasada" se hace por similitud contra el
+// nombre CRUDO tal cual salió del acta la primera vez (p._raw), que es más
+// estable que comparar contra el nombre ya corregido a mano. Si un jugador
+// de pantalla no encuentra pareja razonable en la nueva pasada, se deja tal
+// cual estaba (no se borra ni se vacía).
+const BXR_STAT_KEYS = ['min','pts','t2c','t2i','t3c','t3i','tlc','tli','rebO','rebD','reb','ast','per','rob','tap','pf','fr','val','dnp'];
+
+function _bxrMergeStatsKeepingNames(screenPlayers, freshPlayers) {
+  const used = new Set();
+  let matched = 0;
+  screenPlayers.forEach(sp => {
+    let bestIdx = -1, bestScore = 0;
+    freshPlayers.forEach((fp, idx) => {
+      if (used.has(idx)) return;
+      const score = nameSimilarity(sp._raw || sp.name, fp.name);
+      if (score > bestScore) { bestScore = score; bestIdx = idx; }
+    });
+    if (bestIdx !== -1 && bestScore >= 0.55) {
+      used.add(bestIdx);
+      matched++;
+      const fp = freshPlayers[bestIdx];
+      BXR_STAT_KEYS.forEach(k => { sp[k] = fp[k] !== undefined ? fp[k] : null; });
+    }
+    // Sin pareja razonable: se deja el jugador tal cual, con sus stats de antes.
+  });
+  return matched;
+}
+
+async function regenerateBoxscoreAnalysis() {
+  const s = _boxscoreReviewState;
+  if (!s || !s._base64 || !s._mediaType) return;
+
+  const btn = document.getElementById('bxr-regenerate-btn');
+  const statusEl = document.getElementById('boxscore-review-status');
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ Regenerando estadísticas...'; }
+  if (statusEl) statusEl.textContent = '';
+
+  try {
+    const response = await fetch('/api/extract-boxscore', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ base64: s._base64, mediaType: s._mediaType, knownPlayers: getKnownPlayerNames() })
+    });
+    const extracted = await response.json();
+    if (extracted.error) {
+      if (statusEl) statusEl.innerHTML = `<span style="color:var(--c-red);">Error al regenerar: ${extracted.error}</span>`;
+      if (btn) { btn.disabled = false; btn.textContent = '🔄 Regenerar análisis IA (mantiene nombres)'; }
+      return;
+    }
+    extracted.homePlayers = (extracted.homePlayers || []).map(sanitizePlayerStatFields);
+    extracted.awayPlayers = (extracted.awayPlayers || []).map(sanitizePlayerStatFields);
+
+    const homeMatched = _bxrMergeStatsKeepingNames(s.homePlayers, extracted.homePlayers);
+    const awayMatched = _bxrMergeStatsKeepingNames(s.awayPlayers, extracted.awayPlayers);
+
+    // El marcador/fecha/hora/sede son datos del PARTIDO (no de un jugador
+    // concreto), así que también se refrescan si la nueva pasada trae algo;
+    // el admin puede seguir corrigiéndolos a mano después si hace falta.
+    if (extracted.homeScore != null) s.extracted.homeScore = extracted.homeScore;
+    if (extracted.awayScore != null) s.extracted.awayScore = extracted.awayScore;
+    if (extracted.hora) s.extracted.hora = extracted.hora;
+    if (extracted.sede) s.extracted.sede = extracted.sede;
+
+    const total = s.homePlayers.length + s.awayPlayers.length;
+    renderBoxscoreReview(s); // vuelve a pintar con los datos ya fusionados
+    const freshStatusEl = document.getElementById('boxscore-review-status');
+    if (freshStatusEl) freshStatusEl.textContent = `✅ Estadísticas regeneradas: ${homeMatched + awayMatched}/${total} jugador(es) actualizados (nombres sin tocar).`;
+    showToast('✅ Estadísticas regeneradas');
+  } catch (e) {
+    console.error(e);
+    if (statusEl) statusEl.innerHTML = `<span style="color:var(--c-red);">Error al regenerar: ${e.message}</span>`;
+    if (btn) { btn.disabled = false; btn.textContent = '🔄 Regenerar análisis IA (mantiene nombres)'; }
+  }
 }
 
 // Guarda el acta revisada/corregida en Firestore. Acumula sobre el
@@ -10701,8 +10890,8 @@ async function confirmBoxscoreImport() {
     const existing = snap.exists() ? snap.data() : { season, competition: comp, rounds: [{ round: matchKind === 'oficial' ? 'Jornada' : 'Pretemporada', matches: [] }] };
     if (!Array.isArray(existing.rounds) || !existing.rounds.length) existing.rounds = [{ round: matchKind === 'oficial' ? 'Jornada' : 'Pretemporada', matches: [] }];
 
-    const clean = players => players.map(({ name, min, pts, t2c, t2i, t3c, t3i, tlc, tli, rebO, rebD, reb, ast, per, rob, tap, val, dnp }) =>
-      sanitizePlayerStatFields({ name, min, pts, t2c, t2i, t3c, t3i, tlc, tli, rebO, rebD, reb, ast, per, rob, tap, val, dnp: !!dnp }));
+    const clean = players => players.map(({ name, min, pts, t2c, t2i, t3c, t3i, tlc, tli, rebO, rebD, reb, ast, per, rob, tap, pf, fr, val, dnp }) =>
+      sanitizePlayerStatFields({ name, min, pts, t2c, t2i, t3c, t3i, tlc, tli, rebO, rebD, reb, ast, per, rob, tap, pf, fr, val, dnp: !!dnp }));
     const newMatch = {
       home: homeName, away: awayName, matchType: matchKind,
       legs: [{ date, homeScore, awayScore, homePlayers: clean(s.homePlayers), awayPlayers: clean(s.awayPlayers) }]
@@ -10756,8 +10945,8 @@ async function upsertLatestMatchDoc({ homeTeam, awayTeam, homeScore, awayScore, 
   if (!isFirebaseInitialized || !db) return;
   try {
     const { doc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
-    const clean = players => (players || []).map(({ name, min, pts, t2c, t2i, t3c, t3i, tlc, tli, rebO, rebD, reb, ast, per, rob, tap, val, dnp }) =>
-      sanitizePlayerStatFields({ name, min, pts, t2c, t2i, t3c, t3i, tlc, tli, rebO, rebD, reb, ast, per, rob, tap, val, dnp: !!dnp }));
+    const clean = players => (players || []).map(({ name, min, pts, t2c, t2i, t3c, t3i, tlc, tli, rebO, rebD, reb, ast, per, rob, tap, pf, fr, val, dnp }) =>
+      sanitizePlayerStatFields({ name, min, pts, t2c, t2i, t3c, t3i, tlc, tli, rebO, rebD, reb, ast, per, rob, tap, pf, fr, val, dnp: !!dnp }));
     const id = buildMatchDocId(homeTeam, awayTeam, date, season);
     await setDoc(doc(db, 'partidos_recientes', id), {
       homeTeam, awayTeam,
@@ -11165,6 +11354,8 @@ const MMS_VIEW_COLS = [
   { label: 'PER', tipo: 'num', key: 'per' },
   { label: 'ROB', tipo: 'num', key: 'rob' },
   { label: 'TAP', tipo: 'num', key: 'tap' },
+  { label: 'FC', tipo: 'num', key: 'pf' },
+  { label: 'FR', tipo: 'num', key: 'fr' },
   { label: 'VAL', tipo: 'val', key: 'val', destacar: true },
 ];
 
@@ -11175,22 +11366,26 @@ function formatShotCell(c, i) {
   return `${c}/${i} <span class="stat-pct">(${((c / i) * 100).toFixed(1)}%)</span>`;
 }
 
-// Aproximación del PIR oficial cuando el acta no trae la columna de
-// valoración: puntos + rebotes + asistencias + robos + tapones a favor,
-// menos tiros fallados (T2+T3+TL) y pérdidas. Esta hoja de estadísticas no
-// registra faltas cometidas/recibidas ni tapones en contra, así que el
-// resultado es una aproximación, no el PIR exacto de la FEB/Euroliga.
+// Aproximación del PIR/Valoración oficial cuando el acta no trae la
+// columna de valoración: puntos + rebotes + asistencias + robos + tapones
+// a favor + faltas recibidas, menos tiros fallados (T2+T3+TL), pérdidas y
+// faltas cometidas. Esta hoja de estadísticas no siempre registra tapones
+// en contra, así que sigue siendo una aproximación (no el PIR exacto de la
+// FEB/Euroliga) salvo que falten justo esos tapones en contra, en cuyo
+// caso ya coincide.
 function calcularValoracionAprox(p) {
   const pts = p.pts || 0;
   const reb = p.reb != null ? p.reb : ((p.rebO || 0) + (p.rebD || 0));
   const ast = p.ast || 0;
   const rob = p.rob || 0;
   const tap = p.tap || 0;
+  const fr = p.fr || 0;
   const fallosT2 = Math.max(0, (p.t2i || 0) - (p.t2c || 0));
   const fallosT3 = Math.max(0, (p.t3i || 0) - (p.t3c || 0));
   const fallosTL = Math.max(0, (p.tli || 0) - (p.tlc || 0));
   const per = p.per || 0;
-  return (pts + reb + ast + rob + tap) - (fallosT2 + fallosT3 + fallosTL + per);
+  const pf = p.pf || 0;
+  return (pts + reb + ast + rob + tap + fr) - (fallosT2 + fallosT3 + fallosTL + per + pf);
 }
 
 // Mismas claves que MMS_VIEW_COLS pero "aplanadas" (sin pares C/I ni REB
@@ -11204,6 +11399,7 @@ const MMS_EDIT_COLS = [
   { key: 'rebO', label: 'REB-O' }, { key: 'rebD', label: 'REB-D' },
   { key: 'ast', label: 'AST' }, { key: 'per', label: 'PER' },
   { key: 'rob', label: 'ROB' }, { key: 'tap', label: 'TAP' },
+  { key: 'pf', label: 'FC' }, { key: 'fr', label: 'FR' },
   { key: 'val', label: 'VAL' },
 ];
 

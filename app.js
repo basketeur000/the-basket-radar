@@ -132,9 +132,16 @@ let editingTeamName = null; // nombre original del equipo que se está editando
 let CUSTOM_COMPETITIONS = []; // competiciones añadidas por el usuario: [{key,label}]
 let TEAM_LOGOS = {}; // { "Real Madrid": "https://..." }
 let COMPETITION_LOGOS = {}; // { "EuroLeague": "https://..." } - logo ACTUAL de cada competición
+// Nombre a mostrar de cada competición, editado desde el admin: { "ACB": "Liga Endesa" }.
+// La "key" interna (usada en TEAM_COMPETITIONS, filtros, partidos, etc.) nunca
+// cambia al renombrar; solo cambia el texto que se enseña en toda la web.
+let COMPETITION_LABEL_OVERRIDES = {};
 
 function getAllCompetitions() {
-  return [...ALL_COMPETITIONS, ...CUSTOM_COMPETITIONS];
+  return [...ALL_COMPETITIONS, ...CUSTOM_COMPETITIONS].map(c => {
+    const override = COMPETITION_LABEL_OVERRIDES[c.key];
+    return override ? { ...c, label: override } : c;
+  });
 }
 
 // Mapeo de competiciones para los filtros
@@ -577,7 +584,7 @@ function buildFirestoreShards() {
     shard_core: {
       rumors, movements, CUSTOM_TEAMS, HIDDEN_DEFAULT_TEAMS, TEAM_ALIASES,
       EUROLEAGUE_RENAMES, TEAM_COMPETITIONS, CUSTOM_COMPETITIONS,
-      COMPETITION_LOGOS, COMPETITION_LOGO_HISTORY, TEAM_ASSOCIATES
+      COMPETITION_LOGOS, COMPETITION_LOGO_HISTORY, COMPETITION_LABEL_OVERRIDES, TEAM_ASSOCIATES
     },
     shard_rosters: { ROSTERS },
     shard_team_media: { TEAM_LOGOS, TEAM_COMP_HISTORY, TEAM_LOGO_HISTORY, TEAM_INFO },
@@ -615,6 +622,7 @@ function applyFirestoreShardData(data) {
   if (data.TEAM_LOGOS) TEAM_LOGOS = data.TEAM_LOGOS;
   if (data.COMPETITION_LOGOS) COMPETITION_LOGOS = data.COMPETITION_LOGOS;
   if (data.COMPETITION_LOGO_HISTORY) COMPETITION_LOGO_HISTORY = data.COMPETITION_LOGO_HISTORY;
+  if (data.COMPETITION_LABEL_OVERRIDES) COMPETITION_LABEL_OVERRIDES = data.COMPETITION_LABEL_OVERRIDES;
   if (data.PLAYER_INFO) PLAYER_INFO = data.PLAYER_INFO;
   if (data.TEAM_COMP_HISTORY) TEAM_COMP_HISTORY = data.TEAM_COMP_HISTORY;
   if (data.TEAM_LOGO_HISTORY) TEAM_LOGO_HISTORY = data.TEAM_LOGO_HISTORY;
@@ -976,6 +984,7 @@ function loadData() {
   const storedTeamLogos = localStorage.getItem('em_team_logos');
   const storedCompLogos = localStorage.getItem('em_comp_logos');
   const storedCompLogoHistory = localStorage.getItem('em_comp_logo_history');
+  const storedCompLabelOverrides = localStorage.getItem('em_comp_label_overrides');
   const storedPlayerInfo = localStorage.getItem('em_player_info');
   const storedTeamCompHistory = localStorage.getItem('em_team_comp_history');
   const storedTeamLogoHistory = localStorage.getItem('em_team_logo_history');
@@ -1036,6 +1045,10 @@ function loadData() {
 
   if(storedCompLogoHistory) {
     COMPETITION_LOGO_HISTORY = JSON.parse(storedCompLogoHistory);
+  }
+
+  if(storedCompLabelOverrides) {
+    COMPETITION_LABEL_OVERRIDES = JSON.parse(storedCompLabelOverrides);
   }
 
   if(storedPlayerInfo) {
@@ -1174,6 +1187,7 @@ function persistLocalState() {
   localStorage.setItem('em_team_logos', JSON.stringify(TEAM_LOGOS));
   localStorage.setItem('em_comp_logos', JSON.stringify(COMPETITION_LOGOS));
   localStorage.setItem('em_comp_logo_history', JSON.stringify(COMPETITION_LOGO_HISTORY));
+  localStorage.setItem('em_comp_label_overrides', JSON.stringify(COMPETITION_LABEL_OVERRIDES));
   localStorage.setItem('em_player_info', JSON.stringify(PLAYER_INFO));
   localStorage.setItem('em_team_comp_history', JSON.stringify(TEAM_COMP_HISTORY));
   localStorage.setItem('em_team_logo_history', JSON.stringify(TEAM_LOGO_HISTORY));
@@ -1398,7 +1412,7 @@ function saveLocalBackupSnapshot() {
     const snapshot = {
       rumors, movements, ROSTERS, CUSTOM_TEAMS, HIDDEN_DEFAULT_TEAMS,
       TEAM_ALIASES, EUROLEAGUE_RENAMES, TEAM_COMPETITIONS, CUSTOM_COMPETITIONS,
-      TEAM_LOGOS, COMPETITION_LOGOS, COMPETITION_LOGO_HISTORY, PLAYER_INFO,
+      TEAM_LOGOS, COMPETITION_LOGOS, COMPETITION_LOGO_HISTORY, COMPETITION_LABEL_OVERRIDES, PLAYER_INFO,
       TEAM_COMP_HISTORY, TEAM_LOGO_HISTORY, TEAM_INFO, TEAM_ASSOCIATES
     };
     payload = JSON.stringify(stripBase64ForBackup(snapshot));
@@ -1495,6 +1509,7 @@ function restoreLocalBackup(key, fecha) {
   if (snap.TEAM_LOGOS) TEAM_LOGOS = snap.TEAM_LOGOS;
   if (snap.COMPETITION_LOGOS) COMPETITION_LOGOS = snap.COMPETITION_LOGOS;
   if (snap.COMPETITION_LOGO_HISTORY) COMPETITION_LOGO_HISTORY = snap.COMPETITION_LOGO_HISTORY;
+  if (snap.COMPETITION_LABEL_OVERRIDES) COMPETITION_LABEL_OVERRIDES = snap.COMPETITION_LABEL_OVERRIDES;
   if (snap.PLAYER_INFO) PLAYER_INFO = snap.PLAYER_INFO;
   if (snap.TEAM_COMP_HISTORY) TEAM_COMP_HISTORY = snap.TEAM_COMP_HISTORY;
   if (snap.TEAM_LOGO_HISTORY) TEAM_LOGO_HISTORY = snap.TEAM_LOGO_HISTORY;
@@ -8049,10 +8064,14 @@ function renderAdminCompetitions() {
         <div class="eq-title-group">
           <svg class="chevron" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" onclick="event.preventDefault(); event.stopPropagation(); this.closest('details').open = !this.closest('details').open;" style="cursor:pointer;"><path d="M19 9l-7 7-7-7"></path></svg>
           ${logo ? `<img class="comp-logo" src="${logo}" alt="${c.key}" onerror="this.style.display='none';">` : `<div class="comp-logo-placeholder" style="width:18px; height:18px; font-size:9px;">${(c.key[0]||'?').toUpperCase()}</div>`}
-          <div><span class="eq-name">${c.key}</span></div>
+          <div><span class="eq-name">${c.label}</span></div>
         </div>
       </summary>
       <div class="admin-comp-body">
+        <div style="margin-bottom:1rem;">
+          <label>Nombre de la competición <span style="font-weight:400; color:var(--text-sub); font-size:11px;">(el identificador interno no cambia, así que renombrar no afecta a los datos ya guardados de equipos, plantillas o partidos)</span></label>
+          <input class="form-input" id="acl-name-${slug}" value="${c.label}" placeholder="Nombre a mostrar">
+        </div>
         <div class="eq-logo-edit">
           <img id="acl-modal-preview-${slug}" class="eq-logo-preview" style="${logo ? '' : 'display:none;'}" src="${logo}">
           <div id="acl-modal-placeholder-${slug}" class="eq-logo-placeholder" style="${logo ? 'display:none;' : ''}">Sin<br>logo</div>
@@ -8072,7 +8091,7 @@ function renderAdminCompetitions() {
             <button type="button" onclick="addCompLogoHistoryRowAuto('${slug}')" style="width:100%;">+ Añadir temporada</button>
           </div>
         </div>
-        <button class="btn-primary" onclick="saveCompetitionLogo('${c.key.replace(/'/g,"\\'")}','${slug}')" style="width:100%;">💾 Guardar logo de ${c.key}</button>
+        <button class="btn-primary" onclick="saveCompetitionLogo('${c.key.replace(/'/g,"\\'")}','${slug}')" style="width:100%;">💾 Guardar cambios de ${c.label}</button>
       </div>
     </details>`;
   }).join('');
@@ -8168,13 +8187,54 @@ function saveCompetitionLogo(compKey, slug) {
   const history = collectCompLogoHistory(slug);
   if (history.length) COMPETITION_LOGO_HISTORY[compKey] = history; else delete COMPETITION_LOGO_HISTORY[compKey];
 
+  // Nombre a mostrar: si coincide con el nombre "de fábrica" de la
+  // competición (o está vacío), se quita el override y se vuelve al
+  // nombre original; si no, se guarda como nombre personalizado. La
+  // "key" interna nunca se toca, así que no afecta a datos ya guardados.
+  const nameInput = document.getElementById(`acl-name-${slug}`);
+  const newLabel = nameInput ? nameInput.value.trim() : '';
+  const original = [...ALL_COMPETITIONS, ...CUSTOM_COMPETITIONS].find(c => c.key === compKey);
+  const defaultLabel = original ? original.label : compKey;
+  if (!newLabel) {
+    delete COMPETITION_LABEL_OVERRIDES[compKey];
+  } else if (newLabel === defaultLabel) {
+    delete COMPETITION_LABEL_OVERRIDES[compKey];
+  } else {
+    COMPETITION_LABEL_OVERRIDES[compKey] = newLabel;
+  }
+
   saveData();
   renderAdminCompetitions();
-  // Refrescar cualquier vista visible que pueda mostrar badges/logos de
-  // esta competición, para que el cambio se note al momento sin recargar.
+  // Refrescar cualquier vista visible que pueda mostrar badges/logos/nombres
+  // de esta competición, para que el cambio se note al momento sin recargar.
   if (typeof renderPlantillas === 'function') renderPlantillas();
   if (typeof renderAdminTrophyReview === 'function') renderAdminTrophyReview();
-  showToast(`🏅 Logo de ${compKey} guardado`);
+  if (typeof renderLigas === 'function') renderLigas();
+  if (typeof populateStatsLigaSelect === 'function') populateStatsLigaSelect();
+  if (typeof updatePlantillasCompSelect === 'function') updatePlantillasCompSelect();
+  showToast(`🏅 Cambios de ${newLabel || compKey} guardados`);
+}
+
+// Crea una nueva competición/liga directamente desde el panel de admin
+// (equivalente a "+ Añadir nueva competición" al editar un equipo, pero sin
+// tener que abrir la ficha de un equipo primero).
+function createCompetitionFromAdmin() {
+  const input = document.getElementById('admin-new-comp-name');
+  const name = input ? input.value.trim() : '';
+  if (!name) { showToast('Escribe un nombre para la nueva liga.'); return; }
+  const all = getAllCompetitions();
+  if (all.some(c => c.key.toLowerCase() === name.toLowerCase())) {
+    alert('Ya existe una competición con ese nombre.');
+    return;
+  }
+  CUSTOM_COMPETITIONS.push({ key: name, label: name });
+  saveData();
+  input.value = '';
+  renderAdminCompetitions();
+  if (typeof populateStatsLigaSelect === 'function') populateStatsLigaSelect();
+  if (typeof renderLigas === 'function') renderLigas();
+  if (typeof updatePlantillasCompSelect === 'function') updatePlantillasCompSelect();
+  showToast(`🏆 Liga "${name}" creada. Ya puedes asignarla a equipos desde su ficha.`);
 }
 
 // ── HISTORIAL DE CARRERA (ETAPAS POR CLUB) ────────────────────
@@ -9958,6 +10018,7 @@ function exportData() {
     TEAM_LOGOS,
     COMPETITION_LOGOS,
     COMPETITION_LOGO_HISTORY,
+    COMPETITION_LABEL_OVERRIDES,
     PLAYER_INFO,
     TEAM_COMP_HISTORY,
     TEAM_LOGO_HISTORY,
@@ -10000,6 +10061,7 @@ function importData(event) {
       if (data.TEAM_LOGOS) { TEAM_LOGOS = data.TEAM_LOGOS; }
       if (data.COMPETITION_LOGOS) { COMPETITION_LOGOS = data.COMPETITION_LOGOS; }
       if (data.COMPETITION_LOGO_HISTORY) { COMPETITION_LOGO_HISTORY = data.COMPETITION_LOGO_HISTORY; }
+      if (data.COMPETITION_LABEL_OVERRIDES) { COMPETITION_LABEL_OVERRIDES = data.COMPETITION_LABEL_OVERRIDES; }
       if (data.PLAYER_INFO) { PLAYER_INFO = data.PLAYER_INFO; }
       if (data.TEAM_COMP_HISTORY) { TEAM_COMP_HISTORY = data.TEAM_COMP_HISTORY; }
       if (data.TEAM_LOGO_HISTORY) { TEAM_LOGO_HISTORY = data.TEAM_LOGO_HISTORY; }

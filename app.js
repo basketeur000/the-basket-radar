@@ -26,6 +26,21 @@ function seasonEndYearToLabel(endYear) {
   return `${startYear}-${endStr}`;
 }
 
+// ── TEMPORADA "ACTUAL" (según la fecha de hoy) ──
+// Se calcula sola a partir de la fecha del sistema, para no tener que
+// actualizar ningún número a mano cuando cambie de año: la temporada de
+// baloncesto se toma como julio-junio, así que en la segunda mitad del año
+// (jul-dic) la temporada en curso "termina" el año siguiente.
+function getCurrentSeasonEndYear() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = now.getMonth() + 1;
+  return (m >= 7) ? y + 1 : y;
+}
+function getCurrentSeasonLabel() {
+  return seasonEndYearToLabel(getCurrentSeasonEndYear());
+}
+
 function getTodayYMD() {
   return new Date().toISOString().split('T')[0];
 }
@@ -3797,6 +3812,29 @@ function renameTeamEverywhere(oldName, newName) {
   syncTeamRenameInMatches(oldName, newName);
 }
 
+// Al guardar las competiciones "actuales" de un equipo (los checkboxes de
+// arriba del todo en Editar equipo), nos aseguramos de que también quede
+// reflejado en su historial por temporada para la temporada en curso
+// (calculada sola según la fecha de hoy, ver getCurrentSeasonLabel), para
+// que el equipo aparezca ya desde ya en esa temporada al filtrar por ella
+// en el apartado de Ligas — sin tener que añadir la fila a mano encima de
+// marcar el checkbox.
+// Si ya existiera una fila del histórico que cubra la temporada actual (a
+// mano o de un intervalo "Desde/Hasta"), simplemente se le añaden las
+// competiciones que falten, sin tocar ni quitar nada de lo que ya hubiera.
+function ensureCurrentSeasonInCompHistory(historyList, comps) {
+  if (!comps || !comps.length) return historyList;
+  const currentEndYear = getCurrentSeasonEndYear();
+  const covering = historyList.find(e => compHistoryEntryCoversYear(e, currentEndYear));
+  if (covering) {
+    covering.comps = covering.comps || [];
+    comps.forEach(c => { if (!covering.comps.includes(c)) covering.comps.push(c); });
+  } else {
+    historyList.push({ season: getCurrentSeasonLabel(), comps: comps.slice() });
+  }
+  return historyList;
+}
+
 function saveTeamEdit() {
   const newName = document.getElementById('eq-name').value.trim();
   if (!newName) { alert('El nombre del equipo no puede estar vacío.'); return; }
@@ -3883,6 +3921,7 @@ function saveTeamEdit() {
   }
 
   TEAM_COMPETITIONS[newName] = newComps;
+  ensureCurrentSeasonInCompHistory(newCompHistory, newComps);
   if (newCompHistory.length) TEAM_COMP_HISTORY[newName] = newCompHistory;
   else delete TEAM_COMP_HISTORY[newName];
   if (newLogoHistory.length) TEAM_LOGO_HISTORY[newName] = newLogoHistory;
@@ -10039,6 +10078,7 @@ function saveNewTeam() {
   CUSTOM_TEAMS.sort();
   ROSTERS[name] = [];
   TEAM_COMPETITIONS[name] = comps;
+  if (comps.length) TEAM_COMP_HISTORY[name] = ensureCurrentSeasonInCompHistory([], comps);
   if (logo) TEAM_LOGOS[name] = logo;
   closeModal('modal-neweq');
   updateTeamLists();

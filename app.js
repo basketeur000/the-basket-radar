@@ -136,6 +136,13 @@ let COMPETITION_LOGOS = {}; // { "EuroLeague": "https://..." } - logo ACTUAL de 
 // La "key" interna (usada en TEAM_COMPETITIONS, filtros, partidos, etc.) nunca
 // cambia al renombrar; solo cambia el texto que se enseña en toda la web.
 let COMPETITION_LABEL_OVERRIDES = {};
+// Año (o temporada) en que una competición desapareció, si ya no existe: { "Saporta Cup": "2001" }.
+// Si tiene valor, la liga se muestra al final del apartado "Ligas", en su
+// propio bloque de "ligas desaparecidas".
+let COMPETITION_DISSOLUTION = {};
+function isCompetitionDissolved(key) {
+  return !!(COMPETITION_DISSOLUTION[key] && String(COMPETITION_DISSOLUTION[key]).trim());
+}
 
 function getAllCompetitions() {
   return [...ALL_COMPETITIONS, ...CUSTOM_COMPETITIONS].map(c => {
@@ -584,7 +591,7 @@ function buildFirestoreShards() {
     shard_core: {
       rumors, movements, CUSTOM_TEAMS, HIDDEN_DEFAULT_TEAMS, TEAM_ALIASES,
       EUROLEAGUE_RENAMES, TEAM_COMPETITIONS, CUSTOM_COMPETITIONS,
-      COMPETITION_LOGOS, COMPETITION_LOGO_HISTORY, COMPETITION_LABEL_OVERRIDES, TEAM_ASSOCIATES
+      COMPETITION_LOGOS, COMPETITION_LOGO_HISTORY, COMPETITION_LABEL_OVERRIDES, COMPETITION_DISSOLUTION, TEAM_ASSOCIATES
     },
     shard_rosters: { ROSTERS },
     shard_team_media: { TEAM_LOGOS, TEAM_COMP_HISTORY, TEAM_LOGO_HISTORY, TEAM_INFO },
@@ -623,6 +630,7 @@ function applyFirestoreShardData(data) {
   if (data.COMPETITION_LOGOS) COMPETITION_LOGOS = data.COMPETITION_LOGOS;
   if (data.COMPETITION_LOGO_HISTORY) COMPETITION_LOGO_HISTORY = data.COMPETITION_LOGO_HISTORY;
   if (data.COMPETITION_LABEL_OVERRIDES) COMPETITION_LABEL_OVERRIDES = data.COMPETITION_LABEL_OVERRIDES;
+  if (data.COMPETITION_DISSOLUTION) COMPETITION_DISSOLUTION = data.COMPETITION_DISSOLUTION;
   if (data.PLAYER_INFO) PLAYER_INFO = data.PLAYER_INFO;
   if (data.TEAM_COMP_HISTORY) TEAM_COMP_HISTORY = data.TEAM_COMP_HISTORY;
   if (data.TEAM_LOGO_HISTORY) TEAM_LOGO_HISTORY = data.TEAM_LOGO_HISTORY;
@@ -985,6 +993,7 @@ function loadData() {
   const storedCompLogos = localStorage.getItem('em_comp_logos');
   const storedCompLogoHistory = localStorage.getItem('em_comp_logo_history');
   const storedCompLabelOverrides = localStorage.getItem('em_comp_label_overrides');
+  const storedCompDissolution = localStorage.getItem('em_comp_dissolution');
   const storedPlayerInfo = localStorage.getItem('em_player_info');
   const storedTeamCompHistory = localStorage.getItem('em_team_comp_history');
   const storedTeamLogoHistory = localStorage.getItem('em_team_logo_history');
@@ -1049,6 +1058,10 @@ function loadData() {
 
   if(storedCompLabelOverrides) {
     COMPETITION_LABEL_OVERRIDES = JSON.parse(storedCompLabelOverrides);
+  }
+
+  if(storedCompDissolution) {
+    COMPETITION_DISSOLUTION = JSON.parse(storedCompDissolution);
   }
 
   if(storedPlayerInfo) {
@@ -1188,6 +1201,7 @@ function persistLocalState() {
   localStorage.setItem('em_comp_logos', JSON.stringify(COMPETITION_LOGOS));
   localStorage.setItem('em_comp_logo_history', JSON.stringify(COMPETITION_LOGO_HISTORY));
   localStorage.setItem('em_comp_label_overrides', JSON.stringify(COMPETITION_LABEL_OVERRIDES));
+  localStorage.setItem('em_comp_dissolution', JSON.stringify(COMPETITION_DISSOLUTION));
   localStorage.setItem('em_player_info', JSON.stringify(PLAYER_INFO));
   localStorage.setItem('em_team_comp_history', JSON.stringify(TEAM_COMP_HISTORY));
   localStorage.setItem('em_team_logo_history', JSON.stringify(TEAM_LOGO_HISTORY));
@@ -1412,7 +1426,7 @@ function saveLocalBackupSnapshot() {
     const snapshot = {
       rumors, movements, ROSTERS, CUSTOM_TEAMS, HIDDEN_DEFAULT_TEAMS,
       TEAM_ALIASES, EUROLEAGUE_RENAMES, TEAM_COMPETITIONS, CUSTOM_COMPETITIONS,
-      TEAM_LOGOS, COMPETITION_LOGOS, COMPETITION_LOGO_HISTORY, COMPETITION_LABEL_OVERRIDES, PLAYER_INFO,
+      TEAM_LOGOS, COMPETITION_LOGOS, COMPETITION_LOGO_HISTORY, COMPETITION_LABEL_OVERRIDES, COMPETITION_DISSOLUTION, PLAYER_INFO,
       TEAM_COMP_HISTORY, TEAM_LOGO_HISTORY, TEAM_INFO, TEAM_ASSOCIATES
     };
     payload = JSON.stringify(stripBase64ForBackup(snapshot));
@@ -1510,6 +1524,7 @@ function restoreLocalBackup(key, fecha) {
   if (snap.COMPETITION_LOGOS) COMPETITION_LOGOS = snap.COMPETITION_LOGOS;
   if (snap.COMPETITION_LOGO_HISTORY) COMPETITION_LOGO_HISTORY = snap.COMPETITION_LOGO_HISTORY;
   if (snap.COMPETITION_LABEL_OVERRIDES) COMPETITION_LABEL_OVERRIDES = snap.COMPETITION_LABEL_OVERRIDES;
+  if (snap.COMPETITION_DISSOLUTION) COMPETITION_DISSOLUTION = snap.COMPETITION_DISSOLUTION;
   if (snap.PLAYER_INFO) PLAYER_INFO = snap.PLAYER_INFO;
   if (snap.TEAM_COMP_HISTORY) TEAM_COMP_HISTORY = snap.TEAM_COMP_HISTORY;
   if (snap.TEAM_LOGO_HISTORY) TEAM_LOGO_HISTORY = snap.TEAM_LOGO_HISTORY;
@@ -3088,7 +3103,8 @@ function addCustomCompetition(prefix) {
   const name = input.value.trim();
   if (!name) return;
   const all = getAllCompetitions();
-  if (all.some(c => c.key.toLowerCase() === name.toLowerCase())) {
+  const lower = name.toLowerCase();
+  if (all.some(c => c.key.toLowerCase() === lower || c.label.toLowerCase() === lower)) {
     alert('Ya existe una competición con ese nombre.');
     return;
   }
@@ -3533,7 +3549,12 @@ function prevSeasonLabel(season) {
 function resolveOrCreateCompetitionKey(rawName) {
   const name = (rawName || '').trim();
   if (!name) return name;
-  const match = getAllCompetitions().find(c => c.key.toLowerCase() === name.toLowerCase());
+  const lower = name.toLowerCase();
+  // Compara tanto contra la key interna como contra el nombre a mostrar
+  // actual (que puede haber sido renombrado desde el admin, ej. ACB ->
+  // "Liga Endesa"), para no crear una liga duplicada solo porque el nombre
+  // visible ya no coincide con la key original.
+  const match = getAllCompetitions().find(c => c.key.toLowerCase() === lower || c.label.toLowerCase() === lower);
   if (match) return match.key;
   CUSTOM_COMPETITIONS.push({ key: name, label: name });
   return name;
@@ -5565,7 +5586,13 @@ function renderLigas() {
 
   if (!comps.length) { el.innerHTML = '<div class="empty">No hay ligas que coincidan con la búsqueda</div>'; return; }
 
-  el.innerHTML = comps.map(c => {
+  // Las ligas ya desaparecidas (con año de disolución) se muestran aparte,
+  // al final, en su propio bloque — para no mezclarlas con las que siguen
+  // activas hoy en día.
+  const activeComps = comps.filter(c => !isCompetitionDissolved(c.key));
+  const dissolvedComps = comps.filter(c => isCompetitionDissolved(c.key));
+
+  const renderCard = (c, dissolved) => {
     const teamCount = getTeamsForComp(c.key).length;
     const compLogo = getCompetitionLogo(c.key);
     const logoHtml = compLogo
@@ -5574,12 +5601,20 @@ function renderLigas() {
       : `<div class="comp-logo-placeholder liga-grid-logo-placeholder">${(c.label || c.key)[0]}</div>`;
     const escKey = c.key.replace(/'/g, "\\'");
     return `
-    <div class="liga-card" onclick="openLigaPage('${escKey}')">
+    <div class="liga-card${dissolved ? ' liga-card-dissolved' : ''}" onclick="openLigaPage('${escKey}')">
+      ${dissolved ? `<div class="liga-card-dissolved-badge" title="Liga desaparecida">🪦</div>` : ''}
       <div class="liga-card-logo-wrap">${logoHtml}</div>
       <div class="liga-card-name">${c.label || c.key}</div>
-      <div class="liga-card-sub">${teamCount} equipo${teamCount === 1 ? '' : 's'}</div>
+      <div class="liga-card-sub">${teamCount} equipo${teamCount === 1 ? '' : 's'}${dissolved ? ` · Desapareció en ${COMPETITION_DISSOLUTION[c.key]}` : ''}</div>
     </div>`;
-  }).join('');
+  };
+
+  let html = activeComps.map(c => renderCard(c, false)).join('');
+  if (dissolvedComps.length) {
+    html += `<div class="ligas-section-divider" style="grid-column:1/-1;">🪦 Ligas desaparecidas</div>`;
+    html += dissolvedComps.map(c => renderCard(c, true)).join('');
+  }
+  el.innerHTML = html;
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -8065,12 +8100,17 @@ function renderAdminCompetitions() {
           <svg class="chevron" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" onclick="event.preventDefault(); event.stopPropagation(); this.closest('details').open = !this.closest('details').open;" style="cursor:pointer;"><path d="M19 9l-7 7-7-7"></path></svg>
           ${logo ? `<img class="comp-logo" src="${logo}" alt="${c.key}" onerror="this.style.display='none';">` : `<div class="comp-logo-placeholder" style="width:18px; height:18px; font-size:9px;">${(c.key[0]||'?').toUpperCase()}</div>`}
           <div><span class="eq-name">${c.label}</span></div>
+          ${isCompetitionDissolved(c.key) ? `<span class="count-pill" style="background:var(--c-red-bg); color:var(--c-red); margin-left:6px;">Desaparecida (${COMPETITION_DISSOLUTION[c.key]})</span>` : ''}
         </div>
       </summary>
       <div class="admin-comp-body">
         <div style="margin-bottom:1rem;">
           <label>Nombre de la competición <span style="font-weight:400; color:var(--text-sub); font-size:11px;">(el identificador interno no cambia, así que renombrar no afecta a los datos ya guardados de equipos, plantillas o partidos)</span></label>
           <input class="form-input" id="acl-name-${slug}" value="${c.label}" placeholder="Nombre a mostrar">
+        </div>
+        <div style="margin-bottom:1rem;">
+          <label>Año de disolución <span style="font-weight:400; color:var(--text-sub); font-size:11px;">(rellena solo si esta liga ya no existe, ej. "2000" o "1999-2000". Con un valor aquí, la liga pasa a mostrarse en su propio bloque de "Ligas desaparecidas" al final del apartado Ligas)</span></label>
+          <input class="form-input" id="acl-dissolved-${slug}" value="${COMPETITION_DISSOLUTION[c.key] || ''}" placeholder="ej. 2000">
         </div>
         <div class="eq-logo-edit">
           <img id="acl-modal-preview-${slug}" class="eq-logo-preview" style="${logo ? '' : 'display:none;'}" src="${logo}">
@@ -8203,6 +8243,10 @@ function saveCompetitionLogo(compKey, slug) {
     COMPETITION_LABEL_OVERRIDES[compKey] = newLabel;
   }
 
+  const dissolvedInput = document.getElementById(`acl-dissolved-${slug}`);
+  const dissolvedYear = dissolvedInput ? dissolvedInput.value.trim() : '';
+  if (dissolvedYear) COMPETITION_DISSOLUTION[compKey] = dissolvedYear; else delete COMPETITION_DISSOLUTION[compKey];
+
   saveData();
   renderAdminCompetitions();
   // Refrescar cualquier vista visible que pueda mostrar badges/logos/nombres
@@ -8223,7 +8267,8 @@ function createCompetitionFromAdmin() {
   const name = input ? input.value.trim() : '';
   if (!name) { showToast('Escribe un nombre para la nueva liga.'); return; }
   const all = getAllCompetitions();
-  if (all.some(c => c.key.toLowerCase() === name.toLowerCase())) {
+  const lower = name.toLowerCase();
+  if (all.some(c => c.key.toLowerCase() === lower || c.label.toLowerCase() === lower)) {
     alert('Ya existe una competición con ese nombre.');
     return;
   }
@@ -10019,6 +10064,7 @@ function exportData() {
     COMPETITION_LOGOS,
     COMPETITION_LOGO_HISTORY,
     COMPETITION_LABEL_OVERRIDES,
+    COMPETITION_DISSOLUTION,
     PLAYER_INFO,
     TEAM_COMP_HISTORY,
     TEAM_LOGO_HISTORY,
@@ -10062,6 +10108,7 @@ function importData(event) {
       if (data.COMPETITION_LOGOS) { COMPETITION_LOGOS = data.COMPETITION_LOGOS; }
       if (data.COMPETITION_LOGO_HISTORY) { COMPETITION_LOGO_HISTORY = data.COMPETITION_LOGO_HISTORY; }
       if (data.COMPETITION_LABEL_OVERRIDES) { COMPETITION_LABEL_OVERRIDES = data.COMPETITION_LABEL_OVERRIDES; }
+      if (data.COMPETITION_DISSOLUTION) { COMPETITION_DISSOLUTION = data.COMPETITION_DISSOLUTION; }
       if (data.PLAYER_INFO) { PLAYER_INFO = data.PLAYER_INFO; }
       if (data.TEAM_COMP_HISTORY) { TEAM_COMP_HISTORY = data.TEAM_COMP_HISTORY; }
       if (data.TEAM_LOGO_HISTORY) { TEAM_LOGO_HISTORY = data.TEAM_LOGO_HISTORY; }

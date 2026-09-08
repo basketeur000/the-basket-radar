@@ -5327,19 +5327,34 @@ function ensureMapaMap() {
   mapaLeafletMap.addLayer(mapaMarkerCluster);
 }
 
-// Estilo de mapa moderno (CartoDB Voyager/Dark Matter) que se adapta automáticamente
-// al tema claro/oscuro de la propia web, en vez del OSM estándar (siempre claro y con
-// colores muy saturados que desentonaban con el resto de la interfaz).
+// Estilo de mapa moderno que se adapta automáticamente al tema claro/oscuro
+// de la propia web, en vez del OSM estándar (siempre claro y con colores muy
+// saturados que desentonaban con el resto de la interfaz).
+//
+// Usábamos las teselas gratuitas de CARTO (basemaps.cartocdn.com), pero
+// desde finales de agosto de 2026 CARTO exige una API key incluso para uso
+// no comercial: sin ella, las teselas se siguen sirviendo pero con la marca
+// de agua repetida "API KEY REQUIRED" encima de todo el mapa. Para no
+// depender de que cada persona que use esta web tenga que darse de alta y
+// pegar una clave, usamos en su lugar las teselas "Gray Canvas" de Esri
+// (ArcGIS Online), que son gratuitas, no piden ninguna clave y también
+// tienen variante clara y oscura ya pensadas para poner datos encima. Son
+// dos capas superpuestas: el fondo del mapa y, encima, solo las etiquetas
+// (nombres de países/ciudades/carreteras), que en Esri van separadas.
+function buildFreeGrayBasemapLayer(isDark) {
+  const style = isDark ? 'Dark_Gray' : 'Light_Gray';
+  const base = `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_${style}_Base/MapServer/tile/{z}/{y}/{x}`;
+  const reference = `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_${style}_Reference/MapServer/tile/{z}/{y}/{x}`;
+  const attribution = '&copy; <a href="https://www.esri.com/" target="_blank" rel="noopener">Esri</a>, HERE, Garmin, &copy; OpenStreetMap contributors';
+  return L.layerGroup([
+    L.tileLayer(base, { maxZoom: 16, attribution }),
+    L.tileLayer(reference, { maxZoom: 16 })
+  ]);
+}
+
 function applyMapaTileTheme(isDark) {
   if (mapaTileLayer) mapaLeafletMap.removeLayer(mapaTileLayer);
-  const url = isDark
-    ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
-    : 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png';
-  mapaTileLayer = L.tileLayer(url, {
-    maxZoom: 19,
-    subdomains: 'abcd',
-    attribution: '&copy; OpenStreetMap &copy; CARTO'
-  }).addTo(mapaLeafletMap);
+  mapaTileLayer = buildFreeGrayBasemapLayer(isDark).addTo(mapaLeafletMap);
   mapaTileIsDark = isDark;
 }
 
@@ -6948,10 +6963,7 @@ function ensureLigaMap() {
 
 function applyLigaTileTheme(isDark) {
   if (ligaTileLayer) ligaLeafletMap.removeLayer(ligaTileLayer);
-  const url = isDark
-    ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png'
-    : 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png';
-  ligaTileLayer = L.tileLayer(url, { maxZoom: 19, subdomains: 'abcd', attribution: '&copy; OpenStreetMap &copy; CARTO' }).addTo(ligaLeafletMap);
+  ligaTileLayer = buildFreeGrayBasemapLayer(isDark).addTo(ligaLeafletMap);
   ligaTileIsDark = isDark;
 }
 

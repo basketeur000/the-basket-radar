@@ -3818,21 +3818,59 @@ function renameTeamEverywhere(oldName, newName) {
 // (calculada sola según la fecha de hoy, ver getCurrentSeasonLabel), para
 // que el equipo aparezca ya desde ya en esa temporada al filtrar por ella
 // en el apartado de Ligas — sin tener que añadir la fila a mano encima de
-// marcar el checkbox.
-// Si ya existiera una fila del histórico que cubra la temporada actual (a
-// mano o de un intervalo "Desde/Hasta"), simplemente se le añaden las
-// competiciones que falten, sin tocar ni quitar nada de lo que ya hubiera.
-function ensureCurrentSeasonInCompHistory(historyList, comps) {
-  if (!comps || !comps.length) return historyList;
+// marcar el checkbox. Si desmarcas una competición, también se quita de
+// esa temporada (pero solo si la fila del histórico es de esa única
+// temporada suelta; si forma parte de un intervalo "Desde/Hasta" de varias
+// temporadas seguidas, no se toca automáticamente, para no borrar sin
+// querer datos de OTRAS temporadas que comparten esa misma fila).
+// "prevComps" son las competiciones que tenía el equipo ANTES de guardar
+// (para saber cuáles se han desmarcado); pásalo como [] si es un equipo
+// nuevo o no aplica.
+function ensureCurrentSeasonInCompHistory(historyList, comps, prevComps = []) {
   const currentEndYear = getCurrentSeasonEndYear();
-  const covering = historyList.find(e => compHistoryEntryCoversYear(e, currentEndYear));
-  if (covering) {
-    covering.comps = covering.comps || [];
-    comps.forEach(c => { if (!covering.comps.includes(c)) covering.comps.push(c); });
-  } else {
-    historyList.push({ season: getCurrentSeasonLabel(), comps: comps.slice() });
+  const idx = historyList.findIndex(e => compHistoryEntryCoversYear(e, currentEndYear));
+  const removed = (prevComps || []).filter(c => !comps.includes(c));
+
+  if (idx === -1) {
+    if (comps.length) historyList.push({ season: getCurrentSeasonLabel(), comps: comps.slice() });
+    return historyList;
+  }
+
+  const entry = historyList[idx];
+  const range = getCompHistoryEntryRange(entry);
+  const isSingleSeason = !!range && range.lo === range.hi;
+  entry.comps = entry.comps || [];
+  comps.forEach(c => { if (!entry.comps.includes(c)) entry.comps.push(c); });
+  if (isSingleSeason && removed.length) {
+    entry.comps = entry.comps.filter(c => !removed.includes(c));
+    // Si la fila se queda sin ninguna competición y no tiene más datos
+    // propios (fue creada solo para esto), la quitamos del todo en vez de
+    // dejar una fila vacía colgando.
+    if (!entry.comps.length) historyList.splice(idx, 1);
   }
   return historyList;
+}
+
+// "Modo retroactivo": recorre TODOS los equipos ya existentes y aplica la
+// misma lógica de arriba con lo que tengan marcado ahora mismo en
+// competiciones actuales, por si se guardaron antes de tener esta función
+// (así no hace falta abrir y volver a guardar cada equipo a mano).
+function backfillCurrentSeasonCompHistory() {
+  const statusEl = document.getElementById('admin-current-season-backfill-status');
+  let touched = 0;
+  getAllTeams().forEach(team => {
+    const comps = TEAM_COMPETITIONS[team] || [];
+    if (!comps.length) return;
+    const hist = TEAM_COMP_HISTORY[team] || [];
+    const before = JSON.stringify(hist);
+    ensureCurrentSeasonInCompHistory(hist, comps);
+    if (JSON.stringify(hist) !== before) touched++;
+    if (hist.length) TEAM_COMP_HISTORY[team] = hist;
+  });
+  saveData();
+  if (typeof renderLigas === 'function') renderLigas();
+  if (statusEl) statusEl.innerHTML = `<span style="color:var(--c-green);">✅ Aplicado a ${touched} equipo(s).</span>`;
+  showToast(`🔁 Temporada ${getCurrentSeasonLabel()} aplicada a ${touched} equipo(s)`);
 }
 
 function saveTeamEdit() {
@@ -3845,6 +3883,7 @@ function saveTeamEdit() {
   let newAliases = collectTeamAliases();
   const newAssociates = editingTeamAssociates.slice();
   const oldName = editingTeamName;
+  const prevComps = TEAM_COMPETITIONS[oldName] || [];
   const prevInfo = TEAM_INFO[oldName.toLowerCase()] || {};
   const latField = document.getElementById('eq-lat').value.trim();
   const lngField = document.getElementById('eq-lng').value.trim();
@@ -3921,7 +3960,7 @@ function saveTeamEdit() {
   }
 
   TEAM_COMPETITIONS[newName] = newComps;
-  ensureCurrentSeasonInCompHistory(newCompHistory, newComps);
+  ensureCurrentSeasonInCompHistory(newCompHistory, newComps, prevComps);
   if (newCompHistory.length) TEAM_COMP_HISTORY[newName] = newCompHistory;
   else delete TEAM_COMP_HISTORY[newName];
   if (newLogoHistory.length) TEAM_LOGO_HISTORY[newName] = newLogoHistory;
@@ -8120,6 +8159,8 @@ function slugifyCompKey(key) {
 function renderAdminCompetitions() {
   const listEl = document.getElementById('admin-comp-list');
   if (!listEl) return;
+  const seasonLabelEl = document.getElementById('admin-current-season-label');
+  if (seasonLabelEl) seasonLabelEl.textContent = getCurrentSeasonLabel();
   const filterInput = document.getElementById('admin-comp-filter');
   const filter = filterInput ? normText(filterInput.value.trim()) : '';
   const comps = getAllCompetitions().filter(c => !filter || normText(c.label).includes(filter));

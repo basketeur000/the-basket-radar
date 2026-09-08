@@ -1512,6 +1512,15 @@ body:not(.admin-mode) .player-card.has-edit {
 .liga-grid-logo-placeholder { width: 64px; height: 64px; border-radius: 14px; font-size: 22px; }
 .liga-card-name { font-weight: 800; font-size: 15px; }
 .liga-card-sub { font-size: 11px; color: var(--text-sub); margin-top: 3px; }
+.liga-card-dissolved { position: relative; opacity: 0.6; filter: grayscale(65%); }
+.liga-card-dissolved:hover { opacity: 0.85; }
+.liga-card-dissolved-badge {
+  position: absolute; top: 8px; right: 8px; font-size: 15px; line-height: 1;
+}
+.ligas-section-divider {
+  font-weight: 800; font-size: 13px; color: var(--text-sub);
+  margin: 8px 0 -4px; padding-top: 18px; border-top: 1px solid var(--border);
+}
 .liga-map-team-icon {
   width: 46px; height: 46px; border-radius: 50%;
   background: var(--bg-card);

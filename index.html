@@ -688,8 +688,12 @@
   <div class="chart-card">
     <h4 style="border-bottom:none; padding-bottom:0; margin-bottom:1rem;">🏅 Gestión de competiciones</h4>
     <p style="font-size:12px; color:var(--text-sub); margin-top:-10px; margin-bottom:12px;">
-      Añade el logo de cada competición para que aparezca junto a su nombre en toda la web (plantillas, ficha de equipo y jugador, movimientos, rumores, mapa y palmarés). Si una competición ha cambiado de nombre, marca o patrocinador con los años (ej. ACB → Liga Endesa), puedes guardar además un nombre y/o logo distinto por temporada; si una temporada no tiene datos propios, se usa el nombre/logo actual.
+      Añade el logo de cada competición para que aparezca junto a su nombre en toda la web (plantillas, ficha de equipo y jugador, movimientos, rumores, mapa y palmarés). Puedes editar el nombre de cualquier competición (se actualiza en toda la web sin tocar los datos ya guardados de los equipos). Si una competición ha cambiado de nombre, marca o patrocinador con los años (ej. ACB → Liga Endesa), puedes guardar además un nombre y/o logo distinto por temporada; si una temporada no tiene datos propios, se usa el nombre/logo actual.
     </p>
+    <div style="display:flex; gap:8px; margin-bottom:14px; flex-wrap:wrap;">
+      <input type="text" id="admin-new-comp-name" placeholder="Nombre de la nueva liga/competición (ej. Liga Femenina)" style="flex:1; min-width:220px;" onkeydown="if(event.key==='Enter'){event.preventDefault(); createCompetitionFromAdmin();}">
+      <button type="button" class="add-btn" onclick="createCompetitionFromAdmin()">+ Crear liga/competición</button>
+    </div>
     <input type="text" id="admin-comp-filter" placeholder="🔍 Filtrar por competición..." style="width:100%; margin-bottom:12px;" oninput="renderAdminCompetitions()">
     <div id="admin-comp-list"></div>
   </div>

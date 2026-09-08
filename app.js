@@ -6988,7 +6988,23 @@ function addLigaMapMarker(team, lat, lng, tinfo, comps, seasonYear) {
     </div>
   `);
   ligaMarkerCluster.addLayer(marker);
+  fitLigaMapToMarkersDebounced();
 }
+
+// Encuadra el mapa de la ficha de Liga para que se vea justo la zona donde
+// están los equipos de esa liga/temporada, en vez de quedarse siempre con
+// la vista general de Europa. Se llama con un pequeño debounce cada vez que
+// se añade un marcador (los hay que se geolocalizan al vuelo, de forma
+// asíncrona, así que el encuadre se va reajustando solo según van
+// apareciendo). "maxZoom" evita que, si hay pocos equipos muy juntos (o solo
+// uno), se acerque demasiado y se quede sin contexto alrededor.
+function fitLigaMapToMarkers() {
+  if (!ligaLeafletMap || !ligaMarkerCluster) return;
+  const bounds = ligaMarkerCluster.getBounds();
+  if (!bounds.isValid()) return;
+  ligaLeafletMap.fitBounds(bounds, { padding: [40, 40], maxZoom: 8 });
+}
+const fitLigaMapToMarkersDebounced = debounce(fitLigaMapToMarkers, 250);
 
 function updateLgpStatus(located, geocoding, total) {
   const el = document.getElementById('lgp-status');

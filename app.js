@@ -2542,14 +2542,15 @@ function renderPlantillas(){
            `;
            
            html += teamBajas.map(b => {
+               const isRetiro = !!b.retiro;
                const destinoMostrado = b.destinoReal || b.destino || '—';
                return `
-                <div class="player-card" style="border: 1px solid var(--c-red-bg); background:var(--bg-app); opacity:0.85;">
+                <div class="player-card" style="border: 1px solid ${isRetiro ? 'var(--border)' : 'var(--c-red-bg)'}; background:var(--bg-app); opacity:0.85;">
                   <div class="pc-info">
                     <span class="pc-name" style="text-decoration: line-through;">${b.jugador} ${b.isDt ? getDtBadgeHtml() : ''}</span>
-                    <span class="pc-type" style="color:var(--text-sub)">Destino: ${destinoMostrado}</span>
+                    <span class="pc-type" style="color:var(--text-sub)">${isRetiro ? '🏁 Se retira' : `Destino: ${destinoMostrado}`}</span>
                   </div>
-                  <div style="font-size:11px; font-weight:600; padding:4px 8px; border-radius:6px; background:var(--c-red-bg); color:var(--c-red); white-space:nowrap;">BAJA</div>
+                  <div style="font-size:11px; font-weight:600; padding:4px 8px; border-radius:6px; background:${isRetiro ? 'var(--c-gray-bg)' : 'var(--c-red-bg)'}; color:${isRetiro ? 'var(--text-sub)' : 'var(--c-red)'}; white-space:nowrap;">${isRetiro ? 'RETIRO' : 'BAJA'}</div>
                 </div>
                `;
            }).join('');

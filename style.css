@@ -291,6 +291,7 @@ details[open] .chevron { transform: rotate(180deg); }
 .pc-info { display: flex; flex-direction: column; gap: 2px; }
 .pc-name { font-size: 14px; font-weight: 600; color: var(--text-main); display:flex; align-items:center; gap:4px; }
 .pc-type { font-size: 11px; color: var(--text-sub); text-transform: uppercase; letter-spacing: 0.5px; }
+.pc-pos { font-size: 11px; color: var(--text-sub); }
 .pc-cont { font-size: 12px; font-weight: 500; padding: 3px 8px; border-radius: 6px; background: var(--c-gray-bg); color: var(--text-sub); }
 .pc-cont.expiring { background: var(--c-amber-bg); color: var(--c-amber); }
 

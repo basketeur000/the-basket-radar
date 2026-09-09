@@ -2050,6 +2050,17 @@ function renderInicio() {
 
 function setTab(t,el){
   currentTab=t;
+  // Si había una ficha abierta (jugador/equipo/liga), la cerramos al
+  // cambiar de apartado por el menú: antes solo se cerraban con el botón
+  // "atrás" del navegador (ver router()), así que si entrabas en una Liga y
+  // luego pinchabas directamente en otra pestaña del menú, la ficha se
+  // quedaba abierta por encima de todo y no había forma de quitarla.
+  const pj = document.getElementById('pj-page');
+  if (pj && pj.classList.contains('open') && typeof closePlayerPage === 'function') closePlayerPage();
+  const eqp = document.getElementById('eq-page');
+  if (eqp && eqp.classList.contains('open') && typeof closeTeamPage === 'function') closeTeamPage();
+  const lgp = document.getElementById('liga-page');
+  if (lgp && lgp.classList.contains('open') && typeof closeLigaPage === 'function') closeLigaPage();
   document.querySelectorAll('.tab').forEach(b=>b.classList.remove('on'));
   el.classList.add('on');
   ['inicio','rumores','movimientos','plantillas','ligas','partidos','agentes','stats','mapa','admin'].forEach(v=>{
@@ -2497,10 +2508,13 @@ function renderPlantillas(){
             const realIndex = isMirror ? ROSTERS[p._mirrorFrom].findIndex(x => x.n === p.n) : ROSTERS[t].indexOf(p);
             const escEditTeam = editTeam.replace(/'/g, "\\'");
 
+            const posicion = isCoach ? '' : (getPlayerInfo(p.n).posicion || '').trim();
+
             return `
             <div class="player-card has-edit" style="opacity: ${cardOpacity}; ${isMirror ? 'border-style:dashed;' : ''}">
               <div class="pc-info" style="cursor:pointer;" onclick="showPlayerPage('${p.n.replace(/'/g,"\\'")}')">
                 <span class="pc-name" style="color:var(--c-blue)">${p.n}</span>
+                ${posicion ? `<span class="pc-pos">${posicion}</span>` : ''}
                 ${isCoach ? `<span class="pc-type">Entrenador</span>` : (dualTag || extraTag)}
               </div>
               <div class="pc-cont ${exp26 ? 'expiring' : ''}">${p.c ? p.c.replace('DT ','') : '—'}</div>
@@ -5671,11 +5685,19 @@ function getTeamsForComp(compKey, seasonYear) {
   });
 }
 
+// Competiciones que nunca deben aparecer en el apartado "Ligas" (aunque
+// existan internamente porque algún equipo tenga partidos con esa
+// competición, ej. amistosos importados desde boxscores/resultados): no son
+// ligas reales, así que no tiene sentido que salgan en el listado.
+const HIDDEN_LIGA_KEYS = ['amistosos', 'amistoso'];
+
 function renderLigas() {
   const el = document.getElementById('ligas-list');
   if (!el) return;
   const q = normText(document.getElementById('lg-search') ? document.getElementById('lg-search').value : '').trim();
-  const comps = getAllCompetitions().filter(c => !q || normText(c.label || c.key).includes(q));
+  const comps = getAllCompetitions()
+    .filter(c => !HIDDEN_LIGA_KEYS.includes((c.key || '').toLowerCase().trim()))
+    .filter(c => !q || normText(c.label || c.key).includes(q));
 
   if (!comps.length) { el.innerHTML = '<div class="empty">No hay ligas que coincidan con la búsqueda</div>'; return; }
 

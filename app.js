@@ -502,17 +502,33 @@ function cleanOldBugs() {
 
 // Devuelve el movimiento MÁS RECIENTE (por fecha y, en caso de empate, por id)
 // de un jugador dado, o null si no tiene ninguno.
+// ── RENDIMIENTO: esta función se llama una vez POR JUGADOR en cada
+// render de "Equipos" (renderPlantillas), y antes recorría el array
+// `movements` ENTERO cada vez (jugadores × movimientos operaciones).
+// Con cientos de jugadores y movimientos, esto eran cientos de miles de
+// comparaciones repetidas en cada pintado, y era el principal causante
+// de los "saltos"/lentitud al cargar la web y al llegar datos nuevos de
+// Firebase. Ahora se construye UN índice (jugador → último movimiento)
+// en una sola pasada O(n), y se reutiliza mientras `movements` no
+// cambie (se detecta con una huella barata: longitud + id del último
+// elemento). Así, todas las llamadas de un mismo render son O(1).
+let _latestMovementCache = { key: null, map: null };
 function getLatestMovement(jugador) {
   if (!jugador || !Array.isArray(movements)) return null;
-  const nameLower = jugador.toLowerCase();
-  let latest = null;
-  movements.forEach(m => {
-    if (m.jugador.toLowerCase() !== nameLower) return;
-    if (!latest) { latest = m; return; }
-    const cmp = movDateValue(m.fecha).localeCompare(movDateValue(latest.fecha));
-    if (cmp > 0 || (cmp === 0 && m.id > latest.id)) latest = m;
-  });
-  return latest;
+  const last = movements.length ? movements[movements.length - 1] : null;
+  const key = movements.length + ':' + (last ? last.id : '');
+  if (_latestMovementCache.key !== key) {
+    const map = new Map();
+    for (const m of movements) {
+      const nameLower = m.jugador.toLowerCase();
+      const current = map.get(nameLower);
+      if (!current) { map.set(nameLower, m); continue; }
+      const cmp = movDateValue(m.fecha).localeCompare(movDateValue(current.fecha));
+      if (cmp > 0 || (cmp === 0 && m.id > current.id)) map.set(nameLower, m);
+    }
+    _latestMovementCache = { key, map };
+  }
+  return _latestMovementCache.map.get(jugador.toLowerCase()) || null;
 }
 
 // Devuelve la Cesión "vigente" (activa) de un jugador: solo cuenta si su

@@ -676,6 +676,33 @@ function applyFirestoreShardData(data) {
 // página, con 4 listeners arrancando juntos): agrupamos los repintados en
 // uno solo con un pequeño margen, en vez de repintar la app entera 4 veces
 // seguidas.
+// ── RENDIMIENTO: antes, cada uno de los 4 shards repintaba la pantalla
+// en cuanto llegaba su primer snapshot, y como no llegan todos a la vez
+// (viajan uno detrás de otro por el mismo canal de Firestore, a veces con
+// varios segundos de diferencia), se veía la web "montándose a saltos":
+// primero lo guardado en local, luego un trozo nuevo, luego otro...
+// Ahora esperamos a que los 4 shards hayan entregado su snapshot inicial
+// y ENTONCES pintamos una única vez con los datos completos y ya
+// actualizados. Los repintados de cambios en vivo posteriores (una vez
+// hecha esta primera sincronización) siguen siendo inmediatos, como antes.
+let _initialShardsLoaded = new Set();
+let _firstFullSyncDone = false;
+let _firstSyncSafetyTimer = null;
+function maybeFirstFullRepaint(force) {
+  if (_firstFullSyncDone) return;
+  const allLoaded = _initialShardsLoaded.size >= Object.keys(SHARD_LABELS).length;
+  if (allLoaded || force) {
+    _firstFullSyncDone = true;
+    clearTimeout(_firstSyncSafetyTimer);
+    scheduleSnapshotRepaint();
+  }
+}
+// Red de seguridad: si por lo que sea algún shard tardara demasiado o no
+// llegara a responder (p.ej. problema puntual de red), no dejamos la web
+// congelada esperando eternamente: pasado un tiempo prudencial, pintamos
+// con lo que haya llegado hasta ese momento.
+_firstSyncSafetyTimer = setTimeout(() => maybeFirstFullRepaint(true), 5000);
+
 let _snapshotRepaintTimer = null;
 function scheduleSnapshotRepaint() {
   if (_writingOwnData) return;
@@ -751,19 +778,24 @@ const firebaseConfig = {
   // Escuchar cada documento ("shard") en tiempo real
   Object.keys(SHARD_LABELS).forEach(shardName => {
     onSnapshot(doc(db, "mercado", shardName), (snapshot) => {
-      if (!snapshot.exists()) return;
+      _initialShardsLoaded.add(shardName);
+      if (!snapshot.exists()) { maybeFirstFullRepaint(); return; }
       // Si ESTE shard concreto tiene cambios locales sin confirmar todavía,
       // ignoramos lo que llegue del servidor para no sobrescribirlos: en
       // cuanto consigamos subir con éxito, el shard deja de estar "sucio"
       // y volverá a aceptar snapshots con normalidad.
-      if (isShardDirty(shardName)) return;
+      if (isShardDirty(shardName)) { maybeFirstFullRepaint(); return; }
       applyFirestoreShardData(snapshot.data());
       repairEuroleagueRenamePositions();
       repairGhostDefaultTeams();
       // Si este cambio viene de un guardado nuestro (eco), ya tenemos la
       // interfaz actualizada localmente: nos ahorramos repintar TODO otra
       // vez (esto era una causa importante de lag al escribir).
-      scheduleSnapshotRepaint();
+      if (_firstFullSyncDone) {
+        scheduleSnapshotRepaint();
+      } else {
+        maybeFirstFullRepaint();
+      }
     });
   });
 }

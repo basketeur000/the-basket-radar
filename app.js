@@ -724,9 +724,12 @@ function scheduleSnapshotRepaint() {
 
 // === 2. INICIALIZAR FIREBASE Y ESCUCHAR CAMBIOS ===
 async function initFirebase() {
-  // Importación dinámica para no romper tus funciones actuales
-  const { initializeApp } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js");
-  const { getFirestore, doc, setDoc, onSnapshot, getDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+  // RENDIMIENTO: estos dos módulos no dependen entre sí, así que se
+  // descargan en paralelo (antes se esperaba uno detrás del otro).
+  const [{ initializeApp }, { getFirestore, doc, setDoc, onSnapshot, getDoc }] = await Promise.all([
+    import("https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js"),
+    import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js")
+  ]);
 
   // ⚠️ PEGA AQUÍ EL FIREBASECONFIG QUE TE DA FIREBASE AL REGISTRAR LA APP ⚠️
   // For Firebase JS SDK v7.20.0 and later, measurementId is optional
@@ -747,23 +750,20 @@ const firebaseConfig = {
   isFirebaseInitialized = true;
   initPremiumAuth(); // arranca en paralelo, no bloquea el resto de la carga
 
-  // MIGRACIÓN de una sola vez desde el documento único antiguo
-  // ("datos_globales"): puede seguir teniendo datos válidos (los que
-  // hubiera antes de que se repartieran en varios documentos), así que los
-  // leemos una vez por si algún shard nuevo todavía no existe. Es una
-  // simple LECTURA (no tiene el límite de escritura), así que no falla
-  // aunque el documento antiguo pese más de 1 MiB.
-  // Si este navegador tiene cambios locales todavía sin confirmar en el
-  // servidor (de esta sesión o de una anterior que se cerró antes de
-  // terminar de subir), NO tocamos nada con esta migración antigua: podría
-  // sobrescribir justo lo que estamos intentando guardar.
+  // RENDIMIENTO: antes se esperaba (await) a que terminase esta lectura
+  // del documento antiguo ANTES de siquiera empezar a escuchar los 4
+  // shards nuevos, añadiendo un viaje de ida y vuelta completo a
+  // Firestore por delante de todo lo demás. Como esta migración solo
+  // importa la primera vez (documentos ya migrados no tienen nada que
+  // aportar), la lanzamos en paralelo sin bloquear: los shards empiezan
+  // a escucharse YA, y esto se aplica en cuanto termine, si termina
+  // antes de que ya haya datos "de verdad" de los shards.
   if (_dirtyShards.size === 0) {
-    try {
-      const legacySnap = await getDoc(doc(db, "mercado", "datos_globales"));
+    getDoc(doc(db, "mercado", "datos_globales")).then(legacySnap => {
       if (legacySnap.exists()) applyFirestoreShardData(legacySnap.data());
-    } catch (e) {
+    }).catch(e => {
       console.error('No se pudo leer el documento antiguo de Firebase:', e);
-    }
+    });
   }
 
   // Si al cargar la página ya había cambios pendientes de subir (de la
@@ -2115,11 +2115,13 @@ function setTab(t,el){
     document.getElementById('view-'+v).style.display=v===t?'block':'none';
   });
   if(t==='inicio') { renderInicio(); }
+  if(t==='rumores') { renderRumoresImpl(); _rumoresDirty = false; }
+  if(t==='plantillas') { renderPlantillasImpl(); _plantillasDirty = false; }
   if(t==='ligas') { renderLigas(); }
   if(t==='partidos') { populatePartidosCompSelect(); loadAllPartidosIfNeeded(); }
   if(t==='agentes') { populateFaNacionalidadSelect(); renderAgentes(); }
   if(t==='stats') { populateStatsLigaSelect(); renderStatsDashboard(); }
-  if(t==='movimientos') { populateStatsLigaSelect(); renderMov(); }
+  if(t==='movimientos') { populateStatsLigaSelect(); renderMovImpl(); _movDirty = false; }
   if(t==='mapa') { renderMapaView(); }
   if(t==='admin') { populateAllPlayerList(); renderAdminRecentEntries(); renderQaExistingCareer(); renderAdminTrophyReview(); renderAdminCompetitions(); renderBackupsList(); }
 }
@@ -2130,7 +2132,13 @@ function getDtBadgeHtml() {
 
 window.rumorLimit = 20; // Límite inicial de paginación (igual que en Movimientos)
 
+let _rumoresDirty = true;
 function renderRumores(){
+  if (currentTab !== 'rumores') { _rumoresDirty = true; return; }
+  _rumoresDirty = false;
+  renderRumoresImpl();
+}
+function renderRumoresImpl(){
   const q=normText(document.getElementById('sr').value);
   const feq=document.getElementById('fr-equipo').value;
   const ffb=document.getElementById('fr-fiab').value;
@@ -2185,7 +2193,15 @@ function renderRumores(){
 window.movLimit = 20; // Límite inicial de paginación
 window.plantillasLimit = 20; // Límite inicial de paginación (equipos mostrados en Plantillas)
 
+// Mismo criterio que con renderPlantillas: la tabla de "Movimientos"
+// solo hace falta recalcularla si esa pestaña está abierta.
+let _movDirty = true;
 function renderMov(){
+  if (currentTab !== 'movimientos') { _movDirty = true; return; }
+  _movDirty = false;
+  renderMovImpl();
+}
+function renderMovImpl(){
   const q=normText(document.getElementById('sm').value);
   const ft=document.getElementById('fm-tipo').value;
   const fe=normText(document.getElementById('fm-equipo').value);
@@ -2378,7 +2394,22 @@ function savePlayer() {
   saveData();
 }
 
+// ── RENDIMIENTO: renderPlantillas() es, con diferencia, la función más
+// cara de toda la web (reconstruye el listado completo de plantillas de
+// todos los equipos). Antes se ejecutaba en CADA cambio de datos —
+// aunque estuvieras viendo "Inicio" o cualquier otra pestaña—, lo cual
+// era la principal causa de los bloqueos largos al cargar y de la
+// sensación de lentitud. Ahora solo se recalcula de verdad si la pestaña
+// "Plantillas" está abierta en ese momento; si no, simplemente se marca
+// como "pendiente" y se calculará en el momento en que el usuario la
+// abra (ver setTab), que es la única vez que hace falta.
+let _plantillasDirty = true;
 function renderPlantillas(){
+  if (currentTab !== 'plantillas') { _plantillasDirty = true; return; }
+  _plantillasDirty = false;
+  renderPlantillasImpl();
+}
+function renderPlantillasImpl(){
   const qPlayer = normText(document.getElementById('sp').value).trim();
   const qTeam = normText(document.getElementById('sp-equipo').value).trim();
   const qComp = document.getElementById('fp-comp').value;
@@ -3687,7 +3718,7 @@ function addTeamLogoHistoryRow(season = '', seasonTo = '', logo = '') {
     <input type="text" class="tlh-season" placeholder="Desde (ej. 2024-25)" value="${season}" onblur="sortTeamLogoHistoryRows()">
     <input type="text" class="tlh-season-to" placeholder="Hasta (opcional, intervalo)" value="${seasonTo}" title="Rellena esto solo si este escudo se repite varias temporadas seguidas" onblur="sortTeamLogoHistoryRows()">
     <input type="text" class="tlh-logo" placeholder="Escudo de esa época (URL)" value="${logo}" oninput="const p=this.parentElement.querySelector('.tlh-logo-preview'); p.style.display = this.value.trim() ? 'inline-block' : 'none'; p.src = this.value.trim();">
-    <img class="tlh-logo-preview" src="${logo}" style="${logo ? '' : 'display:none;'}" onerror="this.style.display='none'">
+    <img loading="lazy" decoding="async" class="tlh-logo-preview" src="${logo}" style="${logo ? '' : 'display:none;'}" onerror="this.style.display='none'">
     <button type="button" class="pp-tl-action-btn del" onclick="this.parentElement.remove()" style="border:1px solid var(--border); background:var(--bg-card); flex-shrink:0;"><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"></path></svg></button>
   `;
   container.appendChild(row);
@@ -5184,7 +5215,7 @@ function openPlayerEditPanel(playerName) {
   }
   const avatarEl = document.getElementById('pp-avatar');
   if (pinfo.foto) {
-    avatarEl.innerHTML = `<img src="${pinfo.foto}" alt="${playerName}" decoding="async" style="width:100%; height:100%; object-fit:cover; border-radius:inherit;" onerror="this.parentElement.textContent='${ini(playerName)}';">`;
+    avatarEl.innerHTML = `<img loading="lazy" decoding="async" src="${pinfo.foto}" alt="${playerName}" decoding="async" style="width:100%; height:100%; object-fit:cover; border-radius:inherit;" onerror="this.parentElement.textContent='${ini(playerName)}';">`;
   } else {
     avatarEl.textContent = ini(playerName);
   }
@@ -5491,7 +5522,7 @@ function addTeamMapMarker(team, lat, lng, tinfo, comps) {
   const escTeam = team.replace(/'/g, "\\'");
   const logo = TEAM_LOGOS[team];
   const iconHtml = logo
-    ? `<div class="mapa-team-icon"><img src="${logo}" alt=""></div>`
+    ? `<div class="mapa-team-icon"><img loading="lazy" decoding="async" src="${logo}" alt=""></div>`
     : `<div class="mapa-team-icon mapa-team-icon-fallback">${team.slice(0, 2).toUpperCase()}</div>`;
   const icon = L.divIcon({ html: iconHtml, className: '', iconSize: [34, 34] });
   const marker = L.marker([lat, lng], { icon });
@@ -5499,7 +5530,7 @@ function addTeamMapMarker(team, lat, lng, tinfo, comps) {
   const badges = (comps || []).map(c => compBadgeHtml(c)).join(' ');
   marker.bindPopup(`
     <div class="mapa-popup">
-      ${logo ? `<img src="${logo}" class="mapa-popup-logo" alt="">` : ''}
+      ${logo ? `<img loading="lazy" decoding="async" src="${logo}" class="mapa-popup-logo" alt="">` : ''}
       <div class="mapa-popup-name">${team}</div>
       <div class="mapa-popup-lugar">${lugar || 'Ubicación sin especificar'}</div>
       <div class="mapa-popup-comps">${badges}</div>
@@ -6940,7 +6971,7 @@ function renderLigaPage(compKey) {
     <button class="pj-back" onclick="closeLigaPage()">← Volver</button>
     <div class="pj-hero">
       <div class="pj-hero-photo" style="border-radius:50%; background:var(--bg-card); padding:8px;">
-        ${logo ? `<img class="comp-logo-xl" src="${logo}" alt="${displayName}">` : `<div class="comp-logo-placeholder" style="width:108px; height:108px; font-size:32px;">${displayName[0]}</div>`}
+        ${logo ? `<img loading="lazy" decoding="async" class="comp-logo-xl" src="${logo}" alt="${displayName}">` : `<div class="comp-logo-placeholder" style="width:108px; height:108px; font-size:32px;">${displayName[0]}</div>`}
       </div>
       <div class="pj-hero-info">
         <div class="pj-hero-flags">${isHistorical ? `<span class="pj-flag">📅 Temporada ${seasonEndYearToLabel(lgpSeasonYear)}</span>` : `<span class="pj-flag">📅 Temporada actual</span>`}</div>
@@ -7043,7 +7074,7 @@ function addLigaMapMarker(team, lat, lng, tinfo, comps, seasonYear) {
   const logo = seasonYear ? getTeamLogoForYear(team, seasonYear) : getTeamLogo(team);
   const displayName = seasonYear ? getTeamNameForYear(team, seasonYear) : team;
   const iconHtml = logo
-    ? `<div class="liga-map-team-icon"><img src="${logo}" alt=""></div>`
+    ? `<div class="liga-map-team-icon"><img loading="lazy" decoding="async" src="${logo}" alt=""></div>`
     : `<div class="liga-map-team-icon liga-map-team-icon-fallback">${displayName.slice(0, 2).toUpperCase()}</div>`;
   const icon = L.divIcon({ html: iconHtml, className: '', iconSize: [46, 46] });
   const marker = L.marker([lat, lng], { icon });
@@ -7051,7 +7082,7 @@ function addLigaMapMarker(team, lat, lng, tinfo, comps, seasonYear) {
   const badges = (comps || []).map(c => compBadgeHtml(c, seasonYear)).join(' ');
   marker.bindPopup(`
     <div class="mapa-popup">
-      ${logo ? `<img src="${logo}" class="mapa-popup-logo" alt="">` : ''}
+      ${logo ? `<img loading="lazy" decoding="async" src="${logo}" class="mapa-popup-logo" alt="">` : ''}
       <div class="mapa-popup-name">${displayName}</div>
       <div class="mapa-popup-lugar">${lugar || 'Ubicación sin especificar'}</div>
       <div class="mapa-popup-comps">${badges}</div>
@@ -7366,7 +7397,7 @@ function renderTeamPage(team) {
     const age = calcAge(pinfo.fechaNacimiento, seasonRefDate);
     const sal = getPlayerSalaryAtTeam(p.n, team, eqpSeasonYear || undefined);
     const avatarHtml = pinfo.foto
-      ? `<img src="${pinfo.foto}" alt="${p.n}" onerror="this.parentElement.textContent='${ini(p.n)}';" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;">`
+      ? `<img loading="lazy" decoding="async" src="${pinfo.foto}" alt="${p.n}" onerror="this.parentElement.textContent='${ini(p.n)}';" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;">`
       : ini(p.n);
     return `<div class="eqp-player-card" onclick="closeTeamPage(); showPlayerPage('${p.n.replace(/'/g,"\\'")}')">
       <div class="eqp-player-photo">${avatarHtml}</div>
@@ -7709,7 +7740,7 @@ function renderPlayerPage(playerName) {
 
   // ── CABECERA ──
   const avatarHtml = pinfo.foto
-    ? `<img src="${pinfo.foto}" alt="${playerName}" onerror="this.parentElement.textContent='${ini(playerName)}';" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;">`
+    ? `<img loading="lazy" decoding="async" src="${pinfo.foto}" alt="${playerName}" onerror="this.parentElement.textContent='${ini(playerName)}';" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;">`
     : ini(playerName);
   const flagsHtml = nacionalidades.length
     ? nacionalidades.map(n => `<span class="pj-flag" title="${n}">${flagEmoji(n)} ${n}</span>`).join('')
@@ -8277,7 +8308,7 @@ function renderAdminCompetitions() {
       <summary class="eq-header">
         <div class="eq-title-group">
           <svg class="chevron" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" onclick="event.preventDefault(); event.stopPropagation(); this.closest('details').open = !this.closest('details').open;" style="cursor:pointer;"><path d="M19 9l-7 7-7-7"></path></svg>
-          ${logo ? `<img class="comp-logo" src="${logo}" alt="${c.key}" onerror="this.style.display='none';">` : `<div class="comp-logo-placeholder" style="width:18px; height:18px; font-size:9px;">${(c.key[0]||'?').toUpperCase()}</div>`}
+          ${logo ? `<img loading="lazy" decoding="async" class="comp-logo" src="${logo}" alt="${c.key}" onerror="this.style.display='none';">` : `<div class="comp-logo-placeholder" style="width:18px; height:18px; font-size:9px;">${(c.key[0]||'?').toUpperCase()}</div>`}
           <div><span class="eq-name">${c.label}</span></div>
           ${isCompetitionDissolved(c.key) ? `<span class="count-pill" style="background:var(--c-red-bg); color:var(--c-red); margin-left:6px;">Desaparecida (${COMPETITION_DISSOLUTION[c.key]})</span>` : ''}
         </div>
@@ -8292,7 +8323,7 @@ function renderAdminCompetitions() {
           <input class="form-input" id="acl-dissolved-${slug}" value="${COMPETITION_DISSOLUTION[c.key] || ''}" placeholder="ej. 2000">
         </div>
         <div class="eq-logo-edit">
-          <img id="acl-modal-preview-${slug}" class="eq-logo-preview" style="${logo ? '' : 'display:none;'}" src="${logo}">
+          <img loading="lazy" decoding="async" id="acl-modal-preview-${slug}" class="eq-logo-preview" style="${logo ? '' : 'display:none;'}" src="${logo}">
           <div id="acl-modal-placeholder-${slug}" class="eq-logo-placeholder" style="${logo ? 'display:none;' : ''}">Sin<br>logo</div>
           <div style="flex:1;">
             <label>URL del logo actual</label>
@@ -8371,7 +8402,7 @@ function addCompLogoHistoryRow(slug, season = '', logo = '', name = '') {
     <input type="text" class="acl-season" placeholder="Temporada (ej. 2015-16)" value="${season}">
     <input type="text" class="acl-name" placeholder="Nombre esa temporada (opcional, ej. Liga Endesa)" value="${name}">
     <input type="text" class="acl-logo" placeholder="Logo de esa temporada (URL, opcional)" value="${logo}" oninput="const p=this.parentElement.querySelector('.acl-logo-preview'); p.style.display = this.value.trim() ? 'inline-block' : 'none'; p.src = this.value.trim();">
-    <img class="acl-logo-preview tch-logo-preview" src="${logo}" style="${logo ? '' : 'display:none;'}" onerror="this.style.display='none'">
+    <img loading="lazy" decoding="async" class="acl-logo-preview tch-logo-preview" src="${logo}" style="${logo ? '' : 'display:none;'}" onerror="this.style.display='none'">
     <button type="button" class="pp-tl-action-btn del" onclick="this.parentElement.remove()" style="border:1px solid var(--border); background:var(--bg-card); flex-shrink:0;"><svg width="12" height="12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M18 6L6 18M6 6l12 12"></path></svg></button>
   `;
   container.appendChild(row);
@@ -9350,7 +9381,7 @@ function savePlayerInfo() {
   const ini = s => s.split(' ').slice(0,2).map(w=>w[0]||'').join('').toUpperCase();
   const avatarEl = document.getElementById('pp-avatar');
   if (foto) {
-    avatarEl.innerHTML = `<img src="${foto}" alt="${currentPanelPlayer}" decoding="async" style="width:100%; height:100%; object-fit:cover; border-radius:inherit;" onerror="this.parentElement.textContent='${ini(currentPanelPlayer)}';">`;
+    avatarEl.innerHTML = `<img loading="lazy" decoding="async" src="${foto}" alt="${currentPanelPlayer}" decoding="async" style="width:100%; height:100%; object-fit:cover; border-radius:inherit;" onerror="this.parentElement.textContent='${ini(currentPanelPlayer)}';">`;
   } else {
     avatarEl.textContent = ini(currentPanelPlayer);
   }
@@ -9446,7 +9477,7 @@ function checkFaPlayerNameDuplicate() {
 
   const info = getPlayerInfo(name);
   const avatarHtml = info.foto
-    ? `<img src="${info.foto}" alt="${name}" style="width:32px;height:32px;border-radius:50%;object-fit:cover;">`
+    ? `<img loading="lazy" decoding="async" src="${info.foto}" alt="${name}" style="width:32px;height:32px;border-radius:50%;object-fit:cover;">`
     : `<div style="width:32px;height:32px;border-radius:50%;background:var(--bg-app);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:var(--text-sub);">${name.split(' ').slice(0,2).map(w=>w[0]||'').join('').toUpperCase()}</div>`;
   const quickFacts = [info.posicion, info.nacionalidad, inTeams.length ? `en: ${inTeams.join(', ')}` : null].filter(Boolean).join(' · ');
 
@@ -11901,3 +11932,4 @@ async function saveBoxscoreEdit() {
     showToast('❌ No se pudieron guardar las estadísticas');
   }
 }
+ 

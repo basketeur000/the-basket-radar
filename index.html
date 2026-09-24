@@ -75,7 +75,7 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
       <span>Ligas</span>
     </button>
-    <button class="tab" onclick="setTab('partidos',this)">
+    <button class="tab admin-only-tab" onclick="setTab('partidos',this)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"></circle><path d="M12 6v6l4 2"></path></svg>
       <span>Partidos</span>
     </button>
@@ -126,7 +126,7 @@
   </div>
 
   <!-- NUEVO: Contenedor Ticker Partidos Recientes (va ANTES que Fichajes Estrella) -->
-  <div id="inicio-partidos-ticker" style="margin-bottom:1.5rem;"></div>
+  <div id="inicio-partidos-ticker" class="admin-only-tab" style="margin-bottom:1.5rem;"></div>
 
   <!-- NUEVO: Contenedor Fichajes Estrella -->
   <div id="inicio-estrella" style="margin-bottom:1.5rem;"></div>
@@ -1497,4 +1497,3 @@
 <script src="app.js"></script>
 </body>
 </html>
-

@@ -1981,8 +1981,9 @@ function renderInicio() {
   if (updatedEl) updatedEl.textContent = `${activeMovs.length} movimientos · ${rumors.length} rumores activos`;
 
   // Últimos partidos importados (no bloquea el resto del render: es una
-  // consulta aparte a Firestore).
-  loadLatestMatches();
+  // consulta aparte a Firestore). Apartado "Partidos" aún en desarrollo:
+  // de momento solo se carga/muestra para el admin.
+  if (isAdmin()) loadLatestMatches();
 
   // NUEVO: Renderizar Movimientos Estrella
   const starMovs = getStarMovements();
@@ -2097,6 +2098,9 @@ function renderInicio() {
 }
 
 function setTab(t,el){
+  // Apartado "Partidos" en desarrollo: solo accesible para admin, aunque
+  // se intente entrar directamente por URL/enlace con el botón oculto.
+  if (t === 'partidos' && !isAdmin()) t = 'inicio';
   currentTab=t;
   // Si había una ficha abierta (jugador/equipo/liga), la cerramos al
   // cambiar de apartado por el menú: antes solo se cerraban con el botón
@@ -7556,40 +7560,56 @@ function calcAge(dateStr, referenceDate) {
   return age;
 }
 
+// Banderas y abreviaturas de país en un ÚNICO diccionario (antes eran dos
+// listas separadas —una para el emoji, otra para el código de 3 letras—
+// que no tenían exactamente los mismos países: si un país solo estaba en
+// una de las dos, ese equipo se quedaba con la bandera "genérica" 🌍 (el
+// "mundo" que veías en algunos equipos) o sin código. Con un solo
+// diccionario esto ya no puede desincronizarse. Las claves van en
+// ESPAÑOL, tal cual se escribe el país al editar un equipo/jugador.
+const COUNTRY_INFO = {
+  'España':{code:'ESP',flag:'🇪🇸'}, 'Estados Unidos':{code:'USA',flag:'🇺🇸'}, 'USA':{code:'USA',flag:'🇺🇸'},
+  'Serbia':{code:'SRB',flag:'🇷🇸'}, 'Francia':{code:'FRA',flag:'🇫🇷'}, 'Grecia':{code:'GRE',flag:'🇬🇷'},
+  'Italia':{code:'ITA',flag:'🇮🇹'}, 'Lituania':{code:'LTU',flag:'🇱🇹'}, 'Turquía':{code:'TUR',flag:'🇹🇷'},
+  'Alemania':{code:'GER',flag:'🇩🇪'}, 'Croacia':{code:'CRO',flag:'🇭🇷'}, 'Eslovenia':{code:'SLO',flag:'🇸🇮'},
+  'Montenegro':{code:'MNE',flag:'🇲🇪'}, 'Israel':{code:'ISR',flag:'🇮🇱'}, 'Rusia':{code:'RUS',flag:'🇷🇺'},
+  'Canadá':{code:'CAN',flag:'🇨🇦'}, 'Australia':{code:'AUS',flag:'🇦🇺'}, 'Bélgica':{code:'BEL',flag:'🇧🇪'},
+  'Polonia':{code:'POL',flag:'🇵🇱'}, 'República Checa':{code:'CZE',flag:'🇨🇿'}, 'Georgia':{code:'GEO',flag:'🇬🇪'},
+  'Letonia':{code:'LAT',flag:'🇱🇻'}, 'Ucrania':{code:'UKR',flag:'🇺🇦'}, 'Portugal':{code:'POR',flag:'🇵🇹'},
+  'Bosnia':{code:'BIH',flag:'🇧🇦'}, 'Macedonia del Norte':{code:'MKD',flag:'🇲🇰'}, 'Finlandia':{code:'FIN',flag:'🇫🇮'},
+  'Suecia':{code:'SWE',flag:'🇸🇪'}, 'Angola':{code:'ANG',flag:'🇦🇴'}, 'Senegal':{code:'SEN',flag:'🇸🇳'},
+  'Nigeria':{code:'NGR',flag:'🇳🇬'}, 'Brasil':{code:'BRA',flag:'🇧🇷'}, 'Argentina':{code:'ARG',flag:'🇦🇷'},
+  'Puerto Rico':{code:'PUR',flag:'🇵🇷'}, 'República Dominicana':{code:'DOM',flag:'🇩🇴'},
+  'Camerún':{code:'CMR',flag:'🇨🇲'}, 'Congo':{code:'COD',flag:'🇨🇩'}, 'Mali':{code:'MLI',flag:'🇲🇱'},
+  'Reino Unido':{code:'GBR',flag:'🇬🇧'}, 'Suiza':{code:'SUI',flag:'🇨🇭'}, 'Países Bajos':{code:'NED',flag:'🇳🇱'},
+  'Hungría':{code:'HUN',flag:'🇭🇺'}, 'Eslovaquia':{code:'SVK',flag:'🇸🇰'}, 'Austria':{code:'AUT',flag:'🇦🇹'},
+  'Japón':{code:'JPN',flag:'🇯🇵'}, 'China':{code:'CHN',flag:'🇨🇳'}, 'Nueva Zelanda':{code:'NZL',flag:'🇳🇿'},
+  'Chipre':{code:'CYP',flag:'🇨🇾'}, 'Albania':{code:'ALB',flag:'🇦🇱'},
+  'Inglaterra':{code:'ENG',flag:'🏴󠁧󠁢󠁥󠁮󠁧󠁿'}, 'Escocia':{code:'SCO',flag:'🏴󠁧󠁢󠁳󠁣󠁴󠁿'},
+  // Resto de países que pueden aparecer en ligas europeas de baloncesto,
+  // que antes no estaban en ninguno de los dos diccionarios viejos.
+  'Estonia':{code:'EST',flag:'🇪🇪'}, 'Rumanía':{code:'ROU',flag:'🇷🇴'}, 'Bulgaria':{code:'BUL',flag:'🇧🇬'},
+  'Irlanda':{code:'IRL',flag:'🇮🇪'}, 'Islandia':{code:'ISL',flag:'🇮🇸'}, 'Dinamarca':{code:'DEN',flag:'🇩🇰'},
+  'Noruega':{code:'NOR',flag:'🇳🇴'}, 'Luxemburgo':{code:'LUX',flag:'🇱🇺'}, 'Malta':{code:'MLT',flag:'🇲🇹'},
+  'Kosovo':{code:'KOS',flag:'🇽🇰'}, 'República de Macedonia':{code:'MKD',flag:'🇲🇰'},
+  'México':{code:'MEX',flag:'🇲🇽'}, 'Venezuela':{code:'VEN',flag:'🇻🇪'}, 'Colombia':{code:'COL',flag:'🇨🇴'},
+  'Uruguay':{code:'URU',flag:'🇺🇾'}, 'Chile':{code:'CHI',flag:'🇨🇱'}, 'Panamá':{code:'PAN',flag:'🇵🇦'},
+  'Cuba':{code:'CUB',flag:'🇨🇺'}, 'Costa de Marfil':{code:'CIV',flag:'🇨🇮'}, 'Túnez':{code:'TUN',flag:'🇹🇳'},
+  'Egipto':{code:'EGY',flag:'🇪🇬'}, 'Marruecos':{code:'MAR',flag:'🇲🇦'}, 'Sudán del Sur':{code:'SSD',flag:'🇸🇸'},
+  'Guinea':{code:'GUI',flag:'🇬🇳'}, 'República Democrática del Congo':{code:'COD',flag:'🇨🇩'},
+  'Corea del Sur':{code:'KOR',flag:'🇰🇷'}, 'Filipinas':{code:'PHI',flag:'🇵🇭'}
+};
 function flagEmoji(nat) {
-  // Mini-diccionario de banderas para las nacionalidades más habituales del
-  // mercado europeo de baloncesto. Si no está mapeada, se usa un globo.
-  const map = {
-    'España':'🇪🇸','Estados Unidos':'🇺🇸','USA':'🇺🇸','Serbia':'🇷🇸','Francia':'🇫🇷','Grecia':'🇬🇷',
-    'Italia':'🇮🇹','Lituania':'🇱🇹','Turquía':'🇹🇷','Alemania':'🇩🇪','Croacia':'🇭🇷','Eslovenia':'🇸🇮',
-    'Montenegro':'🇲🇪','Israel':'🇮🇱','Rusia':'🇷🇺','Canadá':'🇨🇦','Australia':'🇦🇺','Bélgica':'🇧🇪',
-    'Polonia':'🇵🇱','República Checa':'🇨🇿','Georgia':'🇬🇪','Letonia':'🇱🇻','Ucrania':'🇺🇦','Portugal':'🇵🇹',
-    'Bosnia':'🇧🇦','Macedonia del Norte':'🇲🇰','Finlandia':'🇫🇮','Suecia':'🇸🇪','Angola':'🇦🇴','Senegal':'🇸🇳',
-    'Nigeria':'🇳🇬','Brasil':'🇧🇷','Argentina':'🇦🇷','Puerto Rico':'🇵🇷','República Dominicana':'🇩🇴',
-    'Camerún':'🇨🇲','Congo':'🇨🇩','Mali':'🇲🇱','Reino Unido':'🇬🇧','Suiza':'🇨🇭','Países Bajos':'🇳🇱',
-    'Hungría':'🇭🇺','Eslovaquia':'🇸🇰','Austria':'🇦🇹','Japón':'🇯🇵','China':'🇨🇳','Nueva Zelanda':'🇳🇿'
-  };
-  return map[nat] || '🌍';
+  return (nat && COUNTRY_INFO[nat] && COUNTRY_INFO[nat].flag) || '🌍';
 }
 
 // Abreviatura de 3 letras (estilo FIBA) para el país de un equipo, a partir
 // del nombre de país guardado en TEAM_INFO (en español). Si no se conoce el
 // país o no está en el diccionario, devuelve null (y simplemente no se
 // muestra nada, en vez de un texto raro).
-const COUNTRY_ABBREV = {
-  'España':'ESP','Estados Unidos':'USA','USA':'USA','Serbia':'SRB','Francia':'FRA','Grecia':'GRE',
-  'Italia':'ITA','Lituania':'LTU','Turquía':'TUR','Alemania':'GER','Croacia':'CRO','Eslovenia':'SLO',
-  'Montenegro':'MNE','Israel':'ISR','Rusia':'RUS','Canadá':'CAN','Australia':'AUS','Bélgica':'BEL',
-  'Polonia':'POL','República Checa':'CZE','Georgia':'GEO','Letonia':'LAT','Ucrania':'UKR','Portugal':'POR',
-  'Bosnia':'BIH','Macedonia del Norte':'MKD','Finlandia':'FIN','Suecia':'SWE','Angola':'ANG','Senegal':'SEN',
-  'Nigeria':'NGR','Brasil':'BRA','Argentina':'ARG','Puerto Rico':'PUR','República Dominicana':'DOM',
-  'Camerún':'CMR','Congo':'COD','Mali':'MLI','Reino Unido':'GBR','Suiza':'SUI','Países Bajos':'NED',
-  'Hungría':'HUN','Eslovaquia':'SVK','Austria':'AUT','Japón':'JPN','China':'CHN','Nueva Zelanda':'NZL',
-  'Chipre':'CYP','Albania':'ALB','Inglaterra':'ENG','Escocia':'SCO'
-};
 function countryAbbrev(team) {
   const pais = ((TEAM_INFO[(team || '').toLowerCase()] || {}).pais || '').trim();
-  return COUNTRY_ABBREV[pais] || null;
+  return (COUNTRY_INFO[pais] && COUNTRY_INFO[pais].code) || null;
 }
 // Chip pequeño con escudo + nombre + país, reutilizado en partidos y
 // clasificaciones de "Resultados históricos". Todo el chip es clicable y
@@ -7601,7 +7621,12 @@ function rhTeamChip(team, seasonYear, isWinner) {
   // pequeñas); en escritorio se sigue viendo la abreviatura. Se pintan los
   // dos en el HTML y es el CSS (@media) el que decide cuál se ve según el
   // ancho de pantalla, sin depender de detectar el dispositivo en JS.
-  const flag = code ? flagEmoji(teamCountryName(team)) : null;
+  // (Antes la bandera solo se calculaba SI ya había código de 3 letras;
+  // como los dos venían de diccionarios distintos y no siempre coincidían,
+  // algunos equipos se quedaban con el emoji "genérico" 🌍. Ahora los dos
+  // salen del mismo diccionario, así que van siempre a la vez.)
+  const pais = teamCountryName(team);
+  const flag = pais ? flagEmoji(pais) : null;
   const escTeam = (team || '').replace(/'/g, "\\'");
   // Pasamos la temporada de la liga que se está viendo (partidos/clasificación
   // de "Resultados históricos") a showTeamPage, para que la ficha del equipo
@@ -11932,4 +11957,3 @@ async function saveBoxscoreEdit() {
     showToast('❌ No se pudieron guardar las estadísticas');
   }
 }
- 

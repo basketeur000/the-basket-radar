@@ -8,6 +8,21 @@
 <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<!-- RENDIMIENTO: Firebase se importa dinámicamente desde app.js, así que el
+     navegador no empezaba a descargarlo hasta que app.js (600 KB) se había
+     bajado, parseado y ejecutado. Con modulepreload la descarga arranca YA,
+     en paralelo con el HTML/CSS/app.js. Las URLs deben ser idénticas a las
+     de los import() de app.js para que el navegador reutilice la descarga. -->
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js">
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js">
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js">
+<!-- La fuente Inter antes se cargaba con @import dentro de style.css, lo que
+     obliga a bajar style.css, descubrir el @import y ENTONCES pedir la
+     fuente (cadena de peticiones que bloquea el primer pintado). Ahora va
+     como <link> propio y no bloqueante (display=swap: se ve el texto con la
+     fuente del sistema y se cambia cuando llega). -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"></noscript>
 <link rel="stylesheet" href="style.css">
 <!-- RENDIMIENTO: Leaflet (mapa) y su CSS solo hacen falta en la pestaña
      "Mapa". Antes se cargaban en el <head> de forma síncrona y

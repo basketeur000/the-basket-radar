@@ -701,7 +701,7 @@ function maybeFirstFullRepaint(force) {
 // llegara a responder (p.ej. problema puntual de red), no dejamos la web
 // congelada esperando eternamente: pasado un tiempo prudencial, pintamos
 // con lo que haya llegado hasta ese momento.
-_firstSyncSafetyTimer = setTimeout(() => maybeFirstFullRepaint(true), 5000);
+_firstSyncSafetyTimer = setTimeout(() => maybeFirstFullRepaint(true), 2500);
 
 let _snapshotRepaintTimer = null;
 function scheduleSnapshotRepaint() {
@@ -748,7 +748,6 @@ const firebaseConfig = {
   firebaseApp = app;
   db = getFirestore(app);
   isFirebaseInitialized = true;
-  initPremiumAuth(); // arranca en paralelo, no bloquea el resto de la carga
 
   // RENDIMIENTO: antes se esperaba (await) a que terminase esta lectura
   // del documento antiguo ANTES de siquiera empezar a escuchar los 4
@@ -798,6 +797,11 @@ const firebaseConfig = {
       }
     });
   });
+
+  // RENDIMIENTO: el login (firebase-auth + iframe de Google, ~2 s de red y
+  // CPU) antes arrancaba a la vez que los shards y competía con ellos por
+  // ancho de banda. Ahora arranca justo DESPUÉS de haber pedido los datos.
+  initPremiumAuth();
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -1628,6 +1632,11 @@ async function init(){
   // escrita en el código público). Ahora se activa solo al iniciar sesión
   // con una cuenta de Google incluida en ADMIN_EMAILS (ver más arriba,
   // junto a initPremiumAuth), con el botón de "Iniciar sesión" de arriba.
+  // RENDIMIENTO: arrancamos YA la descarga/inicialización de Firebase
+  // (sin esperarla). El trabajo local de abajo es síncrono y termina antes
+  // de que Firebase responda, así que el orden de los datos no cambia,
+  // pero la red ya está trabajando mientras pintamos lo guardado en local.
+  const firebaseReady = initFirebase();
   updatePremiumButton();
   loadData(); // Carga rápida local primero
   cleanupOrphanedBackups(); // Libera espacio de copias de seguridad huérfanas de versiones anteriores
@@ -1641,8 +1650,8 @@ async function init(){
   renderMov();
   renderPlantillas();
   
-  // Conectar a la base de datos (y refrescar cuando lleguen datos)
-  await initFirebase();
+  // Esperar a que Firebase termine de conectar (ya estaba arrancado arriba)
+  await firebaseReady;
 }
 
 function updateTeamLists() {

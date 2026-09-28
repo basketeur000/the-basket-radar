@@ -694,32 +694,49 @@ function maybeFirstFullRepaint(force) {
   if (allLoaded || force) {
     _firstFullSyncDone = true;
     clearTimeout(_firstSyncSafetyTimer);
-    scheduleSnapshotRepaint();
+    // Primer pintado REAL de la web: hasta ahora la pantalla de carga tapaba
+    // todo, así que nunca se ve la copia antigua guardada en local. Pintamos
+    // ya (sin el retardo del debounce), abrimos el enlace directo si lo hay
+    // (jugador/equipo/liga) y retiramos la pantalla de carga.
+    try {
+      runSnapshotRepaint();
+      router();
+    } catch (e) {
+      console.error('Error en el primer pintado:', e);
+    }
+    hideBootLoader();
   }
+}
+function hideBootLoader() {
+  const l = document.getElementById('boot-loader');
+  if (!l) return;
+  l.classList.add('boot-hide');
+  setTimeout(() => l.remove(), 250);
 }
 // Red de seguridad: si por lo que sea algún shard tardara demasiado o no
 // llegara a responder (p.ej. problema puntual de red), no dejamos la web
 // congelada esperando eternamente: pasado un tiempo prudencial, pintamos
 // con lo que haya llegado hasta ese momento.
-_firstSyncSafetyTimer = setTimeout(() => maybeFirstFullRepaint(true), 2500);
+_firstSyncSafetyTimer = setTimeout(() => maybeFirstFullRepaint(true), 4000);
 
 let _snapshotRepaintTimer = null;
+function runSnapshotRepaint() {
+  reconcileLoanRosters();
+  reconcileMovements();
+  updateTeamLists();
+  updatePlantillasCompSelect();
+  updateStats();
+  renderInicio();
+  renderRumores();
+  renderMov();
+  renderPlantillas();
+  if (currentTab === 'agentes') renderAgentes();
+  if (currentTab === 'stats') renderStatsDashboard();
+}
 function scheduleSnapshotRepaint() {
   if (_writingOwnData) return;
   clearTimeout(_snapshotRepaintTimer);
-  _snapshotRepaintTimer = setTimeout(() => {
-    reconcileLoanRosters();
-    reconcileMovements();
-    updateTeamLists();
-    updatePlantillasCompSelect();
-    updateStats();
-    renderInicio();
-    renderRumores();
-    renderMov();
-    renderPlantillas();
-    if (currentTab === 'agentes') renderAgentes();
-    if (currentTab === 'stats') renderStatsDashboard();
-  }, 150);
+  _snapshotRepaintTimer = setTimeout(runSnapshotRepaint, 150);
 }
 
 // === 2. INICIALIZAR FIREBASE Y ESCUCHAR CAMBIOS ===
@@ -1645,13 +1662,20 @@ async function init(){
   updateTeamLists();
   populateAllPlayerList();
   updateStats();
-  renderInicio();
-  renderRumores();
-  renderMov();
-  renderPlantillas();
-  
-  // Esperar a que Firebase termine de conectar (ya estaba arrancado arriba)
-  await firebaseReady;
+  // Ya NO pintamos aquí las vistas con los datos guardados en local: eran
+  // los datos "antiguos" que se veían un momento antes de que llegasen los
+  // actuales de Firebase. El primer pintado lo hace maybeFirstFullRepaint()
+  // cuando han llegado los datos reales (mientras tanto, pantalla de carga).
+
+  // Esperar a que Firebase termine de conectar (ya estaba arrancado arriba).
+  // Si falla (sin conexión, bloqueado...), mostramos lo que haya en local
+  // para no dejar al usuario mirando la pantalla de carga.
+  try {
+    await firebaseReady;
+  } catch (e) {
+    console.error('No se pudo conectar con Firebase:', e);
+    maybeFirstFullRepaint(true);
+  }
 }
 
 function updateTeamLists() {
@@ -2137,6 +2161,9 @@ function setTab(t,el){
   if(t==='movimientos') { populateStatsLigaSelect(); renderMovImpl(); _movDirty = false; }
   if(t==='mapa') { renderMapaView(); }
   if(t==='admin') { populateAllPlayerList(); renderAdminRecentEntries(); renderQaExistingCareer(); renderAdminTrophyReview(); renderAdminCompetitions(); renderBackupsList(); }
+  // Cada cambio de pestaña es un paso del historial: el atrás vuelve a la
+  // pestaña anterior (no se sale de la web ni se salta a otro sitio).
+  navPush(null);
 }
 
 function getDtBadgeHtml() {
@@ -2753,7 +2780,7 @@ function openModal(id){
   setTimeout(()=>snapshotModalInputs(id), 20);
 }
 
-function closeModal(id){
+function closeModal(id, silent){
   const m = document.getElementById(id);
   m.classList.remove('active');
   setTimeout(()=>m.style.display='none', 300);
@@ -2775,8 +2802,11 @@ function closeModal(id){
   // Al cerrar la vista a pantalla completa del partido (botón "Volver",
   // click fuera o Escape) quitamos el hash "#partido-..." si seguía puesto,
   // para no dejar la URL apuntando a una vista que ya no está abierta.
-  if (id === 'modal-match-stats' && window.location.hash.startsWith('#partido-')) {
-    history.pushState('', document.title, window.location.pathname + window.location.search);
+  // (Antes se AÑADÍA otra entrada al historial; ahora se vuelve atrás de
+  // verdad, salvo que se cierre "en silencio" porque se va a abrir otra
+  // pantalla justo después, o que el cierre venga del propio botón atrás.)
+  if (id === 'modal-match-stats' && !silent && !_navApplying && window.location.hash.startsWith('#partido-')) {
+    history.back();
   }
 }
 
@@ -3189,11 +3219,9 @@ function goToPlantilla(team, e) {
   document.getElementById('sp-equipo').value = team;
 
   renderPlantillas();
-
-  // URL única para este equipo (Fase 1: navegación por URLs)
-  if (!isRouting) {
-    history.pushState({ route: 'equipo', id: team }, '', '#/equipo/' + encodeURIComponent(team));
-  }
+  // (Antes aquí se añadía una URL "#/equipo/..." falsa al historial aunque
+  // solo se estaba filtrando Plantillas, y el atrás abría la ficha del
+  // equipo en vez de volver. Ahora setTab registra la pestaña y basta.)
 }
 
 function copyTeamLink(team) {
@@ -5301,10 +5329,6 @@ function openPlayerEditPanel(playerName) {
   overlay.classList.add('open');
   panel.classList.add('open');
 
-  // URL única para este jugador (Fase 1: navegación por URLs)
-  if (!isRouting) {
-    history.pushState({ route: 'jugador', id: playerName }, '', '#/jugador/' + encodeURIComponent(playerName));
-  }
 }
 
 function copyPlayerLink(playerName) {
@@ -6391,7 +6415,7 @@ function renderResultadosHistoricosHtml(data, seasonYear) {
         </div>`;
   }
 
-  const roundsHtml = rounds.map((r, idx) => {
+  const renderRoundHtml = (r, idx) => {
     // Compatibilidad con datos ya importados antes de que el scraper
     // guardara "type": si no viene, lo deducimos del nombre de la ronda
     // (las fases de grupos se llaman siempre "Grupo A", "Grupo B"...).
@@ -6456,17 +6480,92 @@ function renderResultadosHistoricosHtml(data, seasonYear) {
       ${matchesHtml}
       ${standingsHtml}
     </div>`;
-  }).join('');
+  };
 
   // Por si hay alguna clasificación suelta que no se ha podido "enganchar" a
   // ninguna ronda por nombre (dato raro / nombre distinto), se muestra al
-  // final igualmente, para no perder información.
-  const leftoverStandings = standings.filter(g => !usedGroupKeys.has(g.group || ''));
+  // final de la fase de grupos igualmente, para no perder información.
+  const isGroupRound = r => (r.type ? r.type === 'grupo' : /^Grupo\s+/i.test(r.round));
+  const groupRoundNames = new Set(rounds.filter(isGroupRound).map(r => r.round));
+  const leftoverStandings = standings.filter(g => !groupRoundNames.has(g.group || ''));
   const leftoverHtml = leftoverStandings.length
     ? `<div class="rh-standings-grid">${leftoverStandings.map(g => renderStandingsCard(g)).join('')}</div>`
     : '';
 
-  return `${roundsHtml}${leftoverHtml}` || '<div class="pp-empty">Sin datos.</div>';
+  if (!rounds.length && !leftoverHtml) return '<div class="pp-empty">Sin datos.</div>';
+
+  // ── DIVISIÓN POR FASES ──────────────────────────────────────────────
+  // Antes se pintaban TODAS las rondas una debajo de otra (una página
+  // larguísima, con la fase previa mezclada con las eliminatorias).
+  // Ahora se agrupan en: Fase previa · Fase de grupos / Temporada regular ·
+  // Fase final, y dentro de la fase de grupos se elige UN grupo. Solo se
+  // pinta lo que está seleccionado.
+  const firstGroupIdx = rounds.findIndex(r => isGroupRound(r) || /regular|jornada|fase de liga|league phase|fase de grupos/i.test(r.round || ''));
+  const phaseOf = (r, idx) => {
+    const name = r.round || '';
+    if (isGroupRound(r)) return 'grupos';
+    if (/regular|jornada|fase de liga|league phase|fase de grupos/i.test(name)) return 'grupos';
+    if (/previ|prelimin|qualif|clasificat|repesca|play-?in/i.test(name)) return 'previa';
+    if (firstGroupIdx > -1 && idx < firstGroupIdx) return 'previa';
+    return 'final';
+  };
+  const byPhase = { previa: [], grupos: [], final: [] };
+  rounds.forEach((r, idx) => byPhase[phaseOf(r, idx)].push(idx));
+  const hasGrupos = byPhase.grupos.length > 0 || !!leftoverHtml;
+  const gruposLabel = byPhase.grupos.some(i => /regular|jornada|liga\b/i.test(rounds[i].round || '')) ? 'Temporada regular' : 'Fase de grupos';
+  const phaseDefs = [
+    { key: 'previa', label: 'Fase previa', show: byPhase.previa.length > 0 },
+    { key: 'grupos', label: gruposLabel, show: hasGrupos },
+    { key: 'final',  label: 'Fase final', show: byPhase.final.length > 0 }
+  ].filter(p => p.show);
+
+  // Estado de la selección; se conserva mientras se mira la misma
+  // competición+temporada y se reinicia al cambiar de una a otra.
+  const viewKey = `${currentLgpComp}|${seasonYear}`;
+  if (!_rhView || _rhView.key !== viewKey) {
+    _rhView = { key: viewKey, phase: (phaseDefs.find(p => p.key !== 'previa') || phaseDefs[0]).key, group: 0 };
+  }
+  _rhView.html = () => {
+    let phase = phaseDefs.find(p => p.key === _rhView.phase) ? _rhView.phase : phaseDefs[0].key;
+    const tabsHtml = phaseDefs.length > 1
+      ? `<div class="rh-phase-tabs">${phaseDefs.map(p => `<button type="button" class="rh-phase-btn${p.key === phase ? ' on' : ''}" onclick="rhSelectPhase('${p.key}')">${p.label}</button>`).join('')}</div>`
+      : '';
+    let groupTabs = '';
+    let body = '';
+    if (phase === 'grupos') {
+      const idxs = byPhase.grupos;
+      if (idxs.length > 1) {
+        const g = Math.min(_rhView.group, idxs.length - 1);
+        groupTabs = `<div class="rh-phase-tabs rh-group-tabs">${idxs.map((ri, n) => `<button type="button" class="rh-phase-btn rh-group-btn${n === g ? ' on' : ''}" onclick="rhSelectGroup(${n})">${rounds[ri].round}</button>`).join('')}</div>`;
+        body = renderRoundHtml(rounds[idxs[g]], idxs[g]);
+      } else {
+        body = idxs.map(ri => renderRoundHtml(rounds[ri], ri)).join('');
+      }
+      body += leftoverHtml;
+    } else {
+      body = byPhase[phase].map(ri => renderRoundHtml(rounds[ri], ri)).join('');
+    }
+    return `${tabsHtml}${groupTabs}${body || '<div class="pp-empty">Sin datos.</div>'}`;
+  };
+  return _rhView.html();
+}
+
+// Estado y selectores de la vista por fases de "Resultados históricos".
+let _rhView = null;
+function rhRefreshView() {
+  const el = document.getElementById('lgp-resultados');
+  if (el && _rhView && _rhView.html) el.innerHTML = _rhView.html();
+}
+function rhSelectPhase(key) {
+  if (!_rhView) return;
+  _rhView.phase = key;
+  _rhView.group = 0;
+  rhRefreshView();
+}
+function rhSelectGroup(n) {
+  if (!_rhView) return;
+  _rhView.group = n;
+  rhRefreshView();
 }
 
 // Recorre todas las eliminatorias "al mejor de N" de un JSON de resultados
@@ -6781,18 +6880,15 @@ function openLigaPage(compKey, seasonYear) {
   renderLigaPage(compKey);
   overlay.classList.add('open');
   document.body.style.overflow = 'hidden';
-  if (!isRouting) {
-    history.pushState({ route: 'liga', id: compKey }, '', '#/liga/' + encodeURIComponent(compKey));
-  }
+  navPush({ type: 'liga', id: compKey, season: lgpSeasonYear });
 }
 
 function closeLigaPage() {
   const overlay = document.getElementById('liga-page');
   if (overlay) overlay.classList.remove('open');
   document.body.style.overflow = '';
-  if (/^#\/liga\//.test(location.hash)) {
-    history.pushState(null, '', location.pathname + location.search);
-  }
+  // Cierre "silencioso" (solo oculta): se usa al pasar de una pantalla a otra.
+  // Para el botón "Volver" y el atrás real, ver navBack().
 }
 
 // Construye la etiqueta de una temporada (ej. "2014-15") para el año de FIN
@@ -6868,6 +6964,9 @@ function onLgpSeasonChange() {
   const sel = document.getElementById('lgp-season-select');
   lgpSeasonYear = sel.value ? parseInt(sel.value, 10) : null;
   renderLigaPage(currentLgpComp);
+  // Recordamos la temporada elegida en la entrada actual del historial, para
+  // que al volver atrás a esta liga se abra en ESA temporada.
+  navUpdatePage({ season: lgpSeasonYear });
 }
 
 // Quita una competición del histórico de UN equipo para UNA temporada
@@ -6981,7 +7080,7 @@ function renderLigaPage(compKey) {
 
   // ── CABECERA ──
   document.getElementById('lgp-header').innerHTML = `
-    <button class="pj-back" onclick="closeLigaPage()">← Volver</button>
+    <button class="pj-back" onclick="navBack()">← Volver</button>
     <div class="pj-hero">
       <div class="pj-hero-photo" style="border-radius:50%; background:var(--bg-card); padding:8px;">
         ${logo ? `<img loading="lazy" decoding="async" class="comp-logo-xl" src="${logo}" alt="${displayName}">` : `<div class="comp-logo-placeholder" style="width:108px; height:108px; font-size:32px;">${displayName[0]}</div>`}
@@ -7211,18 +7310,13 @@ function showTeamPage(teamName, seasonEndYear, origin) {
   renderTeamPage(teamName);
   overlay.classList.add('open');
   document.body.style.overflow = 'hidden';
-  if (!isRouting) {
-    history.pushState({ route: 'equipo', id: teamName }, '', '#/equipo/' + encodeURIComponent(teamName));
-  }
+  navPush({ type: 'equipo', id: teamName, season: eqpSeasonYear, origin: teamPageOrigin });
 }
 
 function closeTeamPage() {
   const overlay = document.getElementById('eq-page');
   if (overlay) overlay.classList.remove('open');
   document.body.style.overflow = '';
-  if (/^#\/equipo\//.test(location.hash)) {
-    history.pushState(null, '', location.pathname + location.search);
-  }
 }
 
 // Botón "Editar" de la ficha de equipo: antes de cerrar la ficha y abrir el
@@ -7351,7 +7445,7 @@ function renderTeamPage(team) {
 
   // ── CABECERA ──
   document.getElementById('eqp-header').innerHTML = `
-    <button class="pj-back" onclick="closeTeamPage()">← Volver</button>
+    <button class="pj-back" onclick="navBack()">← Volver</button>
     <div class="pj-hero">
       <div class="pj-hero-photo" style="border-radius:50%; background:var(--bg-card); padding:8px;">${teamLogoHtml(team, 'xl', eqpSeasonYear || undefined)}</div>
       <div class="pj-hero-info">
@@ -7657,18 +7751,13 @@ function showPlayerPage(playerName) {
   renderPlayerPage(playerName);
   overlay.classList.add('open');
   document.body.style.overflow = 'hidden';
-  if (!isRouting) {
-    history.pushState({ route: 'jugador', id: playerName }, '', '#/jugador/' + encodeURIComponent(playerName));
-  }
+  navPush({ type: 'jugador', id: playerName });
 }
 
 function closePlayerPage() {
   const overlay = document.getElementById('pj-page');
   if (overlay) overlay.classList.remove('open');
   document.body.style.overflow = '';
-  if (/^#\/jugador\//.test(location.hash)) {
-    history.pushState(null, '', location.pathname + location.search);
-  }
 }
 
 function getPlayerCurrentTeam(playerName) {
@@ -7785,7 +7874,7 @@ function renderPlayerPage(playerName) {
   const teamComps = team ? (TEAM_COMPETITIONS[team] || []) : [];
 
   document.getElementById('pj-header').innerHTML = `
-    <button class="pj-back" onclick="closePlayerPage()">← Volver</button>
+    <button class="pj-back" onclick="navBack()">← Volver</button>
     <div class="pj-hero">
       <div class="pj-hero-photo">${avatarHtml}</div>
       <div class="pj-hero-info">
@@ -9637,9 +9726,7 @@ function closePlayerPanel() {
   document.getElementById('player-panel').classList.remove('open');
   document.getElementById('pp-overlay').classList.remove('open');
   // Quitar la ruta del jugador de la URL al cerrar el panel (si sigue ahí)
-  if (!isRouting && /^#\/jugador\//.test(location.hash)) {
-    history.pushState(null, '', location.pathname + location.search);
-  }
+  navDetachPage('jugador');
 }
 
 function deleteCurrentPlayer() {
@@ -9743,8 +9830,8 @@ document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   const pj = document.getElementById('pj-page');
   const eqp = document.getElementById('eq-page');
-  if (pj && pj.classList.contains('open')) { closePlayerPage(); return; }
-  if (eqp && eqp.classList.contains('open')) { closeTeamPage(); }
+  const lgp = document.getElementById('liga-page');
+  if ((pj && pj.classList.contains('open')) || (eqp && eqp.classList.contains('open')) || (lgp && lgp.classList.contains('open'))) navBack();
 });
 
 // ── ORDENACIÓN DE TABLAS ──────────────────────────────────────
@@ -10582,11 +10669,7 @@ function findTabButton(labelLower) {
 
 function onCompFilterChange(value) {
   if (isRouting) return;
-  if (value) {
-    history.pushState({ route: 'competicion', id: value }, '', '#/competicion/' + encodeURIComponent(value));
-  } else if (/^#\/competicion\//.test(location.hash)) {
-    history.pushState(null, '', location.pathname + location.search);
-  }
+  navPush(value ? { type: 'competicion', id: value } : null);
 }
 
 function parseRoute() {
@@ -10599,64 +10682,125 @@ function parseRoute() {
   return { type: parts[0], id };
 }
 
-function router() {
-  const route = parseRoute();
-  if (!route) {
-    // Navegación hacia atrás sin ruta: cerramos páginas dedicadas si están abiertas
-    const pj = document.getElementById('pj-page');
-    if (pj && pj.classList.contains('open')) { pj.classList.remove('open'); document.body.style.overflow = ''; }
-    const eqp = document.getElementById('eq-page');
-    if (eqp && eqp.classList.contains('open')) { eqp.classList.remove('open'); document.body.style.overflow = ''; }
-    const lgp = document.getElementById('liga-page');
-    if (lgp && lgp.classList.contains('open')) { lgp.classList.remove('open'); document.body.style.overflow = ''; }
-    return;
-  }
+// ── PILA DE NAVEGACIÓN ────────────────────────────────────────────
+// Cada "pantalla" (pestaña, liga+temporada, equipo, jugador, partido) es UNA
+// entrada del historial del navegador, con su estado completo dentro
+// ({tab, page:{type,id,season,origin}}). Así:
+//  • "Volver"/✕/Escape y el atrás del navegador/móvil hacen exactamente lo
+//    mismo: ir a la pantalla anterior REAL, con su pestaña y su temporada.
+//  • Cerrar una ficha ya NO añade otra entrada nueva (antes se empujaba una
+//    URL vacía al historial, y por eso el atrás te llevaba a sitios donde ya
+//    habías estado o al inicio).
+let _navIdx = 0;          // posición dentro de la navegación de esta sesión
+let _navApplying = false; // true mientras restauramos una pantalla (no toca historial)
 
-  isRouting = true;
+function navBasePath() { return location.pathname + location.search; }
+function navPageUrl(page) {
+  if (!page) return navBasePath();
+  if (page.type === 'partido') return navBasePath() + '#partido-' + page.id;
+  return navBasePath() + '#/' + page.type + '/' + encodeURIComponent(page.id);
+}
+// Añade una pantalla nueva al historial (si es distinta de la actual).
+function navPush(page) {
+  if (_navApplying || isRouting) return;
+  const cur = history.state;
+  const curOk = !!(cur && cur.nav);
+  if (curOk && cur.tab === currentTab && JSON.stringify(cur.page || null) === JSON.stringify(page || null)) return;
+  _navIdx = (curOk ? cur.idx : _navIdx) + 1;
+  history.pushState({ nav: true, idx: _navIdx, tab: currentTab, page: page || null }, '', navPageUrl(page));
+}
+// Actualiza datos de la pantalla actual sin crear entrada (p.ej. cambiar de
+// temporada dentro de una liga).
+function navUpdatePage(patch) {
+  const cur = history.state;
+  if (_navApplying || !cur || !cur.nav || !cur.page) return;
+  history.replaceState({ ...cur, page: { ...cur.page, ...patch } }, '', location.href);
+}
+// La ficha se ha cerrado sin volver atrás (p.ej. al abrir el panel de
+// edición): la entrada actual pasa a ser la pestaña "a secas".
+function navDetachPage(type) {
+  const cur = history.state;
+  if (_navApplying || isRouting || !cur || !cur.nav || !cur.page || cur.page.type !== type) return;
+  history.replaceState({ nav: true, idx: cur.idx, tab: currentTab, page: null }, '', navBasePath());
+}
+// Estado a partir de la URL (enlaces compartidos, recargas, entradas antiguas).
+function navStateFromHash() {
+  const route = parseRoute();
+  const known = route && ['jugador', 'equipo', 'liga', 'competicion'].includes(route.type);
+  const page = known ? { type: route.type, id: route.id } : null;
+  let tab = currentTab;
+  if (page && page.type === 'liga') tab = 'ligas';
+  if (page && page.type === 'competicion') tab = 'plantillas';
+  return { nav: true, idx: 0, tab, page };
+}
+// Pinta la pantalla descrita por un estado (sin añadir nada al historial).
+function navApply(st) {
+  if (!st) return;
+  const prevRouting = isRouting;
+  _navApplying = true; isRouting = true;
   try {
-    if (route.type !== 'jugador') {
-      const pj = document.getElementById('pj-page');
-      if (pj && pj.classList.contains('open')) { pj.classList.remove('open'); document.body.style.overflow = ''; }
+    const page = st.page || null;
+    const type = page && page.type;
+    const tab = st.tab || 'inicio';
+    if (tab !== currentTab) {
+      const btn = document.querySelector('.tab[onclick*="setTab(\'' + tab + '\'"]');
+      if (btn) setTab(tab, btn);
     }
-    if (route.type !== 'equipo') {
-      const eqp = document.getElementById('eq-page');
-      if (eqp && eqp.classList.contains('open')) { eqp.classList.remove('open'); document.body.style.overflow = ''; }
+    if (type !== 'jugador') closePlayerPage();
+    if (type !== 'equipo') closeTeamPage();
+    if (type !== 'liga') closeLigaPage();
+    if (type !== 'partido') {
+      const mm = document.getElementById('modal-match-stats');
+      if (mm && mm.classList.contains('active')) closeModal('modal-match-stats', true);
     }
-    if (route.type !== 'liga') {
-      const lgp = document.getElementById('liga-page');
-      if (lgp && lgp.classList.contains('open')) { lgp.classList.remove('open'); document.body.style.overflow = ''; }
-    }
-    if (route.type === 'jugador') {
-      if (typeof getPlayerInfo === 'function') {
-        showPlayerPage(route.id);
-      }
-    } else if (route.type === 'equipo') {
-      showTeamPage(route.id);
-    } else if (route.type === 'liga') {
-      const btn = findTabButton('ligas');
-      if (btn) setTab('ligas', btn);
-      openLigaPage(route.id);
-    } else if (route.type === 'competicion') {
-      const btn = findTabButton('equipos') || findTabButton('plantillas');
-      if (btn) setTab('plantillas', btn);
+    const season = (page && typeof page.season === 'number') ? page.season : undefined;
+    if (type === 'jugador') showPlayerPage(page.id);
+    else if (type === 'equipo') showTeamPage(page.id, season, page.origin || undefined);
+    else if (type === 'liga') openLigaPage(page.id, season);
+    else if (type === 'competicion') {
       const compSel = document.getElementById('fp-comp');
-      if (compSel) {
-        compSel.value = route.id;
-        renderPlantillas();
-      }
+      if (compSel) { compSel.value = page.id; renderPlantillas(); }
+    } else if (type === 'partido') {
+      if (typeof viewMatchStats === 'function') viewMatchStats(page.id);
     }
   } finally {
-    isRouting = false;
+    _navApplying = false; isRouting = prevRouting;
   }
 }
+// "Volver" / ✕ / Escape: exactamente lo mismo que el atrás del navegador.
+function navBack() {
+  const cur = history.state;
+  if (cur && cur.nav && cur.idx > 0) { history.back(); return; }
+  // Sin pantalla anterior dentro de la web (enlace directo o recarga): cerramos
+  // la ficha y dejamos la pestaña actual como pantalla base.
+  navApply({ tab: currentTab, page: null });
+  history.replaceState({ nav: true, idx: 0, tab: currentTab, page: null }, '', navBasePath());
+}
 
-window.addEventListener('popstate', router);
+// Al cargar la página, si la URL ya apunta a una ficha (enlace compartido) o
+// a una pestaña, se abre en cuanto los datos estén listos (ver
+// maybeFirstFullRepaint).
+function router() { navApply(navStateFromHash()); }
+
+(function navInit() {
+  const cur = history.state;
+  const st = navStateFromHash();
+  if (cur && cur.nav) st.idx = cur.idx || 0;
+  history.replaceState(st, '', location.href);
+  _navIdx = st.idx;
+})();
+
+window.addEventListener('popstate', (e) => {
+  const st = (e.state && e.state.nav) ? e.state : navStateFromHash();
+  _navIdx = st.idx || 0;
+  navApply(st);
+});
 
 init();
 
 // Al cargar, si la URL ya apunta a un jugador/equipo/competición (enlace
-// compartido), la abrimos directamente en cuanto los datos estén listos.
-router();
+// compartido), la abrimos directamente en cuanto los datos estén listos:
+// lo hace maybeFirstFullRepaint() tras el primer pintado con datos reales.
 
 // ── RESINCRONIZAR NOMBRES EN PARTIDOS YA GUARDADOS ──────────────────────
 // Cuando se renombra un equipo o un jugador, estas dos funciones "viajan"
@@ -11653,9 +11797,7 @@ function viewMatchStats(matchId) {
   openModal('modal-match-stats');
   // Asocia esta vista a un hash en la URL para que el botón "Atrás" del
   // móvil o del navegador la cierre de forma natural, como una pantalla más.
-  if (!window.location.hash.startsWith('#partido-')) {
-    window.location.hash = `partido-${matchId}`;
-  }
+  navPush({ type: 'partido', id: matchId });
 }
 
 // Si el hash cambia (botón Atrás del navegador/móvil) y ya no apunta a un
@@ -11853,7 +11995,7 @@ function readonlyTeamTable(teamName, players) {
         <tbody>
           ${allPlayers.map(p => {
             const safeName = (p.name || '').replace(/'/g, "\\'");
-            const nameHtml = `<span class="mms-player-link" onclick="closeModal('modal-match-stats'); showPlayerPage('${safeName}')" title="Ver ficha del jugador">${p.name}</span>`;
+            const nameHtml = `<span class="mms-player-link" onclick="closeModal('modal-match-stats', true); showPlayerPage('${safeName}')" title="Ver ficha del jugador">${p.name}</span>`;
             return p.dnp ? `
               <tr class="player-row dnp-row">
                 <td class="col-name">${nameHtml} <span class="dnp-tag">(DNP)</span></td>

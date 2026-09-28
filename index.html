@@ -39,6 +39,18 @@
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" defer></script>
 </head>
 <body>
+<script>
+/* Tema oscuro aplicado antes del primer pintado (evita el destello blanco). */
+try{var _t=localStorage.getItem('theme');if(_t==='dark'||(!_t&&window.matchMedia('(prefers-color-scheme: dark)').matches))document.body.classList.add('dark-theme');}catch(e){}
+/* Red de seguridad: si por lo que sea app.js no llegase a cargar, no dejamos
+   la pantalla de carga tapando la web para siempre. */
+setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove();},12000);
+</script>
+
+<!-- Pantalla de carga: tapa la web hasta que llegan los datos ACTUALES de
+     Firebase, para no enseñar nunca la copia antigua guardada en el
+     navegador. La retira app.js (hideBootLoader) tras el primer pintado. -->
+<div id="boot-loader" role="status" aria-label="Cargando"><div class="boot-spinner"></div></div>
 
 <div id="toast-container"></div>
 

@@ -1702,3 +1702,17 @@ body:not(.admin-mode) .player-card.has-edit {
      demasiado en la vista "tarjeta" de móvil. */
   .rh-col-desktop { display: none !important; }
 }
+
+/* ── Pantalla de carga inicial (tapa la web hasta tener los datos actuales) ── */
+#boot-loader { position: fixed; inset: 0; z-index: 99999; background: var(--bg-app); display: flex; align-items: center; justify-content: center; transition: opacity 0.2s ease; }
+#boot-loader.boot-hide { opacity: 0; pointer-events: none; }
+.boot-spinner { width: 34px; height: 34px; border-radius: 50%; border: 3px solid var(--border); border-top-color: var(--brand-orange); animation: bootSpin 0.7s linear infinite; }
+@keyframes bootSpin { to { transform: rotate(360deg); } }
+
+/* ── Resultados históricos: selector de fase y de grupo ── */
+.rh-phase-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 12px; }
+.rh-phase-btn { font: inherit; font-size: 13px; font-weight: 600; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg-card); color: var(--text-sub); cursor: pointer; transition: background-color .15s, color .15s, border-color .15s; }
+.rh-phase-btn:hover { border-color: var(--border-hover); color: var(--text-main); }
+.rh-phase-btn.on { background: var(--text-main); color: var(--bg-card); border-color: var(--text-main); }
+.rh-group-tabs .rh-phase-btn { font-size: 12px; padding: 4px 12px; font-weight: 500; }
+.rh-group-tabs .rh-phase-btn.on { background: var(--brand-blue-bg); color: var(--brand-blue); border-color: var(--brand-blue); }

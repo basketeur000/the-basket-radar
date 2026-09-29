@@ -160,13 +160,20 @@ body.dark-theme .tab.on svg { filter: drop-shadow(0 2px 4px rgba(168, 85, 247, 0
     position: sticky;
     top: 0;
     height: 100vh;
-    padding: 1.85rem 1.3rem;
+    height: 100dvh;
+    padding: clamp(0.9rem, 2.6vh, 1.85rem) 1.3rem;
     border-right: 1px solid var(--border);
     background: var(--bg-card);
     margin-bottom: 0;
-    gap: 2rem;
+    gap: clamp(0.75rem, 2.4vh, 2rem);
+    flex-wrap: nowrap;
     overflow-y: auto;
+    /* Sin barra de desplazamiento visible (sigue funcionando con rueda/táctil
+       en pantallas extremadamente bajas) */
+    scrollbar-width: none;
+    -ms-overflow-style: none;
   }
+  .nav::-webkit-scrollbar { display: none; width: 0; height: 0; }
   .nav-header-group { gap: 6px; }
   .nav-title { font-size: 20px; }
   .tabs {
@@ -175,11 +182,11 @@ body.dark-theme .tab.on svg { filter: drop-shadow(0 2px 4px rgba(168, 85, 247, 0
     border: none;
     box-shadow: none;
     padding: 0;
-    gap: 5px;
+    gap: clamp(2px, 0.6vh, 5px);
   }
   .tab {
     justify-content: flex-start;
-    padding: 11px 14px;
+    padding: clamp(7px, 1.35vh, 11px) 14px;
     font-size: 14px;
   }
   .app-content {
@@ -191,7 +198,7 @@ body.dark-theme .tab.on svg { filter: drop-shadow(0 2px 4px rgba(168, 85, 247, 0
   }
   .nav-footer {
     margin-top: auto;
-    padding-top: 1.25rem;
+    padding-top: clamp(0.6rem, 1.6vh, 1.25rem);
     border-top: 1px solid var(--border);
   }
 }

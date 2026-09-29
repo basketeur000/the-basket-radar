@@ -6346,6 +6346,7 @@ function renderGroupMatchesByJornada(matches, seasonYear) {
 }
 
 function renderResultadosHistoricosHtml(data, seasonYear) {
+  _rhTeamResolveCache = null; // los equipos/nombres pueden haber cambiado desde el último render
   const rounds = data.rounds || [];
   const standings = data.standings || [];
   const futurePools = buildFutureTeamsPool(rounds);
@@ -7717,7 +7718,39 @@ function countryAbbrev(team) {
 // Chip pequeño con escudo + nombre + país, reutilizado en partidos y
 // clasificaciones de "Resultados históricos". Todo el chip es clicable y
 // lleva a la ficha del equipo si existe en tu base de datos.
-function rhTeamChip(team, seasonYear, isWinner) {
+// Los resultados históricos (Firestore) guardan los equipos con el nombre
+// tal cual venía al importarlos. Si después renombras un equipo, ese texto
+// viejo seguía saliendo en los partidos (aunque el mapa, la ficha, etc. ya
+// usaran el nuevo). Aquí lo convertimos al equipo ACTUAL: coincidencia
+// exacta con un equipo existente o, si no, con un "nombre anterior"
+// registrado (TEAM_ALIASES). Sin adivinar por parecido, para no cruzar
+// equipos distintos por error. Memoizado por render.
+let _rhTeamResolveCache = null;
+function rhResolveTeam(raw) {
+  if (!raw) return raw;
+  if (!_rhTeamResolveCache) {
+    const teams = getAllTeams();
+    _rhTeamResolveCache = { byLower: new Map(teams.map(t => [t.toLowerCase(), t])), memo: new Map() };
+  }
+  const c = _rhTeamResolveCache;
+  if (c.memo.has(raw)) return c.memo.get(raw);
+  const key = raw.trim().toLowerCase();
+  let out = c.byLower.get(key);
+  if (!out) {
+    const alias = resolveTeamAlias(raw);
+    if (alias && c.byLower.has(alias.canonical.toLowerCase())) out = c.byLower.get(alias.canonical.toLowerCase());
+  }
+  out = out || raw;
+  c.memo.set(raw, out);
+  return out;
+}
+
+function rhTeamChip(rawTeam, seasonYear, isWinner) {
+  const team = rhResolveTeam(rawTeam);
+  // Nombre a mostrar: el que tenía el equipo ESA temporada (si tiene
+  // "nombres anteriores" con años) o el actual; igual que en el listado de
+  // equipos de la liga.
+  const shownName = (typeof seasonYear === 'number') ? getTeamNameForYear(team, seasonYear) : team;
   const code = countryAbbrev(team);
   // En móvil se sustituye la abreviatura de 3 letras por el emoji de la
   // bandera del país (ocupa menos y se lee más rápido en pantallas
@@ -7738,7 +7771,7 @@ function rhTeamChip(team, seasonYear, isWinner) {
   return `
     <span class="rh-team-chip${isWinner === true ? ' rh-team-winner' : ''}${isWinner === false ? ' rh-team-loser' : ''}" onclick="closeLigaPage(); showTeamPage('${escTeam}', ${seasonArg}, {compKey:'${currentLgpComp}', seasonYear: ${seasonArg}})" title="Ver ficha de ${team}">
       <span class="rh-team-logo">${teamLogoHtml(team, 'sm', seasonYear)}</span>
-      <span class="rh-team-name">${team}${code ? ` <span class="rh-team-country">${code}</span>` : ''}${flag ? `<span class="rh-team-flag" aria-hidden="true">${flag}</span>` : ''}</span>
+      <span class="rh-team-name">${shownName}${code ? ` <span class="rh-team-country">${code}</span>` : ''}${flag ? `<span class="rh-team-flag" aria-hidden="true">${flag}</span>` : ''}</span>
       ${isWinner === true ? '<span class="rh-winner-badge" title="Gana la eliminatoria">✔</span>' : ''}
     </span>`;
 }
@@ -12108,3 +12141,4 @@ async function saveBoxscoreEdit() {
     showToast('❌ No se pudieron guardar las estadísticas');
   }
 }
+  

@@ -1777,60 +1777,68 @@ function stintSeasonRange(effectiveFrom, effectiveTo) {
   return { start, end: effectiveTo };
 }
 
-function getHistoricalRoster(team, year) {
+// RENDIMIENTO: antes, getHistoricalRoster() releía y parseaba TODO el
+// historial de carreras (JSON.parse de localStorage) y recorría a TODOS los
+// jugadores una vez por CADA equipo. Al cambiar de temporada en Plantillas
+// eso se repetía cientos de veces seguidas (equipos x jugadores) y en el
+// móvil bloqueaba la página entera. Ahora se construye UNA sola vez un índice
+// "equipo -> plantilla de esa temporada" recorriendo a los jugadores una única
+// vez, y luego cada equipo solo hace una consulta directa. La lógica de qué
+// jugador cuenta en qué equipo es exactamente la misma que antes.
+function buildHistoricalRosterIndex(year) {
   const careerData = getCareerData();
-  const result = [];
+  const index = new Map();
 
   Object.entries(careerData).forEach(([key, stints]) => {
     if (!stints || !stints.length) return;
     const timeline = resolveStintTimeline(stints);
 
-    const covering = timeline.filter(s => {
+    // Etapas que cubren el año, agrupadas por equipo (nombre normalizado).
+    // Un jugador con etapas solapadas (p.ej. two-way NBA/G-League) aparece en
+    // la plantilla de CADA equipo en el que jugó esa temporada.
+    const byTeam = new Map();
+    timeline.forEach(s => {
       const { start, end } = stintSeasonRange(s.effectiveFrom, s.effectiveTo);
-      return year >= start && year <= end;
+      if (year < start || year > end) return;
+      const tk = normText(s.team).trim();
+      if (!byTeam.has(tk)) byTeam.set(tk, []);
+      byTeam.get(tk).push(s);
     });
-    if (!covering.length) return;
 
-    // Antes, si un jugador tenía varias etapas solapadas en el mismo año
-    // (p.ej. un contrato "two-way" NBA/G-League, donde estuvo en dos o tres
-    // equipos a la vez esa misma temporada), solo se quedaba con UNA etapa
-    // "ganadora" y desaparecía del resto de plantillas de ese año. Ahora
-    // filtramos primero por el equipo que se está consultando: si el
-    // jugador tiene AL MENOS una etapa que cubre este año en ESTE equipo,
-    // cuenta — sin importar que ese mismo año también contara para otro
-    // equipo. Así aparece en la plantilla histórica de cada equipo en el
-    // que realmente jugó esa temporada.
-    // Comparación tolerante (mayúsculas, acentos, espacios de más): antes una
-    // diferencia mínima entre el nombre del equipo escrito en la etapa y el
-    // nombre real del equipo (p.ej. un espacio de más al pegar el texto)
-    // hacía que el jugador desapareciera en silencio de la plantilla
-    // histórica, sin ningún aviso de que el nombre no coincidía exactamente.
-    const matches = covering.filter(s => normText(s.team).trim() === normText(team).trim());
-    if (!matches.length) return;
-    // Si por lo que sea hay más de una etapa para ESTE MISMO equipo que
-    // cubre el año (duplicados, correcciones a medias...), nos quedamos con
-    // la más reciente para no duplicar al jugador en la misma plantilla.
-    const active = matches.sort((a, b) => b.effectiveFrom - a.effectiveFrom)[0];
+    byTeam.forEach((matches, tk) => {
+      // Si hay más de una etapa del MISMO equipo que cubre el año
+      // (duplicados, correcciones a medias...), nos quedamos con la más
+      // reciente para no duplicar al jugador en la misma plantilla.
+      const active = matches.sort((a, b) => b.effectiveFrom - a.effectiveFrom)[0];
 
-    let salario = null;
-    if (active.salarios) {
-      salario = active.salarios[year] || active.salarios[String(year)] || active.salarios[`${year - 1}-${year}`] || active.salarios[`${year - 1}/${year}`] || active.salarios['General'] || null;
-    } else if (active.salario) {
-      salario = active.salario;
-    }
+      let salario = null;
+      if (active.salarios) {
+        salario = active.salarios[year] || active.salarios[String(year)] || active.salarios[`${year - 1}-${year}`] || active.salarios[`${year - 1}/${year}`] || active.salarios['General'] || null;
+      } else if (active.salario) {
+        salario = active.salario;
+      }
 
-    result.push({
-      n: active.playerName || key,
-      c: active.contrato || '—',
-      comp: active.comp || '',
-      vinculo: active.vinculo || '',
-      salario,
-      isCoach: (active.contrato && active.contrato.startsWith('DT')) || active.rol === 'Entrenador'
+      if (!index.has(tk)) index.set(tk, []);
+      index.get(tk).push({
+        n: active.playerName || key,
+        c: active.contrato || '—',
+        comp: active.comp || '',
+        vinculo: active.vinculo || '',
+        salario,
+        isCoach: (active.contrato && active.contrato.startsWith('DT')) || active.rol === 'Entrenador'
+      });
     });
   });
 
-  result.sort((a, b) => a.n.localeCompare(b.n));
-  return result;
+  index.forEach(list => list.sort((a, b) => a.n.localeCompare(b.n)));
+  return index;
+}
+
+// "index" es opcional: si se está pintando muchos equipos seguidos (Plantillas),
+// se le pasa el índice ya construido para no recalcularlo por cada equipo.
+function getHistoricalRoster(team, year, index) {
+  const idx = index || buildHistoricalRosterIndex(year);
+  return (idx.get(normText(team).trim()) || []).slice();
 }
 
 // Quita a un jugador de la plantilla histórica de UN equipo en UNA temporada
@@ -2471,6 +2479,8 @@ function renderPlantillasImpl(){
   // pestaña (carga inicial, cada guardado, cada sincronización). Aquí
   // lo precalculamos UNA vez en un mapa jugador → cesión, y luego cada
   // jugador solo hace una consulta directa a ese mapa. ──
+  // Índice de plantillas históricas: se calcula UNA vez para todos los equipos.
+  const histRosterIndex = isHistorical ? buildHistoricalRosterIndex(seasonYear) : null;
   const loanMovementsByPlayer = isHistorical ? null : (() => {
     const map = {};
     const seen = new Set();
@@ -2499,7 +2509,7 @@ function renderPlantillasImpl(){
       if(!comps.includes(qComp)) return;
     }
 
-    let players = sortRosterList(isHistorical ? getHistoricalRoster(t, seasonYear) : (ROSTERS[t] || []));
+    let players = sortRosterList(isHistorical ? getHistoricalRoster(t, seasonYear, histRosterIndex) : (ROSTERS[t] || []));
     // "Doble ficha": jugadores fichados en un equipo asociado (padre o
     // filial de "t") que se hayan marcado manualmente para aparecer TAMBIÉN
     // aquí. Se añaden como entradas "espejo", identificables por _mirrorFrom.
@@ -12141,4 +12151,3 @@ async function saveBoxscoreEdit() {
     showToast('❌ No se pudieron guardar las estadísticas');
   }
 }
-  

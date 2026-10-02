@@ -237,6 +237,10 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
       Añadir rumor
     </button>
   </div>
+  <details class="src-panel" id="rumor-sources">
+    <summary>📊 Fiabilidad de las fuentes <span id="rumor-sources-summary"></span></summary>
+    <div id="rumor-sources-body"></div>
+  </details>
   <div id="rumores-list"></div>
 </div>
 
@@ -1075,6 +1079,59 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
 </div>
 </div>
 
+<div class="modal-bg" id="modal-r2m" onclick="if(event.target===this)confirmCloseModal('modal-r2m')">
+<div class="modal" style="max-width:540px;">
+  <h3>✅ Pasar rumor a movimiento</h3>
+  <div class="r2m-head">
+    <div class="r2m-player" id="r2m-player"></div>
+    <div class="r2m-meta" id="r2m-meta"></div>
+  </div>
+
+  <div class="form-row full">
+    <div>
+      <label>Equipo origen</label>
+      <div id="r2m-origen"></div>
+    </div>
+  </div>
+
+  <div class="form-row full">
+    <div>
+      <label>Equipo destino *</label>
+      <div class="r2m-chips" id="r2m-dest-chips"></div>
+      <div id="r2m-dest-other" style="display:none; margin-top:8px;">
+        <input type="text" class="form-input" id="r2m-dest-other-input" list="team-list" placeholder="Escribe el equipo" oninput="refreshR2m()">
+      </div>
+    </div>
+  </div>
+
+  <div class="form-row">
+    <div><label>Duración del contrato</label><input class="form-input" id="r2m-contrato" placeholder="Ej. 2+1"></div>
+    <div><label>Fecha del traspaso</label><input type="date" class="form-input" id="r2m-fecha"></div>
+  </div>
+  <div class="form-row">
+    <div><label>Salario est. (opcional)</label><input class="form-input" id="r2m-salario" placeholder="Ej. ~1.5M €"></div>
+    <div><label>Tipo</label>
+      <select class="form-input" id="r2m-tipo" onchange="this.dataset.touched='1'">
+        <option>Alta</option><option>Traspaso</option><option>Cesión</option><option>Renovación</option>
+      </select>
+    </div>
+  </div>
+
+  <div id="r2m-others-wrap" class="r2m-others" style="display:none;">
+    <label class="r2m-check">
+      <input type="checkbox" id="r2m-resolve-others" checked>
+      Resolver también los otros <span id="r2m-others-count">0</span> rumores de este jugador
+    </label>
+  </div>
+  <div class="r2m-preview" id="r2m-others"></div>
+
+  <div class="modal-actions">
+    <button class="btn-cancel" onclick="closeModal('modal-r2m')">Cancelar</button>
+    <button class="btn-save" onclick="confirmRumorToMov()">Confirmar movimiento</button>
+  </div>
+</div>
+</div>
+
 <div class="modal-bg" id="modal-r-detail" onclick="if(event.target===this)closeModal('modal-r-detail')">
 <div class="modal">
   <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:0.5rem;">
@@ -1095,6 +1152,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
   
   <div class="modal-actions">
     <button class="btn-cancel" onclick="closeModal('modal-r-detail')">Cerrar</button>
+    <button class="btn-save r2m-btn r2m-btn-lg" id="det-r2m-btn" type="button">✓ Pasar a movimiento</button>
   </div>
 </div>
 </div>

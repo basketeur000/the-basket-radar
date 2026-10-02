@@ -478,6 +478,7 @@ let rumors = [];
 // sin tocar nada más, y para poder calcular la fiabilidad real de cada fuente.
 let rumorsResolved = [];
 let r2mState = null; // estado del modal "Rumor → Movimiento"
+let rcloseState = null; // estado del modal "Cerrar rumor" (sin movimiento)
 let movements = [];
 let PLAYER_INFO = {}; // { [nombreLower]: { posicion, altura, nacionalidad, foto } }
 let TEAM_COMP_HISTORY = {}; // { equipo: [ {season:"2024-25", seasonTo, comps:["EuroLeague","ACB"]} ] }
@@ -2235,6 +2236,7 @@ function renderRumoresImpl(){
         <span class="rdate">🕒 ${formatDisplayDate(r.fecha)}</span>
         <span style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
           <button type="button" class="r2m-btn" onclick="event.stopPropagation(); openRumorToMov(${r.id})" title="Convertir este rumor en un movimiento oficial">✓ Pasar a movimiento</button>
+          <button type="button" class="r2m-btn r2m-btn-close" onclick="event.stopPropagation(); openRumorClose(${r.id})" title="Dar el rumor por terminado sin crear movimiento y decidir qué fuentes acertaron">Cerrar rumor</button>
           <span style="font-size:12px;color:var(--text-sub)">${r.fuente||''}</span>
         </span>
       </div>
@@ -2816,6 +2818,7 @@ function closeModal(id, silent){
   if(id==='modal-r') clearRForm();
   if(id==='modal-m') clearMForm();
   if(id==='modal-r2m') r2mState = null;
+  if(id==='modal-rclose') rcloseState = null;
   if(id==='modal-p') editingPlayerInfo = null;
   if(id==='modal-eq' || id==='modal-neweq') editingTeamName = null;
   // Si este modal de edición de equipo se abrió desde la ficha de un equipo
@@ -2869,6 +2872,8 @@ function viewRumor(id) {
   
   const r2mBtn = document.getElementById('det-r2m-btn');
   if (r2mBtn) r2mBtn.onclick = () => { closeModal('modal-r-detail'); openRumorToMov(id); };
+  const rcBtn = document.getElementById('det-rclose-btn');
+  if (rcBtn) rcBtn.onclick = () => { closeModal('modal-r-detail'); openRumorClose(id); };
 
   openModal('modal-r-detail');
 }
@@ -3349,7 +3354,7 @@ function refreshR2m() {
   document.getElementById('r2m-others-count').textContent = others.length;
 
   if (!dest) {
-    box.innerHTML = '<div class="r2m-hint">Elige el equipo de destino para marcar qué fuentes acertaron y cuáles fallaron.</div>';
+    box.innerHTML = '<div class="r2m-hint">Elige el equipo de destino para decidir qué fuentes acertaron y cuáles fallaron.</div>';
     return;
   }
 
@@ -3361,11 +3366,12 @@ function refreshR2m() {
       <span class="r2m-tog">
         <button type="button" class="${res === 'acertado' ? 'on ok' : ''}" onclick="setR2mSrc('${key}','acertado')">✓ Acertó</button>
         <button type="button" class="${res === 'fallado' ? 'on bad' : ''}" onclick="setR2mSrc('${key}','fallado')">✗ Falló</button>
+        <button type="button" class="${res === 'omitido' ? 'on skip' : ''}" onclick="setR2mSrc('${key}','omitido')" title="No cuenta ni a favor ni en contra">— No contar</button>
       </span>
     </div>`;
   }).join('');
 
-  let html = `<div class="r2m-sub">Fuentes de este rumor</div>${rowsFor(r)}`;
+  let html = `<div class="r2m-hint" style="margin-bottom:4px;">Marcado según el destino elegido: tú decides el resultado de cada fuente.</div><div class="r2m-sub">Fuentes de este rumor</div>${rowsFor(r)}`;
   if (resolveOthers && others.length) {
     html += `<div class="r2m-sub">Otros rumores de ${_r2mEsc(r.jugador)}</div>` + others.map(rowsFor).join('');
   }
@@ -3419,8 +3425,7 @@ function confirmRumorToMov() {
     const done = JSON.parse(JSON.stringify(x));
     // Resultado de cada fuente del rumor (el automático o el que haya marcado el admin)
     done.fuentesResultado = getRumorSources(x).map((src, i) => ({ fuente: src, estado: _r2mSourceResult(x, i, destinoVal) }));
-    const hits = done.fuentesResultado.filter(f => f.estado === 'acertado').length;
-    done.estado = hits === done.fuentesResultado.length ? 'acertado' : hits === 0 ? 'fallado' : 'mixto';
+    done.estado = _rumorOverallState(done.fuentesResultado);
     done.movId = newMov.id;
     done.destinoFinal = destinoVal;
     done.resueltoFecha = fecha || now;
@@ -3452,6 +3457,95 @@ function confirmRumorToMov() {
   }, 8000);
 }
 
+
+// Resultado global de un rumor a partir del de sus fuentes.
+function _rumorOverallState(fr) {
+  const hits = fr.filter(f => f.estado === 'acertado').length;
+  const fails = fr.filter(f => f.estado === 'fallado').length;
+  if (!hits && !fails) return 'omitido';
+  return fails === 0 ? 'acertado' : hits === 0 ? 'fallado' : 'mixto';
+}
+
+// ── CERRAR RUMOR SIN MOVIMIENTO ─────────────────────────────────
+// Para cuando el rumor termina sin que se cree un movimiento (fichó por otro
+// equipo, se cayó, caducó...). El admin decide, fuente por fuente, quién
+// acertó, quién falló y a quién no contar. Aquí NO hay valor sugerido: cada
+// fuente debe decidirse explícitamente.
+function openRumorClose(rumorId) {
+  if (!isAdmin()) return;
+  const r = rumors.find(x => x.id === rumorId);
+  if (!r) return;
+  rcloseState = { rumorId, res: {} };
+  document.getElementById('rclose-player').innerHTML = _r2mEsc(r.jugador) + (r.isDt ? ' ' + getDtBadgeHtml() : '');
+  document.getElementById('rclose-meta').textContent =
+    (r.origen || '—') + ' ➝ ' + (r.destino || '—') + ' · ' + formatDisplayDate(r.fecha);
+  document.getElementById('rclose-nota').value = '';
+  renderRcloseRows();
+  openModal('modal-rclose');
+}
+
+function setRcloseSrc(i, value) {
+  if (!rcloseState) return;
+  rcloseState.res[i] = value;
+  renderRcloseRows();
+}
+
+function setRcloseAll(value) {
+  if (!rcloseState) return;
+  const r = rumors.find(x => x.id === rcloseState.rumorId);
+  if (!r) return;
+  getRumorSources(r).forEach((_, i) => { rcloseState.res[i] = value; });
+  renderRcloseRows();
+}
+
+function renderRcloseRows() {
+  if (!rcloseState) return;
+  const r = rumors.find(x => x.id === rcloseState.rumorId);
+  if (!r) return;
+  const srcs = getRumorSources(r);
+  document.getElementById('rclose-rows').innerHTML = srcs.map((src, i) => {
+    const res = rcloseState.res[i] || '';
+    return `<div class="r2m-src-row">
+      <span class="r2m-src-name"><strong>${_r2mEsc(src)}</strong><em>decía ${_r2mEsc(r.destino)}</em></span>
+      <span class="r2m-tog">
+        <button type="button" class="${res === 'acertado' ? 'on ok' : ''}" onclick="setRcloseSrc(${i},'acertado')">✓ Acertó</button>
+        <button type="button" class="${res === 'fallado' ? 'on bad' : ''}" onclick="setRcloseSrc(${i},'fallado')">✗ Falló</button>
+        <button type="button" class="${res === 'omitido' ? 'on skip' : ''}" onclick="setRcloseSrc(${i},'omitido')" title="No cuenta ni a favor ni en contra">— No contar</button>
+      </span>
+    </div>`;
+  }).join('');
+  const pending = srcs.filter((_, i) => !rcloseState.res[i]).length;
+  const btn = document.getElementById('rclose-confirm');
+  btn.disabled = pending > 0;
+  btn.textContent = pending > 0 ? `Decide ${pending} fuente${pending > 1 ? 's' : ''} más` : 'Cerrar rumor';
+}
+
+function confirmRumorClose() {
+  if (!rcloseState) return;
+  const r = rumors.find(x => x.id === rcloseState.rumorId);
+  if (!r) { closeModal('modal-rclose'); return; }
+  const srcs = getRumorSources(r);
+  if (srcs.some((_, i) => !rcloseState.res[i])) { alert('Decide el resultado de cada fuente'); return; }
+
+  const original = JSON.parse(JSON.stringify(r));
+  const done = JSON.parse(JSON.stringify(r));
+  done.fuentesResultado = srcs.map((src, i) => ({ fuente: src, estado: rcloseState.res[i] }));
+  done.estado = _rumorOverallState(done.fuentesResultado);
+  done.destinoFinal = document.getElementById('rclose-nota').value.trim();
+  done.resueltoFecha = getTodayYMD();
+  rumorsResolved.unshift(done);
+  rumors = rumors.filter(x => x.id !== r.id);
+
+  closeModal('modal-rclose');
+  updateStats(); renderRumores(); renderPlantillas(); saveData();
+  showToast(`✔ Rumor de ${r.jugador} cerrado`, () => {
+    rumorsResolved = rumorsResolved.filter(x => x.id !== done.id);
+    rumors.unshift(original);
+    sortDataByDate();
+    updateStats(); renderRumores(); renderPlantillas(); saveData();
+  }, 8000);
+}
+
 // Devuelve un rumor resuelto a la lista de activos (no toca el movimiento).
 function reopenResolvedRumor(id) {
   if (!isAdmin()) return;
@@ -3478,7 +3572,7 @@ function computeSourceStats() {
   };
   rumorsResolved.forEach(r => {
     if (Array.isArray(r.fuentesResultado) && r.fuentesResultado.length) {
-      r.fuentesResultado.forEach(f => bump(f.fuente, f.estado === 'acertado' ? 'acertados' : 'fallados'));
+      r.fuentesResultado.forEach(f => { if (f.estado === 'acertado') bump(f.fuente, 'acertados'); else if (f.estado === 'fallado') bump(f.fuente, 'fallados'); });
     } else {
       // Rumores resueltos antes de existir el resultado por fuente
       getRumorSources(r).forEach(src => bump(src, r.estado === 'acertado' ? 'acertados' : 'fallados'));
@@ -3499,6 +3593,8 @@ function renderRumorSourcesPanel() {
   const body = document.getElementById('rumor-sources-body');
   const sum = document.getElementById('rumor-sources-summary');
   if (!body) return;
+  // Solo para el admin: a los demás ni se les pinta (no basta con ocultarlo con CSS)
+  if (!isAdmin()) { body.innerHTML = ''; if (sum) sum.textContent = ''; return; }
   const stats = computeSourceStats();
   if (sum) sum.textContent = `${stats.length} fuentes · ${rumorsResolved.length} rumores resueltos`;
   if (!stats.length) { body.innerHTML = '<div class="empty" style="padding:1rem;">Todavía no hay fuentes registradas</div>'; return; }
@@ -3523,10 +3619,10 @@ function renderRumorSourcesPanel() {
     const res = (Array.isArray(r.fuentesResultado) && r.fuentesResultado.length)
       ? r.fuentesResultado
       : getRumorSources(r).map(src => ({ fuente: src, estado: r.estado === 'acertado' ? 'acertado' : 'fallado' }));
-    const chips = res.map(f => `<span class="src-chip ${f.estado === 'acertado' ? 'ok' : 'bad'}">${f.estado === 'acertado' ? '✓' : '✗'} ${_r2mEsc(f.fuente)}</span>`).join('');
+    const chips = res.map(f => `<span class="src-chip ${f.estado === 'acertado' ? 'ok' : f.estado === 'fallado' ? 'bad' : 'skip'}">${f.estado === 'acertado' ? '✓' : f.estado === 'fallado' ? '✗' : '—'} ${_r2mEsc(f.fuente)}</span>`).join('');
     return `
     <div class="src-hist">
-      <span class="src-hist-txt"><strong>${_r2mEsc(r.jugador)}</strong> → ${_r2mEsc(r.destinoFinal || '—')} <em>(decía ${_r2mEsc(r.destino)})</em><span class="src-chips">${chips}</span></span>
+      <span class="src-hist-txt"><strong>${_r2mEsc(r.jugador)}</strong> ${r.movId ? '→ ' + _r2mEsc(r.destinoFinal || '—') : (r.destinoFinal ? '· ' + _r2mEsc(r.destinoFinal) : '· cerrado sin movimiento')} <em>(decía ${_r2mEsc(r.destino)})</em><span class="src-chips">${chips}</span></span>
       <button type="button" class="r2m-btn" style="padding:2px 8px;" onclick="reopenResolvedRumor(${r.id})" title="Devolver a rumores activos">↩ Reabrir</button>
     </div>`;
   }).join('');
@@ -3536,7 +3632,7 @@ function renderRumorSourcesPanel() {
       <thead><tr><th>Fuente</th><th title="Acertados">✓</th><th title="Fallados">✗</th><th title="Pendientes">⏳</th><th>Acierto</th><th></th></tr></thead>
       <tbody>${rows}</tbody>
     </table></div>
-    <div class="src-note">Cada fuente de un rumor cuenta por separado. Por defecto acierta si el destino final estaba entre los equipos que citaba; al pasar el rumor a movimiento puedes cambiarlo fuente por fuente.</div>
+    <div class="src-note">Cada fuente de un rumor cuenta por separado y el resultado (acertó / falló / no contar) lo decides tú al terminar el rumor, ya sea pasándolo a movimiento o cerrándolo.</div>
     ${recent ? `<div class="src-hist-title">Últimos rumores resueltos</div>${recent}` : ''}`;
 }
 

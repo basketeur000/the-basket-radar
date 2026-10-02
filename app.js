@@ -3298,11 +3298,43 @@ function _r2mCurrentDest() {
   return r2mState.selDest;
 }
 
-// Actualiza el tipo sugerido y la vista previa de qué pasará con los demás
-// rumores del mismo jugador.
+// Un rumor puede citar VARIAS fuentes: se escriben en el mismo campo "Fuente"
+// separadas por coma (también vale ; / o +). Aquí se separan y se quitan repetidas.
+function getRumorSources(r) {
+  const raw = (r && r.fuente) ? String(r.fuente) : '';
+  const seen = new Set();
+  const out = [];
+  raw.split(/[,;\/+]/).map(x => x.trim()).filter(Boolean).forEach(x => {
+    const k = normText(x);
+    if (!seen.has(k)) { seen.add(k); out.push(x); }
+  });
+  return out.length ? out : ['Sin fuente'];
+}
+
+// Resultado de UNA fuente de UN rumor: lo que el admin haya marcado a mano o,
+// si no ha tocado nada, el automático (acierta si el destino final estaba
+// entre los equipos que citaba el rumor).
+function _r2mSourceResult(rumor, srcIdx, destino) {
+  const key = rumor.id + '|' + srcIdx;
+  const manual = r2mState && r2mState.override ? r2mState.override[key] : null;
+  if (manual) return manual;
+  return _splitTeams(rumor.destino).some(d => _sameTeam(d, destino)) ? 'acertado' : 'fallado';
+}
+
+function setR2mSrc(key, value) {
+  if (!r2mState) return;
+  r2mState.override[key] = value;
+  refreshR2m();
+}
+
+// Actualiza el tipo sugerido y la lista de fuentes con su resultado (acertó /
+// falló), editable una por una, para este rumor y los demás del jugador.
 function refreshR2m() {
   if (!r2mState) return;
   const dest = _r2mCurrentDest();
+  // Si cambia el destino, los resultados automáticos cambian: se descartan los manuales.
+  if (r2mState.lastDest !== dest) { r2mState.override = {}; r2mState.lastDest = dest; }
+
   const tipoSel = document.getElementById('r2m-tipo');
   if (!tipoSel.dataset.touched || tipoSel.dataset.touched === '0') {
     tipoSel.value = inferMovTipo(r2mState.selOrig, dest);
@@ -3311,17 +3343,33 @@ function refreshR2m() {
   const box = document.getElementById('r2m-others');
   if (!r) { box.innerHTML = ''; return; }
   const others = rumors.filter(x => x.id !== r.id && _samePlayer(x.jugador, r.jugador));
-  const outcome = x => (dest && _splitTeams(x.destino).some(d => _sameTeam(d, dest))) ? 'acertado' : 'fallado';
-  const rows = [];
-  if (dest) rows.push(`<div class="r2m-orow"><span class="r2m-o ${outcome(r)}">${outcome(r) === 'acertado' ? '✓' : '✗'}</span><span><strong>${_r2mEsc(r.fuente || 'Sin fuente')}</strong> (este rumor) → ${outcome(r) === 'acertado' ? 'acertó' : 'no acertó'}</span></div>`);
-  others.forEach(x => {
-    if (!dest) return;
-    const o = outcome(x);
-    rows.push(`<div class="r2m-orow"><span class="r2m-o ${o}">${o === 'acertado' ? '✓' : '✗'}</span><span><strong>${_r2mEsc(x.fuente || 'Sin fuente')}</strong> citaba ${_r2mEsc(x.destino)} → ${o === 'acertado' ? 'acertó' : 'no acertó'}</span></div>`);
-  });
+  const resolveOthers = document.getElementById('r2m-resolve-others').checked;
+
   document.getElementById('r2m-others-wrap').style.display = others.length ? 'block' : 'none';
   document.getElementById('r2m-others-count').textContent = others.length;
-  box.innerHTML = rows.join('') || '<div class="r2m-hint">Elige el equipo de destino para ver cómo quedaría el recuento de fuentes.</div>';
+
+  if (!dest) {
+    box.innerHTML = '<div class="r2m-hint">Elige el equipo de destino para marcar qué fuentes acertaron y cuáles fallaron.</div>';
+    return;
+  }
+
+  const rowsFor = (rumor) => getRumorSources(rumor).map((src, i) => {
+    const res = _r2mSourceResult(rumor, i, dest);
+    const key = rumor.id + '|' + i;
+    return `<div class="r2m-src-row">
+      <span class="r2m-src-name"><strong>${_r2mEsc(src)}</strong><em>decía ${_r2mEsc(rumor.destino)}</em></span>
+      <span class="r2m-tog">
+        <button type="button" class="${res === 'acertado' ? 'on ok' : ''}" onclick="setR2mSrc('${key}','acertado')">✓ Acertó</button>
+        <button type="button" class="${res === 'fallado' ? 'on bad' : ''}" onclick="setR2mSrc('${key}','fallado')">✗ Falló</button>
+      </span>
+    </div>`;
+  }).join('');
+
+  let html = `<div class="r2m-sub">Fuentes de este rumor</div>${rowsFor(r)}`;
+  if (resolveOthers && others.length) {
+    html += `<div class="r2m-sub">Otros rumores de ${_r2mEsc(r.jugador)}</div>` + others.map(rowsFor).join('');
+  }
+  box.innerHTML = html;
 }
 
 function confirmRumorToMov() {
@@ -3368,9 +3416,11 @@ function confirmRumorToMov() {
   const ids = new Set(toResolve.map(x => x.id));
   const now = getTodayYMD();
   toResolve.forEach(x => {
-    const acerto = _splitTeams(x.destino).some(d => _sameTeam(d, destinoVal));
     const done = JSON.parse(JSON.stringify(x));
-    done.estado = acerto ? 'acertado' : 'fallado';
+    // Resultado de cada fuente del rumor (el automático o el que haya marcado el admin)
+    done.fuentesResultado = getRumorSources(x).map((src, i) => ({ fuente: src, estado: _r2mSourceResult(x, i, destinoVal) }));
+    const hits = done.fuentesResultado.filter(f => f.estado === 'acertado').length;
+    done.estado = hits === done.fuentesResultado.length ? 'acertado' : hits === 0 ? 'fallado' : 'mixto';
     done.movId = newMov.id;
     done.destinoFinal = destinoVal;
     done.resueltoFecha = fecha || now;
@@ -3408,7 +3458,7 @@ function reopenResolvedRumor(id) {
   const idx = rumorsResolved.findIndex(x => x.id === id);
   if (idx === -1) return;
   const r = rumorsResolved.splice(idx, 1)[0];
-  delete r.estado; delete r.movId; delete r.destinoFinal; delete r.resueltoFecha;
+  delete r.estado; delete r.fuentesResultado; delete r.movId; delete r.destinoFinal; delete r.resueltoFecha;
   rumors.unshift(r);
   sortDataByDate();
   updateStats(); renderRumores(); renderPlantillas(); saveData();
@@ -3416,16 +3466,25 @@ function reopenResolvedRumor(id) {
 }
 
 // Recuento por fuente: acertados / fallados (resueltos) y pendientes (activos).
+// Un rumor con varias fuentes cuenta una vez para CADA fuente, según el
+// resultado que se le marcó a cada una.
 function computeSourceStats() {
   const map = new Map();
-  const bump = (r, field) => {
-    const name = (r.fuente || '').trim() || 'Sin fuente';
+  const bump = (name, field) => {
+    name = (name || '').trim() || 'Sin fuente';
     const key = normText(name);
     if (!map.has(key)) map.set(key, { fuente: name, acertados: 0, fallados: 0, pendientes: 0 });
     map.get(key)[field]++;
   };
-  rumorsResolved.forEach(r => bump(r, r.estado === 'acertado' ? 'acertados' : 'fallados'));
-  rumors.forEach(r => bump(r, 'pendientes'));
+  rumorsResolved.forEach(r => {
+    if (Array.isArray(r.fuentesResultado) && r.fuentesResultado.length) {
+      r.fuentesResultado.forEach(f => bump(f.fuente, f.estado === 'acertado' ? 'acertados' : 'fallados'));
+    } else {
+      // Rumores resueltos antes de existir el resultado por fuente
+      getRumorSources(r).forEach(src => bump(src, r.estado === 'acertado' ? 'acertados' : 'fallados'));
+    }
+  });
+  rumors.forEach(r => getRumorSources(r).forEach(src => bump(src, 'pendientes')));
   return [...map.values()].map(s => {
     const resueltos = s.acertados + s.fallados;
     return { ...s, resueltos, pct: resueltos ? Math.round(100 * s.acertados / resueltos) : null };
@@ -3460,19 +3519,24 @@ function renderRumorSourcesPanel() {
       <td>${label(s)}</td>
     </tr>`).join('');
 
-  const recent = rumorsResolved.slice(0, 8).map(r => `
+  const recent = rumorsResolved.slice(0, 8).map(r => {
+    const res = (Array.isArray(r.fuentesResultado) && r.fuentesResultado.length)
+      ? r.fuentesResultado
+      : getRumorSources(r).map(src => ({ fuente: src, estado: r.estado === 'acertado' ? 'acertado' : 'fallado' }));
+    const chips = res.map(f => `<span class="src-chip ${f.estado === 'acertado' ? 'ok' : 'bad'}">${f.estado === 'acertado' ? '✓' : '✗'} ${_r2mEsc(f.fuente)}</span>`).join('');
+    return `
     <div class="src-hist">
-      <span class="r2m-o ${r.estado === 'acertado' ? 'acertado' : 'fallado'}">${r.estado === 'acertado' ? '✓' : '✗'}</span>
-      <span class="src-hist-txt"><strong>${_r2mEsc(r.jugador)}</strong> → ${_r2mEsc(r.destinoFinal || '—')} <em>(${_r2mEsc(r.fuente || 'Sin fuente')} decía ${_r2mEsc(r.destino)})</em></span>
+      <span class="src-hist-txt"><strong>${_r2mEsc(r.jugador)}</strong> → ${_r2mEsc(r.destinoFinal || '—')} <em>(decía ${_r2mEsc(r.destino)})</em><span class="src-chips">${chips}</span></span>
       <button type="button" class="r2m-btn" style="padding:2px 8px;" onclick="reopenResolvedRumor(${r.id})" title="Devolver a rumores activos">↩ Reabrir</button>
-    </div>`).join('');
+    </div>`;
+  }).join('');
 
   body.innerHTML = `
     <div class="src-scroll"><table class="src-table">
       <thead><tr><th>Fuente</th><th title="Acertados">✓</th><th title="Fallados">✗</th><th title="Pendientes">⏳</th><th>Acierto</th><th></th></tr></thead>
       <tbody>${rows}</tbody>
     </table></div>
-    <div class="src-note">Acierto = el destino final estaba entre los equipos que citaba el rumor. Se cuenta como fallado si fichó por otro equipo.</div>
+    <div class="src-note">Cada fuente de un rumor cuenta por separado. Por defecto acierta si el destino final estaba entre los equipos que citaba; al pasar el rumor a movimiento puedes cambiarlo fuente por fuente.</div>
     ${recent ? `<div class="src-hist-title">Últimos rumores resueltos</div>${recent}` : ''}`;
 }
 

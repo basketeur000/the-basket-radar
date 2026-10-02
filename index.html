@@ -1067,7 +1067,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
   <div class="form-row full"><label>Contexto del rumor *</label><textarea class="form-input" id="r-desc" placeholder="Detalles sobre la situación..."></textarea></div>
   <div class="form-row">
     <div><label>Fecha</label><input type="date" class="form-input" id="r-fecha"></div>
-    <div><label>Fuente</label><input class="form-input" id="r-fuente" placeholder="Ej. Eurohoops"></div>
+    <div><label>Fuente(s)</label><input class="form-input" id="r-fuente" placeholder="Ej. Eurohoops, Encestando"><div style="font-size:11px; color:var(--text-sub); margin-top:4px;">Si lo cuentan varias, sepáralas con comas</div></div>
   </div>
   <div class="form-row full">
     <div><label>URL</label><input class="form-input" id="r-url" placeholder="https://..."></div>
@@ -1119,7 +1119,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
 
   <div id="r2m-others-wrap" class="r2m-others" style="display:none;">
     <label class="r2m-check">
-      <input type="checkbox" id="r2m-resolve-others" checked>
+      <input type="checkbox" id="r2m-resolve-others" checked onchange="refreshR2m()">
       Resolver también los otros <span id="r2m-others-count">0</span> rumores de este jugador
     </label>
   </div>

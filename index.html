@@ -1132,6 +1132,29 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
 </div>
 </div>
 
+<div class="modal-bg" id="modal-rclose" onclick="if(event.target===this)confirmCloseModal('modal-rclose')">
+<div class="modal" style="max-width:520px;">
+  <h3>Cerrar rumor</h3>
+  <div class="r2m-head">
+    <div class="r2m-player" id="rclose-player"></div>
+    <div class="r2m-meta" id="rclose-meta"></div>
+  </div>
+  <p style="font-size:13px; color:var(--text-sub); margin:0 0 10px;">El rumor termina sin crear ningún movimiento. Decide qué pasó con cada fuente:</p>
+  <div class="r2m-preview" id="rclose-rows" style="border-style:solid;"></div>
+  <div style="display:flex; gap:8px; flex-wrap:wrap; margin:8px 0 12px;">
+    <button type="button" class="r2m-btn" onclick="setRcloseAll('acertado')">Todas acertaron</button>
+    <button type="button" class="r2m-btn r2m-btn-close" onclick="setRcloseAll('fallado')">Todas fallaron</button>
+  </div>
+  <div class="form-row full">
+    <div><label>Cómo acabó (opcional)</label><input class="form-input" id="rclose-nota" placeholder="Ej. Fichó por el Real Madrid / Se cayó la operación"></div>
+  </div>
+  <div class="modal-actions">
+    <button class="btn-cancel" onclick="closeModal('modal-rclose')">Cancelar</button>
+    <button class="btn-save" id="rclose-confirm" onclick="confirmRumorClose()">Cerrar rumor</button>
+  </div>
+</div>
+</div>
+
 <div class="modal-bg" id="modal-r-detail" onclick="if(event.target===this)closeModal('modal-r-detail')">
 <div class="modal">
   <div style="display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:0.5rem;">
@@ -1152,6 +1175,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
   
   <div class="modal-actions">
     <button class="btn-cancel" onclick="closeModal('modal-r-detail')">Cerrar</button>
+    <button class="btn-cancel r2m-btn r2m-btn-close r2m-btn-lg" id="det-rclose-btn" type="button">Cerrar rumor</button>
     <button class="btn-save r2m-btn r2m-btn-lg" id="det-r2m-btn" type="button">✓ Pasar a movimiento</button>
   </div>
 </div>

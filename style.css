@@ -282,6 +282,11 @@ optgroup { font-weight: 600; color: var(--text-sub); }
 .src-chip.ok { background: var(--c-green-bg); color: var(--c-green); }
 .src-chip.bad { background: var(--c-red-bg); color: var(--c-red); }
 @media (max-width: 768px) { .r2m-tog button { padding: 9px 14px; } }
+.r2m-btn-close { background: var(--c-gray-bg); color: var(--text-sub); border-color: var(--border); }
+.r2m-btn-close:hover { background: var(--c-red); color: #fff; border-color: var(--c-red); }
+.r2m-tog button.on.skip { background: var(--text-sub); color: #fff; }
+.src-chip.skip { background: var(--c-gray-bg); color: var(--text-sub); }
+.btn-save:disabled { opacity: .55; cursor: not-allowed; }
 .src-panel { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md); margin-bottom: 1.1rem; box-shadow: var(--shadow-sm); overflow: hidden; }
 .src-panel > summary { cursor: pointer; padding: 12px 16px; font-weight: 700; font-size: 14px; list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .src-panel > summary::-webkit-details-marker { display: none; }
@@ -982,6 +987,7 @@ body:not(.admin-mode) .action-btn,
 body:not(.admin-mode) .pc-edit-btn,
 body:not(.admin-mode) .eq-action-btn,
 body:not(.admin-mode) .r2m-btn,
+body:not(.admin-mode) .src-panel,
 body:not(.admin-mode) .del-player-btn,
 body:not(.admin-mode) .del-comp-btn,
 body:not(.admin-mode) .pp-tl-action-btn,

@@ -473,6 +473,11 @@ const RUMORS_INITIAL = [
 
 let ROSTERS = {};
 let rumors = [];
+// Rumores YA RESUELTOS (se confirmaron como movimiento o no se cumplieron). Se guardan
+// aparte de `rumors` para que toda la app siga tratando `rumors` como "rumores activos"
+// sin tocar nada más, y para poder calcular la fiabilidad real de cada fuente.
+let rumorsResolved = [];
+let r2mState = null; // estado del modal "Rumor → Movimiento"
 let movements = [];
 let PLAYER_INFO = {}; // { [nombreLower]: { posicion, altura, nacionalidad, foto } }
 let TEAM_COMP_HISTORY = {}; // { equipo: [ {season:"2024-25", seasonTo, comps:["EuroLeague","ACB"]} ] }
@@ -620,7 +625,7 @@ const SHARD_LABELS = {
 function buildFirestoreShards() {
   const shards = {
     shard_core: {
-      rumors, movements, CUSTOM_TEAMS, HIDDEN_DEFAULT_TEAMS, TEAM_ALIASES,
+      rumors, rumorsResolved, movements, CUSTOM_TEAMS, HIDDEN_DEFAULT_TEAMS, TEAM_ALIASES,
       EUROLEAGUE_RENAMES, TEAM_COMPETITIONS, CUSTOM_COMPETITIONS,
       COMPETITION_LOGOS, COMPETITION_LOGO_HISTORY, COMPETITION_LABEL_OVERRIDES, COMPETITION_DISSOLUTION, TEAM_ASSOCIATES
     },
@@ -650,6 +655,7 @@ function buildFirestoreShards() {
 function applyFirestoreShardData(data) {
   if (!data) return;
   if (data.rumors) rumors = data.rumors;
+  if (data.rumorsResolved) rumorsResolved = data.rumorsResolved;
   if (data.movements) movements = data.movements;
   if (data.ROSTERS) ROSTERS = data.ROSTERS;
   if (data.CUSTOM_TEAMS) CUSTOM_TEAMS = data.CUSTOM_TEAMS;
@@ -1088,6 +1094,7 @@ function loadData() {
 
   if(storedRumors) rumors = JSON.parse(storedRumors);
   else rumors = JSON.parse(JSON.stringify(RUMORS_INITIAL));
+  try { rumorsResolved = JSON.parse(localStorage.getItem('em_rumors_resolved') || '[]') || []; } catch (e) { rumorsResolved = []; }
 
   if(storedMovements) movements = JSON.parse(storedMovements);
   else movements = JSON.parse(JSON.stringify(MOVEMENTS_INITIAL));
@@ -1273,6 +1280,7 @@ function isShardDirty(name) {
 // con la pestaña abierta.
 function persistLocalState() {
   localStorage.setItem('em_rumors', JSON.stringify(rumors));
+  localStorage.setItem('em_rumors_resolved', JSON.stringify(rumorsResolved));
   localStorage.setItem('em_movements', JSON.stringify(movements));
   localStorage.setItem('em_rosters', JSON.stringify(ROSTERS));
   localStorage.setItem('em_custom_teams', JSON.stringify(CUSTOM_TEAMS));
@@ -1508,7 +1516,7 @@ function saveLocalBackupSnapshot() {
   let payload;
   try {
     const snapshot = {
-      rumors, movements, ROSTERS, CUSTOM_TEAMS, HIDDEN_DEFAULT_TEAMS,
+      rumors, rumorsResolved, movements, ROSTERS, CUSTOM_TEAMS, HIDDEN_DEFAULT_TEAMS,
       TEAM_ALIASES, EUROLEAGUE_RENAMES, TEAM_COMPETITIONS, CUSTOM_COMPETITIONS,
       TEAM_LOGOS, COMPETITION_LOGOS, COMPETITION_LOGO_HISTORY, COMPETITION_LABEL_OVERRIDES, COMPETITION_DISSOLUTION, PLAYER_INFO,
       TEAM_COMP_HISTORY, TEAM_LOGO_HISTORY, TEAM_INFO, TEAM_ASSOCIATES
@@ -1596,6 +1604,7 @@ function restoreLocalBackup(key, fecha) {
   try { snap = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { snap = null; }
   if (!snap) { showToast('No se ha podido leer esa copia de seguridad.'); return; }
   if (snap.rumors) rumors = snap.rumors;
+  if (snap.rumorsResolved) rumorsResolved = snap.rumorsResolved;
   if (snap.movements) movements = snap.movements;
   if (snap.ROSTERS) ROSTERS = snap.ROSTERS;
   if (snap.CUSTOM_TEAMS) CUSTOM_TEAMS = snap.CUSTOM_TEAMS;
@@ -2187,6 +2196,7 @@ function renderRumores(){
   renderRumoresImpl();
 }
 function renderRumoresImpl(){
+  renderRumorSourcesPanel();
   const q=normText(document.getElementById('sr').value);
   const feq=document.getElementById('fr-equipo').value;
   const ffb=document.getElementById('fr-fiab').value;
@@ -2223,7 +2233,10 @@ function renderRumoresImpl(){
       <div class="rdesc">${r.desc}</div>
       <div class="rfooter">
         <span class="rdate">🕒 ${formatDisplayDate(r.fecha)}</span>
-        <span style="font-size:12px;color:var(--text-sub)">${r.fuente||''}</span>
+        <span style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+          <button type="button" class="r2m-btn" onclick="event.stopPropagation(); openRumorToMov(${r.id})" title="Convertir este rumor en un movimiento oficial">✓ Pasar a movimiento</button>
+          <span style="font-size:12px;color:var(--text-sub)">${r.fuente||''}</span>
+        </span>
       </div>
     </div>
   `).join('');
@@ -2388,6 +2401,7 @@ function renamePlayerEverywhere(oldName, newName) {
   // 3. Movimientos y rumores del jugador
   movements.forEach(m => { if (m.jugador && m.jugador.trim().toLowerCase() === oldKey) m.jugador = newName; });
   rumors.forEach(r => { if (r.jugador && r.jugador.trim().toLowerCase() === oldKey) r.jugador = newName; });
+  rumorsResolved.forEach(r => { if (r.jugador && r.jugador.trim().toLowerCase() === oldKey) r.jugador = newName; });
 
   // 4. Cualquier otra aparición del nombre en otras plantillas (FA, retirados, etc.)
   Object.keys(ROSTERS).forEach(team => {
@@ -2564,9 +2578,9 @@ function renderPlantillasImpl(){
 
     html+=`
     <details class="eq-section" ${isOpen}>
-      <summary class="eq-header">
-        <div class="eq-title-group" onclick="event.preventDefault(); event.stopPropagation(); showTeamPage('${escTeam}')" style="cursor:pointer;" title="Ver ficha completa del equipo">
-          <svg class="chevron" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" onclick="event.preventDefault(); event.stopPropagation(); this.closest('details').open = !this.closest('details').open;" style="cursor:pointer;"><path d="M19 9l-7 7-7-7"></path></svg>
+      <summary class="eq-header" title="Pulsa para desplegar o plegar la plantilla">
+        <div class="eq-title-group">
+          <svg class="chevron" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M19 9l-7 7-7-7"></path></svg>
           ${teamLogoHtml(t, undefined, isHistorical ? seasonYear : null)}
           <div>
             <span class="eq-name">${t}</span>
@@ -2574,7 +2588,7 @@ function renderPlantillasImpl(){
             ${compBadgesHtml ? `<div class="comp-badges-row">${compBadgesHtml}</div>` : ''}
           </div>
         </div>
-        <div style="display:flex; align-items:center; gap:10px; flex-shrink:0;">
+        <div class="eq-header-right" style="display:flex; align-items:center; gap:10px; flex-shrink:0;">
           <div class="eq-counts">
             ${isHistorical ? `<span class="count-pill" style="background:var(--c-blue-bg); color:var(--c-blue);">📅 Temporada ${seasonEndYearToLabel(seasonYear)}</span>` : ''}
             ${players.length > 0 ? `<span class="count-pill">${players.length} Jugadores</span>` : '<span class="count-pill">Plantilla Vacía</span>'}
@@ -2583,6 +2597,10 @@ function renderPlantillasImpl(){
             ${teamRumors.length > 0 ? `<span class="count-pill" style="background:var(--c-amber-bg); color:var(--c-amber)">${teamRumors.length} Rumores</span>` : ''}
           </div>
           <div class="eq-header-actions">
+            <button type="button" class="eq-ficha-btn" onclick="event.preventDefault(); event.stopPropagation(); showTeamPage('${escTeam}')" title="Abrir la ficha completa del equipo">
+              <span>Ver ficha</span>
+              <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"></path></svg>
+            </button>
             <button class="eq-action-btn" onclick="event.preventDefault(); event.stopPropagation(); copyTeamLink('${escTeam}')" title="Copiar enlace directo a este equipo">
               <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.07 0l1.93-1.93a5 5 0 0 0-7.07-7.07L10.5 5.5"/><path d="M14 11a5 5 0 0 0-7.07 0L5 12.93a5 5 0 0 0 7.07 7.07L13.5 18.5"/></svg>
             </button>
@@ -2797,6 +2815,7 @@ function closeModal(id, silent){
   delete _modalSnapshots[id];
   if(id==='modal-r') clearRForm();
   if(id==='modal-m') clearMForm();
+  if(id==='modal-r2m') r2mState = null;
   if(id==='modal-p') editingPlayerInfo = null;
   if(id==='modal-eq' || id==='modal-neweq') editingTeamName = null;
   // Si este modal de edición de equipo se abrió desde la ficha de un equipo
@@ -2848,6 +2867,9 @@ function viewRumor(id) {
     fuenteContainer.innerHTML = `<strong>Fuente:</strong> ${r.fuente || 'No especificada'}`;
   }
   
+  const r2mBtn = document.getElementById('det-r2m-btn');
+  if (r2mBtn) r2mBtn.onclick = () => { closeModal('modal-r-detail'); openRumorToMov(id); };
+
   openModal('modal-r-detail');
 }
 
@@ -3182,6 +3204,276 @@ function saveMov(){
   if (document.getElementById('player-panel').classList.contains('open')) {
     openPlayerEditPanel(currentPanelPlayer || j);
   }
+}
+
+
+// ═══════════════════════════════════════════════════════════════════
+// RUMOR → MOVIMIENTO (solo admin) + FIABILIDAD DE FUENTES
+// ═══════════════════════════════════════════════════════════════════
+// Desde un rumor, el admin lo confirma como movimiento oficial rellenando
+// SOLO la duración del contrato, la fecha y (opcional) el salario. El
+// jugador, el equipo de origen y el de destino salen del propio rumor; si el
+// rumor cita varios destinos, se elige uno. Al confirmar, el rumor pasa a
+// "resuelto" (acertado o fallado) y eso alimenta el recuento de aciertos de
+// cada fuente.
+function _r2mEsc(t) {
+  return String(t == null ? '' : t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function _splitTeams(str) {
+  if (!str || str === '—') return [];
+  return str.split(',').map(t => t.trim()).filter(t => t && t !== '—');
+}
+function _sameTeam(a, b) {
+  const n = v => normText(normalizeTeamFieldValue(v, false) || '').trim();
+  return n(a) === n(b);
+}
+function _samePlayer(a, b) {
+  return (a || '').trim().toLowerCase() === (b || '').trim().toLowerCase();
+}
+// Tipo de movimiento por defecto según origen/destino (se puede cambiar en el modal).
+function inferMovTipo(origen, destino) {
+  const o = (origen || '').trim();
+  if (o && o !== '—' && destino && _sameTeam(o, destino)) return 'Renovación';
+  const on = normText(o);
+  if (!o || o === '—' || on.startsWith('otros') || on.includes('agente libre')) return 'Alta';
+  return 'Traspaso';
+}
+
+function openRumorToMov(rumorId) {
+  if (!isAdmin()) return;
+  const r = rumors.find(x => x.id === rumorId);
+  if (!r) return;
+  const dests = _splitTeams(r.destino);
+  const origs = _splitTeams(r.origen);
+  r2mState = { rumorId, dests, origs, selDest: dests.length === 1 ? dests[0] : null, selOrig: origs[0] || '' };
+
+  document.getElementById('r2m-player').innerHTML =
+    _r2mEsc(r.jugador) + (r.isDt ? ' ' + getDtBadgeHtml() : '');
+  document.getElementById('r2m-meta').textContent =
+    'Rumor de ' + (r.fuente || 'fuente no indicada') + ' · ' + formatDisplayDate(r.fecha) + ' · Fiabilidad ' + r.fiabilidad;
+
+  // Origen: texto fijo si hay uno solo; desplegable si el rumor cita varios.
+  const origEl = document.getElementById('r2m-origen');
+  if (origs.length > 1) {
+    origEl.innerHTML = '<select class="form-input" id="r2m-origen-sel" onchange="r2mState.selOrig=this.value; refreshR2m()">' +
+      origs.map(o => `<option value="${_r2mEsc(o)}">${_r2mEsc(o)}</option>`).join('') + '</select>';
+  } else {
+    origEl.innerHTML = `<div class="r2m-fixed">${_r2mEsc(origs[0] || '— (sin equipo)')}</div>`;
+  }
+
+  // Destino: un botón por cada equipo del rumor + "Otro equipo…"
+  const chips = dests.map((d, i) =>
+    `<button type="button" class="r2m-chip${r2mState.selDest === d ? ' on' : ''}" onclick="pickR2mDest(${i})">${teamLogoHtml(d, 'sm')}<span>${_r2mEsc(d)}</span></button>`
+  ).join('') + `<button type="button" class="r2m-chip${r2mState.selDest === '__other__' ? ' on' : ''}" onclick="pickR2mDest(-1)"><span>Otro equipo…</span></button>`;
+  document.getElementById('r2m-dest-chips').innerHTML = chips;
+  document.getElementById('r2m-dest-other').style.display = 'none';
+  document.getElementById('r2m-dest-other-input').value = '';
+
+  document.getElementById('r2m-tipo').dataset.touched = '0';
+  document.getElementById('r2m-contrato').value = '';
+  document.getElementById('r2m-salario').value = '';
+  document.getElementById('r2m-fecha').value = getTodayYMD();
+  document.getElementById('r2m-resolve-others').checked = true;
+
+  refreshR2m();
+  openModal('modal-r2m');
+}
+
+function pickR2mDest(i) {
+  if (!r2mState) return;
+  r2mState.selDest = i === -1 ? '__other__' : r2mState.dests[i];
+  document.querySelectorAll('#r2m-dest-chips .r2m-chip').forEach((el, idx, all) => {
+    const isOther = idx === all.length - 1;
+    el.classList.toggle('on', i === -1 ? isOther : idx === i);
+  });
+  const otherWrap = document.getElementById('r2m-dest-other');
+  otherWrap.style.display = i === -1 ? 'block' : 'none';
+  if (i === -1) setTimeout(() => document.getElementById('r2m-dest-other-input').focus(), 30);
+  refreshR2m();
+}
+
+function _r2mCurrentDest() {
+  if (!r2mState || !r2mState.selDest) return '';
+  if (r2mState.selDest === '__other__') return document.getElementById('r2m-dest-other-input').value.trim();
+  return r2mState.selDest;
+}
+
+// Actualiza el tipo sugerido y la vista previa de qué pasará con los demás
+// rumores del mismo jugador.
+function refreshR2m() {
+  if (!r2mState) return;
+  const dest = _r2mCurrentDest();
+  const tipoSel = document.getElementById('r2m-tipo');
+  if (!tipoSel.dataset.touched || tipoSel.dataset.touched === '0') {
+    tipoSel.value = inferMovTipo(r2mState.selOrig, dest);
+  }
+  const r = rumors.find(x => x.id === r2mState.rumorId);
+  const box = document.getElementById('r2m-others');
+  if (!r) { box.innerHTML = ''; return; }
+  const others = rumors.filter(x => x.id !== r.id && _samePlayer(x.jugador, r.jugador));
+  const outcome = x => (dest && _splitTeams(x.destino).some(d => _sameTeam(d, dest))) ? 'acertado' : 'fallado';
+  const rows = [];
+  if (dest) rows.push(`<div class="r2m-orow"><span class="r2m-o ${outcome(r)}">${outcome(r) === 'acertado' ? '✓' : '✗'}</span><span><strong>${_r2mEsc(r.fuente || 'Sin fuente')}</strong> (este rumor) → ${outcome(r) === 'acertado' ? 'acertó' : 'no acertó'}</span></div>`);
+  others.forEach(x => {
+    if (!dest) return;
+    const o = outcome(x);
+    rows.push(`<div class="r2m-orow"><span class="r2m-o ${o}">${o === 'acertado' ? '✓' : '✗'}</span><span><strong>${_r2mEsc(x.fuente || 'Sin fuente')}</strong> citaba ${_r2mEsc(x.destino)} → ${o === 'acertado' ? 'acertó' : 'no acertó'}</span></div>`);
+  });
+  document.getElementById('r2m-others-wrap').style.display = others.length ? 'block' : 'none';
+  document.getElementById('r2m-others-count').textContent = others.length;
+  box.innerHTML = rows.join('') || '<div class="r2m-hint">Elige el equipo de destino para ver cómo quedaría el recuento de fuentes.</div>';
+}
+
+function confirmRumorToMov() {
+  if (!r2mState) return;
+  const r = rumors.find(x => x.id === r2mState.rumorId);
+  if (!r) { closeModal('modal-r2m'); return; }
+  const destRaw = _r2mCurrentDest();
+  if (!destRaw) { alert('Elige el equipo de destino'); return; }
+
+  const origenVal = normalizeTeamFieldValue(r2mState.selOrig || '—');
+  const destinoVal = normalizeTeamFieldValue(destRaw);
+  const contrato = document.getElementById('r2m-contrato').value.trim() || '—';
+  const salario = document.getElementById('r2m-salario').value.trim();
+  const fecha = document.getElementById('r2m-fecha').value || getTodayYMD();
+  const tipo = document.getElementById('r2m-tipo').value;
+  const resolveOthers = document.getElementById('r2m-resolve-others').checked;
+
+  addNewTeams(origenVal);
+  addNewTeams(destinoVal);
+
+  // 1. Movimiento oficial (mismos campos y mismos efectos que "Añadir movimiento")
+  const newMov = {
+    id: Date.now(),
+    jugador: r.jugador,
+    isDt: !!r.isDt,
+    tipo,
+    retiro: false,
+    estrella: false,
+    origen: origenVal,
+    destino: destinoVal,
+    contrato,
+    salario,
+    fecha,
+    rumorId: r.id
+  };
+  movements.unshift(newMov);
+  recomputePlayerRoster(r.jugador);
+  upsertCareerFromMovement(newMov);
+
+  // 2. Rumores que se resuelven: este + (opcional) el resto del mismo jugador
+  const toResolve = [r];
+  if (resolveOthers) rumors.forEach(x => { if (x.id !== r.id && _samePlayer(x.jugador, r.jugador)) toResolve.push(x); });
+  const originals = toResolve.map(x => JSON.parse(JSON.stringify(x)));
+  const ids = new Set(toResolve.map(x => x.id));
+  const now = getTodayYMD();
+  toResolve.forEach(x => {
+    const acerto = _splitTeams(x.destino).some(d => _sameTeam(d, destinoVal));
+    const done = JSON.parse(JSON.stringify(x));
+    done.estado = acerto ? 'acertado' : 'fallado';
+    done.movId = newMov.id;
+    done.destinoFinal = destinoVal;
+    done.resueltoFecha = fecha || now;
+    rumorsResolved.unshift(done);
+  });
+  rumors = rumors.filter(x => !ids.has(x.id));
+
+  const jugador = r.jugador;
+  reconcileMovements();
+  sortDataByDate();
+  closeModal('modal-r2m');
+  updateStats();
+  renderMov();
+  renderRumores();
+  renderPlantillas();
+  saveData();
+  if (document.getElementById('player-panel') && document.getElementById('player-panel').classList.contains('open')) {
+    openPlayerEditPanel(currentPanelPlayer || jugador);
+  }
+
+  showToast(`✅ ${jugador}: ${origenVal} ➝ ${destinoVal} añadido a Movimientos`, () => {
+    movements = movements.filter(x => x.id !== newMov.id);
+    rumorsResolved = rumorsResolved.filter(x => x.movId !== newMov.id);
+    originals.forEach(o => rumors.unshift(o));
+    recomputePlayerRoster(jugador);
+    reconcileMovements();
+    sortDataByDate();
+    updateStats(); renderMov(); renderRumores(); renderPlantillas(); saveData();
+  }, 8000);
+}
+
+// Devuelve un rumor resuelto a la lista de activos (no toca el movimiento).
+function reopenResolvedRumor(id) {
+  if (!isAdmin()) return;
+  const idx = rumorsResolved.findIndex(x => x.id === id);
+  if (idx === -1) return;
+  const r = rumorsResolved.splice(idx, 1)[0];
+  delete r.estado; delete r.movId; delete r.destinoFinal; delete r.resueltoFecha;
+  rumors.unshift(r);
+  sortDataByDate();
+  updateStats(); renderRumores(); renderPlantillas(); saveData();
+  showToast(`↩ Rumor de ${r.jugador} devuelto a activos`);
+}
+
+// Recuento por fuente: acertados / fallados (resueltos) y pendientes (activos).
+function computeSourceStats() {
+  const map = new Map();
+  const bump = (r, field) => {
+    const name = (r.fuente || '').trim() || 'Sin fuente';
+    const key = normText(name);
+    if (!map.has(key)) map.set(key, { fuente: name, acertados: 0, fallados: 0, pendientes: 0 });
+    map.get(key)[field]++;
+  };
+  rumorsResolved.forEach(r => bump(r, r.estado === 'acertado' ? 'acertados' : 'fallados'));
+  rumors.forEach(r => bump(r, 'pendientes'));
+  return [...map.values()].map(s => {
+    const resueltos = s.acertados + s.fallados;
+    return { ...s, resueltos, pct: resueltos ? Math.round(100 * s.acertados / resueltos) : null };
+  }).sort((a, b) =>
+    (b.resueltos > 0) - (a.resueltos > 0) ||
+    (b.pct ?? -1) - (a.pct ?? -1) ||
+    b.resueltos - a.resueltos ||
+    a.fuente.localeCompare(b.fuente));
+}
+
+function renderRumorSourcesPanel() {
+  const body = document.getElementById('rumor-sources-body');
+  const sum = document.getElementById('rumor-sources-summary');
+  if (!body) return;
+  const stats = computeSourceStats();
+  if (sum) sum.textContent = `${stats.length} fuentes · ${rumorsResolved.length} rumores resueltos`;
+  if (!stats.length) { body.innerHTML = '<div class="empty" style="padding:1rem;">Todavía no hay fuentes registradas</div>'; return; }
+
+  const label = s => {
+    if (s.resueltos < 3) return s.resueltos ? '<span class="src-tag muestra">poca muestra</span>' : '<span class="src-tag muestra">sin resolver</span>';
+    if (s.pct >= 70) return '<span class="src-tag ok">Fiable</span>';
+    if (s.pct >= 40) return '<span class="src-tag mid">Irregular</span>';
+    return '<span class="src-tag bad">Poco fiable</span>';
+  };
+  const rows = stats.map(s => `
+    <tr>
+      <td class="src-name">${_r2mEsc(s.fuente)}</td>
+      <td class="src-n ok">${s.acertados}</td>
+      <td class="src-n bad">${s.fallados}</td>
+      <td class="src-n">${s.pendientes}</td>
+      <td class="src-pct">${s.pct === null ? '—' : `<div class="src-bar"><i style="width:${s.pct}%"></i></div><b>${s.pct}%</b>`}</td>
+      <td>${label(s)}</td>
+    </tr>`).join('');
+
+  const recent = rumorsResolved.slice(0, 8).map(r => `
+    <div class="src-hist">
+      <span class="r2m-o ${r.estado === 'acertado' ? 'acertado' : 'fallado'}">${r.estado === 'acertado' ? '✓' : '✗'}</span>
+      <span class="src-hist-txt"><strong>${_r2mEsc(r.jugador)}</strong> → ${_r2mEsc(r.destinoFinal || '—')} <em>(${_r2mEsc(r.fuente || 'Sin fuente')} decía ${_r2mEsc(r.destino)})</em></span>
+      <button type="button" class="r2m-btn" style="padding:2px 8px;" onclick="reopenResolvedRumor(${r.id})" title="Devolver a rumores activos">↩ Reabrir</button>
+    </div>`).join('');
+
+  body.innerHTML = `
+    <div class="src-scroll"><table class="src-table">
+      <thead><tr><th>Fuente</th><th title="Acertados">✓</th><th title="Fallados">✗</th><th title="Pendientes">⏳</th><th>Acierto</th><th></th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>
+    <div class="src-note">Acierto = el destino final estaba entre los equipos que citaba el rumor. Se cuenta como fallado si fichó por otro equipo.</div>
+    ${recent ? `<div class="src-hist-title">Últimos rumores resueltos</div>${recent}` : ''}`;
 }
 
 function clearRForm(){
@@ -10427,6 +10719,7 @@ function exportData() {
     version: 1,
     exportedAt: new Date().toISOString(),
     rumors,
+    rumorsResolved,
     movements,
     ROSTERS,
     CUSTOM_TEAMS,
@@ -10470,6 +10763,7 @@ function importData(event) {
       }
       if (!confirm('¿Importar estos datos? Se sobreescribirán los datos actuales.')) return;
       rumors = data.rumors;
+      rumorsResolved = data.rumorsResolved || [];
       movements = data.movements;
       ROSTERS = data.ROSTERS;
       reconcileLoanRosters();

@@ -2178,7 +2178,7 @@ function setTab(t,el){
   if(t==='stats') { populateStatsLigaSelect(); renderStatsDashboard(); }
   if(t==='movimientos') { populateStatsLigaSelect(); renderMovImpl(); _movDirty = false; }
   if(t==='mapa') { renderMapaView(); }
-  if(t==='admin') { populateAllPlayerList(); renderAdminRecentEntries(); renderQaExistingCareer(); renderAdminTrophyReview(); renderAdminCompetitions(); renderBackupsList(); }
+  if(t==='admin') { initAdminCollapsibles(); populateAllPlayerList(); renderAdminRecentEntries(); renderQaExistingCareer(); renderAdminTrophyReview(); renderAdminCompetitions(); renderBackupsList(); }
   // Cada cambio de pestaña es un paso del historial: el atrás vuelve a la
   // pestaña anterior (no se sale de la web ni se salta a otro sitio).
   navPush(null);
@@ -2802,6 +2802,11 @@ function confirmCloseModal(id) {
 
 function openModal(id){
   const m = document.getElementById(id);
+  if (id === 'modal-m') {
+    // Fecha de hoy por defecto y botones de tipo/atajos al día
+    if (!editingMovId && !document.getElementById('m-fecha').value) document.getElementById('m-fecha').value = getTodayYMD();
+    mApplyTipoUI(); mUpdatePlayerCard(); mRefreshPreview();
+  }
   m.style.display='flex';
   setTimeout(()=>m.classList.add('active'), 10);
   // La foto se toma un instante después de mostrar el modal, para que ya
@@ -3135,42 +3140,50 @@ function editMov(id) {
   
   document.getElementById('modal-m-title').textContent = 'Editar Movimiento';
   document.getElementById('btn-save-m').textContent = 'Guardar Cambios';
+  document.getElementById('btn-save-m-another').style.display = 'none';
+  document.getElementById('m-origen').dataset.auto = '';
+  mApplyTipoUI();
+  mUpdatePlayerCard();
+  mRefreshPreview();
   openModal('modal-m');
 }
 
-function saveMov(){
-  const j=document.getElementById('m-jugador').value.trim();
-  if(!j){alert('El nombre del jugador es obligatorio');return;}
+function saveMov(addAnother){
+  const editing = !!editingMovId;
+  if (!mValidate()) return;
 
+  const j = document.getElementById('m-jugador').value.trim();
   const isDt = document.getElementById('m-is-dt').checked;
   const tipoVal = document.getElementById('m-tipo').value;
   const retiroVal = tipoVal === 'Baja' && document.getElementById('m-retiro').checked;
   const estrellaVal = document.getElementById('m-estrella').checked;
-  const origenVal = normalizeTeamFieldValue(document.getElementById('m-origen').value.trim() || '—');
-  const destinoVal = normalizeTeamFieldValue(document.getElementById('m-destino').value.trim() || '—');
+  let origenRaw = document.getElementById('m-origen').value.trim();
+  let destinoRaw = document.getElementById('m-destino').value.trim();
+  // En una renovación el equipo es el mismo: basta con rellenar uno de los dos.
+  if (tipoVal === 'Renovación') { if (!origenRaw) origenRaw = destinoRaw; if (!destinoRaw) destinoRaw = origenRaw; }
+  const origenVal = normalizeTeamFieldValue(origenRaw || '—');
+  const destinoVal = normalizeTeamFieldValue(destinoRaw || '—');
   const contratoVal = document.getElementById('m-contrato').value.trim() || '—';
-  
+  // Sin fecha, el movimiento se consideraría "el más antiguo" y no pisaría a
+  // los posteriores en la plantilla: por eso, si se deja vacía, se usa hoy.
+  const fechaVal = document.getElementById('m-fecha').value || getTodayYMD();
+  const salarioVal = document.getElementById('m-salario').value.trim();
+
+  const dup = mFindDuplicate();
+  if (dup && !confirm('Ya existe un movimiento idéntico de ' + j + ' (' + tipoVal + ', ' + formatDisplayDate(dup.fecha) + '). ¿Guardarlo de todas formas?')) return;
+
   addNewTeams(origenVal);
   addNewTeams(destinoVal);
 
-  if(editingMovId) {
+  if (editing) {
     const idx = movements.findIndex(x => x.id === editingMovId);
-    if(idx !== -1) {
-      const m = movements.splice(idx, 1)[0]; 
+    if (idx !== -1) {
+      const m = movements.splice(idx, 1)[0];
       const previousJugador = m.jugador;
-      m.jugador = j;
-      m.isDt = isDt;
-      m.tipo = tipoVal;
-      m.retiro = retiroVal;
-      m.estrella = estrellaVal;
-      m.origen = origenVal;
-      m.destino = destinoVal;
-      m.contrato = contratoVal;
-      m.salario = document.getElementById('m-salario').value.trim();
-      m.fecha = document.getElementById('m-fecha').value;
-      
-      movements.unshift(m); 
-      
+      m.jugador = j; m.isDt = isDt; m.tipo = tipoVal; m.retiro = retiroVal; m.estrella = estrellaVal;
+      m.origen = origenVal; m.destino = destinoVal; m.contrato = contratoVal;
+      m.salario = salarioVal; m.fecha = fechaVal;
+      movements.unshift(m);
       // Recalculamos la plantilla del jugador (y la del nombre anterior, si se
       // ha renombrado) a partir de TODOS sus movimientos, en orden cronológico.
       if (previousJugador.toLowerCase() !== j.toLowerCase()) recomputePlayerRoster(previousJugador);
@@ -3179,28 +3192,33 @@ function saveMov(){
     }
   } else {
     const newMov = {
-      id: Date.now(),
-      jugador:j,
-      isDt:isDt,
-      tipo:tipoVal,
-      retiro:retiroVal,
-      estrella:estrellaVal,
-      origen:origenVal,
-      destino:destinoVal,
-      contrato:contratoVal,
-      salario:document.getElementById('m-salario').value.trim(),
-      fecha: document.getElementById('m-fecha').value
+      id: Date.now(), jugador: j, isDt: isDt, tipo: tipoVal, retiro: retiroVal, estrella: estrellaVal,
+      origen: origenVal, destino: destinoVal, contrato: contratoVal, salario: salarioVal, fecha: fechaVal
     };
     movements.unshift(newMov);
-    
     recomputePlayerRoster(j);
     upsertCareerFromMovement(newMov);
   }
-  
+
   reconcileMovements();
   sortDataByDate();
-  closeModal('modal-m'); 
-  updateStats(); 
+  populateAllPlayerList();
+
+  if (addAnother && !editing) {
+    // Se queda abierto: mismo tipo y misma fecha (lo habitual al meter una tanda),
+    // jugador y equipos en blanco.
+    clearMForm();
+    mSetTipo(tipoVal);
+    document.getElementById('m-fecha').value = fechaVal;
+    mUpdatePlayerCard();
+    mRefreshPreview();
+    snapshotModalInputs('modal-m');
+    document.getElementById('m-jugador').focus();
+  } else {
+    closeModal('modal-m');
+  }
+  showToast('✅ ' + tipoVal + ' guardado: ' + j);
+  updateStats();
   renderMov();
   renderPlantillas();
   saveData();
@@ -3644,26 +3662,309 @@ function clearRForm(){
   ['r-jugador','r-desc','r-fuente','r-url', 'r-origen', 'r-destino'].forEach(id=>document.getElementById(id).value='');
   document.getElementById('r-fiab').value='Media';
   document.getElementById('r-fecha').value = getTodayYMD(); // Fecha actual por defecto
+  document.getElementById('r-origen').dataset.auto = '';
+  const rh = document.getElementById('r-origen-hint'); if (rh) rh.textContent = '';
 }
 
 function onTipoChange() {
   const tipo = document.getElementById('m-tipo').value;
-  const bajaOpts = document.getElementById('baja-options');
-  bajaOpts.style.display = tipo === 'Baja' ? 'block' : 'none';
+  document.getElementById('baja-options').style.display = tipo === 'Baja' ? 'block' : 'none';
   if (tipo !== 'Baja') document.getElementById('m-retiro').checked = false;
+  mApplyTipoUI();
+  mApplyAutoOrigin();
+  mRefreshPreview();
 }
 
 function clearMForm(){
   editingMovId = null;
   document.getElementById('modal-m-title').textContent = 'Añadir Movimiento';
   document.getElementById('btn-save-m').textContent = 'Confirmar Oficial';
+  const another = document.getElementById('btn-save-m-another');
+  if (another) another.style.display = '';
   document.getElementById('m-is-dt').checked = false;
   document.getElementById('m-retiro').checked = false;
   document.getElementById('m-estrella').checked = false;
   document.getElementById('baja-options').style.display = 'none';
   ['m-jugador','m-contrato','m-salario', 'm-origen', 'm-destino'].forEach(id=>document.getElementById(id).value='');
+  document.getElementById('m-origen').dataset.auto = '';
   document.getElementById('m-tipo').value='Alta';
   document.getElementById('m-fecha').value = getTodayYMD(); // Fecha actual por defecto
+  mApplyTipoUI();
+  mUpdatePlayerCard();
+  mRefreshPreview();
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// ADMIN · FORMULARIO DE MOVIMIENTOS (autocompletado, validación, resumen)
+// ═══════════════════════════════════════════════════════════════════
+const M_TIPO_RULES = {
+  'Alta':       { origen:'opt', destino:'req', lo:'Viene de', ld:'Ficha por', hint:'Un jugador ficha por un equipo. El origen es opcional (déjalo vacío si viene de agencia libre o no se sabe).' },
+  'Baja':       { origen:'req', destino:'opt', lo:'Equipo del que sale', ld:'Destino ya conocido', hint:'Sale de su equipo y pasa a Agentes Libres (o Retirados). El destino solo si ya se sabe a dónde va.' },
+  'Renovación': { origen:'opt', destino:'opt', oneOf:true, lo:'Equipo actual', ld:'Equipo con el que renueva', hint:'Sigue en el mismo equipo con nuevo contrato. Basta con rellenar un equipo.' },
+  'Traspaso':   { origen:'req', destino:'req', lo:'Equipo Origen', ld:'Equipo Destino', hint:'Cambia de equipo de forma definitiva: sale de la plantilla de origen y entra en la de destino.' },
+  'Cesión':     { origen:'req', destino:'req', lo:'Cedido por (origen)', ld:'Cedido a (destino)', hint:'Sigue perteneciendo al equipo de origen y juega cedido en el destino.' }
+};
+const M_SPECIAL_TEAMS = ['AGENTES LIBRES', 'RETIRADOS'];
+let _mNamesCache = null;
+let _mPlayerTimer = null;
+
+function mEsc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function mGetNames() { if (!_mNamesCache) _mNamesCache = getAllPlayerNamesGlobal(); return _mNamesCache; }
+function mEl(id) { return document.getElementById(id); }
+
+function mLev(a, b) {
+  if (Math.abs(a.length - b.length) > 2) return 9;
+  const dp = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) dp[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+    dp[i][j] = Math.min(dp[i-1][j] + 1, dp[i][j-1] + 1, dp[i-1][j-1] + (a[i-1] === b[j-1] ? 0 : 1));
+  }
+  return dp[a.length][b.length];
+}
+
+// Nombres parecidos al escrito (por errores de teclado, tildes o orden "Apellido Nombre")
+function mSuggestNames(typed) {
+  const q = normText(typed.trim());
+  if (q.length < 3) return [];
+  const qSorted = q.split(/\s+/).sort().join(' ');
+  const out = [];
+  mGetNames().forEach(n => {
+    const nn = normText(n);
+    if (nn === q) return;
+    let score = null;
+    if (nn.includes(q) || (nn.length >= 4 && q.includes(nn))) score = 0;
+    else {
+      const d = mLev(nn, q);
+      if (d <= 2) score = d;
+      else {
+        const nSorted = nn.split(/\s+/).sort().join(' ');
+        if (nSorted === qSorted) score = 0.5;
+        else if (mLev(nSorted, qSorted) <= 2) score = 1.5;
+      }
+    }
+    if (score !== null) out.push({ n, score });
+  });
+  return out.sort((x, y) => x.score - y.score).slice(0, 3).map(x => x.n);
+}
+
+function mRealTeam(cur) { return (cur && cur.team && !M_SPECIAL_TEAMS.includes(cur.team)) ? cur.team : null; }
+
+function mLastMovOf(name) {
+  const k = name.toLowerCase();
+  let best = null;
+  movements.forEach(m => {
+    if ((m.jugador || '').toLowerCase() !== k) return;
+    if (!best || movDateValue(m.fecha).localeCompare(movDateValue(best.fecha)) > 0) best = m;
+  });
+  return best;
+}
+
+function mOnPlayerInput(immediate) {
+  clearTimeout(_mPlayerTimer);
+  mEl('m-jugador').classList.remove('mv-invalid');
+  mEl('m-err-jugador').classList.remove('show');
+  if (immediate === true) {
+    // Al confirmar el nombre, si coincide con uno existente pero con otras
+    // mayúsculas, se usa el nombre tal cual está guardado (evita duplicados).
+    const typed = mEl('m-jugador').value.trim();
+    const hit = typed && mGetNames().find(n => n.toLowerCase() === typed.toLowerCase());
+    if (hit && hit !== typed) mEl('m-jugador').value = hit;
+    return mUpdatePlayerCard();
+  }
+  _mPlayerTimer = setTimeout(mUpdatePlayerCard, 180);
+}
+
+function mUpdatePlayerCard() {
+  const card = mEl('m-player-card');
+  const name = mEl('m-jugador').value.trim();
+  if (!name) { card.innerHTML = ''; mApplyAutoOrigin(); mRefreshPreview(); return; }
+  const key = name.toLowerCase();
+  const cur = getPlayerCurrentTeam(name);
+  const info = PLAYER_INFO[key] || {};
+  const known = !!cur.team || !!(getCareerData()[key] || []).length || !!PLAYER_INFO[key];
+  if (known) {
+    let where;
+    if (cur.team === 'AGENTES LIBRES') where = '🆓 Agente libre';
+    else if (cur.team === 'RETIRADOS') where = '🏁 Retirado';
+    else if (cur.team) where = '📍 Ahora en <b>' + mEsc(cur.team) + '</b>' + (cur.contrato && cur.contrato !== '—' ? ' · contrato ' + mEsc(cur.contrato) : '');
+    else where = '📍 Sin equipo registrado ahora mismo';
+    const meta = [info.posicion, info.altura ? info.altura + ' cm' : '', info.nacionalidad].filter(Boolean).map(mEsc).join(' · ');
+    const last = mLastMovOf(name);
+    card.innerHTML = '<div class="mv-pcard known">✅ <b>' + mEsc(name) + '</b>' + (meta ? ' <span class="mv-sub">· ' + meta + '</span>' : '') +
+      '<div>' + where + '</div>' +
+      (last ? '<div class="mv-sub">Último movimiento: ' + mEsc(last.tipo) + ' · ' + mEsc(formatDisplayDate(last.fecha)) + (last.destino && last.destino !== '—' ? ' → ' + mEsc(last.destino) : '') + '</div>' : '') +
+      '</div>';
+  } else {
+    const sugg = mSuggestNames(name);
+    card.innerHTML = '<div class="mv-pcard new">🆕 No hay ningún jugador llamado <b>' + mEsc(name) + '</b>: se creará al guardar.' +
+      (sugg.length ? '<div class="mv-sub" style="margin-top:4px;">¿Querías decir…?</div><div class="mv-sugg">' + sugg.map(n => '<button type="button" data-n="' + mEsc(n) + '" onclick="mPickPlayer(this.dataset.n)">' + mEsc(n) + '</button>').join('') + '</div>' : '') +
+      '</div>';
+  }
+  mApplyAutoOrigin();
+  mRefreshPreview();
+}
+
+function mPickPlayer(n) { mEl('m-jugador').value = n; mOnPlayerInput(true); }
+
+// Rellena el origen con el equipo actual del jugador (sin pisar lo que el admin haya escrito a mano)
+function mApplyAutoOrigin() {
+  if (editingMovId) return;
+  const name = mEl('m-jugador').value.trim();
+  const og = mEl('m-origen');
+  const team = name ? mRealTeam(getPlayerCurrentTeam(name)) : null;
+  const canAuto = !og.value.trim() || og.dataset.auto === '1';
+  if (team && canAuto) { og.value = team; og.dataset.auto = '1'; }
+  else if (!team && og.dataset.auto === '1') { og.value = ''; og.dataset.auto = ''; }
+  if (mEl('m-tipo').value === 'Renovación' && !mEl('m-destino').value.trim() && og.value.trim()) mEl('m-destino').value = og.value.trim();
+}
+
+function mSetTipo(t) { mEl('m-tipo').value = t; onTipoChange(); }
+
+function mApplyTipoUI() {
+  const tipo = mEl('m-tipo').value;
+  const r = M_TIPO_RULES[tipo] || {};
+  document.querySelectorAll('#m-tipo-chips button').forEach(b => b.classList.toggle('active', b.dataset.tipo === tipo));
+  mEl('m-tipo-hint').textContent = r.hint || '';
+  const lab = (text, mode) => mEsc(text) + (mode === 'req' ? ' *' : ' <span class="mv-opt">(opcional)</span>');
+  mEl('m-origen-label').innerHTML = r.oneOf ? mEsc(r.lo) : lab(r.lo || 'Equipo Origen', r.origen);
+  mEl('m-destino-label').innerHTML = r.oneOf ? mEsc(r.ld) : lab(r.ld || 'Equipo Destino', r.destino);
+  mEl('m-origen-wrap').classList.toggle('mv-dim', tipo === 'Alta' && !mEl('m-origen').value.trim());
+  mEl('m-destino-wrap').classList.toggle('mv-dim', tipo === 'Baja' && !mEl('m-destino').value.trim());
+  // Atajos de contrato: año de fin de las próximas temporadas
+  const y = getCurrentSeasonEndYear();
+  const opts = [String(y), String(y + 1), (y + 1) + '+1', String(y + 2), (y + 2) + '+1'];
+  const box = mEl('m-contrato-chips');
+  box.innerHTML = opts.map(o => '<button type="button" onclick="mEl(\'m-contrato\').value=\'' + o + '\'; mRefreshPreview()">' + o + '</button>').join('');
+  box.style.display = tipo === 'Baja' ? 'none' : 'flex';
+  if (tipo === 'Renovación' && !editingMovId && !mEl('m-destino').value.trim() && mEl('m-origen').value.trim()) mEl('m-destino').value = mEl('m-origen').value.trim();
+}
+
+function mSetFecha(daysAgo) {
+  mEl('m-fecha').value = new Date(Date.now() - daysAgo * 864e5).toISOString().split('T')[0];
+  mRefreshPreview();
+}
+
+function mSwapTeams() {
+  const o = mEl('m-origen'), d = mEl('m-destino');
+  const t = o.value; o.value = d.value; d.value = t; o.dataset.auto = '';
+  mRefreshPreview();
+}
+
+function mUseCurrentTeam() {
+  const team = mRealTeam(getPlayerCurrentTeam(mEl('m-jugador').value.trim()));
+  if (team) { mEl('m-origen').value = team; mEl('m-origen').dataset.auto = '1'; mRefreshPreview(); }
+}
+
+function mFindDuplicate() {
+  const j = mEl('m-jugador').value.trim().toLowerCase();
+  if (!j) return null;
+  const tipo = mEl('m-tipo').value;
+  const o = (mEl('m-origen').value.trim() || '—').toLowerCase();
+  const d = (mEl('m-destino').value.trim() || '—').toLowerCase();
+  const f = mEl('m-fecha').value || getTodayYMD();
+  return movements.find(m => m.id !== editingMovId && (m.jugador || '').toLowerCase() === j && m.tipo === tipo &&
+    (m.origen || '—').toLowerCase() === o && (m.destino || '—').toLowerCase() === d && m.fecha === f) || null;
+}
+
+function mClearErrors() {
+  ['jugador', 'origen', 'destino'].forEach(k => { const e = mEl('m-err-' + k); if (e) e.classList.remove('show'); });
+  ['m-jugador', 'm-origen', 'm-destino'].forEach(id => mEl(id).classList.remove('mv-invalid'));
+}
+
+function mValidate() {
+  mClearErrors();
+  const j = mEl('m-jugador').value.trim();
+  const o = mEl('m-origen').value.trim();
+  const d = mEl('m-destino').value.trim();
+  const tipo = mEl('m-tipo').value;
+  const r = M_TIPO_RULES[tipo] || {};
+  const errs = [];
+  if (!j) errs.push(['jugador', 'm-jugador', 'Escribe el nombre del jugador.']);
+  if (r.oneOf) {
+    if (!o && !d) errs.push(['destino', 'm-destino', 'Indica el equipo con el que renueva.']);
+  } else {
+    if (r.origen === 'req' && !o) errs.push(['origen', 'm-origen', tipo === 'Baja' ? 'Indica el equipo del que sale.' : 'Indica el equipo de origen.']);
+    if (r.destino === 'req' && !d) errs.push(['destino', 'm-destino', tipo === 'Alta' ? 'Indica el equipo por el que ficha.' : 'Indica el equipo de destino.']);
+  }
+  if ((tipo === 'Traspaso' || tipo === 'Cesión') && o && d && normText(o) === normText(d)) {
+    errs.push(['destino', 'm-destino', 'El destino no puede ser el mismo equipo que el origen.']);
+  }
+  errs.forEach(([k, id, msg]) => {
+    const e = mEl('m-err-' + k); e.textContent = msg; e.classList.add('show');
+    mEl(id).classList.add('mv-invalid');
+  });
+  if (errs.length) mEl(errs[0][1]).focus();
+  return errs.length === 0;
+}
+
+// Resumen en lenguaje normal de lo que va a ocurrir + avisos no bloqueantes
+function mRefreshPreview() {
+  const box = mEl('m-preview');
+  if (!box) return;
+  const hint = mEl('m-origen-hint');
+  mClearErrors();
+  const j = mEl('m-jugador').value.trim();
+  const tipo = mEl('m-tipo').value;
+  const o = mEl('m-origen').value.trim();
+  const d = mEl('m-destino').value.trim();
+  const ctr = mEl('m-contrato').value.trim();
+  const f = mEl('m-fecha').value;
+  const retiro = tipo === 'Baja' && mEl('m-retiro').checked;
+  mEl('m-origen-wrap').classList.toggle('mv-dim', tipo === 'Alta' && !o);
+  mEl('m-destino-wrap').classList.toggle('mv-dim', tipo === 'Baja' && !d);
+
+  // Aviso bajo "origen" si no coincide con donde la base de datos dice que está el jugador
+  hint.innerHTML = '';
+  const curTeam = (!editingMovId && j) ? mRealTeam(getPlayerCurrentTeam(j)) : null;
+  if (curTeam && o && ['Baja', 'Traspaso', 'Cesión'].includes(tipo) && normText(o) !== normText(curTeam)) {
+    hint.innerHTML = '⚠️ Según la base de datos, ' + mEsc(j) + ' está ahora en <b>' + mEsc(curTeam) + '</b>. <button type="button" onclick="mUseCurrentTeam()">Usar ' + mEsc(curTeam) + '</button>';
+  } else if (curTeam && o && o === curTeam && mEl('m-origen').dataset.auto === '1') {
+    hint.textContent = '📍 Rellenado con su equipo actual';
+  }
+
+  if (!j) { box.style.display = 'none'; return; }
+  const nm = '<b>' + mEsc(j) + '</b>' + (mEl('m-is-dt').checked ? ' (DT)' : '');
+  const O = o ? '<b>' + mEsc(o) + '</b>' : '…';
+  const D = d ? '<b>' + mEsc(d) + '</b>' : '…';
+  let msg = '';
+  if (tipo === 'Alta') msg = nm + ' firma por ' + D + (o ? ', y deja la plantilla de ' + O : '') + '.';
+  else if (tipo === 'Baja') msg = nm + (o ? ' sale de ' + O : ' sale de su equipo (falta indicarlo)') + (retiro ? ' y pasa a <b>Retirados</b>.' : ' y pasa a <b>Agentes Libres</b>.');
+  else if (tipo === 'Traspaso') msg = nm + ' pasa de ' + O + ' a ' + D + ' (sale de la plantilla de origen).';
+  else if (tipo === 'Cesión') msg = nm + ' sigue en ' + O + ' pero juega cedido en ' + D + '.';
+  else msg = nm + ' renueva con ' + (d ? D : O) + '.';
+  if (ctr && tipo !== 'Baja') msg += ' Contrato: <b>' + mEsc(ctr) + '</b>.';
+
+  const warns = [];
+  if (!f) warns.push('Sin fecha: se guardará con la de hoy.');
+  else if (f > getTodayYMD()) warns.push('La fecha es futura.');
+  if (['Traspaso', 'Cesión'].includes(tipo) && o && d && normText(o) === normText(d)) warns.push('Origen y destino son el mismo equipo.');
+  if (tipo === 'Baja' && j && getPlayerCurrentTeam(j).team === 'AGENTES LIBRES' && !editingMovId) warns.push(mEsc(j) + ' ya figura como agente libre.');
+  if (mFindDuplicate()) warns.push('Ya existe un movimiento idéntico (mismo jugador, tipo, equipos y fecha).');
+
+  box.innerHTML = '🧾 ' + msg + warns.map(w => '<span class="mv-warn">⚠️ ' + w + '</span>').join('');
+  box.style.display = 'block';
+}
+
+function mOnKeydown(e) {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+    e.preventDefault();
+    saveMov(e.shiftKey && !editingMovId);
+  } else if (e.key === 'Escape') {
+    confirmCloseModal('modal-m');
+  }
+}
+
+// ── Rumores: mismo autorrelleno del origen al elegir un jugador ──
+function rOnPlayerInput() {
+  if (editingRumorId) return;
+  const name = mEl('r-jugador').value.trim();
+  const og = mEl('r-origen'), hint = mEl('r-origen-hint');
+  const team = name ? mRealTeam(getPlayerCurrentTeam(name)) : null;
+  if (team && (!og.value.trim() || og.dataset.auto === '1')) {
+    og.value = team; og.dataset.auto = '1';
+    hint.textContent = '📍 Equipo actual de ' + name + ' (editable)';
+  } else if (!team && og.dataset.auto === '1') { og.value = ''; og.dataset.auto = ''; hint.textContent = ''; }
+  else if (!team) hint.textContent = '';
 }
 
 function goToPlantilla(team, e) {
@@ -9674,6 +9975,7 @@ function getAllPlayerNamesGlobal() {
 }
 
 function populateAllPlayerList() {
+  _mNamesCache = null;
   const dl = document.getElementById('all-player-list');
   if (dl) dl.innerHTML = getAllPlayerNamesGlobal().map(n => `<option value="${n}">`).join('');
 }
@@ -9696,11 +9998,98 @@ function qaAutoFillSalaries() {
   const from = parseInt(document.getElementById('qa-from').value);
   const to = parseInt(document.getElementById('qa-to').value);
   const container = document.getElementById('qa-salarios-list');
-  if (from && to && from < to && container.children.length === 0) {
-    for (let y = from; y < to; y++) {
-      qaAddSalaryRow(`${y}-${y + 1}`, '');
-    }
-  }
+  if (!from || (to && to <= from)) return;
+  // Sin año de fin (sigue en el equipo) se genera solo la temporada de inicio.
+  const end = Math.min(to || from + 1, from + 30);
+  const wanted = [];
+  for (let y = from; y < end; y++) wanted.push(`${y}-${y + 1}`);
+  // Quita filas VACÍAS que ya no pertenecen al rango y añade las que faltan;
+  // las filas con salario escrito nunca se tocan.
+  container.querySelectorAll('.qa-salary-row').forEach(r => {
+    const y = r.querySelector('.qa-s-year').value.trim();
+    const v = r.querySelector('.qa-s-val').value.trim();
+    if (!v && !wanted.includes(y)) r.remove();
+  });
+  const have = new Set([...container.querySelectorAll('.qa-s-year')].map(i => i.value.trim()));
+  wanted.forEach(y => { if (!have.has(y)) qaAddSalaryRow(y, ''); });
+}
+
+function qaCopySalaryToAll() {
+  const rows = [...document.querySelectorAll('#qa-salarios-list .qa-salary-row')];
+  const first = rows.map(r => r.querySelector('.qa-s-val').value.trim()).find(Boolean);
+  if (!first) { showToast('Escribe primero un salario en alguna temporada'); return; }
+  rows.forEach(r => { const i = r.querySelector('.qa-s-val'); if (!i.value.trim()) i.value = first; });
+}
+
+function qaSetCurrentSeason() {
+  document.getElementById('qa-from').value = getCurrentSeasonEndYear() - 1;
+  document.getElementById('qa-to').value = '';
+  qaAutoFillSalaries(); qaCheckOverlap();
+}
+
+// "Desde" = año en que terminó la última etapa registrada de ese jugador
+function qaSetNextYear() {
+  const name = document.getElementById('qa-jugador').value.trim();
+  const career = name ? getPlayerCareerWithIds(name) : [];
+  if (!career.length) { showToast('Este jugador todavía no tiene etapas registradas'); return; }
+  const last = career.slice().sort((a, b) => (a.from || 0) - (b.from || 0)).pop();
+  if (!last.to) { showToast('La última etapa (' + last.team + ') sigue abierta: ciérrala poniéndole año de fin'); return; }
+  document.getElementById('qa-from').value = last.to;
+  qaAutoFillSalaries(); qaCheckOverlap();
+}
+
+function qaClearErr() {
+  const e = document.getElementById('qa-err');
+  if (e) e.classList.remove('show');
+  ['qa-jugador', 'qa-team', 'qa-from', 'qa-to'].forEach(id => { const el = document.getElementById(id); if (el) el.classList.remove('mv-invalid'); });
+}
+function qaShowErr(msg, focusId) {
+  const e = document.getElementById('qa-err');
+  e.textContent = msg; e.classList.add('show');
+  const el = document.getElementById(focusId);
+  if (el) { el.classList.add('mv-invalid'); el.focus(); }
+}
+
+// Al elegir equipo: sugiere la competición y avisa si el equipo es nuevo
+function qaOnTeamChange() {
+  const raw = document.getElementById('qa-team').value.trim();
+  const hint = document.getElementById('qa-team-hint');
+  qaClearErr();
+  if (!raw) { hint.textContent = ''; qaCheckOverlap(); return; }
+  const alias = resolveTeamAlias(raw);
+  const team = alias ? alias.canonical : raw;
+  const known = getAllTeams().includes(team);
+  const compEl = document.getElementById('qa-comp');
+  const sug = (TEAM_COMPETITIONS[team] || [])[0] || '';
+  let txt = known ? '' : '🆕 Equipo nuevo: se creará al guardar.';
+  if (sug && !compEl.value.trim()) { compEl.value = sug; txt = (txt ? txt + ' ' : '') + '🏅 Competición rellenada: ' + sug; }
+  hint.textContent = txt;
+  qaCheckOverlap();
+}
+
+// Avisa en directo si la etapa que se va a guardar se solapa con otras del jugador
+function qaCheckOverlap() {
+  const box = document.getElementById('qa-overlap-warning');
+  if (!box) return;
+  const name = document.getElementById('qa-jugador').value.trim();
+  const teamRaw = document.getElementById('qa-team').value.trim();
+  const from = parseInt(document.getElementById('qa-from').value) || null;
+  const to = parseInt(document.getElementById('qa-to').value) || null;
+  box.innerHTML = '';
+  if (!name || !teamRaw || !from) return;
+  const alias = resolveTeamAlias(teamRaw);
+  const team = alias ? alias.canonical : teamRaw;
+  const msgs = [];
+  if (to && to < from) msgs.push(['qa-overlap', '⚠️ "Hasta" (' + to + ') es anterior a "Desde" (' + from + ').']);
+  const career = getPlayerCareerWithIds(name);
+  const same = career.find(s => s.team === team && s.from === from);
+  if (same) msgs.push(['qa-info', 'ℹ️ Ya existe una etapa en ' + mEsc(team) + ' desde ' + from + ': se <b>actualizará</b> en vez de duplicarse.']);
+  const aTo = to || 9999;
+  career.filter(s => s !== same && s.team !== team).forEach(s => {
+    const bTo = s.to || 9999;
+    if (from < bTo && (s.from || 0) < aTo) msgs.push(['qa-overlap', '⚠️ Se solapa con ' + mEsc(s.team) + ' (' + (s.from || '?') + '–' + (s.to || 'actual') + '). Revisa los años o cierra esa etapa.']);
+  });
+  box.innerHTML = msgs.map(([cls, m]) => '<div class="' + cls + '">' + m + '</div>').join('');
 }
 
 function clearQuickAdminForm(keepPlayer) {
@@ -9717,6 +10106,9 @@ function clearQuickAdminForm(keepPlayer) {
   document.getElementById('qa-contrato').value = '';
   document.getElementById('qa-comp').value = '';
   document.getElementById('qa-salarios-list').innerHTML = '';
+  qaClearErr();
+  document.getElementById('qa-overlap-warning').innerHTML = '';
+  document.getElementById('qa-team-hint').textContent = '';
   renderQaExistingCareer();
 }
 
@@ -9781,7 +10173,9 @@ function qaLoadPlayerInfo() {
   document.getElementById('qa-altura').value = info.altura || '';
   document.getElementById('qa-nacionalidad').value = info.nacionalidad || '';
   document.getElementById('qa-nacionalidad2').value = info.nacionalidad2 || '';
+  qaClearErr();
   renderQaExistingCareer();
+  qaCheckOverlap();
 }
 
 function getQaLog() {
@@ -9827,8 +10221,11 @@ function saveQaProfileOnly() {
 function saveQuickAdminEntry() {
   const jugador = document.getElementById('qa-jugador').value.trim();
   const teamRaw = document.getElementById('qa-team').value.trim();
-  if (!jugador) { alert('Escribe el nombre del jugador.'); return; }
-  if (!teamRaw) { alert('Escribe el nombre de un equipo.'); return; }
+  qaClearErr();
+  if (!jugador) { qaShowErr('Escribe el nombre del jugador.', 'qa-jugador'); return; }
+  if (!teamRaw) { qaShowErr('Escribe el nombre de un equipo.', 'qa-team'); return; }
+  const _f = parseInt(document.getElementById('qa-from').value), _t = parseInt(document.getElementById('qa-to').value);
+  if (_f && _t && _t < _f) { qaShowErr('"Hasta" no puede ser anterior a "Desde".', 'qa-to'); return; }
 
   // Igual que en Carga Rápida de etapas: si el nombre escrito es un nombre
   // antiguo registrado de algún equipo, la etapa se asigna al equipo actual
@@ -9895,8 +10292,24 @@ function saveQuickAdminEntry() {
   showToast(`✅ Etapa guardada: ${jugador} · ${team}`);
 
   clearQuickAdminForm(true); // mantiene el jugador puesto para encadenar etapas suyas en otros equipos
+  if (toNum) document.getElementById('qa-from').value = toNum; // la siguiente etapa empieza donde acabó esta
   document.getElementById('qa-team').focus();
   renderAdminRecentEntries();
+}
+
+// Tarjetas plegables del panel Admin (las de uso ocasional empiezan cerradas)
+function initAdminCollapsibles() {
+  if (window._admCollInit) return;
+  window._admCollInit = true;
+  document.querySelectorAll('#view-admin .adm-collapsible > h4').forEach(h => {
+    h.addEventListener('click', () => h.parentElement.classList.toggle('adm-collapsed'));
+  });
+}
+function admGoTo(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.classList.remove('adm-collapsed');
+  el.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 function qaDeleteEntry(playerKey, stintId) {
@@ -10051,12 +10464,8 @@ function addMovementForPlayer() {
   if (!currentPanelPlayer) return;
   clearMForm();
   document.getElementById('m-jugador').value = currentPanelPlayer;
-  // Preseleccionar equipo actual como origen si existe
-  let currentTeam = null;
-  Object.entries(ROSTERS).forEach(([team, players]) => {
-    if (players.some(p => p.n.toLowerCase() === currentPanelPlayer.toLowerCase())) currentTeam = team;
-  });
-  if (currentTeam) document.getElementById('m-origen').value = currentTeam;
+  // El origen se preselecciona solo con el equipo actual (ver mApplyAutoOrigin)
+  mUpdatePlayerCard();
   openModal('modal-m');
 }
 

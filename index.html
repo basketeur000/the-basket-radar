@@ -547,7 +547,40 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
 </div>
 
 <div id="view-admin" class="view-section" style="display:none">
-  <div class="section-head">
+
+  <!-- ACCIONES RÁPIDAS: lo que más se hace, a un clic desde el panel -->
+  <div class="chart-card adm-quick">
+    <h4 style="border-bottom:none; padding-bottom:0; margin-bottom:10px;">⚡ Acciones rápidas</h4>
+    <div class="adm-quick-grid">
+      <button type="button" class="adm-quick-btn" onclick="clearMForm(); openModal('modal-m'); setTimeout(()=>document.getElementById('m-jugador').focus(),60)">
+        <span class="adm-quick-ico">🔀</span><span><b>Nuevo movimiento</b><small>Alta, baja, traspaso, cesión o renovación</small></span>
+      </button>
+      <button type="button" class="adm-quick-btn" onclick="clearRForm(); openModal('modal-r'); setTimeout(()=>document.getElementById('r-jugador').focus(),60)">
+        <span class="adm-quick-ico">💬</span><span><b>Nuevo rumor</b><small>Con fuente, fiabilidad y URL</small></span>
+      </button>
+      <button type="button" class="adm-quick-btn" onclick="document.getElementById('admin-sec-etapas').scrollIntoView({behavior:'smooth',block:'start'}); setTimeout(()=>document.getElementById('qa-jugador').focus(),350)">
+        <span class="adm-quick-ico">🏀</span><span><b>Nueva etapa de carrera</b><small>Equipo, años y salarios</small></span>
+      </button>
+      <button type="button" class="adm-quick-btn" onclick="openAddFaModal()">
+        <span class="adm-quick-ico">🧑‍🦱</span><span><b>Añadir jugador sin equipo</b><small>Agente libre o retirado</small></span>
+      </button>
+      <button type="button" class="adm-quick-btn" onclick="document.getElementById('boxscoreInput').click()">
+        <span class="adm-quick-ico">📸</span><span><b>Importar acta</b><small>PDF o imagen de un partido</small></span>
+      </button>
+    </div>
+    <div class="adm-index" id="adm-index">
+      <span class="adm-index-label">Ir a:</span>
+      <button type="button" onclick="admGoTo('admin-sec-etapas')">Etapas</button>
+      <button type="button" onclick="admGoTo('admin-sec-acta')">Acta</button>
+      <button type="button" onclick="admGoTo('admin-sec-competiciones')">Competiciones</button>
+      <button type="button" onclick="admGoTo('admin-sec-trofeos')">Trofeos</button>
+      <button type="button" onclick="admGoTo('admin-sec-historicos')">Resultados históricos</button>
+      <button type="button" onclick="admGoTo('admin-sec-mantenimiento')">Mantenimiento</button>
+      <button type="button" onclick="admGoTo('admin-sec-backups')">Copias de seguridad</button>
+    </div>
+  </div>
+
+  <div class="section-head" id="admin-sec-etapas">
     <span>Carga Rápida de Etapas <span style="font-size:14px; font-weight:400; color:var(--text-sub); margin-left:8px;">Añade jugador + equipo + salarios por temporada en un único paso</span></span>
   </div>
 
@@ -586,19 +619,34 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
       </div>
       <div style="grid-column:1 / -1;">
         <label>Equipo</label>
-        <input type="text" id="qa-team" list="team-list" placeholder="Escribe o elige un equipo..." style="width:100%;">
+        <input type="text" id="qa-team" list="team-list" autocomplete="off" placeholder="Escribe o elige un equipo..." style="width:100%;" onchange="qaOnTeamChange()" oninput="qaClearErr()">
+        <div class="mv-hint" id="qa-team-hint"></div>
       </div>
       <div>
-        <label>Desde</label>
-        <input type="number" id="qa-from" placeholder="2024" min="1990" max="2099" onchange="qaAutoFillSalaries()">
+        <label>Desde <span class="mv-opt">(año en que empieza)</span></label>
+        <input type="number" id="qa-from" placeholder="2024" min="1990" max="2099" onchange="qaAutoFillSalaries(); qaCheckOverlap()" oninput="qaClearErr()">
       </div>
       <div>
-        <label>Hasta</label>
-        <input type="number" id="qa-to" placeholder="2025" min="1990" max="2099" onchange="qaAutoFillSalaries()">
+        <label>Hasta <span class="mv-opt">(vacío = sigue)</span></label>
+        <input type="number" id="qa-to" placeholder="2025" min="1990" max="2099" onchange="qaAutoFillSalaries(); qaCheckOverlap()" oninput="qaClearErr()">
+      </div>
+      <div style="grid-column:1 / -1;">
+        <div class="mv-chips" style="margin:-2px 0 0;">
+          <button type="button" onclick="qaSetCurrentSeason()">📅 Temporada actual (sigue en el equipo)</button>
+          <button type="button" onclick="qaSetNextYear()">▶ Empieza donde acabó la última etapa</button>
+          <button type="button" onclick="document.getElementById('qa-to').value=''; qaCheckOverlap()">∞ Sin fecha de fin</button>
+        </div>
+        <div class="mv-error" id="qa-err"></div>
+        <div id="qa-overlap-warning"></div>
       </div>
       <div>
         <label>Contrato/Rol</label>
         <input type="text" id="qa-contrato" placeholder="Ej. Cesión, DT...">
+        <div class="mv-chips" style="margin-top:6px;">
+          <button type="button" onclick="document.getElementById('qa-contrato').value='Cesión'">Cesión</button>
+          <button type="button" onclick="document.getElementById('qa-contrato').value='DT'">DT</button>
+          <button type="button" onclick="document.getElementById('qa-contrato').value='Cantera'">Cantera</button>
+        </div>
       </div>
       <div>
         <label>Competición</label>
@@ -608,7 +656,10 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
       <div class="pcf-salaries-wrap">
         <label style="font-size:11px; font-weight:600; color:var(--text-main);">Desglose salarial por temporada</label>
         <div id="qa-salarios-list"></div>
-        <button type="button" class="pcf-btn-add-salary" onclick="qaAddSalaryRow()">+ Añadir salario por año</button>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <button type="button" class="pcf-btn-add-salary" onclick="qaAddSalaryRow()">+ Añadir salario por año</button>
+          <button type="button" class="pcf-btn-add-salary" onclick="qaCopySalaryToAll()" title="Copia el primer salario escrito en todas las temporadas vacías">⎘ Repetir el primer salario en todas</button>
+        </div>
       </div>
 
       <div class="pp-career-form-actions">
@@ -617,7 +668,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
         <button class="pp-career-save" onclick="saveQuickAdminEntry()">Guardar etapa</button>
       </div>
     </div>
-    <p style="font-size:11px; color:var(--text-sub); margin-top:10px;">💡 Al escribir "Desde" y "Hasta" se generan solas las filas de salario por temporada. El formulario se limpia tras guardar (menos el jugador) para encadenar varias etapas suyas en distintos equipos más rápido.</p>
+    <p style="font-size:11px; color:var(--text-sub); margin-top:10px;">💡 Al escribir "Desde" y "Hasta" se generan solas las filas de salario por temporada. Tras guardar se mantiene el jugador y el año de inicio se rellena con el fin de la etapa anterior, para encadenar varias etapas suyas más rápido.</p>
   </div>
 
   <div class="chart-card">
@@ -625,7 +676,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
     <div id="qa-recent-list"></div>
   </div>
 
-  <div class="chart-card">
+  <div class="chart-card adm-collapsible adm-collapsed" id="admin-sec-backups">
     <h4 style="border-bottom:none; padding-bottom:0; margin-bottom:1rem;">💾 Copias de seguridad</h4>
     <p style="font-size:12px; color:var(--text-sub); margin-top:-10px; margin-bottom:12px;">
       La app guarda automáticamente una copia completa de todos los datos cada 5 minutos (y al hacer cualquier guardado) en este navegador. Si algo se pierde o se sobrescribe por error, puedes recuperar aquí una copia anterior.
@@ -638,7 +689,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
     <div id="admin-backups-list" style="font-size: 13px; color: var(--text-sub);"></div>
   </div>
 
-  <div class="chart-card">
+  <div class="chart-card adm-collapsible adm-collapsed" id="admin-sec-mantenimiento">
     <h4 style="border-bottom:none; padding-bottom:0; margin-bottom:1rem;">Mantenimiento de Datos</h4>
     <p style="font-size:12px; color:var(--text-sub); margin-top:-10px; margin-bottom:12px;">
       Busca jugadores que estén registrados simultáneamente en más de un equipo (o atascados en Agentes Libres por error).
@@ -674,7 +725,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
     </div>
   </div>
 
-  <div class="chart-card">
+  <div class="chart-card adm-collapsible adm-collapsed" id="admin-sec-trofeos">
     <h4 style="border-bottom:none; padding-bottom:0; margin-bottom:1rem;">🏆 Temporada de los trofeos</h4>
     <p style="font-size:12px; color:var(--text-sub); margin-top:-10px; margin-bottom:12px;">
       El "Año" de un título es siempre el año en que TERMINÓ esa temporada (ej. si se ganó en la temporada 2023-24, el año guardado es 2024). Aquí puedes revisar todos los títulos de todos los equipos y corregir el año si alguno se guardó mal, sin tener que entrar equipo a equipo.
@@ -685,7 +736,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
     <div id="admin-trophy-review-list"></div>
   </div>
      
-     <div class="chart-card">
+     <div class="chart-card adm-collapsible" id="admin-sec-acta">
     <h4 style="border-bottom:none; padding-bottom:0; margin-bottom:1rem;">📸 Importar Acta (PDF/PNG)</h4>
     <p style="font-size:12px; color:var(--text-sub); margin-top:-10px; margin-bottom:12px;">
       Sube una imagen o PDF de la hoja de estadísticas. La IA extraerá los datos y te pedirá confirmación antes de emparejarlos con tus jugadores.
@@ -697,7 +748,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
     <div id="boxscore-review" style="display:none; margin-top:12px; padding-top:12px; border-top:1px solid var(--border);"></div>
   </div>
 
-  <div class="chart-card">
+  <div class="chart-card adm-collapsible adm-collapsed" id="admin-sec-historicos">
     <h4 style="border-bottom:none; padding-bottom:0; margin-bottom:1rem;">📊 Importar resultados históricos</h4>
     <p style="font-size:12px; color:var(--text-sub); margin-top:-10px; margin-bottom:12px;">
       Pega aquí (o carga) el archivo <code>.linked.json</code> generado por el scraper de temporadas antiguas. Se guarda en su propia colección de Firestore, separada del resto de datos, y aparece automáticamente en la ficha de Liga → esa temporada, en cuanto tenga equipos ya enlazados con los tuyos.
@@ -728,7 +779,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
     </div>
   </div>
 
-  <div class="chart-card">
+  <div class="chart-card adm-collapsible adm-collapsed" id="admin-sec-competiciones">
     <h4 style="border-bottom:none; padding-bottom:0; margin-bottom:1rem;">🏅 Gestión de competiciones</h4>
     <p style="font-size:12px; color:var(--text-sub); margin-top:-10px; margin-bottom:12px;">
       Añade el logo de cada competición para que aparezca junto a su nombre en toda la web (plantillas, ficha de equipo y jugador, movimientos, rumores, mapa y palmarés). Puedes editar el nombre de cualquier competición (se actualiza en toda la web sin tocar los datos ya guardados de los equipos). Si una competición ha cambiado de nombre, marca o patrocinador con los años (ej. ACB → Liga Endesa), puedes guardar además un nombre y/o logo distinto por temporada; si una temporada no tiene datos propios, se usa el nombre/logo actual.
@@ -1048,7 +1099,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
     <div>
       <label>Jugador / Nombre *</label>
       <div style="display:flex; gap:10px; align-items:center;">
-        <input class="form-input" id="r-jugador" placeholder="Ej. Sylvain Francisco">
+        <input class="form-input" id="r-jugador" list="all-player-list" autocomplete="off" placeholder="Ej. Sylvain Francisco" onchange="rOnPlayerInput()">
         <label style="display:flex; align-items:center; gap:4px; margin:0; cursor:pointer; font-size:12px; color:var(--text-main); font-weight:600;">
           <input type="checkbox" id="r-is-dt" style="width:16px; height:16px; cursor:pointer;"> DT
         </label>
@@ -1061,7 +1112,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
     </div>
   </div>
   <div class="form-row">
-    <div><label>Equipo Origen</label><input type="text" class="form-input" id="r-origen" list="team-list" placeholder="Ej. Baskonia, Alba Berlin"></div>
+    <div><label>Equipo Origen</label><input type="text" class="form-input" id="r-origen" list="team-list" autocomplete="off" placeholder="Ej. Baskonia, Alba Berlin" oninput="this.dataset.auto=''"><div class="mv-hint" id="r-origen-hint"></div></div>
     <div><label>Equipo Destino</label><input type="text" class="form-input" id="r-destino" list="team-list" placeholder="Ej. Real Madrid, Barça"></div>
   </div>
   <div class="form-row full"><label>Contexto del rumor *</label><textarea class="form-input" id="r-desc" placeholder="Detalles sobre la situación..."></textarea></div>
@@ -1312,52 +1363,102 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
 </div>
 
 <div class="modal-bg" id="modal-m" onclick="if(event.target===this)confirmCloseModal('modal-m')">
-<div class="modal">
+<div class="modal mv-modal" style="max-width:580px;" onkeydown="mOnKeydown(event)">
   <h3 id="modal-m-title">Añadir Movimiento Oficial</h3>
-  <div class="form-row">
+
+  <!-- 1 · JUGADOR (con autocompletado y ficha rápida de su situación actual) -->
+  <div class="mv-field">
+    <label>Jugador / Nombre *</label>
+    <div style="display:flex; gap:10px; align-items:center;">
+      <input class="form-input" id="m-jugador" list="all-player-list" autocomplete="off" placeholder="Escribe para buscar o añade uno nuevo" oninput="mOnPlayerInput()" onchange="mOnPlayerInput(true)">
+      <label style="display:flex; align-items:center; gap:4px; margin:0; cursor:pointer; font-size:12px; color:var(--text-main); font-weight:600; white-space:nowrap;">
+        <input type="checkbox" id="m-is-dt" style="width:16px; height:16px; cursor:pointer;" onchange="mRefreshPreview()"> DT
+      </label>
+    </div>
+    <div class="mv-error" id="m-err-jugador"></div>
+    <div id="m-player-card"></div>
+  </div>
+
+  <!-- 2 · TIPO (botones en vez de desplegable) -->
+  <div class="mv-field">
+    <label>Tipo de movimiento *</label>
+    <div class="mv-seg" id="m-tipo-chips">
+      <button type="button" data-tipo="Alta" onclick="mSetTipo('Alta')">🟢 Alta</button>
+      <button type="button" data-tipo="Baja" onclick="mSetTipo('Baja')">🔴 Baja</button>
+      <button type="button" data-tipo="Traspaso" onclick="mSetTipo('Traspaso')">🔀 Traspaso</button>
+      <button type="button" data-tipo="Cesión" onclick="mSetTipo('Cesión')">📤 Cesión</button>
+      <button type="button" data-tipo="Renovación" onclick="mSetTipo('Renovación')">🔁 Renovación</button>
+    </div>
+    <select class="form-input" id="m-tipo" onchange="onTipoChange()" style="display:none;">
+      <option>Alta</option><option>Baja</option><option>Renovación</option><option>Traspaso</option><option>Cesión</option>
+    </select>
+    <div class="mv-type-hint" id="m-tipo-hint"></div>
+    <div id="baja-options" style="display:none; margin-top:8px; padding:8px 10px; border-radius:8px; background:var(--c-red-bg); border:1px solid var(--c-red);">
+      <label style="display:flex; align-items:center; gap:7px; margin:0; cursor:pointer; font-size:13px; color:var(--c-red); font-weight:600;">
+        <input type="checkbox" id="m-retiro" style="width:15px; height:15px; cursor:pointer; accent-color:var(--c-red);" onchange="mRefreshPreview()">
+        🏁 Retiro del jugador (fin de carrera)
+      </label>
+    </div>
+  </div>
+
+  <!-- 3 · EQUIPOS -->
+  <div class="mv-teams">
+    <div class="mv-field" id="m-origen-wrap">
+      <label id="m-origen-label">Equipo Origen</label>
+      <input type="text" class="form-input" id="m-origen" list="team-list" autocomplete="off" placeholder="Ej. Valencia Basket" oninput="this.dataset.auto=''; mRefreshPreview()">
+      <div class="mv-hint" id="m-origen-hint"></div>
+      <div class="mv-error" id="m-err-origen"></div>
+    </div>
+    <button type="button" class="mv-swap" onclick="mSwapTeams()" title="Intercambiar origen y destino" aria-label="Intercambiar origen y destino">⇄</button>
+    <div class="mv-field" id="m-destino-wrap">
+      <label id="m-destino-label">Equipo Destino</label>
+      <input type="text" class="form-input" id="m-destino" list="team-list" autocomplete="off" placeholder="Ej. Olympiacos" oninput="mRefreshPreview()">
+      <div class="mv-error" id="m-err-destino"></div>
+    </div>
+  </div>
+
+  <!-- 4 · CONTRATO Y SALARIO -->
+  <div class="form-row" style="margin-bottom:0.4rem;">
     <div>
-      <label>Jugador / Nombre *</label>
-      <div style="display:flex; gap:10px; align-items:center;">
-        <input class="form-input" id="m-jugador" placeholder="Nombre completo">
-        <label style="display:flex; align-items:center; gap:4px; margin:0; cursor:pointer; font-size:12px; color:var(--text-main); font-weight:600;">
-          <input type="checkbox" id="m-is-dt" style="width:16px; height:16px; cursor:pointer;"> DT
-        </label>
-      </div>
+      <label>Contrato <span class="mv-opt">(año de fin, +1 si hay opción)</span></label>
+      <input class="form-input" id="m-contrato" placeholder="Ej. 2027+1" oninput="mRefreshPreview()">
+      <div class="mv-chips" id="m-contrato-chips"></div>
     </div>
-    <div><label>Tipo de movimiento *</label>
-      <select class="form-input" id="m-tipo" onchange="onTipoChange()">
-        <option>Alta</option><option>Baja</option><option>Renovación</option><option>Traspaso</option><option>Cesión</option>
-      </select>
-      <div id="baja-options" style="display:none; margin-top:8px; padding:8px 10px; border-radius:8px; background:var(--c-red-bg); border:1px solid var(--c-red); border-opacity:0.3;">
-        <label style="display:flex; align-items:center; gap:7px; margin:0; cursor:pointer; font-size:13px; color:var(--c-red); font-weight:600;">
-          <input type="checkbox" id="m-retiro" style="width:15px; height:15px; cursor:pointer; accent-color:var(--c-red);">
-          🏁 Retiro del jugador (fin de carrera)
-        </label>
-      </div>
+    <div>
+      <label>Salario est. <span class="mv-opt">(opcional)</span></label>
+      <input class="form-input" id="m-salario" placeholder="Ej. ~1.5M €">
     </div>
   </div>
-  <div class="form-row">
-    <div><label>Equipo Origen</label><input type="text" class="form-input" id="m-origen" list="team-list" placeholder="Ej. Valencia Basket"></div>
-    <div><label>Equipo Destino</label><input type="text" class="form-input" id="m-destino" list="team-list" placeholder="Ej. Olympiacos"></div>
+
+  <!-- 5 · FECHA -->
+  <div class="mv-field">
+    <label>Fecha de confirmación</label>
+    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+      <input type="date" class="form-input" id="m-fecha" style="max-width:190px;" oninput="mRefreshPreview()">
+      <div class="mv-chips" style="margin:0;">
+        <button type="button" onclick="mSetFecha(0)">Hoy</button>
+        <button type="button" onclick="mSetFecha(1)">Ayer</button>
+        <button type="button" onclick="mSetFecha(2)">Hace 2 días</button>
+      </div>
+    </div>
   </div>
-  <div class="form-row">
-    <div><label>Contrato</label><input class="form-input" id="m-contrato" placeholder="Ej. 2026+1"></div>
-    <div><label>Salario est.</label><input class="form-input" id="m-salario" placeholder="Ej. ~1.5M €"></div>
-  </div>
-  <div class="form-row full">
-    <div><label>Fecha de confirmación</label><input type="date" class="form-input" id="m-fecha"></div>
-  </div>
-  <!-- NUEVO: Checkbox Estrella -->
-  <div class="form-row full" style="margin-top:-8px; margin-bottom:16px;">
-    <label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-weight:600; color:var(--c-amber); background:var(--c-amber-bg); padding:8px 12px; border-radius:8px; border:1px solid var(--c-amber); width:fit-content;">
+
+  <div class="mv-field" style="margin-bottom:12px;">
+    <label style="display:flex; align-items:center; gap:6px; cursor:pointer; font-weight:600; color:var(--c-amber); background:var(--c-amber-bg); padding:8px 12px; border-radius:8px; border:1px solid var(--c-amber); width:fit-content; margin:0;">
       <input type="checkbox" id="m-estrella" style="width:16px; height:16px; cursor:pointer; accent-color:var(--c-amber);">
       ⭐ Marcar manualmente como Fichaje Estrella
     </label>
   </div>
-  <div class="modal-actions">
+
+  <!-- 6 · RESUMEN DE LO QUE VA A PASAR -->
+  <div class="mv-preview" id="m-preview" style="display:none;"></div>
+
+  <div class="modal-actions" style="margin-top:1.25rem; flex-wrap:wrap;">
     <button class="btn-cancel" onclick="closeModal('modal-m')">Cancelar</button>
+    <button class="btn-cancel" id="btn-save-m-another" onclick="saveMov(true)" title="Guarda este movimiento y deja el formulario listo para el siguiente (Ctrl + Shift + Enter)">Guardar y añadir otro</button>
     <button class="btn-save" id="btn-save-m" onclick="saveMov()">Confirmar Oficial</button>
   </div>
+  <div class="mv-kbd-hint">Ctrl+Enter = guardar · Ctrl+Shift+Enter = guardar y añadir otro · Esc = cerrar</div>
 </div>
 </div>
 

@@ -10,6 +10,18 @@ function debounce(fn, delay = 180) {
   };
 }
 
+// ── RENDIMIENTO: reconstruir un <select>/<datalist> con cientos o miles de
+// <option> es caro (el navegador tiene que parsear y crear todos los nodos) y
+// se hacía en CADA repintado aunque la lista no hubiera cambiado. Esto solo
+// toca el DOM si el HTML nuevo es distinto del que ya estaba puesto.
+function setHtmlIfChanged(el, html) {
+  if (!el) return false;
+  if (el._lastHtml === html) return false;
+  el.innerHTML = html;
+  el._lastHtml = html;
+  return true;
+}
+
 // ── BÚSQUEDA SIN TILDES (normaliza acentos para que "monaco" encuentre "Mónaco") ──
 function normText(s) {
   return (s === null || s === undefined ? '' : String(s)).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -1279,27 +1291,45 @@ function isShardDirty(name) {
 // esperaba al debounce; ahora se ejecuta nada más llamar a
 // saveDataDebounced(), para no depender de que el usuario espere 700ms
 // con la pestaña abierta.
+// ── RENDIMIENTO: escribir en localStorage es síncrono y bloquea la página
+// (con datos grandes, cada setItem de varios MB tarda decenas de ms). Antes
+// se reescribían las 20 claves en CADA guardado, y dos veces por guardado.
+// Ahora se serializa cada clave y solo se escribe la que ha cambiado de
+// verdad desde la última vez. Además, un fallo de cuota en una clave ya no
+// aborta el resto ni impide que el guardado llegue a Firebase.
+const _persistedRaw = {};
+function _persistKey(key, value) {
+  let raw;
+  try { raw = JSON.stringify(value); } catch (e) { console.warn('No se pudo serializar ' + key, e); return; }
+  if (_persistedRaw[key] === raw) return;
+  try {
+    localStorage.setItem(key, raw);
+    _persistedRaw[key] = raw;
+  } catch (e) {
+    console.warn('No se pudo guardar "' + key + '" en este navegador (¿sin espacio?):', e);
+  }
+}
 function persistLocalState() {
-  localStorage.setItem('em_rumors', JSON.stringify(rumors));
-  localStorage.setItem('em_rumors_resolved', JSON.stringify(rumorsResolved));
-  localStorage.setItem('em_movements', JSON.stringify(movements));
-  localStorage.setItem('em_rosters', JSON.stringify(ROSTERS));
-  localStorage.setItem('em_custom_teams', JSON.stringify(CUSTOM_TEAMS));
-  localStorage.setItem('em_hidden_default_teams', JSON.stringify(HIDDEN_DEFAULT_TEAMS));
-  localStorage.setItem('em_team_aliases', JSON.stringify(TEAM_ALIASES));
-  localStorage.setItem('em_euroleague_renames', JSON.stringify(EUROLEAGUE_RENAMES));
-  localStorage.setItem('em_team_comps', JSON.stringify(TEAM_COMPETITIONS));
-  localStorage.setItem('em_custom_comps', JSON.stringify(CUSTOM_COMPETITIONS));
-  localStorage.setItem('em_team_logos', JSON.stringify(TEAM_LOGOS));
-  localStorage.setItem('em_comp_logos', JSON.stringify(COMPETITION_LOGOS));
-  localStorage.setItem('em_comp_logo_history', JSON.stringify(COMPETITION_LOGO_HISTORY));
-  localStorage.setItem('em_comp_label_overrides', JSON.stringify(COMPETITION_LABEL_OVERRIDES));
-  localStorage.setItem('em_comp_dissolution', JSON.stringify(COMPETITION_DISSOLUTION));
-  localStorage.setItem('em_player_info', JSON.stringify(PLAYER_INFO));
-  localStorage.setItem('em_team_comp_history', JSON.stringify(TEAM_COMP_HISTORY));
-  localStorage.setItem('em_team_logo_history', JSON.stringify(TEAM_LOGO_HISTORY));
-  localStorage.setItem('em_team_info', JSON.stringify(TEAM_INFO));
-  localStorage.setItem('em_team_associates', JSON.stringify(TEAM_ASSOCIATES));
+  _persistKey('em_rumors', rumors);
+  _persistKey('em_rumors_resolved', rumorsResolved);
+  _persistKey('em_movements', movements);
+  _persistKey('em_rosters', ROSTERS);
+  _persistKey('em_custom_teams', CUSTOM_TEAMS);
+  _persistKey('em_hidden_default_teams', HIDDEN_DEFAULT_TEAMS);
+  _persistKey('em_team_aliases', TEAM_ALIASES);
+  _persistKey('em_euroleague_renames', EUROLEAGUE_RENAMES);
+  _persistKey('em_team_comps', TEAM_COMPETITIONS);
+  _persistKey('em_custom_comps', CUSTOM_COMPETITIONS);
+  _persistKey('em_team_logos', TEAM_LOGOS);
+  _persistKey('em_comp_logos', COMPETITION_LOGOS);
+  _persistKey('em_comp_logo_history', COMPETITION_LOGO_HISTORY);
+  _persistKey('em_comp_label_overrides', COMPETITION_LABEL_OVERRIDES);
+  _persistKey('em_comp_dissolution', COMPETITION_DISSOLUTION);
+  _persistKey('em_player_info', PLAYER_INFO);
+  _persistKey('em_team_comp_history', TEAM_COMP_HISTORY);
+  _persistKey('em_team_logo_history', TEAM_LOGO_HISTORY);
+  _persistKey('em_team_info', TEAM_INFO);
+  _persistKey('em_team_associates', TEAM_ASSOCIATES);
 }
 
 let _saveDataDebounceTimer = null;
@@ -1466,7 +1496,7 @@ async function saveData() {
       renderSaveProgressUI();
     }
   }
-  saveLocalBackupSnapshot();
+  scheduleLocalBackup();
 }
 
 // ── COPIAS DE SEGURIDAD PERIÓDICAS (cada 5 minutos + en cada guardado) ──
@@ -1510,6 +1540,29 @@ function stripBase64ForBackup(value) {
   return value;
 }
 
+// ── RENDIMIENTO: la copia de seguridad serializa TODOS los datos (recorrido
+// recursivo + JSON.stringify de varios MB + escritura en localStorage) y antes
+// se hacía a la vez que CADA guardado, y además por un temporizador cada 5 min
+// en un momento cualquiera: eran los "tirones" de la web. Ahora:
+//   · se ejecuta cuando el navegador está libre (requestIdleCallback), no
+//     mientras escribes o navegas;
+//   · como mucho una cada BACKUP_MIN_GAP_MS (varios guardados seguidos = 1 copia);
+//   · si los datos no han cambiado desde la última copia, no se hace ninguna.
+const BACKUP_MIN_GAP_MS = 2 * 60 * 1000;
+let _lastBackupAt = 0;
+let _lastBackupPayload = null;
+let _backupScheduled = false;
+function scheduleLocalBackup(force) {
+  if (_backupScheduled) return;
+  const wait = force ? 0 : Math.max(0, BACKUP_MIN_GAP_MS - (Date.now() - _lastBackupAt));
+  _backupScheduled = true;
+  setTimeout(() => {
+    const run = () => { _backupScheduled = false; saveLocalBackupSnapshot(); };
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 15000 });
+    else setTimeout(run, 0);
+  }, wait);
+}
+
 function saveLocalBackupSnapshot() {
   let list = [];
   try { list = JSON.parse(localStorage.getItem(BACKUP_LIST_KEY) || '[]'); } catch (e) { list = []; }
@@ -1527,6 +1580,7 @@ function saveLocalBackupSnapshot() {
     console.warn('No se ha podido preparar la copia de seguridad periódica:', e);
     return;
   }
+  if (payload === _lastBackupPayload) { _lastBackupAt = Date.now(); return; } // sin cambios: no duplicar
 
   const ts = Date.now();
   const key = `em_backup_${ts}`;
@@ -1549,6 +1603,8 @@ function saveLocalBackupSnapshot() {
     }
   }
 
+  _lastBackupPayload = payload;
+  _lastBackupAt = Date.now();
   list.push({ ts, key });
   while (list.length > BACKUP_MAX) {
     const old = list.shift();
@@ -1638,7 +1694,7 @@ function restoreLocalBackup(key, fecha) {
 // Copia de seguridad automática cada 5 minutos, además de la que ya se
 // hace en cada guardado normal — así hay una foto reciente aunque hayas
 // pasado un buen rato sin tocar nada que dispare un guardado.
-setInterval(saveLocalBackupSnapshot, 5 * 60 * 1000);
+setInterval(() => scheduleLocalBackup(), 5 * 60 * 1000);
 
 // ── RENDIMIENTO: versiones "debounced" de los renders que se disparan
 //    al escribir en un buscador. Evitan repintar listas enteras (a
@@ -1652,6 +1708,9 @@ const debouncedRenderMov = debounce(() => renderMov());
 const debouncedRenderPlantillas = debounce(() => renderPlantillas());
 const debouncedRenderPartidosView = debounce(() => renderPartidosView());
 const debouncedRenderAgentes = debounce(() => renderAgentes());
+const debouncedRenderLigas = debounce(() => renderLigas());
+const debouncedRenderAdminTrophyReview = debounce(() => renderAdminTrophyReview());
+const debouncedRenderAdminCompetitions = debounce(() => renderAdminCompetitions());
 
 // === 5. ACTUALIZAR init ===
 async function init(){
@@ -1693,7 +1752,7 @@ function updateTeamLists() {
   if(dl) {
     const allNames = new Set(getAllTeams());
     Object.values(TEAM_ALIASES).forEach(aliases => (aliases || []).forEach(a => { if (a.nombre) allNames.add(a.nombre); }));
-    dl.innerHTML = Array.from(allNames).map(t => `<option value="${t}">`).join('');
+    setHtmlIfChanged(dl, Array.from(allNames).map(t => `<option value="${t}">`).join(''));
   }
   
   ['fr-equipo'].forEach(id => {
@@ -1712,8 +1771,7 @@ function updateTeamLists() {
       html += `</optgroup>`;
     }
     
-    el.innerHTML = html;
-    el.value = val;
+    if (setHtmlIfChanged(el, html)) el.value = val;
   });
   if (typeof renderQuickCompSelects === 'function') renderQuickCompSelects();
   populateFpTemporadaSelect();
@@ -1739,8 +1797,9 @@ function populateFpTemporadaSelect() {
   for (let y = thisYear - 1; y <= thisYear + 1; y++) years.add(y);
 
   const sorted = Array.from(years).filter(y => y && !isNaN(y)).sort((a, b) => b - a);
-  sel.innerHTML = `<option value="">Temporada actual</option>` +
+  const _fpHtml = `<option value="">Temporada actual</option>` +
     sorted.map(y => `<option value="${y}">Temporada ${seasonEndYearToLabel(y)}</option>`).join('');
+  if (!setHtmlIfChanged(sel, _fpHtml)) return;
 
   if (cur && sorted.map(String).includes(cur)) sel.value = cur;
 }
@@ -1935,6 +1994,7 @@ function addNewTeams(inputStr) {
 // "Alta de Besiktas → Trabzonspor". Son el mismo hecho; se fusionan en una
 // sola baja enriquecida con el destino real, y el Alta queda cancelada.
 function reconcileMovements() {
+  _latestMovementCache = { key: null, map: null }; // los movimientos pueden haberse editado sin cambiar su nº: no reutilizar el índice anterior
   // Añadimos m.emparejada = false de base
   movements.forEach(m => { m.cancelado = false; m.compensada = false; m.emparejada = false; delete m.destinoReal; });
 
@@ -2178,7 +2238,7 @@ function setTab(t,el){
   if(t==='stats') { populateStatsLigaSelect(); renderStatsDashboard(); }
   if(t==='movimientos') { populateStatsLigaSelect(); renderMovImpl(); _movDirty = false; }
   if(t==='mapa') { renderMapaView(); }
-  if(t==='admin') { initAdminCollapsibles(); populateAllPlayerList(); renderAdminRecentEntries(); renderQaExistingCareer(); renderAdminTrophyReview(); renderAdminCompetitions(); renderBackupsList(); }
+  if(t==='admin') { initAdminCollapsibles(); populateAllPlayerList(true); renderAdminRecentEntries(); renderQaExistingCareer(); renderAdminTrophyReview(); renderAdminCompetitions(); renderBackupsList(); }
   // Cada cambio de pestaña es un paso del historial: el atrás vuelve a la
   // pestaña anterior (no se sale de la web ni se salta a otro sitio).
   navPush(null);
@@ -2525,23 +2585,32 @@ function renderPlantillasImpl(){
       if(!comps.includes(qComp)) return;
     }
 
-    let players = sortRosterList(isHistorical ? getHistoricalRoster(t, seasonYear, histRosterIndex) : (ROSTERS[t] || []));
-    // "Doble ficha": jugadores fichados en un equipo asociado (padre o
-    // filial de "t") que se hayan marcado manualmente para aparecer TAMBIÉN
-    // aquí. Se añaden como entradas "espejo", identificables por _mirrorFrom.
-    if (!isHistorical) {
-      const mirrored = [];
-      getRelatedTeamsForDualRoster(t).forEach(relatedTeam => {
-        (ROSTERS[relatedTeam] || []).forEach(p => {
-          if (p.dualTeam === t) mirrored.push(Object.assign({}, p, { _mirrorFrom: relatedTeam }));
+    // ── RENDIMIENTO: plantilla, rumores y bajas de un equipo se calculan con
+    // recorridos de TODOS los movimientos/rumores. Antes se hacía para los
+    // ~100+ equipos aunque luego solo se pintaran los primeros (paginación).
+    // Ahora, sin buscador de jugador, solo se calcula para los equipos que
+    // realmente se van a pintar. Con buscador sí hace falta antes (para
+    // ocultar los equipos donde no aparece el jugador buscado).
+    const _buildPlayers = () => {
+      let pl = sortRosterList(isHistorical ? getHistoricalRoster(t, seasonYear, histRosterIndex) : (ROSTERS[t] || []));
+      // "Doble ficha": jugadores fichados en un equipo asociado (padre o
+      // filial de "t") que se hayan marcado manualmente para aparecer TAMBIÉN
+      // aquí. Se añaden como entradas "espejo", identificables por _mirrorFrom.
+      if (!isHistorical) {
+        const mirrored = [];
+        getRelatedTeamsForDualRoster(t).forEach(relatedTeam => {
+          (ROSTERS[relatedTeam] || []).forEach(p => {
+            if (p.dualTeam === t) mirrored.push(Object.assign({}, p, { _mirrorFrom: relatedTeam }));
+          });
         });
-      });
-      if (mirrored.length) players = [...players, ...mirrored];
-    }
-    let teamRumors = isHistorical ? [] : rumors.filter(r => r.destino.includes(t) || r.origen.includes(t));
+        if (mirrored.length) pl = [...pl, ...mirrored];
+      }
+      return pl;
+    };
+    const _buildRumors = () => isHistorical ? [] : rumors.filter(r => r.destino.includes(t) || r.origen.includes(t));
     // Bajas reales del equipo: excluir canceladas y compensadas sin destinoReal.
     // Las compensadas CON destinoReal son bajas enriquecidas (par Baja+Alta fusionado).
-    let teamBajas = isHistorical ? [] : movements.filter(m => {
+    const _buildBajas = () => isHistorical ? [] : movements.filter(m => {
       if (m.cancelado) return false;
       if (!m.origen.includes(t) || m.origen === '—') return false;
       if (m.tipo !== 'Baja' && m.tipo !== 'Traspaso' && m.tipo !== 'Alta') return false;
@@ -2550,9 +2619,11 @@ function renderPlantillasImpl(){
       if (m.tipo === 'Alta' && m.emparejada) return false;
       return true;
     });
+    let players, teamRumors, teamBajas;
 
     // 3. Filtro de jugador
     if(qPlayer) {
+      players = _buildPlayers(); teamRumors = _buildRumors(); teamBajas = _buildBajas();
       players = players.filter(p => normText(p.n).includes(qPlayer));
       teamRumors = teamRumors.filter(r => normText(r.jugador).includes(qPlayer));
       teamBajas = teamBajas.filter(m => normText(m.jugador).includes(qPlayer));
@@ -2569,6 +2640,7 @@ function renderPlantillasImpl(){
     // con la búsqueda, nunca se "pierden" resultados por el límite. ──
     if (shownTeamsCount >= window.plantillasLimit) { hiddenTeamsCount++; return; }
     shownTeamsCount++;
+    if (!qPlayer) { players = _buildPlayers(); teamRumors = _buildRumors(); teamBajas = _buildBajas(); }
     
     const expiring=players.filter(p=>p.c&&p.c.includes('2026')).length;
     const isSearchActive = qPlayer.length > 0 || qTeam.length > 0;
@@ -2805,8 +2877,10 @@ function openModal(id){
   if (id === 'modal-m') {
     // Fecha de hoy por defecto y botones de tipo/atajos al día
     if (!editingMovId && !document.getElementById('m-fecha').value) document.getElementById('m-fecha').value = getTodayYMD();
+    if (_playerListDirty) _buildPlayerList();
     mApplyTipoUI(); mUpdatePlayerCard(); mRefreshPreview();
   }
+  if (id === 'modal-r' && _playerListDirty) _buildPlayerList();
   m.style.display='flex';
   setTimeout(()=>m.classList.add('active'), 10);
   // La foto se toma un instante después de mostrar el modal, para que ya
@@ -4632,7 +4706,7 @@ function refreshNacionalidadList() {
     if (info.nacionalidad) set.add(info.nacionalidad.trim());
     if (info.nacionalidad2) set.add(info.nacionalidad2.trim());
   });
-  dl.innerHTML = [...set].sort().map(n => `<option value="${n}">`).join('');
+  setHtmlIfChanged(dl, [...set].sort().map(n => `<option value="${n}">`).join(''));
 }
 
 function playerAvatarHtml(name, ini, onclickAttr) {
@@ -5317,9 +5391,9 @@ function populateStatsLigaSelect() {
   Object.values(TEAM_COMPETITIONS).forEach(comps => comps.forEach(c => allComps.add(c)));
   const opts = `<option value="">Todas las ligas</option>` +
     [...allComps].sort().map(c => `<option value="${c}">${c}</option>`).join('');
-  if (sel) { sel.innerHTML = opts; if ([...allComps].includes(cur)) sel.value = cur; }
-  if (chartSel) { chartSel.innerHTML = opts; if ([...allComps].includes(curChart)) chartSel.value = curChart; }
-  if (fmSel) { fmSel.innerHTML = opts; if ([...allComps].includes(curFm)) fmSel.value = curFm; }
+  if (sel && setHtmlIfChanged(sel, opts)) { if ([...allComps].includes(cur)) sel.value = cur; }
+  if (chartSel && setHtmlIfChanged(chartSel, opts)) { if ([...allComps].includes(curChart)) chartSel.value = curChart; }
+  if (fmSel && setHtmlIfChanged(fmSel, opts)) { if ([...allComps].includes(curFm)) fmSel.value = curFm; }
 }
 
 // Filtro para la Capa 1 (KPIs + widgets) — usa stats-liga
@@ -5720,8 +5794,7 @@ function renderQuickCompSelects() {
     const sel = document.getElementById(id);
     if (!sel) return;
     const cur = sel.value;
-    sel.innerHTML = `<option value="">— ${id==='qc-team-a'?'Equipo A':'Equipo B'} —</option>` + opts;
-    if (cur) sel.value = cur;
+    if (setHtmlIfChanged(sel, `<option value="">— ${id==='qc-team-a'?'Equipo A':'Equipo B'} —</option>` + opts) && cur) sel.value = cur;
   });
 }
 
@@ -9415,11 +9488,29 @@ function createCompetitionFromAdmin() {
 const CAREER_KEY = 'em_player_career';
 let editingCareerId = null;
 
+// ── RENDIMIENTO: el historial de carrera ocupa varios MB en localStorage y esta
+// función se llama dentro de bucles (por jugador) en muchas pantallas. Antes
+// cada llamada volvía a hacer JSON.parse de TODO (decenas de ms por llamada,
+// lo que congelaba la página). Ahora se reutiliza el objeto ya leído mientras
+// el texto guardado no cambie: cualquier escritura (saveCareerData, la
+// sincronización con Firebase, importar copia...) cambia ese texto y fuerza
+// una lectura nueva, así nunca se ven datos antiguos.
+let _careerCacheRaw = null;
+let _careerCacheObj = null;
 function getCareerData() {
-  return JSON.parse(localStorage.getItem(CAREER_KEY) || '{}');
+  const raw = localStorage.getItem(CAREER_KEY) || '{}';
+  if (raw === _careerCacheRaw && _careerCacheObj) return _careerCacheObj;
+  let obj;
+  try { obj = JSON.parse(raw); } catch (e) { obj = {}; }
+  _careerCacheRaw = raw;
+  _careerCacheObj = obj;
+  return obj;
 }
 function saveCareerData(data) {
-  localStorage.setItem(CAREER_KEY, JSON.stringify(data));
+  const raw = JSON.stringify(data);
+  try { localStorage.setItem(CAREER_KEY, raw); } catch (e) { console.warn('No se pudo guardar el historial de carrera en local:', e); }
+  _careerCacheRaw = raw;
+  _careerCacheObj = data;
 }
 // Calcula el siguiente "order" libre para una lista de etapas, para que
 // cualquier etapa NUEVA (venga de un Alta automático, del alta rápida o del
@@ -9974,10 +10065,29 @@ function getAllPlayerNamesGlobal() {
   return [...names].sort((a, b) => a.localeCompare(b));
 }
 
-function populateAllPlayerList() {
+// ── RENDIMIENTO: esta lista (miles de <option>) solo la usan los formularios
+// del admin. Antes se reconstruía al arrancar y tras cada guardado para
+// TODOS los visitantes (~cientos de ms). Ahora solo se construye cuando de
+// verdad hace falta (admin con el panel o un formulario abierto), en un
+// momento libre del navegador, y solo si ha cambiado.
+let _playerListDirty = true;
+let _playerListTimer = null;
+function populateAllPlayerList(now) {
   _mNamesCache = null;
+  _playerListDirty = true;
+  if (now === true) return _buildPlayerList();
+  if (typeof isAdmin === 'function' && !isAdmin()) return;
+  clearTimeout(_playerListTimer);
+  _playerListTimer = setTimeout(() => {
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(_buildPlayerList, { timeout: 4000 });
+    else _buildPlayerList();
+  }, 400);
+}
+function _buildPlayerList() {
+  if (!_playerListDirty) return;
+  _playerListDirty = false;
   const dl = document.getElementById('all-player-list');
-  if (dl) dl.innerHTML = getAllPlayerNamesGlobal().map(n => `<option value="${n}">`).join('');
+  if (dl) setHtmlIfChanged(dl, getAllPlayerNamesGlobal().map(n => `<option value="${n}">`).join(''));
 }
 
 // Generador de filas de salario propio de la Carga Rápida (independiente del

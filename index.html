@@ -23,7 +23,7 @@
      fuente del sistema y se cambia cuando llega). -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"></noscript>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=20261117a">
 <!-- RENDIMIENTO: Leaflet (mapa) y su CSS solo hacen falta en la pestaña
      "Mapa". Antes se cargaban en el <head> de forma síncrona y
      bloqueaban el primer pintado de TODA la web (incluida la pestaña de
@@ -332,7 +332,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
     <span style="font-size:13px; font-weight:400; color:var(--text-sub); flex:1;">Pincha en una liga para ver sus equipos en el mapa, filtrando por temporada</span>
   </div>
   <div class="filters">
-    <input type="text" id="lg-search" placeholder="🔍 Buscar liga..." oninput="renderLigas()">
+    <input type="text" id="lg-search" placeholder="🔍 Buscar liga..." oninput="debouncedRenderLigas()">
   </div>
   <div class="ligas-grid" id="ligas-list"></div>
 </div>
@@ -731,7 +731,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
       El "Año" de un título es siempre el año en que TERMINÓ esa temporada (ej. si se ganó en la temporada 2023-24, el año guardado es 2024). Aquí puedes revisar todos los títulos de todos los equipos y corregir el año si alguno se guardó mal, sin tener que entrar equipo a equipo.
     </p>
     <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
-      <input type="text" id="admin-trophy-filter" placeholder="🔍 Filtrar por equipo o competición..." style="flex:1; min-width:220px;" oninput="renderAdminTrophyReview()">
+      <input type="text" id="admin-trophy-filter" placeholder="🔍 Filtrar por equipo o competición..." style="flex:1; min-width:220px;" oninput="debouncedRenderAdminTrophyReview()">
     </div>
     <div id="admin-trophy-review-list"></div>
   </div>
@@ -788,7 +788,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
       <input type="text" id="admin-new-comp-name" placeholder="Nombre de la nueva liga/competición (ej. Liga Femenina)" style="flex:1; min-width:220px;" onkeydown="if(event.key==='Enter'){event.preventDefault(); createCompetitionFromAdmin();}">
       <button type="button" class="add-btn" onclick="createCompetitionFromAdmin()">+ Crear liga/competición</button>
     </div>
-    <input type="text" id="admin-comp-filter" placeholder="🔍 Filtrar por competición..." style="width:100%; margin-bottom:12px;" oninput="renderAdminCompetitions()">
+    <input type="text" id="admin-comp-filter" placeholder="🔍 Filtrar por competición..." style="width:100%; margin-bottom:12px;" oninput="debouncedRenderAdminCompetitions()">
     <div id="admin-comp-list"></div>
     <div style="margin-top:16px; padding-top:14px; border-top:1px solid var(--border);">
       <p style="font-size:12px; color:var(--text-sub); margin:0 0 10px;">
@@ -1704,6 +1704,6 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
   </div>
 </div>
 
-<script src="app.js"></script>
+<script src="app.js?v=20261117a"></script>
 </body>
 </html>

@@ -5009,45 +5009,62 @@ function renderGlobalSearch() {
   if (!q || q.length < 2) { panel.style.display = 'none'; panel.innerHTML = ''; return; }
 
   const bc = { Alta:'b-alta', Baja:'b-baja', Renovación:'b-renovacion', Traspaso:'b-traspaso', Cesión:'b-cesion', Rumor:'b-rumor' };
+  const E = mEsc; // escapa texto para HTML y para atributos data-*
 
-  // Buscar en rumores
+  // Clubes: al pinchar abre la ficha del club
+  const tRes = getAllTeams()
+    .filter(t => !M_SPECIAL_TEAMS.includes(t) && normText(t).includes(q))
+    .sort((x, y) => (normText(x).startsWith(q) ? 0 : 1) - (normText(y).startsWith(q) ? 0 : 1) || x.localeCompare(y))
+    .slice(0, 4);
+  // Rumores y movimientos
   const rRes = rumors.filter(r => normText(r.jugador+r.origen+r.destino+r.desc).includes(q)).slice(0, 4);
-  // Buscar en movimientos
   const mRes = movements.filter(m => normText(m.jugador+m.origen+m.destino).includes(q)).slice(0, 4);
-  // Buscar en plantillas (jugadores)
+  // Jugadores: al pinchar abre la ficha del jugador (sin duplicados)
   const pRes = [];
+  const seen = new Set();
   Object.entries(ROSTERS).forEach(([team, players]) => {
     players.forEach(p => {
-      if (normText(p.n).includes(q)) pRes.push({ name: p.n, team, contrato: p.c });
+      const k = p.n.toLowerCase();
+      if (!seen.has(k) && normText(p.n).includes(q)) { seen.add(k); pRes.push({ name: p.n, team, contrato: p.c, startsWith: normText(p.n).startsWith(q) }); }
     });
   });
+  pRes.sort((x, y) => (y.startsWith - x.startsWith));
   const pResSliced = pRes.slice(0, 5);
 
-  if (!rRes.length && !mRes.length && !pResSliced.length) {
+  if (!rRes.length && !mRes.length && !pResSliced.length && !tRes.length) {
     panel.style.display = 'block';
-    panel.innerHTML = `<div class="search-results-panel"><div style="padding:16px; text-align:center; color:var(--text-sub); font-size:14px;">Sin resultados para "${q}"</div></div>`;
+    panel.innerHTML = `<div class="search-results-panel"><div style="padding:16px; text-align:center; color:var(--text-sub); font-size:14px;">Sin resultados para "${E(q)}"</div></div>`;
     return;
   }
 
   let html = '<div class="search-results-panel">';
 
+  if (tRes.length) {
+    html += `<div class="search-section-title">🏟️ Clubes (${tRes.length})</div>`;
+    html += tRes.map(t => `
+      <div class="search-result-item" data-team="${E(t)}" onclick="goToTeamFromSearch(this.dataset.team)">
+        <div class="sri-icon mov"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 21h18M5 21V8l7-5 7 5v13M9 21v-6h6v6"/></svg></div>
+        <div style="flex:1"><div class="sri-main">${E(t)}</div><div class="sri-sub">${(ROSTERS[t] || []).length} en plantilla · Abrir ficha del club</div></div>
+      </div>`).join('');
+  }
+
   if (pResSliced.length) {
-    html += `<div class="search-section-title">🏀 Jugadores en plantillas (${pResSliced.length})</div>`;
+    html += `<div class="search-section-title">🏀 Jugadores (${pResSliced.length})</div>`;
     html += pResSliced.map(p => `
-      <div class="search-result-item" onclick="goToPlantillaFromSearch('${p.team.replace(/'/g,"\\'")}')">
+      <div class="search-result-item" data-player="${E(p.name)}" onclick="goToPlayerFromSearch(this.dataset.player)">
         <div class="sri-icon player"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg></div>
-        <div style="flex:1"><div class="sri-main">${p.name}</div><div class="sri-sub">${p.team}</div></div>
-        <span class="sri-tag" style="background:var(--c-gray-bg);color:var(--text-sub);">${p.contrato||'—'}</span>
+        <div style="flex:1"><div class="sri-main">${E(p.name)}</div><div class="sri-sub">${E(p.team)}</div></div>
+        <span class="sri-tag" style="background:var(--c-gray-bg);color:var(--text-sub);">${E(p.contrato||'—')}</span>
       </div>`).join('');
   }
 
   if (mRes.length) {
     html += `<div class="search-section-title">✅ Movimientos oficiales (${mRes.length})</div>`;
     html += mRes.map(m => `
-      <div class="search-result-item" onclick="goToMovSearch('${m.jugador.replace(/'/g,"\\'")}')">
+      <div class="search-result-item" data-player="${E(m.jugador)}" onclick="goToPlayerFromSearch(this.dataset.player)">
         <div class="sri-icon mov"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></div>
-        <div style="flex:1"><div class="sri-main">${m.jugador}</div><div class="sri-sub">${m.origen} → ${m.destino}</div></div>
-        <span class="sri-tag badge ${bc[m.tipo]||'b-falta'}">${m.tipo}</span>
+        <div style="flex:1"><div class="sri-main">${E(m.jugador)}</div><div class="sri-sub">${E(m.origen)} → ${E(m.destino)}</div></div>
+        <span class="sri-tag badge ${bc[m.tipo]||'b-falta'}">${E(m.tipo)}</span>
       </div>`).join('');
   }
 
@@ -5056,8 +5073,8 @@ function renderGlobalSearch() {
     html += rRes.map(r => `
       <div class="search-result-item" onclick="viewRumor(${r.id}); clearGlobalSearch();">
         <div class="sri-icon rumor"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg></div>
-        <div style="flex:1"><div class="sri-main">${r.jugador}</div><div class="sri-sub">${r.origen} → ${r.destino}</div></div>
-        <span class="sri-tag" style="background:var(--c-amber-bg);color:var(--c-amber);">${r.fiabilidad}</span>
+        <div style="flex:1"><div class="sri-main">${E(r.jugador)}</div><div class="sri-sub">${E(r.origen)} → ${E(r.destino)}</div></div>
+        <span class="sri-tag" style="background:var(--c-amber-bg);color:var(--c-amber);">${E(r.fiabilidad)}</span>
       </div>`).join('');
   }
 
@@ -5065,6 +5082,10 @@ function renderGlobalSearch() {
   panel.innerHTML = html;
   panel.style.display = 'block';
 }
+
+// Abren la ficha (página) del jugador / del club desde el buscador de arriba
+function goToPlayerFromSearch(name) { clearGlobalSearch(); showPlayerPage(name); }
+function goToTeamFromSearch(team) { clearGlobalSearch(); showTeamPage(team); }
 
 function clearGlobalSearch() {
   document.getElementById('global-search').value = '';

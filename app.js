@@ -5966,7 +5966,7 @@ function renderChartActividad(el) {
     .sort((a, b) => b.val - a.val).slice(0, 20);
   if (!data.length) { el.innerHTML = '<div class="empty">Sin datos de movimientos para esta liga</div>'; return; }
   const chartHtml = buildVerticalBarChart(data, {
-    fillColor: () => `linear-gradient(0deg, hsl(220,80%,52%) 0%, hsl(210,90%,68%) 100%)`,
+    fillColor: () => `var(--brand-orange)`,
     valColor: 'var(--c-blue)',
     valBg: 'var(--c-blue-bg)',
     onClick: d => `openTeamMovsDetail('${d.label.replace(/'/g,"\\'")}')`,
@@ -5989,7 +5989,7 @@ function renderChartTipos(el) {
     }).length
   }));
   const chartHtml = buildVerticalBarChart(data, {
-    fillColor: d => `linear-gradient(0deg, ${cols[d.label]} 0%, color-mix(in srgb, ${cols[d.label]} 80%, var(--bg-card)) 100%)`,
+    fillColor: d => `${cols[d.label]}`,
     valColor: d => cols[d.label],
     valBg: d => colsLight[d.label],
     logo: () => '',
@@ -6017,7 +6017,7 @@ function renderChartRumores(el) {
   const data = Object.entries(counts).map(([label, val]) => ({ label, val })).sort((a, b) => b.val - a.val).slice(0, 20);
   if (!data.length) { el.innerHTML = '<div class="empty">Sin rumores para esta liga</div>'; return; }
   const chartHtml = buildVerticalBarChart(data, {
-    fillColor: () => `linear-gradient(0deg, hsl(38,80%,48%) 0%, hsl(38,90%,62%) 100%)`,
+    fillColor: () => `var(--brand-orange)`,
     valColor: 'var(--c-amber)',
     valBg: 'var(--c-amber-bg)',
     onClick: d => `openTeamRumorsDetail('${d.label.replace(/'/g,"\\'")}')`,
@@ -6042,7 +6042,7 @@ function renderChartExpirantes(el) {
   const data = Object.entries(counts).map(([label, val]) => ({ label, val })).sort((a, b) => b.val - a.val);
   if (!data.length) { el.innerHTML = '<div class="empty">Sin datos para esta liga</div>'; return; }
   const chartHtml = buildVerticalBarChart(data, {
-    fillColor: () => `linear-gradient(0deg, hsl(30,85%,45%) 0%, hsl(32,90%,60%) 100%)`,
+    fillColor: () => `var(--brand-orange)`,
     valColor: 'var(--c-amber)',
     valBg: 'var(--c-amber-bg)',
     onClick: d => `openTeamExpirantesDetail('${d.label.replace(/'/g,"\\'")}')`,
@@ -11159,7 +11159,7 @@ function renderChartSalarios(el) {
     // pestaña construía las barras a mano y no fijaba ningún degradado
     // propio, así que dependía de lo que hubiera por defecto en el CSS en
     // vez de tenerlo definido explícitamente aquí como las demás.
-    fillColor: () => `linear-gradient(0deg, var(--c-green) 0%, #4ade80 100%)`,
+    fillColor: () => `var(--c-green)`,
     valColor: 'var(--c-green)',
     valBg: 'var(--c-green-bg)',
     display: d => d.display,
@@ -11274,7 +11274,7 @@ function renderChartTopJugadores(el) {
   }
 
   const chartHtml = buildVerticalBarChart(data, {
-    fillColor: () => `linear-gradient(0deg, var(--c-green) 0%, #4ade80 100%)`,
+    fillColor: () => `var(--c-green)`,
     valColor: 'var(--c-green)',
     valBg: 'var(--c-green-bg)',
     display: d => d.display,

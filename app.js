@@ -8376,7 +8376,7 @@ function renderTeamPage(team) {
   const totalSalary = salaries.reduce((a, b) => a + b, 0);
   const expiring = players.filter(p => p.c && p.c.includes('2026')).length;
   const teamRumorsCount = rumors.filter(r => r.origen === team || r.destino === team).length;
-  const teamMovsCount = movements.filter(m => !m.cancelado && (m.origen === team || m.destino === team)).length;
+  const teamMovsCount = eqpTeamMovements(team).length;
 
   document.getElementById('eqp-quickstats').innerHTML = `
     <div class="pj-qs-card"><div class="pj-qs-n">${players.length}</div><div class="pj-qs-l">Plantilla</div></div>
@@ -8767,6 +8767,22 @@ function findRelatedPlayers(playerName, pinfo, team) {
 // SALIDAS a la derecha, con filtros por tipo y temporada, filas compactas
 // y las renovaciones aparte.
 // ═══════════════════════════════════════════════════════════════════
+// Una BAJA de un club que viene seguida de un ALTA del mismo jugador desde ese
+// mismo club hacia otro equipo es UN solo hecho (el jugador se va a otro club):
+// en las fichas se muestra solo el alta al otro equipo, no también la baja.
+// (Una baja sin alta asociada —el jugador se queda libre— sí se muestra.)
+function isBajaSuperseded(m, list) {
+  if (!m || m.tipo !== 'Baja' || !m.origen || m.origen === '—') return false;
+  const j = (m.jugador || '').trim().toLowerCase();
+  const o = m.origen.trim().toLowerCase();
+  return (list || movements).some(a => a !== m && a.tipo === 'Alta' && !a.cancelado &&
+    (a.jugador || '').trim().toLowerCase() === j &&
+    (a.origen || '').trim().toLowerCase() === o &&
+    a.destino && a.destino !== '—' && !isNonTeam(a.destino));
+}
+function eqpTeamMovements(team) {
+  return movements.filter(m => !m.cancelado && (m.origen === team || m.destino === team) && !isBajaSuperseded(m));
+}
 const EQP_MOV_PREVIEW = 6;
 function eqpMovSeasonOf(m) {
   const f = m.fecha || '';
@@ -8788,8 +8804,7 @@ function renderEqpMovements() {
   if (!st || !box) return;
   const team = st.team;
   const E = mEsc;
-  const all = movements
-    .filter(m => !m.cancelado && (m.origen === team || m.destino === team))
+  const all = eqpTeamMovements(team)
     .sort((a, b) => movDateValue(b.fecha).localeCompare(movDateValue(a.fecha)));
   if (!all.length) { box.innerHTML = '<div class="pp-empty">Sin movimientos registrados.</div>'; return; }
 
@@ -8887,7 +8902,7 @@ function renderPlayerPage(playerName) {
   const stints = enforceNestedStintsBelowParent(
     getPlayerCareerWithIds(playerName).slice().sort((a, b) => (a.order || 0) - (b.order || 0))
   );
-  const playerMovs = movements.filter(m => m.jugador.toLowerCase() === playerName.toLowerCase() && !m.cancelado)
+  const playerMovs = movements.filter(m => m.jugador.toLowerCase() === playerName.toLowerCase() && !m.cancelado && !isBajaSuperseded(m))
     .sort((a, b) => new Date(b.fecha || 0) - new Date(a.fecha || 0));
   const playerRumors = rumors.filter(r => r.jugador.toLowerCase() === playerName.toLowerCase());
   const age = calcAge(pinfo.fechaNacimiento);

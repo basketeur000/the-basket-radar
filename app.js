@@ -8413,19 +8413,9 @@ function renderTeamPage(team) {
     </div>`;
   }).join('') : '<div class="pp-empty">Sin jugadores registrados en esta temporada.</div>';
 
-  // ── MOVIMIENTOS ──
-  const teamMovs = movements.filter(m => !m.cancelado && (m.origen === team || m.destino === team))
-    .sort((a, b) => new Date(b.fecha || 0) - new Date(a.fecha || 0));
-  const bcColors = { Alta:'var(--c-green)', Baja:'var(--c-red)', Renovación:'var(--c-blue)', Traspaso:'var(--c-purple)', 'Cesión':'var(--c-amber)' };
-  const bcBg = { Alta:'var(--c-green-bg)', Baja:'var(--c-red-bg)', Renovación:'var(--c-blue-bg)', Traspaso:'var(--c-purple-bg)', 'Cesión':'var(--c-amber-bg)' };
-  document.getElementById('eqp-movements').innerHTML = teamMovs.length ? teamMovs.slice(0, 30).map(m => `
-    <div class="pj-mov-card" style="cursor:pointer;" onclick="closeTeamPage(); showPlayerPage('${m.jugador.replace(/'/g,"\\'")}')">
-      <div class="pj-mov-dot" style="background:${bcBg[m.tipo]||'var(--c-gray-bg)'}; color:${bcColors[m.tipo]||'var(--c-gray)'};">${m.tipo === 'Alta' ? '⬆' : m.tipo === 'Baja' ? '⬇' : m.tipo === 'Traspaso' ? '↔' : '🔄'}</div>
-      <div class="pj-mov-body">
-        <div class="pj-mov-title">${m.jugador} — ${m.tipo}</div>
-        <div class="pj-mov-sub">${m.origen || '—'} → ${m.destino || '—'} · ${formatDisplayDate(m.fecha)}</div>
-      </div>
-    </div>`).join('') : '<div class="pp-empty">Sin movimientos registrados.</div>';
+  // ── MOVIMIENTOS (vista de club: entradas | salidas, con filtros) ──
+  window._eqpMov = { team, filter: 'all', season: 'all', exIn: false, exOut: false };
+  renderEqpMovements();
 
   // ── RUMORES (ordenados por importancia = fiabilidad) ──
   const fiabOrder = { 'Alta': 0, 'Media': 1, 'Baja': 2 };
@@ -8769,6 +8759,115 @@ function findRelatedPlayers(playerName, pinfo, team) {
   all.sort((a, b) => (b.sharedSeasons - a.sharedSeasons) || ((b.score || 0) - (a.score || 0)));
   return all.slice(0, 8);
 }
+
+// ═══════════════════════════════════════════════════════════════════
+// FICHA DE CLUB · MOVIMIENTOS
+// En vez de una lista larga con "Club → Club" repetido en cada fila, se
+// presentan desde el punto de vista del club: ENTRADAS a la izquierda y
+// SALIDAS a la derecha, con filtros por tipo y temporada, filas compactas
+// y las renovaciones aparte.
+// ═══════════════════════════════════════════════════════════════════
+const EQP_MOV_PREVIEW = 6;
+function eqpMovSeasonOf(m) {
+  const f = m.fecha || '';
+  const mt = /^(\d{4})-(\d{2})/.exec(f);
+  let start;
+  if (mt) start = parseInt(mt[2], 10) >= 7 ? parseInt(mt[1], 10) : parseInt(mt[1], 10) - 1;
+  else if (f === 'Hoy' || f === 'Reciente') start = getCurrentSeasonEndYear() - 1;
+  else return 'Sin fecha';
+  return start + '-' + String(start + 1).slice(2);
+}
+function eqpMovSetFilter(f) { window._eqpMov.filter = f; window._eqpMov.exIn = window._eqpMov.exOut = false; renderEqpMovements(); }
+function eqpMovSetSeason(v) { window._eqpMov.season = v; window._eqpMov.exIn = window._eqpMov.exOut = false; renderEqpMovements(); }
+function eqpMovExpand(side) { window._eqpMov[side === 'in' ? 'exIn' : 'exOut'] = true; renderEqpMovements(); }
+function eqpMovOpen(name) { closeTeamPage(); showPlayerPage(name); }
+
+function renderEqpMovements() {
+  const st = window._eqpMov;
+  const box = document.getElementById('eqp-movements');
+  if (!st || !box) return;
+  const team = st.team;
+  const E = mEsc;
+  const all = movements
+    .filter(m => !m.cancelado && (m.origen === team || m.destino === team))
+    .sort((a, b) => movDateValue(b.fecha).localeCompare(movDateValue(a.fecha)));
+  if (!all.length) { box.innerHTML = '<div class="pp-empty">Sin movimientos registrados.</div>'; return; }
+
+  // Temporadas disponibles (más reciente primero)
+  const seasons = [...new Set(all.map(eqpMovSeasonOf))].sort((a, b) => b.localeCompare(a));
+  if (st.season !== 'all' && !seasons.includes(st.season)) st.season = 'all';
+  const inSeason = all.filter(m => st.season === 'all' || eqpMovSeasonOf(m) === st.season);
+
+  const isRenov = m => m.tipo === 'Renovación' || (m.origen === team && m.destino === team);
+  const dirOf = m => isRenov(m) ? 'renov' : (m.destino === team ? 'in' : 'out');
+  const counts = { all: inSeason.length, Alta: 0, Baja: 0, Traspaso: 0, 'Cesión': 0, 'Renovación': 0 };
+  inSeason.forEach(m => { const t = isRenov(m) ? 'Renovación' : m.tipo; if (counts[t] !== undefined) counts[t]++; });
+  const shown = inSeason.filter(m => st.filter === 'all' || (st.filter === 'Renovación' ? isRenov(m) : (!isRenov(m) && m.tipo === st.filter)));
+
+  const ins = shown.filter(m => dirOf(m) === 'in');
+  const outs = shown.filter(m => dirOf(m) === 'out');
+  const renovs = shown.filter(m => dirOf(m) === 'renov');
+  const allIns = inSeason.filter(m => dirOf(m) === 'in').length;
+  const allOuts = inSeason.filter(m => dirOf(m) === 'out').length;
+  const balance = allIns - allOuts;
+
+  const col = {
+    Alta: 'var(--c-green)', Baja: 'var(--c-red)', Traspaso: 'var(--c-purple)', 'Cesión': 'var(--c-amber)', 'Renovación': 'var(--c-cyan)'
+  };
+  const bg = {
+    Alta: 'var(--c-green-bg)', Baja: 'var(--c-red-bg)', Traspaso: 'var(--c-purple-bg)', 'Cesión': 'var(--c-amber-bg)', 'Renovación': 'var(--c-cyan-bg)'
+  };
+  const ini = n => n.split(' ').slice(0, 2).map(w => w[0] || '').join('').toUpperCase();
+
+  const rowHtml = (m, dir) => {
+    const other = dir === 'in' ? m.origen : m.destino;
+    const hasOther = other && other !== '—';
+    // Etiqueta desde el punto de vista del club: un "Alta" oficial con este club
+    // como origen es, para él, una SALIDA (el jugador es fichado por otro).
+    const lbl = (dir === 'out' && m.tipo === 'Alta')
+      ? { text: 'Fichado', color: 'var(--text-sub)', bg: 'var(--c-gray-bg)' }
+      : (dir === 'in' && m.tipo === 'Alta')
+        ? { text: 'Fichaje', color: col.Alta, bg: bg.Alta }
+        : { text: m.tipo, color: col[m.tipo] || 'var(--text-sub)', bg: bg[m.tipo] || 'var(--c-gray-bg)' };
+    const otherHtml = hasOther
+      ? `${teamLogosMultiHtml(other, 'sm')}<span>${E(teamNameDisplay(other))}</span>`
+      : `<span style="font-style:italic;">${dir === 'in' ? 'Sin equipo / agente libre' : 'Sin destino'}</span>`;
+    return `<div class="tm-row" data-p="${E(m.jugador)}" onclick="eqpMovOpen(this.dataset.p)">
+      ${playerAvatarHtml(m.jugador, ini(m.jugador))}
+      <div class="tm-main">
+        <div class="tm-name">${E(m.jugador)}</div>
+        <div class="tm-sub"><span class="tm-dir">${dir === 'in' ? 'desde' : 'a'}</span>${otherHtml}<span class="tm-date">${E(formatDisplayDate(m.fecha))}</span></div>
+      </div>
+      <span class="tm-type" style="background:${lbl.bg}; color:${lbl.color};" title="Tipo oficial: ${E(m.tipo)}">${E(lbl.text)}</span>
+    </div>`;
+  };
+  const colHtml = (list, dir, expanded) => {
+    const vis = expanded ? list : list.slice(0, EQP_MOV_PREVIEW);
+    return `<div class="tm-col ${dir}">
+      <div class="tm-col-head"><span class="tm-arrow">${dir === 'in' ? '↓' : '↑'}</span>${dir === 'in' ? 'Entradas' : 'Salidas'}<span class="tm-count">${list.length}</span></div>
+      ${vis.length ? vis.map(m => rowHtml(m, dir)).join('') : `<div class="tm-empty">${dir === 'in' ? 'Sin entradas' : 'Sin salidas'}</div>`}
+      ${list.length > vis.length ? `<button type="button" class="tm-more" onclick="eqpMovExpand('${dir}')">Ver ${list.length - vis.length} más</button>` : ''}
+    </div>`;
+  };
+
+  const chip = (key, label) => `<button type="button" class="tm-chip ${st.filter === key ? 'on' : ''}" onclick="eqpMovSetFilter('${key}')">${label}<b>${counts[key]}</b></button>`;
+  const seasonSel = seasons.length > 1
+    ? `<select class="form-input tm-season" onchange="eqpMovSetSeason(this.value)"><option value="all">Todas las temporadas</option>${seasons.map(y => `<option value="${y}" ${st.season === y ? 'selected' : ''}>${y}</option>`).join('')}</select>`
+    : '';
+
+  box.innerHTML = `
+    <div class="tm-toolbar">
+      <div class="tm-chips">${chip('all', 'Todos')}${chip('Alta', 'Altas')}${chip('Baja', 'Bajas')}${chip('Traspaso', 'Traspasos')}${chip('Cesión', 'Cesiones')}${chip('Renovación', 'Renovaciones')}</div>
+      <div class="tm-toolbar-right">
+        <span class="tm-balance ${balance > 0 ? 'pos' : balance < 0 ? 'neg' : ''}" title="Entradas menos salidas${st.season === 'all' ? '' : ' en ' + st.season}">Balance ${balance > 0 ? '+' : ''}${balance}</span>
+        ${seasonSel}
+      </div>
+    </div>
+    ${(ins.length || outs.length) ? `<div class="tm-cols">${colHtml(ins, 'in', st.exIn)}${colHtml(outs, 'out', st.exOut)}</div>` : (renovs.length ? '' : '<div class="pp-empty">No hay movimientos con ese filtro.</div>')}
+    ${renovs.length ? `<div class="tm-renov"><div class="tm-col-head"><span class="tm-arrow" style="color:var(--c-cyan)">⟳</span>Renovaciones<span class="tm-count">${renovs.length}</span></div>
+      <div class="tm-renov-list">${renovs.map(m => `<button type="button" class="tm-renov-chip" data-p="${E(m.jugador)}" onclick="eqpMovOpen(this.dataset.p)" title="${E(formatDisplayDate(m.fecha))}">${E(m.jugador)}<span>${E(formatDisplayDate(m.fecha))}</span></button>`).join('')}</div></div>` : ''}`;
+}
+
 
 function renderPlayerPage(playerName) {
   const pinfo = getPlayerInfo(playerName);

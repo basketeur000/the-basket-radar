@@ -2073,3 +2073,6 @@ select.form-input, .filters select, .toolbar select {
 .fiab-media { background: var(--c-amber-bg); color: var(--c-amber); }
 .fiab-baja { background: var(--c-gray-bg); color: var(--text-sub); }
 .section-head { gap: 12px; }
+
+/* Búsqueda por jugador en Mercado: separador entre grupos de jugadores distintos */
+#mov-tbody tr.mov-group-start:not(:first-child) td { border-top: 2px solid var(--border-hover); }

@@ -203,6 +203,22 @@ let TEAM_COMPETITIONS = {
   "Zalgiris Kaunas": ["EuroLeague", "LKL"]
 };
 
+// "Agentes Libres" y "Retirados" NO son equipos: son una situación del jugador.
+// Internamente siguen guardándose como dos listas dentro de ROSTERS (de ahí
+// sale la pestaña Agentes), pero no deben aparecer nunca como club en listados,
+// desplegables, buscadores, mapa ni estadísticas por equipo.
+const NON_TEAM_ROSTERS = ['AGENTES LIBRES', 'RETIRADOS'];
+function isNonTeam(name) {
+  const n = String(name == null ? '' : name).trim().toLowerCase();
+  return NON_TEAM_ROSTERS.some(t => t.toLowerCase() === n) ||
+    ['agente libre', 'agentes libres', 'libre', 'retirado'].includes(n);
+}
+function teamNameDisplay(name) {
+  const n = String(name == null ? '' : name).trim().toLowerCase();
+  if (n === 'agentes libres' || n === 'agente libre' || n === 'libre') return 'Agente libre';
+  if (n === 'retirados' || n === 'retirado') return 'Retirado';
+  return name;
+}
 function getAllTeams() {
   const set = new Set();
   EUROLEAGUE_TEAMS.forEach(t => {
@@ -219,7 +235,7 @@ function getAllTeams() {
   // sigue mostrando igualmente. Así un equipo con datos nunca "desaparece".
   Object.keys(ROSTERS).forEach(t => set.add(t));
   Object.keys(TEAM_COMPETITIONS).forEach(t => set.add(t));
-  return Array.from(set);
+  return Array.from(set).filter(t => !isNonTeam(t));
 }
 
 // ── EQUIPOS ASOCIADOS (filiales / cantera) ──────────────────────────────
@@ -1977,7 +1993,7 @@ function addNewTeams(inputStr) {
   const parts = inputStr.split(',').map(t => t.trim()).filter(t => t);
   let added = false;
   parts.forEach(p => {
-    if(p && !isEuroleagueTeam(p) && !CUSTOM_TEAMS.includes(p)) {
+    if(p && !isNonTeam(p) && !isEuroleagueTeam(p) && !CUSTOM_TEAMS.includes(p)) {
       CUSTOM_TEAMS.push(p);
       added = true;
     }
@@ -2114,7 +2130,7 @@ function renderInicio() {
                  ${m.fecha ? `<span style="font-size:11px; font-weight:600; color:var(--text-sub); white-space:nowrap; flex-shrink:0; margin-top:3px;">📅 ${formatDisplayDate(m.fecha)}</span>` : ''}
                </div>
                <div style="display:flex; align-items:center; gap:6px; font-size:13px; color:var(--text-sub); margin-top:4px; flex-wrap:wrap;">
-                 ${teamLogosMultiHtml(m.origen, 'sm')} <span>${m.origen}</span>
+                 ${teamLogosMultiHtml(m.origen, 'sm')} <span>${teamNameDisplay(m.origen)}</span>
                  <span style="color:var(--brand-purple); font-weight:700;">➔</span>
                  ${teamLogosMultiHtml(m.destino, 'sm')} <span style="font-weight:700; color:var(--text-main);">${m.destino}</span>
                </div>
@@ -2349,16 +2365,31 @@ function renderMovImpl(){
     return;
   }
   
-  const sorted = getSortedMovements(rows);
+  let sorted = getSortedMovements(rows);
+  // Al BUSCAR un jugador, sus movimientos se muestran juntos (uno bajo otro).
+  // El orden elegido (por defecto, fecha) se respeta dentro de cada jugador, y
+  // los jugadores van en el orden en que aparece su primer movimiento. Sin
+  // búsqueda (carga normal) o si se busca solo un equipo, no se agrupa nada.
+  const groupStartIds = new Set();
+  if (q && rows.some(m => normText(m.jugador).includes(q))) {
+    const groups = new Map();
+    sorted.forEach(m => {
+      const k = (m.jugador || '').toLowerCase();
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(m);
+    });
+    sorted = [];
+    groups.forEach(list => { groupStartIds.add(list[0].id); sorted.push(...list); });
+  }
   const toShow = sorted.slice(0, window.movLimit); // Paginación
   const bc={Alta:'b-alta',Baja:'b-baja',Renovación:'b-renovacion',Traspaso:'b-traspaso',Cesión:'b-cesion'};
   const ini=s=>s.split(' ').slice(0,2).map(w=>w[0]||'').join('').toUpperCase();
   
-  let html = toShow.map(m=>`<tr style="${m.compensada ? 'opacity:0.7;' : ''}">
+  let html = toShow.map(m=>`<tr class="${groupStartIds.has(m.id) ? 'mov-group-start' : ''}" style="${m.compensada ? 'opacity:0.7;' : ''}">
     <td data-label="Jugador"><div class="player-cell">${playerAvatarHtml(m.jugador, ini(m.jugador))}<span style="font-weight:600; cursor:pointer; color:var(--c-blue);" onclick="showPlayerPage('${m.jugador.replace(/'/g,"\\'")}')">${m.jugador}</span> ${m.isDt ? getDtBadgeHtml() : ''}</div></td>
     <td data-label="Tipo"><span class="badge ${bc[m.tipo]||'b-falta'}">${m.tipo}</span>${m.compensada ? ' <span title="Destino pendiente de confirmar" style="font-size:10px;color:var(--text-sub);">·sin destino</span>' : ''}</td>
-    <td data-label="De" style="color:var(--text-sub); font-weight:500;"><div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">${teamLogosMultiHtml(m.origen, 'sm')}<span>${m.origen}</span></div></td>
-    <td data-label="A" style="color:var(--text-sub); font-weight:500;"><div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">${teamLogosMultiHtml(m.destino, 'sm')}<span>${m.destino}</span></div></td>
+    <td data-label="De" style="color:var(--text-sub); font-weight:500;"><div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">${teamLogosMultiHtml(m.origen, 'sm')}<span>${teamNameDisplay(m.origen)}</span></div></td>
+    <td data-label="A" style="color:var(--text-sub); font-weight:500;"><div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">${teamLogosMultiHtml(m.destino, 'sm')}<span>${teamNameDisplay(m.destino)}</span></div></td>
     <td data-label="Contrato"><span style="background:var(--c-gray-bg); padding:4px 8px; border-radius:6px; font-size:12px; font-weight:500;">${m.contrato||'—'}</span></td>
     <td data-label="Salario" style="font-size:12px; font-weight:600; color:var(--c-green);">${m.salario ? maskSalary(m.salario) : '<span style="color:var(--text-sub);font-weight:400">—</span>'}</td>
     <td data-label="Fecha" style="color:var(--text-sub); font-size:12px;">${formatDisplayDate(m.fecha)}</td>
@@ -3231,8 +3262,8 @@ function saveMov(addAnother){
   const tipoVal = document.getElementById('m-tipo').value;
   const retiroVal = tipoVal === 'Baja' && document.getElementById('m-retiro').checked;
   const estrellaVal = document.getElementById('m-estrella').checked;
-  let origenRaw = document.getElementById('m-origen').value.trim();
-  let destinoRaw = document.getElementById('m-destino').value.trim();
+  let origenRaw = mCleanTeam(document.getElementById('m-origen').value);
+  let destinoRaw = mCleanTeam(document.getElementById('m-destino').value);
   // En una renovación el equipo es el mismo: basta con rellenar uno de los dos.
   if (tipoVal === 'Renovación') { if (!origenRaw) origenRaw = destinoRaw; if (!destinoRaw) destinoRaw = origenRaw; }
   const origenVal = normalizeTeamFieldValue(origenRaw || '—');
@@ -3778,13 +3809,16 @@ const M_TIPO_RULES = {
   'Traspaso':   { origen:'req', destino:'req', lo:'Equipo Origen', ld:'Equipo Destino', hint:'Cambia de equipo de forma definitiva: sale de la plantilla de origen y entra en la de destino.' },
   'Cesión':     { origen:'req', destino:'req', lo:'Cedido por (origen)', ld:'Cedido a (destino)', hint:'Sigue perteneciendo al equipo de origen y juega cedido en el destino.' }
 };
-const M_SPECIAL_TEAMS = ['AGENTES LIBRES', 'RETIRADOS'];
+const M_SPECIAL_TEAMS = NON_TEAM_ROSTERS;
 let _mNamesCache = null;
 let _mPlayerTimer = null;
 
 function mEsc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
 function mGetNames() { if (!_mNamesCache) _mNamesCache = getAllPlayerNamesGlobal(); return _mNamesCache; }
 function mEl(id) { return document.getElementById(id); }
+// Si alguien escribe "Agentes libres" como equipo, se interpreta como "sin equipo":
+// una Baja deja al jugador libre, un Alta desde agencia libre no tiene origen.
+function mCleanTeam(v) { return isNonTeam(v) ? '' : String(v || '').trim(); }
 
 function mLev(a, b) {
   if (Math.abs(a.length - b.length) > 2) return 9;
@@ -3948,8 +3982,8 @@ function mClearErrors() {
 function mValidate() {
   mClearErrors();
   const j = mEl('m-jugador').value.trim();
-  const o = mEl('m-origen').value.trim();
-  const d = mEl('m-destino').value.trim();
+  const o = mCleanTeam(mEl('m-origen').value);
+  const d = mCleanTeam(mEl('m-destino').value);
   const tipo = mEl('m-tipo').value;
   const r = M_TIPO_RULES[tipo] || {};
   const errs = [];
@@ -4473,6 +4507,10 @@ function getStintLogoHtml(stint, size) {
 
 // Renderiza uno o varios escudos cuando el campo tiene varios equipos separados por coma (ej. "Real Madrid, Barça")
 function teamLogosMultiHtml(str, size) {
+  if (str && isNonTeam(str)) {
+    const ret = /retirad/i.test(str);
+    return `<span title="${ret ? 'Retirado' : 'Agente libre'}" style="display:inline-flex; align-items:center; justify-content:center; width:${size === 'sm' ? '20px' : '28px'}; height:${size === 'sm' ? '20px' : '28px'}; font-size:12px; flex-shrink:0;">${ret ? '🏁' : '🆓'}</span>`;
+  }
   if (!str || str === '—') return teamLogoHtml(str || '', size);
   const teams = str.split(',').map(t => t.trim()).filter(Boolean);
   if (teams.length <= 1) return teamLogoHtml(teams[0] || str, size);
@@ -5598,6 +5636,7 @@ function renderKPIs() {
 
   let exp2026 = 0, totalPlantilla = 0;
   Object.entries(ROSTERS).forEach(([team, players]) => {
+    if (isNonTeam(team)) return;
     if (filteredTeams && !filteredTeams.has(team)) return;
     totalPlantilla += players.length;
     exp2026 += players.filter(p => p.c && p.c.includes('2026') && !p.c.startsWith('DT')).length;
@@ -5609,7 +5648,7 @@ function renderKPIs() {
     activeMovements().filter(m => m.tipo === t && (!filteredTeams || filteredTeams.has(m.origen) || filteredTeams.has(m.destino))).length
   );
   const expirByTeam = Object.entries(ROSTERS).map(([team, players]) =>
-    (!filteredTeams || filteredTeams.has(team)) ? players.filter(p => p.c && p.c.includes('2026')).length : 0
+    (!isNonTeam(team) && (!filteredTeams || filteredTeams.has(team))) ? players.filter(p => p.c && p.c.includes('2026')).length : 0
   ).filter(v => v > 0).slice(0,8);
 
   const cards = [
@@ -8733,7 +8772,13 @@ function findRelatedPlayers(playerName, pinfo, team) {
 
 function renderPlayerPage(playerName) {
   const pinfo = getPlayerInfo(playerName);
-  const { team, contrato, isCoach } = getPlayerCurrentTeam(playerName);
+  const _cur = getPlayerCurrentTeam(playerName);
+  const { isCoach } = _cur;
+  // Agentes libres / retirados son una situación, no un club: no se enlazan ni
+  // se tratan como equipo (sin escudo, sin ficha de club, sin ligas).
+  const playerStatus = isNonTeam(_cur.team) ? _cur.team : null;
+  const team = playerStatus ? null : _cur.team;
+  const contrato = playerStatus ? null : _cur.contrato;
   const ini = s => s.split(' ').slice(0, 2).map(w => w[0] || '').join('').toUpperCase();
   // Orden: se respeta el orden MANUAL que el usuario fija en el editor de
   // carrera (campo "order", el mismo que usa el panel de admin), no solo el
@@ -8760,7 +8805,7 @@ function renderPlayerPage(playerName) {
     : '<span class="pj-flag">🌍 Nacionalidad no registrada</span>';
   const teamBlockHtml = team
     ? `${teamLogoHtml(team, 'sm')} <span class="pj-team-name" onclick="closePlayerPage(); showTeamPage('${team.replace(/'/g,"\\'")}')" style="cursor:pointer;">${team}</span>`
-    : (isFreeAgent ? '<span class="pj-badge free">Agente libre</span>' : '—');
+    : (playerStatus && /retirad/i.test(playerStatus) ? '<span class="pj-badge free">Retirado</span>' : (isFreeAgent ? '<span class="pj-badge free">Agente libre</span>' : '—'));
   const teamComps = team ? (TEAM_COMPETITIONS[team] || []) : [];
 
   document.getElementById('pj-header').innerHTML = `
@@ -8795,7 +8840,7 @@ function renderPlayerPage(playerName) {
   const titulos = stints.filter(s => s.titulo).length;
   document.getElementById('pj-quickstats').innerHTML = `
     <div class="pj-qs-card"><div class="pj-qs-n">${stints.length || '—'}</div><div class="pj-qs-l">Etapas / Equipos</div></div>
-    <div class="pj-qs-card"><div class="pj-qs-n">${new Set(stints.map(s => s.team)).size || '—'}</div><div class="pj-qs-l">Equipos distintos</div></div>
+    <div class="pj-qs-card"><div class="pj-qs-n">${new Set(stints.map(s => s.team).filter(t => !isNonTeam(t))).size || '—'}</div><div class="pj-qs-l">Equipos distintos</div></div>
     <div class="pj-qs-card"><div class="pj-qs-n" style="color:var(--brand-purple)">${playerRumors.length}</div><div class="pj-qs-l">Rumores activos</div></div>
     <div class="pj-qs-card"><div class="pj-qs-n" style="color:var(--brand-orange)">${lastSalary ? maskSalary(lastSalary) : '—'}</div><div class="pj-qs-l">Salario actual</div></div>
     <div class="pj-qs-card"><div class="pj-qs-n">${playerMovs.length}</div><div class="pj-qs-l">Movimientos oficiales</div></div>
@@ -9691,7 +9736,7 @@ function upsertCareerFromMovement(mov) {
     return;
   }
 
-  if (!destinoTeam || destinoTeam === '—') return; // sin equipo destino no hay etapa que crear
+  if (!destinoTeam || destinoTeam === '—' || isNonTeam(destinoTeam)) return; // sin equipo destino (o "agentes libres", que no es un equipo) no hay etapa que crear
 
   // Si es traspaso/cesión, cerramos cualquier etapa abierta en otro equipo
   if ((mov.tipo === 'Traspaso' || mov.tipo === 'Cesión' || mov.tipo === 'Alta') && origenTeam && origenTeam !== '—' && origenTeam !== destinoTeam) {
@@ -10355,6 +10400,7 @@ function saveQuickAdminEntry() {
   qaClearErr();
   if (!jugador) { qaShowErr('Escribe el nombre del jugador.', 'qa-jugador'); return; }
   if (!teamRaw) { qaShowErr('Escribe el nombre de un equipo.', 'qa-team'); return; }
+  if (isNonTeam(teamRaw)) { qaShowErr('"Agentes libres" no es un equipo. Para dejar a un jugador sin equipo usa una Baja en Mercado.', 'qa-team'); return; }
   const _f = parseInt(document.getElementById('qa-from').value), _t = parseInt(document.getElementById('qa-to').value);
   if (_f && _t && _t < _f) { qaShowErr('"Hasta" no puede ser anterior a "Desde".', 'qa-to'); return; }
 

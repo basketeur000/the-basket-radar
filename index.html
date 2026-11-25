@@ -24,7 +24,7 @@
      fuente del sistema y se cambia cuando llega). -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"></noscript>
-<link rel="stylesheet" href="style.css?v=20261123a">
+<link rel="stylesheet" href="style.css?v=20261124a">
 <!-- RENDIMIENTO: Leaflet (mapa) y su CSS solo hacen falta en la pestaña
      "Mapa". Antes se cargaban en el <head> de forma síncrona y
      bloqueaban el primer pintado de TODA la web (incluida la pestaña de
@@ -51,7 +51,14 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
 <!-- Pantalla de carga: tapa la web hasta que llegan los datos ACTUALES de
      Firebase, para no enseñar nunca la copia antigua guardada en el
      navegador. La retira app.js (hideBootLoader) tras el primer pintado. -->
-<div id="boot-loader" role="status" aria-label="Cargando"><div class="boot-spinner"></div></div>
+<div id="boot-loader" role="status" aria-label="Cargando">
+  <div class="boot-skel" aria-hidden="true">
+    <div class="sk sk-search"></div>
+    <div class="sk-row"><div class="sk sk-card"></div><div class="sk sk-card"></div><div class="sk sk-card"></div><div class="sk sk-card"></div></div>
+    <div class="sk sk-title"></div>
+    <div class="sk-cols"><div class="sk sk-block"></div><div class="sk sk-block"></div><div class="sk sk-block"></div></div>
+  </div>
+</div>
 
 <div id="toast-container"></div>
 
@@ -1780,6 +1787,6 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
   </div>
 </div>
 
-<script src="app.js?v=20261123a"></script>
+<script src="app.js?v=20261124a"></script>
 </body>
 </html>

@@ -2254,7 +2254,7 @@ function setTab(t,el){
   if(t==='stats') { populateStatsLigaSelect(); renderStatsDashboard(); }
   if(t==='movimientos') { populateStatsLigaSelect(); renderMovImpl(); _movDirty = false; }
   if(t==='mapa') { renderMapaView(); }
-  if(t==='admin') { initAdminCollapsibles(); populateAllPlayerList(true); renderAdminRecentEntries(); renderQaExistingCareer(); renderAdminTrophyReview(); renderAdminCompetitions(); renderBackupsList(); }
+  if(t==='admin') { initAdminCollapsibles(); populateAllPlayerList(true); setTimeout(phRefreshStats, 300); renderAdminRecentEntries(); renderQaExistingCareer(); renderAdminTrophyReview(); renderAdminCompetitions(); renderBackupsList(); }
   // Cada cambio de pestaña es un paso del historial: el atrás vuelve a la
   // pestaña anterior (no se sale de la web ni se salta a otro sitio).
   navPush(null);
@@ -2911,7 +2911,7 @@ function openModal(id){
     if (_playerListDirty) _buildPlayerList();
     mApplyTipoUI(); mUpdatePlayerCard(); mRefreshPreview();
   }
-  if (id === 'modal-r' && _playerListDirty) _buildPlayerList();
+  if (id === 'modal-r') { if (_playerListDirty) _buildPlayerList(); rApplyUI(); rUpdatePlayerCard(); }
   m.style.display='flex';
   setTimeout(()=>m.classList.add('active'), 10);
   // La foto se toma un instante después de mostrar el modal, para que ya
@@ -3001,6 +3001,7 @@ function editRumor(id) {
   document.getElementById('r-desc').value = r.desc;
   document.getElementById('r-fuente').value = r.fuente || '';
   document.getElementById('r-url').value = r.url || '';
+  ['r-origen','r-destino','r-desc','r-fuente','r-url','r-jugador'].forEach(i => { document.getElementById(i).dataset.sf = ''; document.getElementById(i).dataset.auto = ''; });
   
   let f = r.fecha;
   if(f === 'Hoy' || f === 'Reciente' || !f) f = getTodayYMD();
@@ -3008,53 +3009,315 @@ function editRumor(id) {
   
   document.getElementById('modal-r-title').textContent = 'Editar Rumor';
   document.getElementById('btn-save-r').textContent = 'Guardar Cambios';
+  document.getElementById('btn-save-r-another').style.display = 'none';
+  document.getElementById('r-paste-wrap').style.display = 'none';
+  rApplyUI();
+  rUpdatePlayerCard();
+  rRefreshPreview();
   openModal('modal-r');
 }
 
-function saveRumor(){
-  const j=document.getElementById('r-jugador').value.trim();
-  const d=document.getElementById('r-desc').value.trim();
-  if(!j||!d){alert('El jugador y el contexto son obligatorios');return;}
+// ═══════════════════════════════════════════════════════════════════
+// ADMIN · FORMULARIO DE RUMORES (rápido)
+//   · pegado inteligente: pega un titular/texto/enlace y se rellena solo
+//   · fiabilidad, fuentes y frases de contexto con un clic
+//   · avisa de rumores duplicados y permite sumarles la fuente
+//   · "guardar y añadir otro" (conserva fuente, fiabilidad y fecha)
+// ═══════════════════════════════════════════════════════════════════
+const R_SOURCE_NAMES = { eurohoops:'Eurohoops', encestando:'Encestando', sportando:'Sportando', basketnews:'BasketNews', gigabasket:'Gigabasket', mundoacb:'MundoACB', acb:'ACB', marca:'Marca', as:'AS', mundodeportivo:'Mundo Deportivo', sport:'Sport', eurosport:'Eurosport', hoopsrumors:'HoopsRumors', espn:'ESPN', twitter:'X', x:'X', instagram:'Instagram', basketuniverso:'Basket Universo', solobasket:'Solobasket', superbasket:'Superbasket', hoopshype:'HoopsHype', bleacherreport:'Bleacher Report', lequipe:"L'Équipe", gazzetta:'Gazzetta', sport24:'Sport24', sdna:'SDNA' };
+const R_PHRASES = ['Interés confirmado', 'Oferta sobre la mesa', 'Negociaciones avanzadas', 'Cerca de cerrar', 'Salida probable', 'Sin acuerdo aún'];
+let _rPlayerTimer = null;
+let _rSfTimer = null;
 
-  const isDt = document.getElementById('r-is-dt').checked;
-  const origenVal = normalizeTeamFieldValue(document.getElementById('r-origen').value.trim() || '—');
-  const destinoVal = normalizeTeamFieldValue(document.getElementById('r-destino').value.trim() || '—');
-  
+function rSourceFromUrl(url) {
+  try {
+    const host = new URL(url).hostname.replace(/^www\./, '');
+    const parts = host.split('.');
+    const base = (parts.length >= 2 ? parts[parts.length - 2] : parts[0]).toLowerCase();
+    return R_SOURCE_NAMES[base] || (base.charAt(0).toUpperCase() + base.slice(1));
+  } catch (e) { return ''; }
+}
+function rTopSources(n) {
+  const c = {};
+  rumors.forEach(r => (r.fuente || '').split(',').map(x => x.trim()).filter(Boolean).forEach(x => { c[x] = (c[x] || 0) + 1; }));
+  return Object.entries(c).sort((a, b) => b[1] - a[1]).slice(0, n).map(e => e[0]);
+}
+function rSourceList() { return mEl('r-fuente').value.split(',').map(x => x.trim()).filter(Boolean); }
+function rNormMatch(x) { return normText(x).replace(/[^a-z0-9ñ ]+/g, ' ').replace(/\s+/g, ' ').trim(); }
+function rTeamKey(x) { return String(x || '').split(',').map(t => normText(t).trim()).filter(t => t && t !== '—').sort().join('|'); }
+
+function rApplyUI() {
+  const f = mEl('r-fiab').value;
+  document.querySelectorAll('#r-fiab-chips button').forEach(b => b.classList.toggle('active', b.dataset.f === f));
+  const top = rTopSources(8);
+  mEl('r-fuente-chips').innerHTML = top.map(n => '<button type="button" data-n="' + mEsc(n) + '" onclick="rToggleSource(this.dataset.n)">' + mEsc(n) + '</button>').join('');
+  mEl('r-desc-chips').innerHTML = R_PHRASES.map(p => '<button type="button" data-p="' + mEsc(p) + '" onclick="rAddPhrase(this.dataset.p)">+ ' + mEsc(p) + '</button>').join('');
+  rSyncSourceChips();
+}
+function rSyncSourceChips() {
+  const have = rSourceList().map(x => x.toLowerCase());
+  document.querySelectorAll('#r-fuente-chips button').forEach(b => b.classList.toggle('on', have.includes(b.dataset.n.toLowerCase())));
+}
+function rToggleSource(n) {
+  const list = rSourceList();
+  const i = list.findIndex(x => x.toLowerCase() === n.toLowerCase());
+  if (i >= 0) list.splice(i, 1); else list.push(n);
+  const el = mEl('r-fuente'); el.value = list.join(', '); el.dataset.sf = '';
+  rSyncSourceChips(); rRefreshPreview();
+}
+function rAddPhrase(p) {
+  const el = mEl('r-desc');
+  const cur = el.value.trim();
+  el.value = cur ? (/[.!?…]$/.test(cur) ? cur + ' ' : cur + '. ') + p + '.' : p + '.';
+  el.dataset.sf = ''; el.focus();
+  rRefreshPreview();
+}
+function rSetFiab(f) { mEl('r-fiab').value = f; window._rFiabTouched = true; rApplyUI(); rRefreshPreview(); }
+function rSetFecha(daysAgo) { mEl('r-fecha').value = new Date(Date.now() - daysAgo * 864e5).toISOString().split('T')[0]; rRefreshPreview(); }
+function rSwapTeams() {
+  const o = mEl('r-origen'), d = mEl('r-destino');
+  const t = o.value; o.value = d.value; d.value = t; o.dataset.auto = ''; o.dataset.sf = ''; d.dataset.sf = '';
+  rRefreshPreview();
+}
+
+// ── jugador: ficha rápida + origen automático ──
+function rOnPlayerTyping() {
+  clearTimeout(_rPlayerTimer);
+  mEl('r-jugador').classList.remove('mv-invalid'); mEl('r-err-jugador').classList.remove('show');
+  mEl('r-jugador').dataset.sf = '';
+  _rPlayerTimer = setTimeout(rUpdatePlayerCard, 180);
+}
+function rOnPlayerInput(immediate) {
+  if (immediate === true) {
+    const typed = mEl('r-jugador').value.trim();
+    const hit = typed && mGetNames().find(n => n.toLowerCase() === typed.toLowerCase());
+    if (hit && hit !== typed) mEl('r-jugador').value = hit;
+  }
+  rUpdatePlayerCard();
+}
+function rUpdatePlayerCard() {
+  const name = mEl('r-jugador').value.trim();
+  mEl('r-player-card').innerHTML = name ? playerCardHtml(name, 'rPickPlayer') : '';
+  rAutoOrigin();
+  rRefreshPreview();
+}
+function rPickPlayer(n) { mEl('r-jugador').value = n; rOnPlayerInput(true); }
+function rAutoOrigin() {
+  if (editingRumorId) return;
+  const name = mEl('r-jugador').value.trim();
+  const og = mEl('r-origen'), hint = mEl('r-origen-hint');
+  const team = name ? mRealTeam(getPlayerCurrentTeam(name)) : null;
+  if (team && (!og.value.trim() || og.dataset.auto === '1')) { og.value = team; og.dataset.auto = '1'; hint.textContent = '📍 Equipo actual (editable)'; }
+  else if (!team && og.dataset.auto === '1') { og.value = ''; og.dataset.auto = ''; hint.textContent = ''; }
+  else if (!team) hint.textContent = '';
+}
+
+// ── PEGADO INTELIGENTE ──
+function rSmartFillSoon() { clearTimeout(_rSfTimer); _rSfTimer = setTimeout(rSmartFill, 350); }
+function rSet(id, val) {
+  if (!val) return false;
+  const el = mEl(id);
+  if (!el.value.trim() || el.dataset.sf === '1' || el.dataset.auto === '1') { el.value = val; el.dataset.sf = '1'; el.dataset.auto = ''; return true; }
+  return false;
+}
+function rDetectPlayer(text) {
+  const hay = ' ' + rNormMatch(text) + ' ';
+  let best = null, bestLen = 0;
+  mGetNames().forEach(n => {
+    const k = rNormMatch(n);
+    if (k.length < 5 || k.length <= bestLen) return;
+    if (hay.includes(' ' + k + ' ')) { best = n; bestLen = k.length; }
+  });
+  if (best) return { name: best, isNew: false };
+  // Jugador nuevo: nombre propio (2-3 palabras en mayúscula inicial) al principio del texto
+  const m = /^\W*([A-ZÁÉÍÓÚÑÇ][\p{L}'’.-]+(?:\s+[A-ZÁÉÍÓÚÑÇ][\p{L}'’.-]+){1,2})/u.exec(text);
+  if (m) {
+    const cand = m[1].trim();
+    const isTeam = getAllTeams().some(t => rNormMatch(t) === rNormMatch(cand));
+    if (!isTeam) return { name: cand, isNew: true };
+  }
+  return null;
+}
+function rDetectTeams(text, playerName) {
+  let work = ' ' + rNormMatch(text) + ' ';
+  if (playerName) { const pk = ' ' + rNormMatch(playerName) + ' '; const pi = work.indexOf(pk); if (pi >= 0) work = work.slice(0, pi) + ' '.repeat(pk.length) + work.slice(pi + pk.length); }
+  const cand = [];
+  getAllTeams().forEach(t => cand.push({ name: t, key: rNormMatch(t) }));
+  Object.entries(TEAM_ALIASES).forEach(([canon, als]) => (als || []).forEach(a => { if (a && a.nombre) cand.push({ name: canon, key: rNormMatch(a.nombre) }); }));
+  cand.sort((a, b) => b.key.length - a.key.length);
+  const hits = [];
+  cand.forEach(c => {
+    if (c.key.length < 4) return;
+    const needle = ' ' + c.key + ' ';
+    const i = work.indexOf(needle);
+    if (i >= 0) { hits.push({ name: c.name, idx: i }); work = work.slice(0, i) + ' '.repeat(needle.length) + work.slice(i + needle.length); }
+  });
+  const seen = new Set();
+  return hits.sort((a, b) => a.idx - b.idx).map(h => h.name).filter(n => !seen.has(n) && seen.add(n));
+}
+function rGuessFiab(text) {
+  const t = normText(text);
+  const high = /(oficial|cerrado|cierra|firma|firmara|hecho|inminente|presentado|acordado|acuerdo total|ya es nuevo)/.test(t);
+  const low = /(podria|interes|interesa|sondea|suena|opcion|tantea|valora|baraja|pretende|monitoriza|seguimiento)/.test(t);
+  if (high && !low) return 'Alta';
+  if (low && !high) return 'Baja';
+  return null;
+}
+function rSmartFill() {
+  if (editingRumorId) return;
+  const raw = mEl('r-paste').value;
+  const out = mEl('r-detected');
+  if (!raw.trim()) { out.textContent = ''; return; }
+  const um = raw.match(/https?:\/\/[^\s<>"')]+/i);
+  const url = um ? um[0].replace(/[.,;:]+$/, '') : '';
+  const text = raw.replace(/https?:\/\/[^\s<>"')]+/gi, ' ').replace(/\s+/g, ' ').trim();
+  const got = [];
+
+  const pl = text ? rDetectPlayer(text) : null;
+  if (pl && rSet('r-jugador', pl.name)) got.push('👤 ' + mEsc(pl.name) + (pl.isNew ? ' (nuevo)' : ''));
+  const playerName = mEl('r-jugador').value.trim();
+  // La ficha y el origen automático (equipo actual) se actualizan con el jugador ya puesto
+  rUpdatePlayerCard();
+
+  const teams = text ? rDetectTeams(text, playerName) : [];
+  const cur = playerName ? mRealTeam(getPlayerCurrentTeam(playerName)) : null;
+  let origin = '', dests = [];
+  if (cur) { origin = cur; dests = teams.filter(t => normText(t) !== normText(cur)); }
+  else if (teams.length >= 2) { origin = teams[0]; dests = teams.slice(1); }
+  else if (teams.length === 1) dests = [teams[0]];
+  dests = dests.slice(0, 3);
+  if (!cur && origin) rSet('r-origen', origin);
+  if (dests.length && rSet('r-destino', dests.join(', '))) got.push('➡️ ' + mEsc((origin ? origin + ' → ' : '') + dests.join(', ')));
+
+  const srcs = [];
+  const fromUrl = url ? rSourceFromUrl(url) : '';
+  if (fromUrl) srcs.push(fromUrl);
+  const tn = normText(text);
+  rTopSources(60).forEach(sn => { if (sn.length >= 3 && tn.includes(normText(sn)) && !srcs.some(x => x.toLowerCase() === sn.toLowerCase())) srcs.push(sn); });
+  if (srcs.length && rSet('r-fuente', srcs.join(', '))) got.push('📰 ' + mEsc(srcs.join(', ')));
+  if (url && rSet('r-url', url)) got.push('🔗 enlace');
+
+  if (text) {
+    let ctx = text;
+    if (ctx.length > 300) { const cut = ctx.lastIndexOf('. ', 300); ctx = cut > 120 ? ctx.slice(0, cut + 1) : ctx.slice(0, 300).replace(/\s+\S*$/, '') + '…'; }
+    if (rSet('r-desc', ctx)) got.push('📝 contexto');
+  }
+  const fg = text ? rGuessFiab(text) : null;
+  if (fg && !window._rFiabTouched) { mEl('r-fiab').value = fg; rApplyUI(); got.push('⚖️ fiabilidad ' + fg + ' (sugerida)'); }
+
+  rApplyUI(); rRefreshPreview();
+  out.innerHTML = got.length ? '<b>Detectado:</b> ' + got.join(' · ') + '<br>Revisa y corrige lo que haga falta.' : 'No he reconocido jugador ni equipos: completa el resto a mano.';
+}
+async function rNewBlank() {
+  clearRForm(); openModal('modal-r');
+  setTimeout(() => mEl('r-paste').focus(), 80);
+}
+async function rNewFromClipboard() {
+  clearRForm(); openModal('modal-r');
+  let txt = '';
+  try { txt = await navigator.clipboard.readText(); } catch (e) { /* sin permiso: se pega a mano */ }
+  if (txt && txt.trim()) { mEl('r-paste').value = txt.trim(); rSmartFill(); showToast('⚡ Formulario rellenado desde el portapapeles: revísalo y guarda'); }
+  setTimeout(() => mEl('r-paste').focus(), 80);
+}
+
+// ── resumen, duplicados y validación ──
+function rFindDuplicate() {
+  const j = mEl('r-jugador').value.trim().toLowerCase();
+  if (!j) return null;
+  const k = rTeamKey(mCleanTeam(mEl('r-destino').value));
+  return rumors.find(r => r.id !== editingRumorId && (r.jugador || '').trim().toLowerCase() === j && rTeamKey(r.destino) === k) || null;
+}
+function rRefreshPreview() {
+  const box = mEl('r-preview');
+  if (!box) return;
+  ['jugador', 'desc'].forEach(k => mEl('r-err-' + k).classList.remove('show'));
+  mEl('r-jugador').classList.remove('mv-invalid'); mEl('r-desc').classList.remove('mv-invalid');
+  const j = mEl('r-jugador').value.trim();
+  if (!j) { box.style.display = 'none'; return; }
+  const o = mCleanTeam(mEl('r-origen').value), d = mCleanTeam(mEl('r-destino').value);
+  const src = rSourceList().join(', ');
+  let html = '💬 <b>' + mEsc(j) + '</b>' + (mEl('r-is-dt').checked ? ' (DT)' : '') + ': ' + mEsc(o || '—') + ' → ' + mEsc(d || '—') +
+    ' · Fiabilidad <b>' + mEsc(mEl('r-fiab').value) + '</b>' + (src ? ' · ' + mEsc(src) : '');
+  const dup = rFindDuplicate();
+  if (dup && !editingRumorId) {
+    html += '<span class="mv-warn">⚠️ Ya hay un rumor igual de ' + mEsc(dup.jugador) + ' (' + mEsc(formatDisplayDate(dup.fecha)) + (dup.fuente ? ', ' + mEsc(dup.fuente) : '') + '). ' +
+      '<button type="button" onclick="rMergeIntoExisting(' + dup.id + ')">Sumar esta fuente a ese rumor</button></span>';
+  }
+  box.innerHTML = html;
+  box.style.display = 'block';
+}
+function rMergeIntoExisting(id) {
+  const r = rumors.find(x => x.id === id);
+  if (!r) return;
+  const have = (r.fuente || '').split(',').map(x => x.trim()).filter(Boolean);
+  rSourceList().forEach(n => { if (!have.some(x => x.toLowerCase() === n.toLowerCase())) have.push(n); });
+  r.fuente = have.join(', ');
+  const url = mEl('r-url').value.trim(); if (url && !r.url) r.url = url;
+  const f = mEl('r-fecha').value; if (f && (!r.fecha || f > r.fecha)) r.fecha = f;
+  const rank = { Baja: 0, Media: 1, Alta: 2 };
+  const nf = mEl('r-fiab').value; if ((rank[nf] ?? 1) > (rank[r.fiabilidad] ?? 1)) r.fiabilidad = nf;
+  sortDataByDate();
+  closeModal('modal-r');
+  renderRumores(); renderPlantillas(); saveData();
+  showToast('➕ Fuente sumada al rumor existente de ' + r.jugador);
+}
+function rValidate() {
+  rRefreshPreview();
+  const errs = [];
+  if (!mEl('r-jugador').value.trim()) errs.push(['jugador', 'r-jugador', 'Escribe el nombre del jugador.']);
+  if (!mEl('r-desc').value.trim()) errs.push(['desc', 'r-desc', 'Añade el contexto del rumor (puedes usar las frases rápidas).']);
+  errs.forEach(([k, id, msg]) => { const e = mEl('r-err-' + k); e.textContent = msg; e.classList.add('show'); mEl(id).classList.add('mv-invalid'); });
+  if (errs.length) mEl(errs[0][1]).focus();
+  return errs.length === 0;
+}
+function rOnKeydown(e) {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); saveRumor(e.shiftKey && !editingRumorId); }
+  else if (e.key === 'Escape') confirmCloseModal('modal-r');
+}
+
+function saveRumor(addAnother){
+  const editing = !!editingRumorId;
+  if (!rValidate()) return;
+  const j = mEl('r-jugador').value.trim();
+  const d = mEl('r-desc').value.trim();
+  const isDt = mEl('r-is-dt').checked;
+  // "Agentes libres" no es un equipo: se guarda como "sin equipo"
+  const origenVal = normalizeTeamFieldValue(mCleanTeam(mEl('r-origen').value) || '—');
+  const destinoVal = normalizeTeamFieldValue(mCleanTeam(mEl('r-destino').value) || '—');
+  const fiab = mEl('r-fiab').value;
+  const fuente = [...new Map(rSourceList().map(x => [x.toLowerCase(), x])).values()].join(', ');
+  const url = mEl('r-url').value.trim();
+  const fecha = mEl('r-fecha').value || getTodayYMD();
+
   addNewTeams(origenVal);
   addNewTeams(destinoVal);
 
-  if(editingRumorId) {
+  if(editing) {
     const idx = rumors.findIndex(x => x.id === editingRumorId);
     if(idx !== -1) {
       const r = rumors.splice(idx, 1)[0]; 
-      r.jugador = j;
-      r.isDt = isDt;
-      r.fiabilidad = document.getElementById('r-fiab').value;
-      r.origen = origenVal;
-      r.destino = destinoVal;
-      r.desc = d;
-      r.fuente = document.getElementById('r-fuente').value.trim();
-      r.url = document.getElementById('r-url').value.trim();
-      r.fecha = document.getElementById('r-fecha').value;
-      
+      r.jugador = j; r.isDt = isDt; r.fiabilidad = fiab; r.origen = origenVal; r.destino = destinoVal;
+      r.desc = d; r.fuente = fuente; r.url = url; r.fecha = fecha;
       rumors.unshift(r); 
     }
   } else {
-    rumors.unshift({
-      id: Date.now(),
-      jugador:j,
-      isDt: isDt,
-      fiabilidad:document.getElementById('r-fiab').value,
-      origen:origenVal,
-      destino:destinoVal,
-      desc:d,
-      fuente:document.getElementById('r-fuente').value.trim(),
-      url:document.getElementById('r-url').value.trim(),
-      fecha: document.getElementById('r-fecha').value    });
+    rumors.unshift({ id: Date.now(), jugador: j, isDt: isDt, fiabilidad: fiab, origen: origenVal, destino: destinoVal, desc: d, fuente: fuente, url: url, fecha: fecha });
   }
   
   sortDataByDate();
-  closeModal('modal-r'); 
+  populateAllPlayerList();
+  if (addAnother && !editing) {
+    // Se queda abierto: conserva fiabilidad, fuente y fecha (lo habitual al meter una tanda)
+    clearRForm();
+    mEl('r-fiab').value = fiab; window._rFiabTouched = true;
+    mEl('r-fuente').value = fuente; mEl('r-fecha').value = fecha;
+    rApplyUI(); rRefreshPreview();
+    snapshotModalInputs('modal-r');
+    mEl('r-paste').focus();
+  } else {
+    closeModal('modal-r');
+  }
+  showToast('✅ Rumor guardado: ' + j);
   updateStats(); 
   renderRumores(); 
   renderPlantillas();
@@ -3266,6 +3529,8 @@ function saveMov(addAnother){
   let destinoRaw = mCleanTeam(document.getElementById('m-destino').value);
   // En una renovación el equipo es el mismo: basta con rellenar uno de los dos.
   if (tipoVal === 'Renovación') { if (!origenRaw) origenRaw = destinoRaw; if (!destinoRaw) destinoRaw = origenRaw; }
+  // Alta de un jugador libre por una baja ya registrada: el origen es el equipo de esa baja
+  if (tipoVal === 'Alta' && !origenRaw && !editing) origenRaw = mFreeAgentExTeam(j) || '';
   const origenVal = normalizeTeamFieldValue(origenRaw || '—');
   const destinoVal = normalizeTeamFieldValue(destinoRaw || '—');
   const contratoVal = document.getElementById('m-contrato').value.trim() || '—';
@@ -3761,14 +4026,22 @@ function renderRumorSourcesPanel() {
 
 function clearRForm(){
   editingRumorId = null;
+  window._rFiabTouched = false;
   document.getElementById('modal-r-title').textContent = 'Añadir Rumor';
   document.getElementById('btn-save-r').textContent = 'Guardar Rumor';
+  const another = document.getElementById('btn-save-r-another'); if (another) another.style.display = '';
+  const pw = document.getElementById('r-paste-wrap'); if (pw) pw.style.display = '';
   document.getElementById('r-is-dt').checked = false;
-  ['r-jugador','r-desc','r-fuente','r-url', 'r-origen', 'r-destino'].forEach(id=>document.getElementById(id).value='');
-  document.getElementById('r-fiab').value='Media';
+  ['r-jugador','r-desc','r-fuente','r-url','r-origen','r-destino','r-paste'].forEach(id => {
+    const el = document.getElementById(id); el.value = ''; el.dataset.sf = ''; el.dataset.auto = '';
+  });
+  document.getElementById('r-fiab').value = 'Media';
   document.getElementById('r-fecha').value = getTodayYMD(); // Fecha actual por defecto
-  document.getElementById('r-origen').dataset.auto = '';
   const rh = document.getElementById('r-origen-hint'); if (rh) rh.textContent = '';
+  const rd = document.getElementById('r-detected'); if (rd) rd.textContent = '';
+  rApplyUI();
+  rUpdatePlayerCard();
+  rRefreshPreview();
 }
 
 function onTipoChange() {
@@ -3855,6 +4128,20 @@ function mSuggestNames(typed) {
   return out.sort((x, y) => x.score - y.score).slice(0, 3).map(x => x.n);
 }
 
+// Si el jugador está libre porque se registró su BAJA, devuelve el equipo del que salió.
+// Así, al darle de alta, el origen es ese equipo (y no "agentes libres"), y la baja
+// y el alta se emparejan como un único movimiento.
+function mFreeAgentExTeam(name) {
+  if (!name) return null;
+  const k = name.toLowerCase();
+  if (mRealTeam(getPlayerCurrentTeam(name))) return null; // tiene equipo: no está libre
+  const ok = t => (t && t !== '—' && !isNonTeam(t)) ? t : null;
+  const fa = (ROSTERS['AGENTES LIBRES'] || []).find(p => p.n.toLowerCase() === k);
+  if (fa && ok(fa.exTeam)) return fa.exTeam;
+  const last = mLastMovOf(name); // plan B: su último movimiento, si fue una baja
+  return last && last.tipo === 'Baja' ? ok(last.origen) : null;
+}
+
 function mRealTeam(cur) { return (cur && cur.team && !M_SPECIAL_TEAMS.includes(cur.team)) ? cur.team : null; }
 
 function mLastMovOf(name) {
@@ -3882,32 +4169,37 @@ function mOnPlayerInput(immediate) {
   _mPlayerTimer = setTimeout(mUpdatePlayerCard, 180);
 }
 
-function mUpdatePlayerCard() {
-  const card = mEl('m-player-card');
-  const name = mEl('m-jugador').value.trim();
-  if (!name) { card.innerHTML = ''; mApplyAutoOrigin(); mRefreshPreview(); return; }
+// Ficha rápida de "¿quién es este jugador?" (la usan el formulario de movimientos y el de rumores)
+function playerCardHtml(name, pickFn) {
+  const E = mEsc;
   const key = name.toLowerCase();
   const cur = getPlayerCurrentTeam(name);
   const info = PLAYER_INFO[key] || {};
   const known = !!cur.team || !!(getCareerData()[key] || []).length || !!PLAYER_INFO[key];
   if (known) {
     let where;
-    if (cur.team === 'AGENTES LIBRES') where = '🆓 Agente libre';
+    if (cur.team === 'AGENTES LIBRES') { const ex = mFreeAgentExTeam(name); where = '🆓 Agente libre' + (ex ? ' · salió de <b>' + E(ex) + '</b>' : ''); }
     else if (cur.team === 'RETIRADOS') where = '🏁 Retirado';
-    else if (cur.team) where = '📍 Ahora en <b>' + mEsc(cur.team) + '</b>' + (cur.contrato && cur.contrato !== '—' ? ' · contrato ' + mEsc(cur.contrato) : '');
+    else if (cur.team) where = '📍 Ahora en <b>' + E(cur.team) + '</b>' + (cur.contrato && cur.contrato !== '—' ? ' · contrato ' + E(cur.contrato) : '');
     else where = '📍 Sin equipo registrado ahora mismo';
-    const meta = [info.posicion, info.altura ? info.altura + ' cm' : '', info.nacionalidad].filter(Boolean).map(mEsc).join(' · ');
+    const meta = [info.posicion, info.altura ? info.altura + ' cm' : '', info.nacionalidad].filter(Boolean).map(E).join(' · ');
     const last = mLastMovOf(name);
-    card.innerHTML = '<div class="mv-pcard known">✅ <b>' + mEsc(name) + '</b>' + (meta ? ' <span class="mv-sub">· ' + meta + '</span>' : '') +
+    return '<div class="mv-pcard known">✅ <b>' + E(name) + '</b>' + (meta ? ' <span class="mv-sub">· ' + meta + '</span>' : '') +
       '<div>' + where + '</div>' +
-      (last ? '<div class="mv-sub">Último movimiento: ' + mEsc(last.tipo) + ' · ' + mEsc(formatDisplayDate(last.fecha)) + (last.destino && last.destino !== '—' ? ' → ' + mEsc(last.destino) : '') + '</div>' : '') +
-      '</div>';
-  } else {
-    const sugg = mSuggestNames(name);
-    card.innerHTML = '<div class="mv-pcard new">🆕 No hay ningún jugador llamado <b>' + mEsc(name) + '</b>: se creará al guardar.' +
-      (sugg.length ? '<div class="mv-sub" style="margin-top:4px;">¿Querías decir…?</div><div class="mv-sugg">' + sugg.map(n => '<button type="button" data-n="' + mEsc(n) + '" onclick="mPickPlayer(this.dataset.n)">' + mEsc(n) + '</button>').join('') + '</div>' : '') +
+      (last ? '<div class="mv-sub">Último movimiento: ' + E(last.tipo) + ' · ' + E(formatDisplayDate(last.fecha)) + (last.destino && last.destino !== '—' ? ' → ' + E(teamNameDisplay(last.destino)) : '') + '</div>' : '') +
       '</div>';
   }
+  const sugg = mSuggestNames(name);
+  return '<div class="mv-pcard new">🆕 No hay ningún jugador llamado <b>' + E(name) + '</b>: se creará al guardar.' +
+    (sugg.length ? '<div class="mv-sub" style="margin-top:4px;">¿Querías decir…?</div><div class="mv-sugg">' + sugg.map(n => '<button type="button" data-n="' + E(n) + '" onclick="' + pickFn + '(this.dataset.n)">' + E(n) + '</button>').join('') + '</div>' : '') +
+    '</div>';
+}
+
+function mUpdatePlayerCard() {
+  const card = mEl('m-player-card');
+  const name = mEl('m-jugador').value.trim();
+  if (!name) { card.innerHTML = ''; mApplyAutoOrigin(); mRefreshPreview(); return; }
+  card.innerHTML = playerCardHtml(name, 'mPickPlayer');
   mApplyAutoOrigin();
   mRefreshPreview();
 }
@@ -3919,7 +4211,8 @@ function mApplyAutoOrigin() {
   if (editingMovId) return;
   const name = mEl('m-jugador').value.trim();
   const og = mEl('m-origen');
-  const team = name ? mRealTeam(getPlayerCurrentTeam(name)) : null;
+  const isAlta = mEl('m-tipo').value === 'Alta';
+  const team = name ? (mRealTeam(getPlayerCurrentTeam(name)) || (isAlta ? mFreeAgentExTeam(name) : null)) : null;
   const canAuto = !og.value.trim() || og.dataset.auto === '1';
   if (team && canAuto) { og.value = team; og.dataset.auto = '1'; }
   else if (!team && og.dataset.auto === '1') { og.value = ''; og.dataset.auto = ''; }
@@ -4028,6 +4321,8 @@ function mRefreshPreview() {
     hint.innerHTML = '⚠️ Según la base de datos, ' + mEsc(j) + ' está ahora en <b>' + mEsc(curTeam) + '</b>. <button type="button" onclick="mUseCurrentTeam()">Usar ' + mEsc(curTeam) + '</button>';
   } else if (curTeam && o && o === curTeam && mEl('m-origen').dataset.auto === '1') {
     hint.textContent = '📍 Rellenado con su equipo actual';
+  } else if (!editingMovId && tipo === 'Alta' && j && o && mEl('m-origen').dataset.auto === '1' && mFreeAgentExTeam(j) === o) {
+    hint.textContent = '📍 Rellenado con el equipo de su baja (ahora es agente libre)';
   }
 
   if (!j) { box.style.display = 'none'; return; }
@@ -4062,18 +4357,6 @@ function mOnKeydown(e) {
   }
 }
 
-// ── Rumores: mismo autorrelleno del origen al elegir un jugador ──
-function rOnPlayerInput() {
-  if (editingRumorId) return;
-  const name = mEl('r-jugador').value.trim();
-  const og = mEl('r-origen'), hint = mEl('r-origen-hint');
-  const team = name ? mRealTeam(getPlayerCurrentTeam(name)) : null;
-  if (team && (!og.value.trim() || og.dataset.auto === '1')) {
-    og.value = team; og.dataset.auto = '1';
-    hint.textContent = '📍 Equipo actual de ' + name + ' (editable)';
-  } else if (!team && og.dataset.auto === '1') { og.value = ''; og.dataset.auto = ''; hint.textContent = ''; }
-  else if (!team) hint.textContent = '';
-}
 
 function goToPlantilla(team, e) {
   if(e) e.preventDefault();
@@ -10640,6 +10923,203 @@ function renderAdminRecentEntries() {
   }).join('');
 }
 
+// ═══════════════════════════════════════════════════════════════════
+// FOTOS DE JUGADORES
+//   · 🔎 buscar la foto de un jugador en Wikipedia (es/en) con un clic
+//   · pegar una imagen (Ctrl+V), pegar un enlace o arrastrar un archivo
+//   · herramienta por lotes en Admin: busca las que faltan y las revisas
+//     antes de guardar
+// IMPORTANTE: las fotos automáticas se guardan como ENLACE (URL), no como
+// archivo. Las fichas de jugadores comparten un documento de Firestore (límite
+// duro de 1 MiB) con la carrera, notas y trofeos; una foto en base64 son varios KB
+// por jugador y lo llenaría enseguida.
+// ═══════════════════════════════════════════════════════════════════
+const PH_BASKET_RE = /basket|baloncest|basquet|bàsquet|pallacanestro|košark|koszyk|kosarka|μπάσκετ|καλαθοσφα/i;
+
+// Imagen local -> cuadrada, 128 px, JPEG (≈ 4-6 KB), centrada hacia arriba (donde suele estar la cara)
+async function photoFileToSmallDataUrl(file, size) {
+  size = size || 128;
+  const bmp = await createImageBitmap(file);
+  const side = Math.min(bmp.width, bmp.height);
+  const sx = (bmp.width - side) / 2;
+  const sy = Math.max(0, Math.min(bmp.height - side, (bmp.height - side) * 0.2));
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  c.getContext('2d').drawImage(bmp, sx, sy, side, side, 0, 0, size, size);
+  return c.toDataURL('image/jpeg', 0.8);
+}
+
+function ppSetPhoto(value) {
+  if (!currentPanelPlayer) return;
+  document.getElementById('pp-foto-url').value = value;
+  previewPlayerPhoto();
+  savePlayerInfo();
+}
+
+// Busca en Wikipedia la imagen principal de un jugador. Devuelve {url, title, lang, page} o null.
+async function wikiFindPlayerPhoto(name) {
+  const nk = rNormMatch(name);
+  const nTok = nk.split(' ').filter(Boolean);
+  for (const lang of ['en', 'es']) {
+    const q = name + (lang === 'es' ? ' baloncesto' : ' basketball');
+    const url = `https://${lang}.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=0&gsrlimit=5` +
+      `&gsrsearch=${encodeURIComponent(q)}&prop=pageimages|description&piprop=thumbnail&pithumbsize=250`;
+    let data;
+    try { const r = await fetch(url); if (!r.ok) continue; data = await r.json(); } catch (e) { throw new Error('network'); }
+    const pages = Object.values((data.query && data.query.pages) || {}).sort((a, b) => (a.index || 99) - (b.index || 99));
+    for (const pg of pages) {
+      if (!pg.thumbnail || !pg.thumbnail.source) continue;
+      if (!PH_BASKET_RE.test(pg.description || '')) continue; // tiene que ser baloncestista
+      const tTok = rNormMatch(String(pg.title).replace(/\(.*?\)/g, '')).split(' ').filter(Boolean);
+      const common = nTok.filter(t => tTok.includes(t)).length;
+      if (common < Math.min(2, nTok.length)) continue; // el nombre debe coincidir (evita homónimos o personas distintas)
+      return { url: pg.thumbnail.source, title: pg.title, lang, page: `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(String(pg.title).replace(/ /g, '_'))}` };
+    }
+  }
+  return null;
+}
+
+async function ppFindPhoto() {
+  if (!currentPanelPlayer) return;
+  const btn = document.getElementById('pp-foto-find');
+  btn.disabled = true; const old = btn.textContent; btn.textContent = '⏳';
+  try {
+    const f = await wikiFindPlayerPhoto(currentPanelPlayer);
+    if (f) { ppSetPhoto(f.url); showToast('📷 Foto encontrada en Wikipedia (' + f.title + ')'); }
+    else showToast('No he encontrado foto de ' + currentPanelPlayer + ' en Wikipedia');
+  } catch (e) { showToast('No se pudo conectar con Wikipedia'); }
+  btn.disabled = false; btn.textContent = old;
+}
+
+// Pegar imagen / enlace con el panel de jugador abierto
+document.addEventListener('paste', async (e) => {
+  const panel = document.getElementById('player-panel');
+  if (!panel || !panel.classList.contains('open') || !currentPanelPlayer) return;
+  const t = e.target;
+  const inField = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
+  const img = [...((e.clipboardData && e.clipboardData.items) || [])].find(i => i.type.startsWith('image/'));
+  if (img) { e.preventDefault(); try { ppSetPhoto(await photoFileToSmallDataUrl(img.getAsFile())); showToast('📷 Imagen pegada'); } catch (err) { showToast('No se pudo leer la imagen'); } return; }
+  if (!inField) {
+    const txt = ((e.clipboardData && e.clipboardData.getData('text')) || '').trim();
+    if (/^https?:\/\/\S+$/i.test(txt) && (/\.(png|jpe?g|webp|gif|avif)(\?\S*)?$/i.test(txt) || /upload\.wikimedia\.org/i.test(txt))) { e.preventDefault(); ppSetPhoto(txt); showToast('📷 Enlace de foto pegado'); }
+  }
+});
+// Arrastrar un archivo de imagen sobre la foto del panel
+document.addEventListener('dragover', (e) => { if (e.target.closest && e.target.closest('#player-panel .eq-logo-edit')) e.preventDefault(); });
+document.addEventListener('drop', async (e) => {
+  if (!(e.target.closest && e.target.closest('#player-panel .eq-logo-edit'))) return;
+  e.preventDefault();
+  const f = [...(e.dataTransfer.files || [])].find(x => x.type.startsWith('image/'));
+  if (f) { try { ppSetPhoto(await photoFileToSmallDataUrl(f)); } catch (err) { showToast('No se pudo leer la imagen'); } return; }
+  const url = (e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text') || '').trim();
+  if (/^https?:\/\//i.test(url)) ppSetPhoto(url);
+});
+// Si una foto con enlace deja de existir, se vuelve a mostrar el avatar con las iniciales
+document.addEventListener('error', (e) => {
+  const img = e.target;
+  if (!img || img.tagName !== 'IMG') return;
+  const av = img.closest && img.closest('.av');
+  if (av && !av.dataset.fb) { av.dataset.fb = '1'; av.textContent = (img.alt || '').split(' ').slice(0, 2).map(w => w[0] || '').join('').toUpperCase(); }
+}, true);
+
+// ── Herramienta por lotes (Admin → Fotos de jugadores) ──
+window._ph = { results: [], running: false, stop: false };
+function phPlayersAll() {
+  const seen = new Map();
+  Object.entries(ROSTERS).forEach(([team, list]) => (list || []).forEach(p => {
+    if (!p || !p.n || p.isCoach) return;
+    const k = p.n.toLowerCase();
+    if (!seen.has(k)) seen.set(k, { name: p.n, team });
+  }));
+  return [...seen.values()];
+}
+function phHasPhoto(name) { return !!((PLAYER_INFO[name.toLowerCase()] || {}).foto); }
+function phRefreshStats() {
+  const el = document.getElementById('ph-stats');
+  if (!el) return;
+  const all = phPlayersAll();
+  const withPhoto = all.filter(p => phHasPhoto(p.name)).length;
+  const pct = all.length ? Math.round(100 * withPhoto / all.length) : 0;
+  let size = '';
+  try {
+    const bytes = new TextEncoder().encode(JSON.stringify(buildFirestoreShards().shard_players)).length;
+    const kb = Math.round(bytes / 1024), lim = 1024;
+    size = ` · Fichas de jugadores: <b>${kb} KB</b> de ${lim} KB <span class="ph-bar"><i style="width:${Math.min(100, Math.round(100 * kb / lim))}%; background:${kb > 800 ? 'var(--c-red)' : 'var(--brand-orange)'}"></i></span>`;
+  } catch (e) { /* sin medidor */ }
+  el.innerHTML = `<b>${withPhoto}</b> de ${all.length} jugadores con foto (${pct}%)${size}`;
+}
+function phStop() { window._ph.stop = true; }
+function phClear() { window._ph.results = []; document.getElementById('ph-grid').innerHTML = ''; document.getElementById('ph-actions').style.display = 'none'; document.getElementById('ph-progress').textContent = ''; }
+async function phRun() {
+  const ph = window._ph;
+  if (ph.running) return;
+  const scopeRaw = document.getElementById('ph-scope').value.trim();
+  let pool = phPlayersAll().filter(p => !phHasPhoto(p.name));
+  if (scopeRaw) {
+    const alias = resolveTeamAlias(scopeRaw);
+    const team = alias ? alias.canonical : scopeRaw;
+    pool = pool.filter(p => p.team.toLowerCase() === team.toLowerCase());
+  }
+  const todo = pool.slice(0, 120);
+  const prog = document.getElementById('ph-progress');
+  if (!todo.length) { prog.textContent = scopeRaw ? 'Todos los jugadores de ese equipo ya tienen foto (o el equipo no existe).' : 'Todos los jugadores ya tienen foto.'; return; }
+  ph.running = true; ph.stop = false; ph.results = [];
+  document.getElementById('ph-run').disabled = true; document.getElementById('ph-stop').style.display = '';
+  document.getElementById('ph-actions').style.display = 'none';
+  let done = 0, found = 0, netError = false;
+  const queue = todo.slice();
+  const worker = async () => {
+    while (queue.length && !ph.stop && !netError) {
+      const p = queue.shift();
+      try {
+        const f = await wikiFindPlayerPhoto(p.name);
+        if (f) { ph.results.push({ name: p.name, team: p.team, ...f, on: true }); found++; }
+      } catch (e) { netError = true; }
+      done++;
+      prog.innerHTML = `Buscando… <b>${done}</b> de ${todo.length} · ${found} fotos encontradas`;
+      phRenderGrid();
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+  ph.running = false;
+  document.getElementById('ph-run').disabled = false; document.getElementById('ph-stop').style.display = 'none';
+  prog.innerHTML = netError ? '⚠️ No se pudo conectar con Wikipedia (revisa tu conexión). Se muestran las encontradas hasta ahora.'
+    : `${ph.stop ? 'Detenido' : 'Terminado'}: <b>${found}</b> fotos encontradas de ${done} jugadores buscados. Revisa y desmarca las que no sean correctas.`;
+  phRenderGrid();
+}
+function phRenderGrid() {
+  const grid = document.getElementById('ph-grid');
+  const res = window._ph.results;
+  grid.innerHTML = res.map((r, i) => `
+    <label class="ph-item ${r.on ? 'on' : ''}">
+      <input type="checkbox" ${r.on ? 'checked' : ''} onchange="phToggle(${i}, this.checked)">
+      <img src="${mEsc(r.url)}" alt="${mEsc(r.name)}" loading="lazy" referrerpolicy="no-referrer">
+      <span class="ph-name">${mEsc(r.name)}</span>
+      <span class="ph-sub">${mEsc(r.team)}</span>
+      <a class="ph-src" href="${mEsc(r.page)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${mEsc(r.title)} · ${r.lang}.wikipedia ↗</a>
+    </label>`).join('');
+  const n = res.filter(r => r.on).length;
+  document.getElementById('ph-actions').style.display = res.length ? '' : 'none';
+  document.getElementById('ph-save').textContent = 'Guardar seleccionadas (' + n + ')';
+  document.getElementById('ph-save').disabled = !n;
+}
+function phToggle(i, on) { window._ph.results[i].on = on; const el = document.querySelectorAll('.ph-item')[i]; if (el) el.classList.toggle('on', on); phRenderCount(); }
+function phRenderCount() { const n = window._ph.results.filter(r => r.on).length; document.getElementById('ph-save').textContent = 'Guardar seleccionadas (' + n + ')'; document.getElementById('ph-save').disabled = !n; }
+function phSave() {
+  const sel = window._ph.results.filter(r => r.on);
+  if (!sel.length) return;
+  sel.forEach(r => {
+    const key = r.name.toLowerCase();
+    const cur = PLAYER_INFO[key] || { posicion: '', altura: '', nacionalidad: '', nacionalidad2: '' };
+    PLAYER_INFO[key] = Object.assign({}, cur, { foto: r.url });
+  });
+  saveData();
+  if (typeof runSnapshotRepaint === 'function') runSnapshotRepaint();
+  showToast('📷 ' + sel.length + ' fotos guardadas');
+  phClear(); phRefreshStats();
+}
+
+
 // ── PERFIL DEL JUGADOR (posición, altura, nacionalidad, foto) ──
 function previewPlayerPhoto() {
   const url = document.getElementById('pp-foto-url').value.trim();
@@ -10657,22 +11137,12 @@ function previewPlayerPhoto() {
   }
 }
 
-function handlePlayerPhotoUpload(event) {
+async function handlePlayerPhotoUpload(event) {
   const file = event.target.files[0];
-  if (!file) return;
-  if (file.size > 1.5 * 1024 * 1024) {
-    alert('La imagen es demasiado grande. Usa un archivo de menos de 1.5MB, o mejor, una URL.');
-    event.target.value = '';
-    return;
-  }
-  const reader = new FileReader();
-  reader.onload = (e) => {
-    document.getElementById('pp-foto-url').value = e.target.result;
-    previewPlayerPhoto();
-    savePlayerInfo();
-  };
-  reader.readAsDataURL(file);
   event.target.value = '';
+  if (!file) return;
+  try { ppSetPhoto(await photoFileToSmallDataUrl(file)); }
+  catch (e) { showToast('No se pudo leer esa imagen'); }
 }
 
 function savePlayerInfo() {

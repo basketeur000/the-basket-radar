@@ -721,6 +721,7 @@ function applyFirestoreShardData(data) {
 // actualizados. Los repintados de cambios en vivo posteriores (una vez
 // hecha esta primera sincronización) siguen siendo inmediatos, como antes.
 let _initialShardsLoaded = new Set();
+let _paintedFromCache = false;
 let _firstFullSyncDone = false;
 let _firstSyncSafetyTimer = null;
 function maybeFirstFullRepaint(force) {
@@ -729,13 +730,14 @@ function maybeFirstFullRepaint(force) {
   if (allLoaded || force) {
     _firstFullSyncDone = true;
     clearTimeout(_firstSyncSafetyTimer);
+    if (allLoaded) schedulePersistCache();
     // Primer pintado REAL de la web: hasta ahora la pantalla de carga tapaba
     // todo, así que nunca se ve la copia antigua guardada en local. Pintamos
     // ya (sin el retardo del debounce), abrimos el enlace directo si lo hay
     // (jugador/equipo/liga) y retiramos la pantalla de carga.
     try {
       runSnapshotRepaint();
-      router();
+      if (!_paintedFromCache) router();
     } catch (e) {
       console.error('Error en el primer pintado:', e);
     }
@@ -839,6 +841,7 @@ const firebaseConfig = {
       applyFirestoreShardData(snapshot.data());
       repairEuroleagueRenamePositions();
       repairGhostDefaultTeams();
+      if (allShardsSeen()) schedulePersistCache(); // copia local al día para la próxima visita
       // Si este cambio viene de un guardado nuestro (eco), ya tenemos la
       // interfaz actualizada localmente: nos ahorramos repintar TODO otra
       // vez (esto era una causa importante de lag al escribir).
@@ -1316,36 +1319,74 @@ function isShardDirty(name) {
 const _persistedRaw = {};
 function _persistKey(key, value) {
   let raw;
-  try { raw = JSON.stringify(value); } catch (e) { console.warn('No se pudo serializar ' + key, e); return; }
-  if (_persistedRaw[key] === raw) return;
+  try { raw = JSON.stringify(value); } catch (e) { console.warn('No se pudo serializar ' + key, e); return false; }
+  if (_persistedRaw[key] === raw) return true;
   try {
     localStorage.setItem(key, raw);
     _persistedRaw[key] = raw;
+    return true;
   } catch (e) {
     console.warn('No se pudo guardar "' + key + '" en este navegador (¿sin espacio?):', e);
+    return false;
   }
 }
+
+// ── ARRANQUE RÁPIDO (copia local fiable) ──
+// Antes la web NO pintaba nada hasta que llegaban los 4 documentos de Firebase
+// (de 1 a 4 s con pantalla de carga), porque la copia local solo se actualizaba
+// cuando ESTE navegador guardaba algo (es decir, los visitantes normales tenían
+// una copia vieja o vacía y no se podía confiar en ella).
+// Ahora, tras cada sincronización COMPLETA con Firebase, la copia local se
+// refresca y se marca como fiable (EM_CACHE_OK). En la siguiente visita se
+// pinta al instante desde esa copia y los datos nuevos llegan después en
+// segundo plano. El marcador se retira mientras se escribe y solo se pone si
+// TODAS las claves se guardaron: si el navegador no tiene espacio o se cierra
+// a mitad, simplemente se vuelve al comportamiento de siempre (pantalla de
+// carga hasta tener datos reales), sin riesgo de enseñar datos mezclados.
+const EM_CACHE_OK = 'em_cache_ok';
+const EM_CACHE_MAX_AGE = 30 * 24 * 3600 * 1000;
+function allShardsSeen() { return _initialShardsLoaded.size >= Object.keys(SHARD_LABELS).length; }
+function isLocalCacheFresh() {
+  try {
+    const t = parseInt(localStorage.getItem(EM_CACHE_OK) || '0', 10);
+    return !!t && (Date.now() - t) < EM_CACHE_MAX_AGE && !!localStorage.getItem('em_movements') && !!localStorage.getItem('em_rosters');
+  } catch (e) { return false; }
+}
+let _persistCacheTimer = null;
+function schedulePersistCache() {
+  clearTimeout(_persistCacheTimer);
+  _persistCacheTimer = setTimeout(() => {
+    const run = () => { try { persistLocalState(); } catch (e) { console.warn('No se pudo refrescar la copia local:', e); } };
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 5000 }); else run();
+  }, 1200);
+}
 function persistLocalState() {
-  _persistKey('em_rumors', rumors);
-  _persistKey('em_rumors_resolved', rumorsResolved);
-  _persistKey('em_movements', movements);
-  _persistKey('em_rosters', ROSTERS);
-  _persistKey('em_custom_teams', CUSTOM_TEAMS);
-  _persistKey('em_hidden_default_teams', HIDDEN_DEFAULT_TEAMS);
-  _persistKey('em_team_aliases', TEAM_ALIASES);
-  _persistKey('em_euroleague_renames', EUROLEAGUE_RENAMES);
-  _persistKey('em_team_comps', TEAM_COMPETITIONS);
-  _persistKey('em_custom_comps', CUSTOM_COMPETITIONS);
-  _persistKey('em_team_logos', TEAM_LOGOS);
-  _persistKey('em_comp_logos', COMPETITION_LOGOS);
-  _persistKey('em_comp_logo_history', COMPETITION_LOGO_HISTORY);
-  _persistKey('em_comp_label_overrides', COMPETITION_LABEL_OVERRIDES);
-  _persistKey('em_comp_dissolution', COMPETITION_DISSOLUTION);
-  _persistKey('em_player_info', PLAYER_INFO);
-  _persistKey('em_team_comp_history', TEAM_COMP_HISTORY);
-  _persistKey('em_team_logo_history', TEAM_LOGO_HISTORY);
-  _persistKey('em_team_info', TEAM_INFO);
-  _persistKey('em_team_associates', TEAM_ASSOCIATES);
+  const canMark = allShardsSeen();
+  if (canMark) { try { localStorage.removeItem(EM_CACHE_OK); } catch (e) {} }
+  let ok = true;
+  const P = (k, v) => { if (!_persistKey(k, v)) ok = false; };
+  P('em_rumors', rumors);
+  P('em_rumors_resolved', rumorsResolved);
+  P('em_movements', movements);
+  P('em_rosters', ROSTERS);
+  P('em_custom_teams', CUSTOM_TEAMS);
+  P('em_hidden_default_teams', HIDDEN_DEFAULT_TEAMS);
+  P('em_team_aliases', TEAM_ALIASES);
+  P('em_euroleague_renames', EUROLEAGUE_RENAMES);
+  P('em_team_comps', TEAM_COMPETITIONS);
+  P('em_custom_comps', CUSTOM_COMPETITIONS);
+  P('em_team_logos', TEAM_LOGOS);
+  P('em_comp_logos', COMPETITION_LOGOS);
+  P('em_comp_logo_history', COMPETITION_LOGO_HISTORY);
+  P('em_comp_label_overrides', COMPETITION_LABEL_OVERRIDES);
+  P('em_comp_dissolution', COMPETITION_DISSOLUTION);
+  P('em_player_info', PLAYER_INFO);
+  P('em_team_comp_history', TEAM_COMP_HISTORY);
+  P('em_team_logo_history', TEAM_LOGO_HISTORY);
+  P('em_team_info', TEAM_INFO);
+  P('em_team_associates', TEAM_ASSOCIATES);
+  if (canMark && ok) { try { localStorage.setItem(EM_CACHE_OK, String(Date.now())); } catch (e) {} }
+  return ok;
 }
 
 let _saveDataDebounceTimer = null;
@@ -1747,10 +1788,20 @@ async function init(){
   updateTeamLists();
   populateAllPlayerList();
   updateStats();
-  // Ya NO pintamos aquí las vistas con los datos guardados en local: eran
-  // los datos "antiguos" que se veían un momento antes de que llegasen los
-  // actuales de Firebase. El primer pintado lo hace maybeFirstFullRepaint()
-  // cuando han llegado los datos reales (mientras tanto, pantalla de carga).
+  // Visitas repetidas: si la copia local es FIABLE (se refrescó al terminar la
+  // última sincronización completa, ver isLocalCacheFresh), se pinta ya, sin
+  // esperar a Firebase, y los datos nuevos llegan después en segundo plano.
+  // Con un enlace directo a una ficha (#/jugador/...) o sin copia fiable se
+  // mantiene lo de siempre: pantalla de carga hasta tener los datos reales,
+  // para no enseñar datos antiguos ni abrir una ficha con ellos.
+  const _hasDeepLink = (location.hash || '').length > 1;
+  if (!_hasDeepLink && isLocalCacheFresh()) {
+    try {
+      runSnapshotRepaint();
+      _paintedFromCache = true;
+      hideBootLoader();
+    } catch (e) { console.error('Error pintando desde la copia local:', e); _paintedFromCache = false; }
+  }
 
   // Esperar a que Firebase termine de conectar (ya estaba arrancado arriba).
   // Si falla (sin conexión, bloqueado...), mostramos lo que haya en local

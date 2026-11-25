@@ -24,7 +24,7 @@
      fuente del sistema y se cambia cuando llega). -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"></noscript>
-<link rel="stylesheet" href="style.css?v=20261121a">
+<link rel="stylesheet" href="style.css?v=20261123a">
 <!-- RENDIMIENTO: Leaflet (mapa) y su CSS solo hacen falta en la pestaña
      "Mapa". Antes se cargaban en el <head> de forma síncrona y
      bloqueaban el primer pintado de TODA la web (incluida la pestaña de
@@ -556,8 +556,11 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
       <button type="button" class="adm-quick-btn" onclick="clearMForm(); openModal('modal-m'); setTimeout(()=>document.getElementById('m-jugador').focus(),60)">
         <span class="adm-quick-ico">🔀</span><span><b>Nuevo movimiento</b><small>Alta, baja, traspaso, cesión o renovación</small></span>
       </button>
-      <button type="button" class="adm-quick-btn" onclick="clearRForm(); openModal('modal-r'); setTimeout(()=>document.getElementById('r-jugador').focus(),60)">
-        <span class="adm-quick-ico">💬</span><span><b>Nuevo rumor</b><small>Con fuente, fiabilidad y URL</small></span>
+      <button type="button" class="adm-quick-btn" onclick="rNewFromClipboard()">
+        <span class="adm-quick-ico">⚡</span><span><b>Rumor desde el portapapeles</b><small>Copia un titular o enlace, pulsa y revisa</small></span>
+      </button>
+      <button type="button" class="adm-quick-btn" onclick="rNewBlank()">
+        <span class="adm-quick-ico">💬</span><span><b>Nuevo rumor</b><small>Formulario vacío con pegado inteligente</small></span>
       </button>
       <button type="button" class="adm-quick-btn" onclick="document.getElementById('admin-sec-etapas').scrollIntoView({behavior:'smooth',block:'start'}); setTimeout(()=>document.getElementById('qa-jugador').focus(),350)">
         <span class="adm-quick-ico">🏀</span><span><b>Nueva etapa de carrera</b><small>Equipo, años y salarios</small></span>
@@ -573,6 +576,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
       <span class="adm-index-label">Ir a:</span>
       <button type="button" onclick="admGoTo('admin-sec-etapas')">Etapas</button>
       <button type="button" onclick="admGoTo('admin-sec-acta')">Acta</button>
+      <button type="button" onclick="admGoTo('admin-sec-fotos')">Fotos</button>
       <button type="button" onclick="admGoTo('admin-sec-competiciones')">Competiciones</button>
       <button type="button" onclick="admGoTo('admin-sec-trofeos')">Trofeos</button>
       <button type="button" onclick="admGoTo('admin-sec-historicos')">Resultados históricos</button>
@@ -780,6 +784,23 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
     </div>
   </div>
 
+  <div class="chart-card adm-collapsible" id="admin-sec-fotos">
+    <h4 style="border-bottom:none; padding-bottom:0; margin-bottom:1rem;">📷 Fotos de jugadores</h4>
+    <div class="ph-stats" id="ph-stats">Calculando…</div>
+    <div class="ph-controls">
+      <input class="form-input" id="ph-scope" list="team-list" autocomplete="off" placeholder="Equipo (vacío = todos los jugadores sin foto)">
+      <button class="btn-save" id="ph-run" onclick="phRun()">🔎 Buscar fotos que faltan</button>
+      <button class="btn-cancel" id="ph-stop" onclick="phStop()" style="display:none;">Detener</button>
+    </div>
+    <div class="mv-hint">Busca en Wikipedia (es y en) solo a jugadores sin foto, de 120 en 120. Guarda únicamente el <b>enlace</b> a la imagen, no el archivo (así no engorda los datos). Revisa la selección antes de guardar: los jugadores poco conocidos pueden no tener foto.</div>
+    <div class="ph-progress" id="ph-progress"></div>
+    <div class="ph-grid" id="ph-grid"></div>
+    <div class="ph-actions" id="ph-actions" style="display:none;">
+      <button class="btn-save" onclick="phSave()" id="ph-save">Guardar seleccionadas</button>
+      <button class="btn-cancel" onclick="phClear()">Descartar</button>
+    </div>
+  </div>
+
   <div class="chart-card adm-collapsible adm-collapsed" id="admin-sec-competiciones">
     <h4 style="border-bottom:none; padding-bottom:0; margin-bottom:1rem;">🏅 Gestión de competiciones</h4>
     <p style="font-size:12px; color:var(--text-sub); margin-top:-10px; margin-bottom:12px;">
@@ -964,9 +985,10 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
         <img id="pp-foto-preview-img" class="eq-logo-preview" style="display:none;">
         <div id="pp-foto-placeholder" class="eq-logo-placeholder">Sin<br>foto</div>
         <div style="flex:1;">
-          <label>Foto del jugador (URL)</label>
+          <label>Foto del jugador <span class="mv-opt">(🔎 buscar, pegar enlace o imagen con Ctrl+V, o arrastrar)</span></label>
           <div style="display:flex; gap:8px;">
             <input class="form-input" id="pp-foto-url" placeholder="https://...foto.jpg" oninput="previewPlayerPhoto(); savePlayerInfo();" style="flex:1;">
+            <button class="btn-secondary" id="pp-foto-find" onclick="ppFindPhoto()" title="Buscar la foto automáticamente en Wikipedia" style="height:40px;">🔎</button>
             <button class="btn-secondary" onclick="document.getElementById('pp-foto-file').click()" title="Subir imagen" style="height:40px;">📁</button>
             <input type="file" id="pp-foto-file" accept="image/*" style="display:none" onchange="handlePlayerPhotoUpload(event)">
           </div>
@@ -1094,40 +1116,93 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
 </div>
 
 <div class="modal-bg" id="modal-r" onclick="if(event.target===this)confirmCloseModal('modal-r')">
-<div class="modal">
+<div class="modal mv-modal" style="max-width:600px;" onkeydown="rOnKeydown(event)">
   <h3 id="modal-r-title">Añadir Rumor</h3>
-  <div class="form-row">
+
+  <!-- 0 · PEGADO INTELIGENTE: pega el titular / texto / enlace y se rellena el formulario -->
+  <div class="rq-paste" id="r-paste-wrap">
+    <label for="r-paste">⚡ Pega aquí el titular, el texto o el enlace</label>
+    <textarea class="form-input" id="r-paste" rows="2" placeholder="Pega lo que has copiado y se rellenará el formulario: jugador, equipos, fuente, enlace y contexto" oninput="rSmartFillSoon()"></textarea>
+    <div class="mv-hint" id="r-detected"></div>
+  </div>
+
+  <!-- 1 · JUGADOR -->
+  <div class="mv-field">
+    <label>Jugador / Nombre *</label>
+    <div style="display:flex; gap:10px; align-items:center;">
+      <input class="form-input" id="r-jugador" list="all-player-list" autocomplete="off" placeholder="Ej. Sylvain Francisco" oninput="rOnPlayerTyping()" onchange="rOnPlayerInput(true)">
+      <label style="display:flex; align-items:center; gap:4px; margin:0; cursor:pointer; font-size:12px; color:var(--text-main); font-weight:600; white-space:nowrap;">
+        <input type="checkbox" id="r-is-dt" style="width:16px; height:16px; cursor:pointer;" onchange="rRefreshPreview()"> DT
+      </label>
+    </div>
+    <div class="mv-error" id="r-err-jugador"></div>
+    <div id="r-player-card"></div>
+  </div>
+
+  <!-- 2 · FIABILIDAD (botones) -->
+  <div class="mv-field">
+    <label>Fiabilidad</label>
+    <div class="mv-seg rq-fiab" id="r-fiab-chips">
+      <button type="button" data-f="Alta" onclick="rSetFiab('Alta')">✓ Alta</button>
+      <button type="button" data-f="Media" onclick="rSetFiab('Media')">~ Media</button>
+      <button type="button" data-f="Baja" onclick="rSetFiab('Baja')">? Baja</button>
+    </div>
+    <select class="form-input" id="r-fiab" style="display:none;"><option>Alta</option><option selected>Media</option><option>Baja</option></select>
+  </div>
+
+  <!-- 3 · EQUIPOS -->
+  <div class="mv-teams">
+    <div class="mv-field">
+      <label>Equipo Origen</label>
+      <input type="text" class="form-input" id="r-origen" list="team-list" autocomplete="off" placeholder="Ej. Baskonia" oninput="this.dataset.auto=''; this.dataset.sf=''; rRefreshPreview()">
+      <div class="mv-hint" id="r-origen-hint"></div>
+    </div>
+    <button type="button" class="mv-swap" onclick="rSwapTeams()" title="Intercambiar origen y destino" aria-label="Intercambiar origen y destino">⇄</button>
+    <div class="mv-field">
+      <label>Equipo Destino <span class="mv-opt">(varios, separados por comas)</span></label>
+      <input type="text" class="form-input" id="r-destino" list="team-list" autocomplete="off" placeholder="Ej. Real Madrid, Barça" oninput="this.dataset.sf=''; rRefreshPreview()">
+    </div>
+  </div>
+
+  <!-- 4 · CONTEXTO (con frases rápidas) -->
+  <div class="mv-field">
+    <label>Contexto del rumor *</label>
+    <textarea class="form-input" id="r-desc" placeholder="Detalles sobre la situación..." oninput="this.dataset.sf=''; rRefreshPreview()"></textarea>
+    <div class="mv-chips" id="r-desc-chips"></div>
+    <div class="mv-error" id="r-err-desc"></div>
+  </div>
+
+  <!-- 5 · FECHA Y FUENTE -->
+  <div class="form-row" style="margin-bottom:0.4rem;">
     <div>
-      <label>Jugador / Nombre *</label>
-      <div style="display:flex; gap:10px; align-items:center;">
-        <input class="form-input" id="r-jugador" list="all-player-list" autocomplete="off" placeholder="Ej. Sylvain Francisco" onchange="rOnPlayerInput()">
-        <label style="display:flex; align-items:center; gap:4px; margin:0; cursor:pointer; font-size:12px; color:var(--text-main); font-weight:600;">
-          <input type="checkbox" id="r-is-dt" style="width:16px; height:16px; cursor:pointer;"> DT
-        </label>
+      <label>Fecha</label>
+      <input type="date" class="form-input" id="r-fecha" oninput="rRefreshPreview()">
+      <div class="mv-chips">
+        <button type="button" onclick="rSetFecha(0)">Hoy</button>
+        <button type="button" onclick="rSetFecha(1)">Ayer</button>
+        <button type="button" onclick="rSetFecha(2)">Hace 2 días</button>
       </div>
     </div>
-    <div><label>Fiabilidad</label>
-      <select class="form-input" id="r-fiab">
-        <option>Alta</option><option selected>Media</option><option>Baja</option>
-      </select>
+    <div>
+      <label>Fuente(s) <span class="mv-opt">(varias, con comas)</span></label>
+      <input class="form-input" id="r-fuente" placeholder="Ej. Eurohoops, Encestando" oninput="this.dataset.sf=''; rSyncSourceChips(); rRefreshPreview()">
+      <div class="mv-chips" id="r-fuente-chips"></div>
     </div>
   </div>
-  <div class="form-row">
-    <div><label>Equipo Origen</label><input type="text" class="form-input" id="r-origen" list="team-list" autocomplete="off" placeholder="Ej. Baskonia, Alba Berlin" oninput="this.dataset.auto=''"><div class="mv-hint" id="r-origen-hint"></div></div>
-    <div><label>Equipo Destino</label><input type="text" class="form-input" id="r-destino" list="team-list" placeholder="Ej. Real Madrid, Barça"></div>
+  <div class="mv-field">
+    <label>URL</label>
+    <input class="form-input" id="r-url" placeholder="https://..." oninput="this.dataset.sf=''">
   </div>
-  <div class="form-row full"><label>Contexto del rumor *</label><textarea class="form-input" id="r-desc" placeholder="Detalles sobre la situación..."></textarea></div>
-  <div class="form-row">
-    <div><label>Fecha</label><input type="date" class="form-input" id="r-fecha"></div>
-    <div><label>Fuente(s)</label><input class="form-input" id="r-fuente" placeholder="Ej. Eurohoops, Encestando"><div style="font-size:11px; color:var(--text-sub); margin-top:4px;">Si lo cuentan varias, sepáralas con comas</div></div>
-  </div>
-  <div class="form-row full">
-    <div><label>URL</label><input class="form-input" id="r-url" placeholder="https://..."></div>
-  </div>
-  <div class="modal-actions">
+
+  <!-- 6 · RESUMEN + AVISO DE DUPLICADO -->
+  <div class="mv-preview" id="r-preview" style="display:none;"></div>
+
+  <div class="modal-actions" style="margin-top:1.25rem; flex-wrap:wrap;">
     <button class="btn-cancel" onclick="closeModal('modal-r')">Cancelar</button>
+    <button class="btn-cancel" id="btn-save-r-another" onclick="saveRumor(true)" title="Guarda y deja el formulario listo para el siguiente, conservando fuente, fiabilidad y fecha (Ctrl + Shift + Enter)">Guardar y añadir otro</button>
     <button class="btn-save" id="btn-save-r" onclick="saveRumor()">Guardar Rumor</button>
   </div>
+  <div class="mv-kbd-hint">Ctrl+Enter = guardar · Ctrl+Shift+Enter = guardar y añadir otro · Esc = cerrar</div>
 </div>
 </div>
 
@@ -1705,6 +1780,6 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
   </div>
 </div>
 
-<script src="app.js?v=20261121a"></script>
+<script src="app.js?v=20261123a"></script>
 </body>
 </html>

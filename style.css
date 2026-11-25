@@ -1808,7 +1808,12 @@ body:not(.admin-mode) .player-card.has-edit {
 }
 
 /* ── Pantalla de carga inicial (tapa la web hasta tener los datos actuales) ── */
-#boot-loader { position: fixed; inset: 0; z-index: 99999; background: var(--bg-app); display: flex; align-items: center; justify-content: center; transition: opacity 0.2s ease; }
+/* Pantalla de carga: ya no tapa TODA la web. En escritorio deja a la vista la barra
+   lateral y en móvil la barra inferior (se ve la web "ya montada" al instante) y
+   solo cubre el área de contenido con un esqueleto gris con la forma de Inicio. */
+#boot-loader { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 99999; background: var(--bg-app); display: block; overflow: hidden; transition: opacity 0.2s ease; }
+@media (min-width: 1024px) { #boot-loader { left: 240px; } }
+@media (max-width: 1023px) { #boot-loader { bottom: 66px; } }
 #boot-loader.boot-hide { opacity: 0; pointer-events: none; }
 .boot-spinner { width: 34px; height: 34px; border-radius: 50%; border: 3px solid var(--border); border-top-color: var(--brand-orange); animation: bootSpin 0.7s linear infinite; }
 @keyframes bootSpin { to { transform: rotate(360deg); } }
@@ -2156,3 +2161,16 @@ textarea.form-input { font-family: inherit; line-height: 1.45; }
 .ph-src { font-size: 10.5px; color: var(--brand-orange); text-decoration: none; word-break: break-word; }
 .ph-src:hover { text-decoration: underline; }
 .ph-actions { display: flex; gap: 8px; margin-top: 14px; }
+
+.boot-skel { max-width: 1150px; margin: 0 auto; padding: 2.25rem 1.25rem; }
+@media (min-width: 1024px) { .boot-skel { padding: 2rem 2.5rem; } }
+.sk { background: var(--border); border-radius: 8px; animation: skPulse 1.2s ease-in-out infinite; }
+.sk-search { height: 44px; margin-bottom: 18px; }
+.sk-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 28px; }
+.sk-card { height: 82px; }
+.sk-title { height: 22px; width: 220px; margin-bottom: 18px; }
+.sk-cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.sk-block { height: 300px; }
+@media (max-width: 720px) { .sk-row { grid-template-columns: 1fr 1fr; } .sk-cols { grid-template-columns: 1fr; } .sk-block:nth-child(n+2) { display: none; } }
+@keyframes skPulse { 0%, 100% { opacity: .45; } 50% { opacity: .9; } }
+@media (prefers-reduced-motion: reduce) { .sk { animation: none; opacity: .6; } }

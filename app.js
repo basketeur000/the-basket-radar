@@ -11126,7 +11126,7 @@ const HEADSHOT_API = '/api/player-headshots';
 // Mejor calidad / recorte de cabeza primero
 const LEAGUE_HEADSHOT_PRIORITY = ['EuroLeague', 'EuroCup', 'ACB', 'GBL', 'LBA', 'BCL', 'ABA League', 'LNB Pro A', 'BBL', 'LKL', 'Winner League', 'FIBA Europe Cup', 'Primera FEB', 'BSL', 'Serie A2', 'LNB Pro B', 'ProA', 'NKL', 'A2 Grecia', 'TBL', 'Liga Leumit', 'ABA League 2'];
 // Estas dos se piden equipo a equipo; el resto devuelve la liga entera en una sola petición
-const HEADSHOT_PER_TEAM = ['ACB', 'GBL'];
+const HEADSHOT_PER_TEAM = ['ACB', 'GBL', 'Primera FEB'];
 const _phRosterCache = new Map();   // clave -> Promise<[{name, team, photo, source}]> (evita pedir lo mismo 3 veces a la vez)
 window._phWarnings = new Set();
 
@@ -11221,7 +11221,7 @@ async function phHealthCheck() {
       const icon = x.disabled ? '⚪' : (x.ok ? (x.photoOk === false ? '🟡' : '🟢') : '🔴');
       const info = x.disabled ? 'sin fuente oficial todavía (usa Wikipedia): ' + mEsc(x.disabled) : x.ok
         ? `${x.count} jugadores con foto · ${x.ms} ms${x.photoOk === false ? ' · la imagen no se pudo descargar' : ''}${x.sample && x.sample.length ? ' · ej. ' + mEsc(x.sample.join(', ')) : ''}`
-        : mEsc(x.warning || 'Sin respuesta');
+        : mEsc(x.warning || 'Sin respuesta') + (x.htmlSample ? `<details><summary>HTML de muestra (cópialo y pásamelo)</summary><textarea readonly style="width:100%;height:90px;font-size:11px;">${mEsc(x.htmlSample)}</textarea></details>` : '');
       return `<div style="padding:3px 0;">${icon} <b>${mEsc(x.league)}</b> — ${info}</div>`;
     }).join('');
     const ok = d.results.filter(x => x.ok).length, off = d.results.filter(x => x.disabled).length;

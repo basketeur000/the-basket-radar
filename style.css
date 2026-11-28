@@ -2150,6 +2150,7 @@ textarea.form-input { font-family: inherit; line-height: 1.45; }
 .ph-bar i { display: block; height: 100%; }
 .ph-controls { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 .ph-controls .form-input { flex: 1; min-width: 220px; }
+.ph-controls select.form-input { flex: 0 1 300px; min-width: 200px; cursor: pointer; }
 .ph-progress { margin: 10px 0; font-size: 13px; color: var(--text-main); }
 .ph-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
 .ph-item { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 10px 8px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-card); cursor: pointer; text-align: center; opacity: .55; transition: opacity .15s, border-color .15s; }
@@ -2160,6 +2161,8 @@ textarea.form-input { font-family: inherit; line-height: 1.45; }
 .ph-sub { font-size: 11px; color: var(--text-sub); }
 .ph-src { font-size: 10.5px; color: var(--brand-orange); text-decoration: none; word-break: break-word; }
 .ph-src:hover { text-decoration: underline; }
+.ph-src.ph-official { color: var(--c-green); font-weight: 600; cursor: default; }
+.ph-src.ph-official:hover { text-decoration: none; }
 .ph-actions { display: flex; gap: 8px; margin-top: 14px; }
 
 .boot-skel { max-width: 1150px; margin: 0 auto; padding: 2.25rem 1.25rem; }

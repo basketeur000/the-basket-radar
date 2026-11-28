@@ -162,7 +162,7 @@ function linkedPlayers(html, base, hrefRe) {
 
 function dedupe(list) {
   const seen = new Set();
-  return list.filter(p => {
+  return list.map(p => ({ ...p, name: undouble(String(p.name || '').replace(/\s+/g, ' ').trim()) })).filter(p => {
     const k = norm(p.name);
     if (!k || seen.has(k)) return false;
     seen.add(k);
@@ -317,8 +317,11 @@ async function fetchEsakeTeam(teamName) {
   let prevEnd = 0;
   for (const a of anchors) {
     const text = stripTags(a.inner);
-    if (!/^#\d+/.test(text)) continue;                       // el enlace con el nombre empieza por el dorsal
-    const name = text.replace(/^#\d+\s*/, '').replace(ESAKE_POS_RE, '').trim();
+    // El enlace con el nombre suele empezar por el dorsal ("#3 APELLIDO NOMBRE PG"); si no, se acepta cualquier
+    // texto con letras que no sea el botón "ANALYTICS"/"ΑΝΑΛΥΤΙΚΑ"
+    const isNameLink = /^#\s*\d+/.test(text) || (/[A-Za-z]{3}/.test(text) && !/analyt|details|ΑΝΑΛΥΤΙΚ/i.test(text) && !/<img/i.test(a.inner));
+    if (!isNameLink) continue;
+    const name = text.replace(/^#\s*\d+\s*/, '').replace(ESAKE_POS_RE, '').trim();
     const region = html.slice(Math.max(prevEnd, a.idx - 1500), a.idx);
     prevEnd = a.end;
     if (!name) continue;
@@ -333,7 +336,14 @@ async function fetchEsakeTeam(teamName) {
   }
   const res = dedupe(out);
   res.stats = { players: withName, withPhoto: res.length };
-  if (!res.length) res.debugHtml = sample;                    // para ver el HTML real si no salen fotos
+  if (!res.length) {
+    // Para ver qué recibe realmente el servidor: alrededor del primer jugador o, si no hay ninguno, el inicio de la página
+    const i = html.search(/EsakeplayerView/i);
+    const body = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ');
+    res.debugHtml = sample || (i >= 0
+      ? html.slice(Math.max(0, i - 400), i + 900).replace(/\s+/g, ' ')
+      : `[sin enlaces a jugadores] longitud=${html.length} título=${stripTags((html.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1] || '')} cuerpo=` + stripTags(body).slice(0, 500));
+  }
   return res;
 }
 
@@ -390,9 +400,10 @@ async function fetchGenericLeague(league) {
 // /spieler/<id>. La foto sigue un patrón fijo: api.basketball-bundesliga.de/images/player/portrait/<año>/<id>
 // "Jordan Ford Jordan Ford" -> "Jordan Ford" (el HTML repite el nombre para lectores de pantalla)
 function undouble(s) {
-  const t = String(s || '').split(/\s+/);
+  const t = String(s || '').split(/\s+/).filter(Boolean);
   const h = t.length / 2;
-  return Number.isInteger(h) && h >= 2 && t.slice(0, h).join(' ') === t.slice(h).join(' ') ? t.slice(0, h).join(' ') : s;
+  const same = Number.isInteger(h) && h >= 1 && t.slice(0, h).join(' ').toLowerCase() === t.slice(h).join(' ').toLowerCase();
+  return same && t.length >= 4 ? t.slice(0, h).join(' ') : String(s || '');
 }
 
 async function fetchBbl(season) {
@@ -450,6 +461,7 @@ async function checkOne(league, season) {
     res.count = list.length;
     res.ms = Date.now() - t0;
     res.sample = list.slice(0, 2).map(p => p.name);
+    res.samplePhoto = list[0].photo;
     if (!list.length) {
       res.warning = 'La web responde pero no se ha podido extraer ningún jugador con foto' + (list.stats ? ` (${list.stats.players} jugadores sin foto en el HTML)` : '');
       if (list.debugHtml) res.htmlSample = list.debugHtml;

@@ -153,6 +153,16 @@ const ALL_COMPETITIONS = [
   { key: "BBL",        label: "BBL",        cls: "domestic" },
   { key: "LKL",        label: "LKL",        cls: "lkl" },
   { key: "Winner League", label: "Winner League", cls: "winner" },
+  { key: "Primera FEB", label: "Primera FEB", cls: "feb" },
+  { key: "FIBA Europe Cup", label: "FIBA Europe Cup", cls: "fibaeuropecup" },
+  { key: "Serie A2", label: "Serie A2", cls: "domestic" },
+  { key: "LNB Pro B", label: "LNB Pro B", cls: "domestic" },
+  { key: "ProA", label: "ProA", cls: "domestic" },
+  { key: "NKL", label: "NKL", cls: "domestic" },
+  { key: "A2 Grecia", label: "A2 Grecia", cls: "domestic" },
+  { key: "TBL", label: "TBL", cls: "domestic" },
+  { key: "Liga Leumit", label: "Liga Leumit", cls: "domestic" },
+  { key: "ABA League 2", label: "ABA League 2", cls: "domestic" },
 ];
 
 let editingTeamName = null; // nombre original del equipo que se está editando
@@ -11114,7 +11124,7 @@ document.addEventListener('error', (e) => {
 // y, si el jugador no sale en ninguna, Wikidata/Wikipedia como respaldo.
 const HEADSHOT_API = '/api/player-headshots';
 // Mejor calidad / recorte de cabeza primero
-const LEAGUE_HEADSHOT_PRIORITY = ['EuroLeague', 'EuroCup', 'ACB', 'GBL', 'LBA', 'BCL', 'ABA League', 'LNB Pro A', 'BBL', 'LKL', 'Winner League'];
+const LEAGUE_HEADSHOT_PRIORITY = ['EuroLeague', 'EuroCup', 'ACB', 'GBL', 'LBA', 'BCL', 'ABA League', 'LNB Pro A', 'BBL', 'LKL', 'Winner League', 'FIBA Europe Cup', 'Primera FEB', 'BSL', 'Serie A2', 'LNB Pro B', 'ProA', 'NKL', 'A2 Grecia', 'TBL', 'Liga Leumit', 'ABA League 2'];
 // Estas dos se piden equipo a equipo; el resto devuelve la liga entera en una sola petición
 const HEADSHOT_PER_TEAM = ['ACB', 'GBL'];
 const _phRosterCache = new Map();   // clave -> Promise<[{name, team, photo, source}]> (evita pedir lo mismo 3 veces a la vez)
@@ -11195,6 +11205,31 @@ async function findBestPlayerPhoto(name, team, forced) {
     if (w) return { ...w, official: false };
   }
   return null;
+}
+
+// Botón "Comprobar webs": lanza /api/player-headshots?league=health y pinta un informe por liga
+async function phHealthCheck() {
+  const prog = document.getElementById('ph-progress');
+  const btn = document.getElementById('ph-health');
+  if (btn) btn.disabled = true;
+  prog.textContent = 'Comprobando todas las webs (puede tardar ~10 s)…';
+  try {
+    const r = await fetch(HEADSHOT_API + '?league=health');
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const d = await r.json();
+    const rows = d.results.slice().sort((a, b) => (b.ok - a.ok) || a.league.localeCompare(b.league)).map(x => {
+      const icon = x.ok ? (x.photoOk === false ? '🟡' : '🟢') : '🔴';
+      const info = x.ok
+        ? `${x.count} jugadores con foto · ${x.ms} ms${x.photoOk === false ? ' · la imagen no se pudo descargar' : ''}${x.sample && x.sample.length ? ' · ej. ' + mEsc(x.sample.join(', ')) : ''}`
+        : mEsc(x.warning || 'Sin respuesta');
+      return `<div style="padding:3px 0;">${icon} <b>${mEsc(x.league)}</b> — ${info}</div>`;
+    }).join('');
+    const ok = d.results.filter(x => x.ok).length;
+    prog.innerHTML = `<b>${ok} de ${d.results.length}</b> webs funcionan:${rows}`;
+  } catch (e) {
+    prog.innerHTML = '⚠️ No se pudo ejecutar la comprobación: ' + mEsc(e.message) + '. ¿Está desplegado <code>api/player-headshots.js</code>?';
+  }
+  if (btn) btn.disabled = false;
 }
 
 // ── Herramienta por lotes (Admin → Fotos de jugadores) ──

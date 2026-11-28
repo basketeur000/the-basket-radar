@@ -22,6 +22,23 @@ const KNOWN_LEAGUES = new Set([
   'BSL', 'Serie A2', 'LNB Pro B', 'ProA', 'NKL', 'A2 Grecia', 'TBL', 'Liga Leumit', 'ABA League 2'
 ]);
 
+// Fuentes sin extractor fiable todavía (URL desconocida o estructura sin identificar). Responden vacío y sin
+// aviso; la app usa Wikipedia. Para activar una: quítala de aquí y, si es genérica, añade su URL a GENERIC_LEAGUE_URLS.
+const DISABLED = {
+  'GBL': 'esake.gr responde pero no se ha identificado su estructura',
+  'BCL': 'championsleague.basketball carga los jugadores por JavaScript',
+  'FIBA Europe Cup': 'sin URL oficial verificada',
+  'Primera FEB': 'sin URL oficial verificada',
+  'Serie A2': 'sin URL oficial verificada',
+  'ProA': 'sin URL oficial verificada',
+  'NKL': 'sin URL oficial verificada',
+  'A2 Grecia': 'sin URL oficial verificada',
+  'TBL': 'sin URL oficial verificada',
+  'Liga Leumit': 'la URL anterior devolvía la misma página que Winner League (falso verde); falta su URL real',
+  'ABA League 2': 'sin URL oficial verificada'
+};
+Object.keys(DISABLED).forEach(k => { if (!DISABLED[k]) delete DISABLED[k]; });
+
 // ── utilidades ─────────────────────────────────────────────────────────────
 function norm(s) {
   return String(s || '')
@@ -54,9 +71,10 @@ async function fetchText(url) {
     const res = await fetch(url, {
       signal: ctrl.signal,
       headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; BasketRadarBot/1.0)',
-        'Accept': 'text/html,application/json;q=0.9,*/*;q=0.8',
-        'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8'
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        'Accept': 'text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
+        'Upgrade-Insecure-Requests': '1'
       }
     });
     if (!res.ok) throw new Error(`HTTP ${res.status} en ${url}`);
@@ -287,23 +305,11 @@ const GENERIC_LEAGUE_URLS = {
   'BCL': 'https://www.championsleague.basketball/en/players',
   'ABA League': 'https://www.aba-liga.com/players/',
   'LNB Pro A': 'https://www.lnb.fr/pro-a/joueurs',
-  'BBL': 'https://www.easycredit-bbl.de/spieler',
+  'LNB Pro B': 'https://www.lnb.fr/pro-b/joueurs',
   'LKL': 'https://www.lkl.lt/zaidejai',
   'Winner League': 'https://basket.co.il/players.asp?lang=en',
-  // SIN VERIFICAR: URLs a ajustar con &debug=1 (si devuelve 0, la web carga los jugadores por JS o la ruta es otra)
-  'FIBA Europe Cup': 'https://www.fiba.basketball/en/europecup/players',
-  'Primera FEB': 'https://www.feb.es/primera-feb/jugadores',
-  // Liga turca y segundas divisiones: SIN VERIFICAR (usa el botón "Comprobar webs" del admin).
-  // Si una falla, basta con cambiar aquí la URL; el extractor genérico hace el resto.
-  'BSL': 'https://www.tbf.org.tr/basketbol-super-ligi/oyuncular',
-  'Serie A2': 'https://www.legabasket.it/serie-a2/giocatori',
-  'LNB Pro B': 'https://www.lnb.fr/pro-b/joueurs',
-  'ProA': 'https://www.easycredit-bbl.de/pro-a/spieler',
-  'NKL': 'https://www.nkl.lt/zaidejai',
-  'A2 Grecia': 'https://www.esake.gr/en/action/EsakeA2Players',
-  'TBL': 'https://www.tbf.org.tr/tbl/oyuncular',
-  'Liga Leumit': 'https://basket.co.il/players.asp?lang=en&league=leumit',
-  'ABA League 2': 'https://www.aba-liga.com/aba2/players/'
+  // Webs reales pero que bloquean peticiones de servidor (403): se prueban con cabeceras de navegador
+  'BSL': 'https://www.tbf.org.tr/basketbol-super-ligi/oyuncular'
 };
 const PLAYER_HREF_RE = /(player|players|giocator|joueur|spieler|zaidej|jugador|athlete)/i;
 
@@ -315,11 +321,46 @@ async function fetchGenericLeague(league) {
   return dedupe(list).map(p => ({ ...p, source: league }));
 }
 
+// ── BBL (easycredit-bbl.de, Next.js) ──────────────────────────────────────
+// /saison/unsere-spieler trae los ids de los 18 clubes; cada /teams/<id> lista a sus jugadores con enlace
+// /spieler/<id>. La foto sigue un patrón fijo: api.basketball-bundesliga.de/images/player/portrait/<año>/<id>
+async function fetchBbl(season) {
+  const base = 'https://easycredit-bbl.de';
+  const list = await fetchText(`${base}/saison/unsere-spieler`);
+  const teamIds = [...new Set([...list.matchAll(/\/teams\/(\d+)/g)].map(m => m[1]))];
+  if (!teamIds.length) return [];
+  const pages = await Promise.allSettled(teamIds.map(id => fetchText(`${base}/teams/${id}`).then(h => ({ id, h }))));
+  const out = [];
+  for (const r of pages) {
+    if (r.status !== 'fulfilled') continue;
+    const { h } = r.value;
+    const team = stripTags((h.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i) || [])[1] || '');
+    const seen = new Set();
+    for (const m of h.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
+      const idm = (parseAttrs(`<a ${m[1]}>`).href || '').match(/\/spieler\/(\d+)/);
+      if (!idm || seen.has(idm[1])) continue;
+      const name = flipLastFirst(stripTags(m[2]).replace(/\s+\d+$/, '').trim());
+      if (!looksLikePersonName(name)) continue;
+      seen.add(idm[1]);
+      out.push({ name, team, photo: `https://api.basketball-bundesliga.de/images/player/portrait/${season}/${idm[1]}`, source: 'BBL' });
+    }
+    // Cuerpo técnico: <img alt="Bild von Nombre Apellido">
+    for (const im of h.matchAll(/<img\b[^>]*>/gi)) {
+      const a = parseAttrs(im[0]);
+      const nm = (a.alt || '').match(/^Bild von\s+(.+?)\s*$/i);
+      const photo = imgSrc(a, base);
+      if (nm && photo && looksLikePersonName(nm[1])) out.push({ name: nm[1].trim(), team, photo, source: 'BBL' });
+    }
+  }
+  return dedupe(out);
+}
+
 function fetchLeague(league, team, season) {
   if (league === 'EuroLeague') return fetchEuroleagueFamily('E', season);
   if (league === 'EuroCup') return fetchEuroleagueFamily('U', season);
   if (league === 'ACB') return fetchAcbTeam(team);
   if (league === 'GBL') return fetchEsakeTeam(team);
+  if (league === 'BBL') return fetchBbl(season);
   return fetchGenericLeague(league);
 }
 
@@ -331,6 +372,7 @@ const HEALTH_SAMPLE_TEAM = { ACB: 'Real Madrid', GBL: 'Olympiacos' };
 async function checkOne(league, season) {
   const t0 = Date.now();
   const res = { league, ok: false, count: 0, ms: 0 };
+  if (DISABLED[league]) { res.disabled = DISABLED[league]; return res; }
   try {
     const list = await fetchLeague(league, HEALTH_SAMPLE_TEAM[league] || '', season);
     res.count = list.length;
@@ -371,6 +413,7 @@ export default async function handler(req, res) {
   if (!KNOWN_LEAGUES.has(league)) return res.status(400).json({ error: `Liga no soportada: ${league}` });
 
   // Las ligas que se descargan enteras no dependen del equipo: misma clave de caché para todos
+  if (DISABLED[league]) return res.status(200).json({ players: [], disabled: DISABLED[league] });
   const perTeam = league === 'ACB' || league === 'GBL';
   const cacheKey = `${league}|${perTeam ? norm(team) : '*'}|${season}`;
   const cached = CACHE.get(cacheKey);

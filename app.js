@@ -11182,7 +11182,7 @@ async function findBestPlayerPhoto(name, team, forced) {
   forced = forced || 'auto';
   for (const league of phLeaguesFor(team, forced)) {
     const roster = await phFetchRoster(league, team);
-    const hits = roster.filter(p => p.photo && phNamesMatch(name, p.name));
+    const hits = roster.filter(p => p.photo && (phNamesMatch(name, p.name) || (p.altNames || []).some(n => phNamesMatch(name, n))));
     if (!hits.length) continue;
     // Si hay homónimos, preferir el del mismo equipo
     const tk = normText(team || '');

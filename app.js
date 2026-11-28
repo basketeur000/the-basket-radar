@@ -11172,7 +11172,7 @@ function phFetchRoster(league, team) {
   const p = fetch(`${HEADSHOT_API}?${qs}`)
     .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
     .then(d => {
-      if (d.warning) window._phWarnings.add(`${league}${perTeam ? ' (' + team + ')' : ''}: ${d.warning}`);
+      if (d.warning && !d.disabled) window._phWarnings.add(`${league}${perTeam ? ' (' + team + ')' : ''}: ${d.warning}`);
       const list = Array.isArray(d.players) ? d.players : [];
       if (!list.length) _phRosterCache.delete(key);   // no cachear fallos: se reintentará
       return list;
@@ -11217,15 +11217,15 @@ async function phHealthCheck() {
     const r = await fetch(HEADSHOT_API + '?league=health');
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const d = await r.json();
-    const rows = d.results.slice().sort((a, b) => (b.ok - a.ok) || a.league.localeCompare(b.league)).map(x => {
-      const icon = x.ok ? (x.photoOk === false ? '🟡' : '🟢') : '🔴';
-      const info = x.ok
+    const rows = d.results.slice().sort((a, b) => (b.ok - a.ok) || (!!a.disabled - !!b.disabled) || a.league.localeCompare(b.league)).map(x => {
+      const icon = x.disabled ? '⚪' : (x.ok ? (x.photoOk === false ? '🟡' : '🟢') : '🔴');
+      const info = x.disabled ? 'sin fuente oficial todavía (usa Wikipedia): ' + mEsc(x.disabled) : x.ok
         ? `${x.count} jugadores con foto · ${x.ms} ms${x.photoOk === false ? ' · la imagen no se pudo descargar' : ''}${x.sample && x.sample.length ? ' · ej. ' + mEsc(x.sample.join(', ')) : ''}`
         : mEsc(x.warning || 'Sin respuesta');
       return `<div style="padding:3px 0;">${icon} <b>${mEsc(x.league)}</b> — ${info}</div>`;
     }).join('');
-    const ok = d.results.filter(x => x.ok).length;
-    prog.innerHTML = `<b>${ok} de ${d.results.length}</b> webs funcionan:${rows}`;
+    const ok = d.results.filter(x => x.ok).length, off = d.results.filter(x => x.disabled).length;
+    prog.innerHTML = `<b>${ok} de ${d.results.length - off}</b> webs activas funcionan (${off} sin fuente oficial):${rows}`;
   } catch (e) {
     prog.innerHTML = '⚠️ No se pudo ejecutar la comprobación: ' + mEsc(e.message) + '. ¿Está desplegado <code>api/player-headshots.js</code>?';
   }

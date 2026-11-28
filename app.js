@@ -11109,10 +11109,10 @@ document.addEventListener('error', (e) => {
 
 // ── Herramienta por lotes (Admin → Fotos de jugadores) ──
 window._ph = { results: [], running: false, stop: false };
-function phPlayersAll() {
+function phPlayersAll(includeCoaches) {
   const seen = new Map();
   Object.entries(ROSTERS).forEach(([team, list]) => (list || []).forEach(p => {
-    if (!p || !p.n || p.isCoach) return;
+    if (!p || !p.n || (p.isCoach && !includeCoaches)) return;
     const k = p.n.toLowerCase();
     if (!seen.has(k)) seen.set(k, { name: p.n, team });
   }));
@@ -11139,37 +11139,49 @@ async function phRun() {
   const ph = window._ph;
   if (ph.running) return;
   const scopeRaw = document.getElementById('ph-scope').value.trim();
-  let pool = phPlayersAll().filter(p => !phHasPhoto(p.name));
+  const prog = document.getElementById('ph-progress');
+  // Con un EQUIPO indicado se busca a TODA su plantilla (incluidos los que ya tienen foto y el
+  // cuerpo técnico), para poder revisar o renovar fotos. Sin equipo, solo a los que no tienen foto
+  // (si no, en un lote de 120 se repetirían siempre los mismos).
+  let pool;
   if (scopeRaw) {
     const alias = resolveTeamAlias(scopeRaw);
     const team = alias ? alias.canonical : scopeRaw;
-    pool = pool.filter(p => p.team.toLowerCase() === team.toLowerCase());
+    pool = phPlayersAll(true).filter(p => p.team.toLowerCase() === team.toLowerCase());
+    if (!pool.length) { prog.textContent = 'No encuentro ese equipo o no tiene jugadores.'; return; }
+  } else {
+    pool = phPlayersAll().filter(p => !phHasPhoto(p.name));
+    if (!pool.length) { prog.textContent = 'Todos los jugadores ya tienen foto. Indica un equipo para volver a buscar a toda su plantilla.'; return; }
   }
-  const todo = pool.slice(0, 120);
-  const prog = document.getElementById('ph-progress');
-  if (!todo.length) { prog.textContent = scopeRaw ? 'Todos los jugadores de ese equipo ya tienen foto (o el equipo no existe).' : 'Todos los jugadores ya tienen foto.'; return; }
+  const todo = scopeRaw ? pool : pool.slice(0, 120);
   ph.running = true; ph.stop = false; ph.results = [];
   document.getElementById('ph-run').disabled = true; document.getElementById('ph-stop').style.display = '';
   document.getElementById('ph-actions').style.display = 'none';
-  let done = 0, found = 0, netError = false;
+  let done = 0, news = 0, replaces = 0, same = 0, netError = false;
   const queue = todo.slice();
   const worker = async () => {
     while (queue.length && !ph.stop && !netError) {
       const p = queue.shift();
       try {
         const f = await wikiFindPlayerPhoto(p.name);
-        if (f) { ph.results.push({ name: p.name, team: p.team, ...f, on: true }); found++; }
+        if (f) {
+          const cur = (PLAYER_INFO[p.name.toLowerCase()] || {}).foto || '';
+          if (cur && cur === f.url) same++;                       // ya tiene exactamente esa foto
+          else if (cur) { ph.results.push({ name: p.name, team: p.team, ...f, current: cur, replaces: true, on: false }); replaces++; }
+          else { ph.results.push({ name: p.name, team: p.team, ...f, on: true }); news++; }
+        }
       } catch (e) { netError = true; }
       done++;
-      prog.innerHTML = `Buscando… <b>${done}</b> de ${todo.length} · ${found} fotos encontradas`;
+      prog.innerHTML = `Buscando… <b>${done}</b> de ${todo.length} · ${news} nuevas${replaces ? ' · ' + replaces + ' para reemplazar' : ''}`;
       phRenderGrid();
     }
   };
   await Promise.all([worker(), worker(), worker()]);
   ph.running = false;
   document.getElementById('ph-run').disabled = false; document.getElementById('ph-stop').style.display = 'none';
+  const resumen = `<b>${news}</b> fotos nuevas` + (replaces ? ` · <b>${replaces}</b> de jugadores que ya tenían otra (sin marcar: márcalas para reemplazarlas)` : '') + (same ? ` · ${same} sin cambios` : '');
   prog.innerHTML = netError ? '⚠️ No se pudo conectar con Wikipedia (revisa tu conexión). Se muestran las encontradas hasta ahora.'
-    : `${ph.stop ? 'Detenido' : 'Terminado'}: <b>${found}</b> fotos encontradas de ${done} jugadores buscados. Revisa y desmarca las que no sean correctas.`;
+    : `${ph.stop ? 'Detenido' : 'Terminado'} (${done} de ${todo.length} buscados): ${resumen}. Revisa antes de guardar.`;
   phRenderGrid();
 }
 function phRenderGrid() {
@@ -11181,13 +11193,14 @@ function phRenderGrid() {
       : `<span class="ph-name">${mEsc(r.name)}</span>`;
     const sub = r.editable
       ? `<span class="ph-status ${r.known ? 'ok' : 'warn'}">${r.known ? '✓ jugador existente' : (r.suggest ? '¿' + mEsc(r.suggest) + '?' : '🆕 no existe en la base de datos')}${r.replaces ? ' · reemplaza la foto actual' : ''}</span>`
-      : `<span class="ph-sub">${mEsc(r.team || '')}</span>`;
+      : `<span class="ph-sub">${mEsc(r.team || '')}</span>` + (r.current ? `<span class="ph-status warn">↻ ya tiene otra foto: márcala para reemplazarla</span>` : '');
     const src = r.page
       ? `<a class="ph-src" href="${mEsc(r.page)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${mEsc(r.title)} · ${r.lang}.wikipedia${r.source === 'wikidata' ? ' · Wikidata' : ''} ↗</a>`
       : `<span class="ph-src" title="${mEsc(r.url)}">${mEsc(r.url.replace(/^https?:\/\//, '').slice(0, 38))}…</span>`;
     return `<label class="ph-item ${r.on ? 'on' : ''} ${r.broken ? 'broken' : ''}">
       <input type="checkbox" ${r.on ? 'checked' : ''} onchange="phToggle(${i}, this.checked)">
       <img src="${mEsc(r.url)}" alt="${mEsc(r.name)}" loading="lazy" referrerpolicy="no-referrer" onerror="phImgError(${i})">
+      ${r.current ? `<img class="ph-cur" src="${mEsc(r.current)}" alt="Foto actual" title="Foto actual" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}
       ${nameHtml}${sub}${src}
       ${r.broken ? '<span class="ph-status warn">⚠️ la imagen no carga</span>' : ''}
     </label>`;

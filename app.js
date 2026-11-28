@@ -3104,7 +3104,11 @@ function rTopSources(n) {
   return Object.entries(c).sort((a, b) => b[1] - a[1]).slice(0, n).map(e => e[0]);
 }
 function rSourceList() { return mEl('r-fuente').value.split(',').map(x => x.trim()).filter(Boolean); }
-function rNormMatch(x) { return normText(x).replace(/[^a-z0-9ñ ]+/g, ' ').replace(/\s+/g, ' ').trim(); }
+function rNormMatch(x) {
+  // Letras que NFD no descompone (Đorđe, Łukasz, Øystein, Weiß...): se pasan a su equivalente latino antes de limpiar
+  return normText(x).replace(/đ/g, 'dj').replace(/ł/g, 'l').replace(/ø/g, 'o').replace(/ß/g, 'ss').replace(/æ/g, 'ae').replace(/œ/g, 'oe').replace(/ı/g, 'i')
+    .replace(/[^a-z0-9ñ ]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
 function rTeamKey(x) { return String(x || '').split(',').map(t => normText(t).trim()).filter(t => t && t !== '—').sort().join('|'); }
 
 function rApplyUI() {
@@ -11208,8 +11212,8 @@ function phLeaguesFor(team, forced) {
     .sort((a, b) => LEAGUE_HEADSHOT_PRIORITY.indexOf(a) - LEAGUE_HEADSHOT_PRIORITY.indexOf(b));
   if (ordered.length) return ordered;
   // Equipo real pero sin ninguna liga con web oficial asignada (p. ej. un club de Primera FEB que no está en TEAM_COMPETITIONS):
-  // se prueba ACB y Primera FEB por el nombre del club; si no lo encuentran devuelven vacío sin más
-  if (team && !isNonTeam(team)) return ['ACB', 'Primera FEB'];
+  // se prueba ACB, Primera FEB y ABA League por el nombre del club; si no lo encuentran devuelven vacío sin más
+  if (team && !isNonTeam(team)) return ['ACB', 'Primera FEB', 'ABA League'];
   // Agentes libres / sin equipo: la API de EuroLeague/EuroCup también incluye a los que aún no han fichado
   return ['EuroLeague', 'EuroCup'];
 }
@@ -11227,12 +11231,16 @@ function phFetchRoster(league, team) {
     .then(d => {
       if (d.warning && !d.disabled) window._phWarnings.add(`${league}${perTeam ? ' (' + team + ')' : ''}: ${d.warning}`);
       const list = Array.isArray(d.players) ? d.players : [];
-      if (!list.length) _phRosterCache.delete(key);   // no cachear fallos: se reintentará
+      if (!list.length) {                              // no cachear fallos: se reintentará...
+        if (perTeam) _phRosterCache.delete(key);
+        else setTimeout(() => _phRosterCache.delete(key), 60000);   // ...pero una liga entera (≈40 peticiones) no con cada jugador del lote
+      }
       return list;
     })
     .catch(e => {
       window._phWarnings.add(`${league}: el endpoint ${HEADSHOT_API} no responde (${e.message})`);
-      _phRosterCache.delete(key);
+      if (perTeam) _phRosterCache.delete(key);
+      else setTimeout(() => _phRosterCache.delete(key), 60000);
       return [];
     });
   _phRosterCache.set(key, p);

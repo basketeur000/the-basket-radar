@@ -796,6 +796,21 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
     <div class="ph-stats" id="ph-stats">Calculando…</div>
     <div class="ph-controls">
       <input class="form-input" id="ph-scope" list="team-list" autocomplete="off" placeholder="Equipo (busca a toda su plantilla) · vacío = solo jugadores sin foto">
+      <select class="form-input" id="ph-source" style="max-width:240px;" title="Web donde buscar las fotos">
+        <option value="auto">🌐 Auto (según liga del equipo)</option>
+        <option value="EuroLeague">EuroLeague (euroleaguebasketball.net)</option>
+        <option value="EuroCup">EuroCup (euroleaguebasketball.net)</option>
+        <option value="ACB">ACB (acb.com)</option>
+        <option value="GBL">GBL Grecia (esake.gr)</option>
+        <option value="LBA">LBA Italia (legabasket.it)</option>
+        <option value="BCL">BCL (championsleague.basketball)</option>
+        <option value="ABA League">ABA League (aba-liga.com)</option>
+        <option value="LNB Pro A">LNB Pro A (lnb.fr)</option>
+        <option value="BBL">BBL Alemania (easycredit-bbl.de)</option>
+        <option value="LKL">LKL Lituania (lkl.lt)</option>
+        <option value="Winner League">Winner League (basket.co.il)</option>
+        <option value="wiki">Solo Wikipedia / Wikidata</option>
+      </select>
       <button class="btn-save" id="ph-run" onclick="phRun()">🔎 Buscar fotos</button>
       <button class="btn-cancel" id="ph-stop" onclick="phStop()" style="display:none;">Detener</button>
     </div>

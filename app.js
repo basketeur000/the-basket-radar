@@ -11157,8 +11157,12 @@ function phLeaguesFor(team, forced) {
   const comps = (team && !isNonTeam(team)) ? (TEAM_COMPETITIONS[team] || []) : [];
   const ordered = comps.filter(c => LEAGUE_HEADSHOT_PRIORITY.includes(c))
     .sort((a, b) => LEAGUE_HEADSHOT_PRIORITY.indexOf(a) - LEAGUE_HEADSHOT_PRIORITY.indexOf(b));
+  if (ordered.length) return ordered;
+  // Equipo real pero sin ninguna liga con web oficial asignada (p. ej. un club de Primera FEB que no está en TEAM_COMPETITIONS):
+  // se prueba ACB y Primera FEB por el nombre del club; si no lo encuentran devuelven vacío sin más
+  if (team && !isNonTeam(team)) return ['ACB', 'Primera FEB'];
   // Agentes libres / sin equipo: la API de EuroLeague/EuroCup también incluye a los que aún no han fichado
-  return ordered.length ? ordered : (team && !isNonTeam(team) ? [] : ['EuroLeague', 'EuroCup']);
+  return ['EuroLeague', 'EuroCup'];
 }
 
 function phFetchRoster(league, team) {
@@ -11220,7 +11224,7 @@ async function phHealthCheck() {
     const rows = d.results.slice().sort((a, b) => (b.ok - a.ok) || (!!a.disabled - !!b.disabled) || a.league.localeCompare(b.league)).map(x => {
       const icon = x.disabled ? '⚪' : (x.ok ? (x.photoOk === false ? '🟡' : '🟢') : '🔴');
       const info = x.disabled ? 'sin fuente oficial todavía (usa Wikipedia): ' + mEsc(x.disabled) : x.ok
-        ? `${x.count} jugadores con foto · ${x.ms} ms${x.photoOk === false ? ' · la imagen no se pudo descargar' : ''}${x.sample && x.sample.length ? ' · ej. ' + mEsc(x.sample.join(', ')) : ''}`
+        ? `${x.count} jugadores con foto · ${x.ms} ms${x.photoOk === false ? ' · la imagen no se pudo descargar' : ''}${x.sample && x.sample.length ? ' · ej. ' + mEsc(x.sample.join(', ')) : ''}${x.samplePhoto ? ` · <a href="${mEsc(x.samplePhoto)}" target="_blank" rel="noopener noreferrer">ver foto de muestra</a>` : ''}`
         : mEsc(x.warning || 'Sin respuesta') + (x.htmlSample ? `<details><summary>HTML de muestra (cópialo y pásamelo)</summary><textarea readonly style="width:100%;height:90px;font-size:11px;">${mEsc(x.htmlSample)}</textarea></details>` : '');
       return `<div style="padding:3px 0;">${icon} <b>${mEsc(x.league)}</b> — ${info}</div>`;
     }).join('');

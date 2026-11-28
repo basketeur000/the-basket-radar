@@ -403,6 +403,8 @@ body.dark-theme .team-link:hover { color: #bfdbfe; }
 .comp-badge.gbl { background: var(--brand-purple-bg); color: var(--brand-purple); }
 .comp-badge.lkl { background: var(--brand-purple-bg); color: var(--brand-purple); }
 .comp-badge.winner { background: var(--brand-orange-bg); color: var(--brand-orange); }
+.comp-badge.feb { background: var(--brand-orange-bg); color: var(--brand-orange); }
+.comp-badge.fibaeuropecup { background: var(--brand-purple-bg); color: var(--brand-purple); }
 .comp-badge.domestic { background: var(--brand-purple-bg); color: var(--brand-purple); }
 .comp-badges-row { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
 .comp-badge-logo { width: 12px; height: 12px; border-radius: 3px; object-fit: contain; flex-shrink: 0; }
@@ -2190,3 +2192,57 @@ textarea.form-input { font-family: inherit; line-height: 1.45; }
 .ph-item.broken { border-style: dashed; }
 
 .ph-item .ph-cur { position: absolute; top: 8px; right: 8px; width: 28px; height: 28px; border-radius: 50%; object-fit: cover; object-position: center 20%; border: 2px solid var(--bg-card); box-shadow: 0 0 0 1px var(--border); }
+
+/* ═══ Fotos de jugadores: más grandes y mejor encuadradas ═══
+   Las fotos oficiales de las ligas (EuroLeague, ACB, BBL…) son de medio cuerpo con la cabeza arriba:
+   dentro de un círculo pequeño salía un jugador diminuto. Se alinean arriba y se amplían hacia la cabeza.
+   Las de Wikipedia/Commons no se tocan (ya vienen recortadas de otra forma). */
+
+/* Tarjetas de plantilla y jugadores relacionados: círculo más grande, con aro y fondo suave */
+.eqp-player-photo {
+  width: 84px; height: 84px; margin: 0 auto 10px; border-width: 2px; font-size: 22px;
+  background: radial-gradient(circle at 50% 28%, var(--bg-card) 0%, var(--bg-app) 100%);
+  box-shadow: 0 2px 8px rgba(0,0,0,0.25);
+  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.eqp-player-card:hover .eqp-player-photo { border-color: var(--brand-orange); box-shadow: 0 4px 14px rgba(0,0,0,0.35); }
+.pj-related-avatar {
+  width: 60px; height: 60px; border-width: 2px; overflow: hidden;
+  background: radial-gradient(circle at 50% 28%, var(--bg-card) 0%, var(--bg-app) 100%);
+}
+.pj-related-avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+
+/* Cabecera del jugador: foto más grande */
+.pj-hero-photo {
+  width: 164px; height: 164px; border-radius: 22px;
+  background: radial-gradient(circle at 50% 25%, var(--bg-card) 0%, var(--bg-app) 100%);
+}
+@media (max-width: 600px) { .pj-hero-photo { width: 140px; height: 140px; } }
+
+/* Encuadre base: alineado arriba, para que nunca se corte la cabeza */
+.av img, .eqp-player-photo img, .pj-related-avatar img, .pj-hero-photo img, #pp-avatar img {
+  object-fit: cover; object-position: 50% 8%;
+}
+
+/* Fotos oficiales de medio cuerpo → zoom a cabeza y hombros en los círculos pequeños */
+:is(.av, .eqp-player-photo, .pj-related-avatar, .ph-item) img:is(
+  [src*="incrowdsports"], [src*="cortextech"], [src*="euroleague"],
+  [src*="static.acb.com"], [src*="basketball-bundesliga"]
+) {
+  object-position: 50% 0%;
+  transform: scale(1.6);
+  transform-origin: 50% 6%;
+}
+/* En los avatares diminutos de las tablas (32 px) el zoom es algo mayor para que se reconozca la cara */
+.av:not(.eqp-player-photo) img:is([src*="incrowdsports"], [src*="cortextech"], [src*="euroleague"], [src*="static.acb.com"], [src*="basketball-bundesliga"]) {
+  transform: scale(1.8);
+}
+/* Cabecera y panel lateral (fotos grandes): zoom suave */
+:is(.pj-hero-photo, #pp-avatar) img:is(
+  [src*="incrowdsports"], [src*="cortextech"], [src*="euroleague"],
+  [src*="static.acb.com"], [src*="basketball-bundesliga"]
+) {
+  object-position: 50% 0%;
+  transform: scale(1.12);
+  transform-origin: 50% 4%;
+}

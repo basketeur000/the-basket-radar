@@ -17,7 +17,9 @@ const FETCH_TIMEOUT_MS = 9000;
 
 const KNOWN_LEAGUES = new Set([
   'EuroLeague', 'EuroCup', 'ACB', 'GBL', 'LBA',
-  'BCL', 'ABA League', 'LNB Pro A', 'BBL', 'LKL', 'Winner League'
+  'BCL', 'ABA League', 'LNB Pro A', 'BBL', 'LKL', 'Winner League',
+  'FIBA Europe Cup', 'Primera FEB',
+  'BSL', 'Serie A2', 'LNB Pro B', 'ProA', 'NKL', 'A2 Grecia', 'TBL', 'Liga Leumit', 'ABA League 2'
 ]);
 
 // ── utilidades ─────────────────────────────────────────────────────────────
@@ -287,7 +289,21 @@ const GENERIC_LEAGUE_URLS = {
   'LNB Pro A': 'https://www.lnb.fr/pro-a/joueurs',
   'BBL': 'https://www.easycredit-bbl.de/spieler',
   'LKL': 'https://www.lkl.lt/zaidejai',
-  'Winner League': 'https://basket.co.il/players.asp?lang=en'
+  'Winner League': 'https://basket.co.il/players.asp?lang=en',
+  // SIN VERIFICAR: URLs a ajustar con &debug=1 (si devuelve 0, la web carga los jugadores por JS o la ruta es otra)
+  'FIBA Europe Cup': 'https://www.fiba.basketball/en/europecup/players',
+  'Primera FEB': 'https://www.feb.es/primera-feb/jugadores',
+  // Liga turca y segundas divisiones: SIN VERIFICAR (usa el botón "Comprobar webs" del admin).
+  // Si una falla, basta con cambiar aquí la URL; el extractor genérico hace el resto.
+  'BSL': 'https://www.tbf.org.tr/basketbol-super-ligi/oyuncular',
+  'Serie A2': 'https://www.legabasket.it/serie-a2/giocatori',
+  'LNB Pro B': 'https://www.lnb.fr/pro-b/joueurs',
+  'ProA': 'https://www.easycredit-bbl.de/pro-a/spieler',
+  'NKL': 'https://www.nkl.lt/zaidejai',
+  'A2 Grecia': 'https://www.esake.gr/en/action/EsakeA2Players',
+  'TBL': 'https://www.tbf.org.tr/tbl/oyuncular',
+  'Liga Leumit': 'https://basket.co.il/players.asp?lang=en&league=leumit',
+  'ABA League 2': 'https://www.aba-liga.com/aba2/players/'
 };
 const PLAYER_HREF_RE = /(player|players|giocator|joueur|spieler|zaidej|jugador|athlete)/i;
 
@@ -297,6 +313,42 @@ async function fetchGenericLeague(league) {
   const html = await fetchText(url);
   const list = [...linkedPlayers(html, url, PLAYER_HREF_RE), ...imgNamePairs(html, url)];
   return dedupe(list).map(p => ({ ...p, source: league }));
+}
+
+function fetchLeague(league, team, season) {
+  if (league === 'EuroLeague') return fetchEuroleagueFamily('E', season);
+  if (league === 'EuroCup') return fetchEuroleagueFamily('U', season);
+  if (league === 'ACB') return fetchAcbTeam(team);
+  if (league === 'GBL') return fetchEsakeTeam(team);
+  return fetchGenericLeague(league);
+}
+
+// ── Comprobación de todas las webs: /api/player-headshots?league=health ──
+// Prueba cada fuente desde el servidor (que sí puede llegar a esas webs) y dice si responde,
+// cuántos jugadores con foto saca y si la primera imagen se descarga.
+const HEALTH_SAMPLE_TEAM = { ACB: 'Real Madrid', GBL: 'Olympiacos' };
+
+async function checkOne(league, season) {
+  const t0 = Date.now();
+  const res = { league, ok: false, count: 0, ms: 0 };
+  try {
+    const list = await fetchLeague(league, HEALTH_SAMPLE_TEAM[league] || '', season);
+    res.count = list.length;
+    res.ms = Date.now() - t0;
+    res.sample = list.slice(0, 2).map(p => p.name);
+    if (!list.length) { res.warning = 'La web responde pero no se ha podido extraer ningún jugador con foto (URL o estructura distinta)'; return res; }
+    try {
+      const ctrl = new AbortController(); const tm = setTimeout(() => ctrl.abort(), 6000);
+      const r = await fetch(list[0].photo, { method: 'GET', signal: ctrl.signal, headers: { 'User-Agent': 'Mozilla/5.0 (compatible; BasketRadarBot/1.0)' } });
+      clearTimeout(tm);
+      res.photoOk = r.ok && /^image\//i.test(r.headers.get('content-type') || '');
+    } catch (_) { res.photoOk = false; }
+    res.ok = true;
+  } catch (e) {
+    res.ms = Date.now() - t0;
+    res.warning = e.name === 'AbortError' ? 'Tiempo de espera agotado' : e.message;
+  }
+  return res;
 }
 
 // ── handler ────────────────────────────────────────────────────────────────
@@ -311,6 +363,11 @@ export default async function handler(req, res) {
   const debug = req.query.debug === '1';
 
   if (!league) return res.status(400).json({ error: 'Falta parámetro league' });
+  if (league === 'health') {
+    res.setHeader('Cache-Control', 'no-store');
+    const results = await Promise.all([...KNOWN_LEAGUES].map(l => checkOne(l, season)));
+    return res.status(200).json({ season, results });
+  }
   if (!KNOWN_LEAGUES.has(league)) return res.status(400).json({ error: `Liga no soportada: ${league}` });
 
   // Las ligas que se descargan enteras no dependen del equipo: misma clave de caché para todos
@@ -322,12 +379,7 @@ export default async function handler(req, res) {
   }
 
   try {
-    let players = [];
-    if (league === 'EuroLeague') players = await fetchEuroleagueFamily('E', season);
-    else if (league === 'EuroCup') players = await fetchEuroleagueFamily('U', season);
-    else if (league === 'ACB') players = await fetchAcbTeam(team);
-    else if (league === 'GBL') players = await fetchEsakeTeam(team);
-    else players = await fetchGenericLeague(league);
+    const players = await fetchLeague(league, team, season);
 
     // Solo se cachean resultados con datos: un fallo puntual no se queda 1 hora
     if (players.length) CACHE.set(cacheKey, { ts: Date.now(), players });

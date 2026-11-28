@@ -9393,7 +9393,7 @@ function renderPlayerPage(playerName) {
   const relEl = document.getElementById('pj-related');
   relEl.innerHTML = related.length ? related.map(r => `
     <div class="pj-related-card" onclick="showPlayerPage('${r.name.replace(/'/g,"\\'")}')">
-      <div class="pj-related-avatar">${ini(r.name)}</div>
+      <div class="pj-related-avatar">${(r.info && r.info.foto) ? `<img loading="lazy" decoding="async" src="${r.info.foto}" alt="${r.name}" referrerpolicy="no-referrer" onerror="this.parentElement.textContent='${ini(r.name)}';">` : ini(r.name)}</div>
       <div class="pj-related-name">${r.name}</div>
       <div class="pj-related-sub">${r.sharedSeasons > 0 ? '🤝 ' + r.sharedSeasons + (r.sharedSeasons === 1 ? ' temporada juntos' : ' temporadas juntos') : (r.team || 'Agente libre') + (r.info.posicion ? ' · ' + r.info.posicion : '')}</div>
     </div>`).join('') : '<div class="pp-empty">No se han encontrado jugadores relacionados.</div>';

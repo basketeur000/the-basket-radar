@@ -1,23 +1,38 @@
 // api/player-headshots.js
-// Endpoint serverless (Vercel / Netlify / Node) sin dependencias externas
+// Endpoint serverless (Vercel / Netlify / Node ≥18) sin dependencias externas.
+//
+//   GET /api/player-headshots?league=ACB&team=Real%20Madrid&season=2026
+//   GET /api/player-headshots?league=EuroLeague&season=2026&debug=1
+//
+// Devuelve { players: [{ name, team, photo, source }], warning?, cached? }.
+// El navegador no puede pedir estas webs directamente (CORS), por eso va por aquí.
+//
+// NOTA: EuroLeague/EuroCup usan una API JSON; el resto son scrapers de HTML escritos
+// de forma tolerante (no dependen de una clase CSS concreta). Si una web cambia su diseño,
+// usa &debug=1 para ver cuántos jugadores saca y una muestra.
 
 const CACHE = new Map();
 const CACHE_TTL_MS = 60 * 60 * 1000; // 1 hora
+const FETCH_TIMEOUT_MS = 9000;
 
+const KNOWN_LEAGUES = new Set([
+  'EuroLeague', 'EuroCup', 'ACB', 'GBL', 'LBA',
+  'BCL', 'ABA League', 'LNB Pro A', 'BBL', 'LKL', 'Winner League'
+]);
+
+// ── utilidades ─────────────────────────────────────────────────────────────
 function norm(s) {
   return String(s || '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
+// "LUWAWU-CABARROT, Timothe" -> "Timothe LUWAWU-CABARROT"
 function flipLastFirst(name) {
-  if (!name || !name.includes(',')) return name.trim();
-  const [last, first] = name.split(',').map(x => x.trim());
-  return `${first} ${last}`.trim();
+  const s = String(name || '').trim();
+  if (!s.includes(',')) return s;
+  const [last, ...rest] = s.split(',');
+  return `${rest.join(' ').trim()} ${last.trim()}`.trim();
 }
 
 function absUrl(base, href) {
@@ -25,181 +40,203 @@ function absUrl(base, href) {
   try { return new URL(href, base).toString(); } catch { return ''; }
 }
 
+function seasonStartYear() {
+  const d = new Date();
+  return d.getMonth() >= 6 ? d.getFullYear() : d.getFullYear() - 1; // jul-jun
+}
+
 async function fetchText(url) {
-  const res = await fetch(url, {
-    headers: {
-      'User-Agent': 'Mozilla/5.0 (compatible; BasketRadarBot/1.0)',
-      'Accept': 'text/html,application/json;q=0.9,*/*;q=0.8',
-      'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8'
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, {
+      signal: ctrl.signal,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (compatible; BasketRadarBot/1.0)',
+        'Accept': 'text/html,application/json;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8'
+      }
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status} en ${url}`);
+    return await res.text();
+  } finally { clearTimeout(timer); }
+}
+
+const stripTags = h => String(h || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+
+function parseAttrs(tag) {
+  const out = {};
+  tag.replace(/([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g, (_, k, a, b) => { out[k.toLowerCase()] = a !== undefined ? a : b; return ''; });
+  return out;
+}
+
+// Foto utilizable de una etiqueta <img> (src, data-src, srcset...)
+function imgSrc(attrs, base) {
+  let raw = attrs['data-src'] || attrs['data-lazy-src'] || attrs['data-original'] || attrs.src || '';
+  if (!raw && attrs.srcset) raw = attrs.srcset.split(',')[0].trim().split(/\s+/)[0];
+  if (/^data:/i.test(raw)) raw = attrs['data-src'] || '';
+  return absUrl(base, raw);
+}
+
+const BAD_PHOTO_RE = /logo|banner|sponsor|icon|placeholder|default|silueta|noimage|no-image|blank|spacer|escudo|crest|flag|\.svg(\?|$)|\.gif(\?|$)/i;
+
+function looksLikePersonName(n) {
+  if (!n) return false;
+  const words = n.trim().split(/\s+/);
+  return words.length >= 2 && words.length <= 6 && n.length <= 50 && !/\d/.test(n);
+}
+
+// Todos los <img> con un nombre razonable en alt/title (caso: la web pone el nombre en el alt)
+function imgNamePairs(html, base) {
+  const out = [];
+  for (const m of html.matchAll(/<img\b[^>]*>/gi)) {
+    const a = parseAttrs(m[0]);
+    const photo = imgSrc(a, base);
+    const name = [a.alt, a.title].map(x => flipLastFirst(stripTags(x))).find(looksLikePersonName);
+    if (name && photo && !BAD_PHOTO_RE.test(photo) && !BAD_PHOTO_RE.test(name)) out.push({ name, photo });
+  }
+  return out;
+}
+
+// Enlaces a fichas de jugador. Une el nombre y la foto aunque estén en <a> distintos
+// (un enlace con la foto y otro con el nombre) agrupando por la URL de la ficha.
+function linkedPlayers(html, base, hrefRe) {
+  const byHref = new Map();
+  for (const m of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
+    const href = parseAttrs(`<a ${m[1]}>`).href || '';
+    if (!hrefRe.test(href)) continue;
+    const key = absUrl(base, href);
+    const rec = byHref.get(key) || { name: '', photo: '' };
+    for (const im of m[2].matchAll(/<img\b[^>]*>/gi)) {
+      const a = parseAttrs(im[0]);
+      const p = imgSrc(a, base);
+      if (p && !BAD_PHOTO_RE.test(p) && !rec.photo) rec.photo = p;
+      const n = [a.alt, a.title].map(x => flipLastFirst(stripTags(x))).find(looksLikePersonName);
+      if (n && !rec.name) rec.name = n;
     }
+    if (!rec.name) {
+      const t = flipLastFirst(stripTags(m[2].replace(/<img\b[^>]*>/gi, ' ')));
+      if (looksLikePersonName(t)) rec.name = t;
+    }
+    byHref.set(key, rec);
+  }
+  return [...byHref.values()].filter(r => r.name && r.photo);
+}
+
+function dedupe(list) {
+  const seen = new Set();
+  return list.filter(p => {
+    const k = norm(p.name);
+    if (!k || seen.has(k)) return false;
+    seen.add(k);
+    return true;
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status} en ${url}`);
-  return res.text();
 }
 
-// ── 1. EUROLEAGUE & EUROCUP (euroleaguebasketball.net / api-live.euroleague.net) ──
-async function fetchEuroleagueFamily(compCode, seasonStartYear) {
-  const seasons = [`${compCode}${seasonStartYear}`, `${compCode}${seasonStartYear - 1}`];
-  for (const sc of seasons) {
-    try {
-      const url = `https://api-live.euroleague.net/v2/competitions/${compCode}/seasons/${sc}/people`;
-      const raw = await fetchText(url);
-      const json = JSON.parse(raw);
-      const items = Array.isArray(json) ? json : (json.data || json.people || []);
-      if (!items.length) continue;
-
-      return items
-        .map(item => {
-          const p = item.person || item;
-          const imgs = item.images || p.images || {};
-          const headshot = imgs.headshot || p.headshot || imgs.profile || '';
-          const club = item.club || p.club || {};
-          return {
-            name: flipLastFirst(p.name || `${p.firstName || ''} ${p.lastName || ''}`),
-            team: club.name || club.tvCode || '',
-            photo: headshot,
-            source: compCode === 'E' ? 'EuroLeague' : 'EuroCup'
-          };
-        })
-        .filter(x => x.name && x.photo && !x.photo.includes('default'));
-    } catch (_) {}
+// ── 1. EUROLEAGUE & EUROCUP (API JSON oficial) ─────────────────────────────
+// Se piden la temporada actual y la anterior y se unen (actual primero): así también salen
+// agentes libres y jugadores que cambiaron de liga. La API pagina, por eso el bucle.
+async function fetchPeoplePaged(compCode, seasonCode) {
+  const base = `https://api-live.euroleague.net/v2/competitions/${compCode}/seasons/${seasonCode}/people`;
+  const all = [];
+  let firstOfPrev = null;
+  for (let page = 0; page < 20; page++) {
+    const raw = await fetchText(`${base}?limit=500&offset=${all.length}`);
+    const json = JSON.parse(raw);
+    const items = Array.isArray(json) ? json : (json.data || json.people || []);
+    if (!items.length) break;
+    const firstId = JSON.stringify(items[0]).slice(0, 200);
+    if (firstId === firstOfPrev) break;          // la API ignoró el offset: evita bucle infinito
+    firstOfPrev = firstId;
+    all.push(...items);
+    const total = Array.isArray(json) ? null : (json.total ?? json.count ?? null);
+    if (total !== null && all.length >= total) break;
+    if (Array.isArray(json)) break;              // respuesta sin paginación
   }
-  return [];
+  return all;
 }
 
-// ── 2. ACB (acb.com) ──
-const ACB_TEAM_SLUGS = {
-  'real madrid': 'real-madrid',
-  'fc barcelona': 'barca',
-  'barca': 'barca',
-  'baskonia': 'baskonia',
-  'valencia basket': 'valencia-basket',
-  'unicaja': 'unicaja',
-  'unicaja malaga': 'unicaja',
-  'la laguna tenerife': 'la-laguna-tenerife',
-  'lenovo tenerife': 'la-laguna-tenerife',
-  'cb canarias': 'la-laguna-tenerife',
-  'joventut badalona': 'joventut-badalona',
-  'dreamland gran canaria': 'dreamland-gran-canaria',
-  'gran canaria': 'dreamland-gran-canaria',
-  'ucam murcia': 'ucam-murcia',
-  'baxi manresa': 'baxi-manresa',
-  'casademont zaragoza': 'casademont-zaragoza',
-  'surne bilbao basket': 'surne-bilbao-basket',
-  'bilbao basket': 'surne-bilbao-basket',
-  'rio breogan': 'rio-breogan',
-  'moraBanc andorra': 'morabanc-andorra',
-  'morabanc andorra': 'morabanc-andorra',
-  'basquet girona': 'basquet-girona',
-  'coviran granada': 'coviran-granada',
-  'leyma coruna': 'leyma-coruna',
-  'hiopos lleida': 'hiopos-lleida'
-};
+async function fetchEuroleagueFamily(compCode, startYear) {
+  const label = compCode === 'E' ? 'EuroLeague' : 'EuroCup';
+  const seasons = [`${compCode}${startYear}`, `${compCode}${startYear - 1}`];
+  const settled = await Promise.allSettled(seasons.map(sc => fetchPeoplePaged(compCode, sc)));
+  const players = [];
+  let lastError = '';
+  settled.forEach(r => {
+    if (r.status === 'rejected') { lastError = r.reason?.message || String(r.reason); return; }
+    r.value.forEach(item => {
+      const p = item.person || item;
+      const imgs = item.images || p.images || {};
+      const photo = imgs.headshot || p.headshot || imgs.profile || '';
+      const club = item.club || p.club || {};
+      const name = flipLastFirst(p.name || `${p.firstName || ''} ${p.lastName || ''}`);
+      if (name && photo && !/default|placeholder/i.test(photo)) {
+        players.push({ name, team: club.name || club.tvCode || '', photo, source: label });
+      }
+    });
+  });
+  if (!players.length && lastError) throw new Error(lastError);
+  return dedupe(players);
+}
 
+// ── 2. ACB (acb.com) ───────────────────────────────────────────────────────
 async function fetchAcbTeam(teamName) {
+  if (!teamName) return [];
   const indexHtml = await fetchText('https://www.acb.com/club/index');
-  const clubLinks = [...indexHtml.matchAll(/href="(\/club\/plantilla\/id\/\d+)"[^>]*>([\s\S]*?)<\/a>/gi)];
   const target = norm(teamName);
-  const slugHint = ACB_TEAM_SLUGS[target] || target;
-
   let plantillaPath = '';
-  for (const m of clubLinks) {
-    const label = norm(m[2].replace(/<[^>]+>/g, ' '));
-    if (label && (label.includes(target) || target.includes(label) || label.includes(slugHint.replace(/-/g, ' ')))) {
-      plantillaPath = m[1];
-      break;
+  let best = 0;
+  for (const m of indexHtml.matchAll(/href="([^"]*\/club\/plantilla\/id\/\d+[^"]*)"[^>]*>([\s\S]*?)<\/a>/gi)) {
+    const label = norm(stripTags(m[2]));
+    if (!label) continue;
+    // puntuación: coincidencia exacta > contiene > palabras en común
+    let score = 0;
+    if (label === target) score = 100;
+    else if (label.includes(target) || target.includes(label)) score = 60;
+    else {
+      const common = target.split(' ').filter(w => w.length > 2 && label.split(' ').includes(w)).length;
+      score = common * 10;
     }
+    if (score > best) { best = score; plantillaPath = m[1]; }
   }
-  if (!plantillaPath) return [];
+  if (!plantillaPath || best < 10) return [];
 
-  const html = await fetchText(`https://www.acb.com${plantillaPath}`);
-  const results = [];
-  // Cada tarjeta de jugador en acb.com contiene <a href="/jugador/ver/..."> y <img src="https://static.acb.com/img/...">
-  const cards = html.split(/class="[^"]*(?:jugador|ficha_jugador|caja_jugador)[^"]*"/i).slice(1);
-  for (const block of cards) {
-    const nameMatch = block.match(/href="\/jugador\/ver\/[^"]+"[^>]*>([\s\S]*?)<\/a>/i);
-    const imgMatch = block.match(/<img[^>]+(?:data-src|src)="(https:\/\/static\.acb\.com\/img\/[^"]+\.(?:png|jpg|jpeg|webp)[^"]*)"/i);
-    if (!nameMatch || !imgMatch) continue;
-    const name = flipLastFirst(nameMatch[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim());
-    const photo = imgMatch[1];
-    if (name && photo && !photo.includes('silueta') && !photo.includes('default')) {
-      results.push({ name, team: teamName, photo, source: 'ACB' });
-    }
-  }
-  return results;
+  const url = absUrl('https://www.acb.com', plantillaPath);
+  const html = await fetchText(url);
+  const linked = linkedPlayers(html, url, /\/jugador\/ver\//i);
+  const pairs = imgNamePairs(html, url).filter(p => /static\.acb\.com/i.test(p.photo));
+  return dedupe([...linked, ...pairs]).map(p => ({ ...p, team: teamName, source: 'ACB' }));
 }
 
-// ── 3. GBL GRECIA (esake.gr) ──
-const ESAKE_TEAM_IDS = {
-  'olympiacos': '00000001',
-  'panathinaikos': '00000002',
-  'panionios': '00000003',
-  'paok': '00000004',
-  'aris': '00000005',
-  'promitheas': '00000006',
-  'promitheas patras': '00000006',
-  'peristeri': '00000007',
-  'kolossos': '00000008',
-  'kolossos rodou': '00000008',
-  'lavrio': '00000009',
-  'aek': '00000010',
-  'aek athens': '00000010',
-  'karditsa': '00000011',
-  'maroussi': '00000012'
-};
-
+// ── 3. GBL GRECIA (esake.gr, versión /en/ para nombres en alfabeto latino) ──
+// Los idteam NO se escriben a mano: se descubren leyendo los enlaces de la propia web.
 async function fetchEsakeTeam(teamName) {
+  if (!teamName) return [];
   const key = norm(teamName);
-  let idteam = Object.entries(ESAKE_TEAM_IDS).find(([k]) => key.includes(k) || k.includes(key))?.[1];
-
-  // Si el equipo no está en el mapa fijo, lo buscamos en el selector de EsaketeamView
-  if (!idteam) {
-    const hub = await fetchText('https://www.esake.gr/en/action/EsaketeamView?idteam=00000001&mode=1');
-    const opts = [...hub.matchAll(/idteam=(\d+)[^>]*>([^<]+)</gi)];
-    const hit = opts.find(o => norm(o[2]).includes(key) || key.includes(norm(o[2])));
-    if (hit) idteam = hit[1];
+  const hubUrl = 'https://www.esake.gr/en/action/EsaketeamView?idteam=00000001&mode=1';
+  const hub = await fetchText(hubUrl);
+  let idteam = '';
+  let best = 0;
+  for (const m of hub.matchAll(/idteam=(\d+)[^>]*>([\s\S]*?)<\/(?:a|option)>/gi)) {
+    const label = norm(stripTags(m[2]));
+    if (!label) continue;
+    let score = 0;
+    if (label === key) score = 100;
+    else if (label.includes(key) || key.includes(label)) score = 60;
+    if (score > best) { best = score; idteam = m[1]; }
   }
   if (!idteam) return [];
 
   const url = `https://www.esake.gr/en/action/EsaketeamView?idteam=${idteam}&mode=1`;
-  const html = await fetchText(url);
-  const results = [];
-  const blocks = html.split(/EsakeplayerView/i).slice(1);
-  for (const b of blocks) {
-    const imgMatch = b.match(/<img[^>]+src="([^"]+\.(?:png|jpg|jpeg|webp)[^"]*)"/i);
-    const nameMatch = b.match(/>([A-Z][A-Za-z'\-\s]{3,40})<\/a>/);
-    if (!imgMatch || !nameMatch) continue;
-    const rawName = nameMatch[1].trim();
-    // ESAKE suele poner "APELLIDO NOMBRE" en mayúsculas -> invertimos a "Nombre Apellido"
-    const parts = rawName.split(/\s+/);
-    const formatted = parts.length >= 2
-      ? [...parts.slice(1), parts[0]].map(w => w[0] + w.slice(1).toLowerCase()).join(' ')
-      : rawName;
-    const photo = absUrl('https://www.esake.gr', imgMatch[1]);
-    if (photo && !photo.includes('noimage') && !photo.includes('logo')) {
-      results.push({ name: formatted, altName: rawName, team: teamName, photo, source: 'GBL (ESAKE)' });
-    }
-  }
-  return results;
+  const html = idteam === '00000001' ? hub : await fetchText(url);
+  const linked = linkedPlayers(html, url, /EsakeplayerView/i);
+  return dedupe(linked).map(p => ({ ...p, team: teamName, source: 'GBL (ESAKE)' }));
 }
 
-// ── 4. LBA ITALIA (legabasket.it) ──
-async function fetchLbaPlayers() {
-  const html = await fetchText('https://www.legabasket.it/protagonisti/giocatori');
-  const results = [];
-  const rows = [...html.matchAll(/<img[^>]+src="([^"]+)"[^>]*alt="([^"]+)"/gi)];
-  for (const m of rows) {
-    const photo = absUrl('https://www.legabasket.it', m[1]);
-    const name = m[2].replace(/\s*avatar\s*/i, '').trim();
-    if (name && photo && !photo.includes('placeholder') && !photo.includes('logo')) {
-      results.push({ name, photo, source: 'LBA' });
-    }
-  }
-  return results;
-}
-
-// ── 5. EXTRACTOR GENÉRICO PARA OTRAS LIGAS OFICIALES (BCL, ABA, LNB, BBL, LKL, Winner) ──
+// ── 4. RESTO DE LIGAS (LBA, BCL, ABA, LNB, BBL, LKL, Winner League) ───────
+// Extractor genérico: enlaces a fichas de jugador + imágenes con el nombre en alt/title.
 const GENERIC_LEAGUE_URLS = {
+  'LBA': 'https://www.legabasket.it/protagonisti/giocatori',
   'BCL': 'https://www.championsleague.basketball/en/players',
   'ABA League': 'https://www.aba-liga.com/players/',
   'LNB Pro A': 'https://www.lnb.fr/pro-a/joueurs',
@@ -207,35 +244,36 @@ const GENERIC_LEAGUE_URLS = {
   'LKL': 'https://www.lkl.lt/zaidejai',
   'Winner League': 'https://basket.co.il/players.asp?lang=en'
 };
+const PLAYER_HREF_RE = /(player|players|giocator|joueur|spieler|zaidej|jugador|athlete)/i;
 
 async function fetchGenericLeague(league) {
   const url = GENERIC_LEAGUE_URLS[league];
   if (!url) return [];
   const html = await fetchText(url);
-  const results = [];
-  const matches = [...html.matchAll(/<img[^>]+(?:data-src|src)="([^"]+\.(?:png|jpg|jpeg|webp)[^"]*)"[^>]*alt="([^"]{3,45})"/gi)];
-  for (const m of matches) {
-    const photo = absUrl(url, m[1]);
-    const name = flipLastFirst(m[2].trim());
-    if (name && photo && !/logo|banner|sponsor|icon|placeholder|default/i.test(photo)) {
-      results.push({ name, photo, source: league });
-    }
-  }
-  return results;
+  const list = [...linkedPlayers(html, url, PLAYER_HREF_RE), ...imgNamePairs(html, url)];
+  return dedupe(list).map(p => ({ ...p, source: league }));
 }
 
+// ── handler ────────────────────────────────────────────────────────────────
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=86400');
+
   const league = String(req.query.league || '').trim();
-  const team = String(req.query.team || '').trim();
-  const season = parseInt(req.query.season || new Date().getFullYear(), 10);
+  const team = String(req.query.team || '').trim().slice(0, 80);
+  const parsedSeason = parseInt(req.query.season, 10);
+  const season = Number.isFinite(parsedSeason) ? parsedSeason : seasonStartYear();
+  const debug = req.query.debug === '1';
 
   if (!league) return res.status(400).json({ error: 'Falta parámetro league' });
+  if (!KNOWN_LEAGUES.has(league)) return res.status(400).json({ error: `Liga no soportada: ${league}` });
 
-  const cacheKey = `${league}|${team.toLowerCase()}|${season}`;
+  // Las ligas que se descargan enteras no dependen del equipo: misma clave de caché para todos
+  const perTeam = league === 'ACB' || league === 'GBL';
+  const cacheKey = `${league}|${perTeam ? norm(team) : '*'}|${season}`;
   const cached = CACHE.get(cacheKey);
   if (cached && Date.now() - cached.ts < CACHE_TTL_MS) {
-    return res.status(200).json({ players: cached.players, cached: true });
+    return res.status(200).json({ players: cached.players, cached: true, ...(debug ? { count: cached.players.length } : {}) });
   }
 
   try {
@@ -244,11 +282,16 @@ export default async function handler(req, res) {
     else if (league === 'EuroCup') players = await fetchEuroleagueFamily('U', season);
     else if (league === 'ACB') players = await fetchAcbTeam(team);
     else if (league === 'GBL') players = await fetchEsakeTeam(team);
-    else if (league === 'LBA') players = await fetchLbaPlayers();
     else players = await fetchGenericLeague(league);
 
-    CACHE.set(cacheKey, { ts: Date.now(), players });
-    return res.status(200).json({ players });
+    // Solo se cachean resultados con datos: un fallo puntual no se queda 1 hora
+    if (players.length) CACHE.set(cacheKey, { ts: Date.now(), players });
+    const body = { players };
+    if (!players.length) body.warning = perTeam && !team
+      ? `${league} necesita el parámetro team`
+      : `No se han podido extraer jugadores de ${league}${team ? ' (' + team + ')' : ''}`;
+    if (debug) { body.count = players.length; body.sample = players.slice(0, 3); }
+    return res.status(200).json(body);
   } catch (err) {
     return res.status(200).json({ players: [], warning: err.message });
   }

@@ -24,7 +24,7 @@
      fuente del sistema y se cambia cuando llega). -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"></noscript>
-<link rel="stylesheet" href="style.css?v=20261125b">
+<link rel="stylesheet" href="style.css?v=20261126a">
 <!-- RENDIMIENTO: Leaflet (mapa) y su CSS solo hacen falta en la pestaña
      "Mapa". Antes se cargaban en el <head> de forma síncrona y
      bloqueaban el primer pintado de TODA la web (incluida la pestaña de
@@ -795,11 +795,11 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
     <h4 style="border-bottom:none; padding-bottom:0; margin-bottom:1rem;">📷 Fotos de jugadores</h4>
     <div class="ph-stats" id="ph-stats">Calculando…</div>
     <div class="ph-controls">
-      <input class="form-input" id="ph-scope" list="team-list" autocomplete="off" placeholder="Equipo (vacío = todos los jugadores sin foto)">
-      <button class="btn-save" id="ph-run" onclick="phRun()">🔎 Buscar fotos que faltan</button>
+      <input class="form-input" id="ph-scope" list="team-list" autocomplete="off" placeholder="Equipo (busca a toda su plantilla) · vacío = solo jugadores sin foto">
+      <button class="btn-save" id="ph-run" onclick="phRun()">🔎 Buscar fotos</button>
       <button class="btn-cancel" id="ph-stop" onclick="phStop()" style="display:none;">Detener</button>
     </div>
-    <div class="mv-hint">Busca en Wikidata/Wikipedia (es y en) solo a jugadores sin foto, de 120 en 120, priorizando la imagen principal de cada persona y descartando escudos y fotos de grupo. Guarda únicamente el <b>enlace</b> a la imagen, no el archivo (así no engorda los datos). Revisa la selección antes de guardar: los jugadores poco conocidos pueden no tener foto.</div>
+    <div class="mv-hint">Con un <b>equipo</b> indicado busca a <b>toda su plantilla</b> (también a quienes ya tienen foto, que salen sin marcar para que decidas si reemplazarla). Sin equipo, busca solo a los jugadores sin foto, de 120 en 120. Busca en Wikidata/Wikipedia (es y en), priorizando la imagen principal de cada persona y descartando escudos y fotos de grupo. Guarda únicamente el <b>enlace</b> a la imagen, no el archivo (así no engorda los datos). Revisa la selección antes de guardar: los jugadores poco conocidos pueden no tener foto.</div>
     <details class="ph-list-box">
       <summary>📋 Cargar fotos desde una lista (muchas de golpe)</summary>
       <div class="mv-hint" style="margin:8px 0;">Una línea por jugador, con el nombre y el enlace de la foto separados por coma, tabulador o <code>|</code> (vale pegar desde una hoja de cálculo). Ej.: <code>Pau Gasol, https://…/pau.jpg</code>. Usa solo fotos que tengas permiso para usar.</div>
@@ -1796,6 +1796,6 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
   </div>
 </div>
 
-<script src="app.js?v=20261125b"></script>
+<script src="app.js?v=20261126a"></script>
 </body>
 </html>

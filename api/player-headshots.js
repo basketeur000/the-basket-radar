@@ -26,7 +26,6 @@ const KNOWN_LEAGUES = new Set([
 // aviso; la app usa Wikipedia. Para activar una: quítala de aquí y, si es genérica, añade su URL a GENERIC_LEAGUE_URLS.
 const DISABLED = {
   'BCL': 'championsleague.basketball carga los jugadores por JavaScript',
-  'ABA League': 'el extractor genérico devolvía basura (1 "jugador"); falta la URL real de plantillas',
   'LBA': 'el extractor genérico devolvía basura (patrocinadores); falta la URL real de plantillas',
   'LNB Pro A': 'el extractor genérico devolvía basura ("Read More"); falta la URL real de plantillas',
   'LNB Pro B': 'el extractor genérico devolvía basura ("Read More"); falta la URL real de plantillas',
@@ -47,6 +46,7 @@ Object.keys(DISABLED).forEach(k => { if (!DISABLED[k]) delete DISABLED[k]; });
 // ── utilidades ─────────────────────────────────────────────────────────────
 function norm(s) {
   return String(s || '')
+    .replace(/[Đđ]/g, 'dj').replace(/[Łł]/g, 'l').replace(/[Øø]/g, 'o').replace(/ß/g, 'ss').replace(/[Ææ]/g, 'ae').replace(/[Œœ]/g, 'oe')
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
 }
@@ -69,9 +69,9 @@ function seasonStartYear() {
   return d.getMonth() >= 6 ? d.getFullYear() : d.getFullYear() - 1; // jul-jun
 }
 
-async function fetchText(url) {
+async function fetchText(url, timeoutMs = FETCH_TIMEOUT_MS) {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const res = await fetch(url, {
       signal: ctrl.signal,
@@ -413,12 +413,11 @@ async function fetchFebTeam(teamName, season) {
   return res;
 }
 
-// ── 4. RESTO DE LIGAS (LBA, BCL, ABA, LNB, BBL, LKL, Winner League) ───────
+// ── 4. RESTO DE LIGAS (LBA, BCL, LNB, LKL, Winner League) ───────
 // Extractor genérico: enlaces a fichas de jugador + imágenes con el nombre en alt/title.
 const GENERIC_LEAGUE_URLS = {
   'LBA': 'https://www.legabasket.it/protagonisti/giocatori',
   'BCL': 'https://www.championsleague.basketball/en/players',
-  'ABA League': 'https://www.aba-liga.com/players/',
   'LNB Pro A': 'https://www.lnb.fr/pro-a/joueurs',
   'LNB Pro B': 'https://www.lnb.fr/pro-b/joueurs',
   'LKL': 'https://www.lkl.lt/zaidejai',
@@ -434,6 +433,86 @@ async function fetchGenericLeague(league) {
   const html = await fetchText(url);
   const list = [...linkedPlayers(html, url, PLAYER_HREF_RE), ...imgNamePairs(html, url)];
   return dedupe(list).map(p => ({ ...p, source: league }));
+}
+
+// ── ABA LEAGUE (aba-liga.com) ─────────────────────────────────────────────
+// Web propia con HTML clásico. Cada club: /team/<idClub>/<temporada>/1/0/<slug>/  (temporada = año de inicio - 2000,
+// p. ej. 2026-27 -> 26; la competición 1 es la ABA League, la 7 es la U19 y no se usa).
+// La tabla "Team Roster" trae, por jugador, <img alt="Player Nombre Apellido" src=".../stats/img/foto/heads/head_<idJugador>.png?id=..">
+// y un enlace /player/<idJugador>/<temporada>/1/<slug>/. Los clubes salen del menú "Teams" (idéntico en todas las páginas).
+// Se descarga la liga entera (como BBL): temporada actual y, si hay tiempo, la anterior para cubrir a los que ya se fueron.
+const ABA_BASE = 'https://www.aba-liga.com';
+const ABA_TEAMS_FALLBACK = [
+  [43, 'borac-mozzart', 'Borac Mozzart'], [1, 'bosna-bh-telecom', 'Bosna BH Telecom'], [12, 'buducnost-voli', 'Budućnost VOLI'],
+  [2, 'cibona', 'Cibona'], [100, 'u-bt-cluj-napoca', 'U-BT Cluj-Napoca'], [66, 'cedevita-olimpija', 'Cedevita Olimpija'],
+  [18, 'crvena-zvezda-meridianbet', 'Crvena zvezda Meridianbet'], [95, 'dubai-basketball', 'Dubai Basketball'], [17, 'fmp-mrbit', 'FMP MrBit'],
+  [30, 'igokea-m-tel', 'Igokea m:tel'], [92, 'perspektiva-ilirija', 'Perspektiva Ilirija'], [10, 'krka', 'Krka'],
+  [33, 'mega-superbet', 'Mega Superbet'], [22, 'partizan-mozzart-bet', 'Partizan Mozzart Bet'], [110, 'slovan-bratislava', 'Slovan Bratislava'],
+  [74, 'sc-derby', 'SC Derby'], [6, 'hkk-siroki-tt-kabeli', 'HKK Široki TT Kabeli'], [91, 'spartak-office-shoes', 'Spartak Office Shoes'],
+  [101, 'bc-vienna', 'BC Vienna'], [3, 'zadar', 'Zadar']
+].map(([id, slug, name]) => ({ id: String(id), slug, name }));
+
+// Clubes de la ABA League leídos del menú de la portada; si la portada falla o cambia, la lista fija de arriba
+async function abaTeamList() {
+  try {
+    const html = await fetchText(`${ABA_BASE}/`, 6000);
+    const found = new Map();
+    for (const m of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
+      const tm = (parseAttrs(`<a ${m[1]}>`).href || '').match(/\/team\/(\d+)\/\d+\/1\/0\/([^\/?#]+)/);
+      if (!tm || found.has(tm[1])) continue;
+      found.set(tm[1], { id: tm[1], slug: tm[2], name: stripTags(m[2]) || slugToName(tm[2]).replace(/\b\w/g, c => c.toUpperCase()) });
+    }
+    if (found.size >= 8) return [...found.values()];
+  } catch (_) { /* se usa la lista fija */ }
+  return ABA_TEAMS_FALLBACK;
+}
+
+async function fetchAbaTeam(team, yy) {
+  const url = `${ABA_BASE}/team/${team.id}/${yy}/1/0/${team.slug}/`;
+  const html = await fetchText(url, 7000);
+  // id de jugador -> nombre completo y nombre sin tildes del enlace (el slug del enlace, p. ej. "dzordze-curcic-m")
+  const linkName = new Map(), linkSlug = new Map();
+  for (const m of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
+    const pm = (parseAttrs(`<a ${m[1]}>`).href || '').match(/\/player\/(\d+)\/\d+\/\d+\/([^\/?#]+)/);
+    if (!pm) continue;
+    const t = stripTags(m[2]);
+    if (t && t.length > (linkName.get(pm[1]) || '').length) linkName.set(pm[1], t);
+    let sl = pm[2]; try { sl = decodeURIComponent(sl); } catch (_) {}
+    linkSlug.set(pm[1], sl.replace(/-/g, ' ').trim());
+  }
+  const out = [], seen = new Set();
+  for (const im of html.matchAll(/<img\b[^>]*>/gi)) {
+    const a = parseAttrs(im[0]);
+    const src = imgSrc(a, url);
+    const hm = src.match(/\/foto\/heads\/head_(\d+)\.(?:png|jpe?g|webp)/i);
+    if (!hm || Number(hm[1]) === 0 || seen.has(hm[1])) continue;
+    seen.add(hm[1]);
+    const name = stripTags(a.alt || '').replace(/^Player\s+/i, '').trim() || linkName.get(hm[1]) || '';
+    if (!name || name.length > 60) continue;
+    const alt = linkSlug.get(hm[1]);
+    // Sin el "?id=<fecha>" del final: una URL estable (la app compara la foto guardada con la nueva)
+    out.push({ name, ...(alt ? { altNames: [alt] } : {}), team: team.name, photo: src.split('?')[0], source: 'ABA League' });
+  }
+  return out;
+}
+
+async function fetchAbaLeague(season) {
+  const yy = ((season % 100) + 100) % 100;
+  const teams = await abaTeamList();
+  const t0 = Date.now();
+  const cur = await Promise.allSettled(teams.map(t => fetchAbaTeam(t, yy)));
+  // Temporada anterior (misma lista de clubes): solo si la actual fue rápida, para no pasarse del tiempo de la función
+  const prev = Date.now() - t0 < 5000 ? await Promise.allSettled(teams.map(t => fetchAbaTeam(t, yy - 1))) : [];
+  const players = [];
+  let lastError = '', failed = 0;
+  [...cur, ...prev].forEach(r => {
+    if (r.status === 'fulfilled') players.push(...r.value);
+    else { failed++; lastError = r.reason?.name === 'AbortError' ? 'Tiempo de espera agotado' : (r.reason?.message || String(r.reason)); }
+  });
+  if (!players.length && lastError) throw new Error(lastError);
+  const res = dedupe(players);   // la temporada actual va primero: manda su equipo
+  if (!res.length) res.debugHtml = `[ABA League] clubes=${teams.length} temporada=${yy} páginas con error=${failed}`;
+  return res;
 }
 
 // ── BBL (easycredit-bbl.de, Next.js) ──────────────────────────────────────
@@ -485,6 +564,7 @@ function fetchLeague(league, team, season) {
   if (league === 'GBL') return fetchEsakeTeam(team);
   if (league === 'Primera FEB') return fetchFebTeam(team, season);
   if (league === 'BBL') return fetchBbl(season);
+  if (league === 'ABA League') return fetchAbaLeague(season);
   return fetchGenericLeague(league);
 }
 

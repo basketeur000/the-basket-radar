@@ -25,16 +25,21 @@ const KNOWN_LEAGUES = new Set([
 // Fuentes sin extractor fiable todavía (URL desconocida o estructura sin identificar). Responden vacío y sin
 // aviso; la app usa Wikipedia. Para activar una: quítala de aquí y, si es genérica, añade su URL a GENERIC_LEAGUE_URLS.
 const DISABLED = {
-  'GBL': 'esake.gr responde pero no se ha identificado su estructura',
   'BCL': 'championsleague.basketball carga los jugadores por JavaScript',
+  'ABA League': 'el extractor genérico devolvía basura (1 "jugador"); falta la URL real de plantillas',
+  'LBA': 'el extractor genérico devolvía basura (patrocinadores); falta la URL real de plantillas',
+  'LNB Pro A': 'el extractor genérico devolvía basura ("Read More"); falta la URL real de plantillas',
+  'LNB Pro B': 'el extractor genérico devolvía basura ("Read More"); falta la URL real de plantillas',
+  'Winner League': 'el extractor genérico devolvía basura (equipos, no jugadores); falta la URL real',
+  'BSL': 'tbf.org.tr bloquea las peticiones de servidor (403)',
+  'LKL': 'lkl.lt bloquea las peticiones de servidor (403)',
   'FIBA Europe Cup': 'sin URL oficial verificada',
-  'Primera FEB': 'sin URL oficial verificada',
   'Serie A2': 'sin URL oficial verificada',
   'ProA': 'sin URL oficial verificada',
   'NKL': 'sin URL oficial verificada',
   'A2 Grecia': 'sin URL oficial verificada',
   'TBL': 'sin URL oficial verificada',
-  'Liga Leumit': 'la URL anterior devolvía la misma página que Winner League (falso verde); falta su URL real',
+  'Liga Leumit': 'sin URL oficial verificada',
   'ABA League 2': 'sin URL oficial verificada'
 };
 Object.keys(DISABLED).forEach(k => { if (!DISABLED[k]) delete DISABLED[k]; });
@@ -273,29 +278,88 @@ async function fetchAcbTeam(teamName) {
   return dedupe(out);
 }
 
-// ── 3. GBL GRECIA (esake.gr, versión /en/ para nombres en alfabeto latino) ──
-// Los idteam NO se escriben a mano: se descubren leyendo los enlaces de la propia web.
+// ── 3. GBL GRECIA (esake.gr) ───────────────────────────────────────────────
+// IDs reales leídos de la propia web (menú de equipos de esake.gr/el/...). Ojo: Olympiacos = 00000002 y
+// Panathinaikos = 00000001. Cada jugador aparece como enlace "#3 ROBINSON-EARL JEREMIAH PF" (APELLIDO NOMBRE).
+const ESAKE_TEAMS = [
+  { id: '00000010', keys: ['aek'] },
+  { id: '00000005', keys: ['aris'] },
+  { id: '0041ADCB', keys: ['vikos falcons', 'falcons', 'ioannina'] },
+  { id: '3CA10C07', keys: ['doxa', 'lefkada', 'lefkadas'] },
+  { id: '00000011', keys: ['iraklis', 'herakles'] },
+  { id: 'B742845D', keys: ['karditsa'] },
+  { id: '0000000A', keys: ['kolossos'] },
+  { id: '0000000F', keys: ['maroussi', 'marousi'] },
+  { id: 'BB4B460F', keys: ['mykonos'] },
+  { id: '00000002', keys: ['olympiacos', 'olympiakos'] },
+  { id: '00000001', keys: ['panathinaikos'] },
+  { id: '0000000C', keys: ['paok'] },
+  { id: '0000000D', keys: ['peristeri'] },
+  { id: '2A25C696', keys: ['promitheas'] }
+];
+const ESAKE_POS_RE = /\s+(PG|SG|SF|PF|C|G|F|GF|FC|G\/F|F\/C|G-F|F-C)$/i;
+const ESAKE_NO_PHOTO_RE = /player_tile|team2?\.png|\/skn\/|logo|placeholder|noimage|blank|spacer/i;
+
 async function fetchEsakeTeam(teamName) {
   if (!teamName) return [];
-  const key = norm(teamName);
-  const hubUrl = 'https://www.esake.gr/en/action/EsaketeamView?idteam=00000001&mode=1';
-  const hub = await fetchText(hubUrl);
-  let idteam = '';
-  let best = 0;
-  for (const m of hub.matchAll(/idteam=(\d+)[^>]*>([\s\S]*?)<\/(?:a|option)>/gi)) {
-    const label = norm(stripTags(m[2]));
-    if (!label) continue;
-    let score = 0;
-    if (label === key) score = 100;
-    else if (label.includes(key) || key.includes(label)) score = 60;
-    if (score > best) { best = score; idteam = m[1]; }
-  }
-  if (!idteam) return [];
+  const key = ` ${norm(teamName)} `;
+  const team = ESAKE_TEAMS.find(t => t.keys.some(k => key.includes(` ${k} `)));
+  if (!team) return [];
 
-  const url = `https://www.esake.gr/en/action/EsaketeamView?idteam=${idteam}&mode=1`;
-  const html = idteam === '00000001' ? hub : await fetchText(url);
-  const linked = linkedPlayers(html, url, /EsakeplayerView/i);
-  return dedupe(linked).map(p => ({ ...p, team: teamName, source: 'GBL (ESAKE)' }));
+  const url = `https://www.esake.gr/el/action/EsaketeamView?idteam=${team.id}&mode=1`;
+  const html = await fetchText(url);
+  const anchors = [...html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)]
+    .map(m => ({ idx: m.index, end: m.index + m[0].length, href: parseAttrs(`<a ${m[1]}>`).href || '', inner: m[2] }))
+    .filter(a => /EsakeplayerView\?idplayer=/i.test(a.href));
+
+  const out = [];
+  let withName = 0, sample = '';
+  let prevEnd = 0;
+  for (const a of anchors) {
+    const text = stripTags(a.inner);
+    if (!/^#\d+/.test(text)) continue;                       // el enlace con el nombre empieza por el dorsal
+    const name = text.replace(/^#\d+\s*/, '').replace(ESAKE_POS_RE, '').trim();
+    const region = html.slice(Math.max(prevEnd, a.idx - 1500), a.idx);
+    prevEnd = a.end;
+    if (!name) continue;
+    withName++;
+    if (!sample) sample = html.slice(Math.max(0, a.idx - 700), a.idx + 300).replace(/\s+/g, ' ');
+    // Foto: último <img> o background-image "de verdad" justo antes del nombre (se ignoran marcadores y escudos)
+    const cands = [];
+    for (const im of region.matchAll(/<img\b[^>]*>/gi)) { const s = imgSrc(parseAttrs(im[0]), url); if (s) cands.push(s); }
+    for (const bg of region.matchAll(/url\(\s*['"]?([^)'"]+)['"]?\s*\)/gi)) cands.push(absUrl(url, bg[1]));
+    const photo = cands.reverse().find(c => c && !ESAKE_NO_PHOTO_RE.test(c));
+    if (photo) out.push({ name, team: teamName, photo, source: 'GBL (ESAKE)' });
+  }
+  const res = dedupe(out);
+  res.stats = { players: withName, withPhoto: res.length };
+  if (!res.length) res.debugHtml = sample;                    // para ver el HTML real si no salen fotos
+  return res;
+}
+
+// ── 3b. PRIMERA FEB (feb.es/competiciones) ──────────────────────────────────
+// La lista de clubes sale de la página de estadísticas (g=1 = Primera FEB; t = año de inicio); cada club
+// es feb.es/competiciones/Equipo.aspx?i=<id>.
+async function fetchFebTeam(teamName, season) {
+  if (!teamName) return [];
+  const base = 'https://www.feb.es/competiciones';
+  const list = await fetchText(`${base}/estadisticas.aspx?g=1&t=${season}&nm=primerafeb`);
+  const target = norm(teamName).split(' ').filter(w => w.length > 2 && !['club', 'basket', 'baloncesto', 'balonc', 'caja', 'grupo'].includes(w));
+  let best = null, bestScore = 0;
+  for (const m of list.matchAll(/Equipo\.aspx\?i=(\d+)[^>]*>([^<]+)</gi)) {
+    const words = norm(m[2]).split(' ');
+    const score = target.filter(w => words.includes(w)).length;
+    if (score > bestScore) { bestScore = score; best = m[1]; }
+  }
+  if (!best) return [];
+  const url = `${base}/Equipo.aspx?i=${best}`;
+  const html = await fetchText(url);
+  const res = dedupe([...linkedPlayers(html, url, /jugador/i), ...imgNamePairs(html, url)]).map(p => ({ ...p, team: teamName, source: 'Primera FEB' }));
+  if (!res.length) {
+    const i = html.search(/jugador/i);
+    res.debugHtml = html.slice(Math.max(0, i - 300), i + 1200).replace(/\s+/g, ' ');
+  }
+  return res;
 }
 
 // ── 4. RESTO DE LIGAS (LBA, BCL, ABA, LNB, BBL, LKL, Winner League) ───────
@@ -324,6 +388,13 @@ async function fetchGenericLeague(league) {
 // ── BBL (easycredit-bbl.de, Next.js) ──────────────────────────────────────
 // /saison/unsere-spieler trae los ids de los 18 clubes; cada /teams/<id> lista a sus jugadores con enlace
 // /spieler/<id>. La foto sigue un patrón fijo: api.basketball-bundesliga.de/images/player/portrait/<año>/<id>
+// "Jordan Ford Jordan Ford" -> "Jordan Ford" (el HTML repite el nombre para lectores de pantalla)
+function undouble(s) {
+  const t = String(s || '').split(/\s+/);
+  const h = t.length / 2;
+  return Number.isInteger(h) && h >= 2 && t.slice(0, h).join(' ') === t.slice(h).join(' ') ? t.slice(0, h).join(' ') : s;
+}
+
 async function fetchBbl(season) {
   const base = 'https://easycredit-bbl.de';
   const list = await fetchText(`${base}/saison/unsere-spieler`);
@@ -339,7 +410,7 @@ async function fetchBbl(season) {
     for (const m of h.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
       const idm = (parseAttrs(`<a ${m[1]}>`).href || '').match(/\/spieler\/(\d+)/);
       if (!idm || seen.has(idm[1])) continue;
-      const name = flipLastFirst(stripTags(m[2]).replace(/\s+\d+$/, '').trim());
+      const name = flipLastFirst(undouble(stripTags(m[2]).replace(/\s+\d+$/, '').trim()));
       if (!looksLikePersonName(name)) continue;
       seen.add(idm[1]);
       out.push({ name, team, photo: `https://api.basketball-bundesliga.de/images/player/portrait/${season}/${idm[1]}`, source: 'BBL' });
@@ -360,6 +431,7 @@ function fetchLeague(league, team, season) {
   if (league === 'EuroCup') return fetchEuroleagueFamily('U', season);
   if (league === 'ACB') return fetchAcbTeam(team);
   if (league === 'GBL') return fetchEsakeTeam(team);
+  if (league === 'Primera FEB') return fetchFebTeam(team, season);
   if (league === 'BBL') return fetchBbl(season);
   return fetchGenericLeague(league);
 }
@@ -367,7 +439,7 @@ function fetchLeague(league, team, season) {
 // ── Comprobación de todas las webs: /api/player-headshots?league=health ──
 // Prueba cada fuente desde el servidor (que sí puede llegar a esas webs) y dice si responde,
 // cuántos jugadores con foto saca y si la primera imagen se descarga.
-const HEALTH_SAMPLE_TEAM = { ACB: 'Real Madrid', GBL: 'Olympiacos' };
+const HEALTH_SAMPLE_TEAM = { ACB: 'Real Madrid', GBL: 'Aris', 'Primera FEB': 'Estudiantes' };
 
 async function checkOne(league, season) {
   const t0 = Date.now();
@@ -378,7 +450,11 @@ async function checkOne(league, season) {
     res.count = list.length;
     res.ms = Date.now() - t0;
     res.sample = list.slice(0, 2).map(p => p.name);
-    if (!list.length) { res.warning = 'La web responde pero no se ha podido extraer ningún jugador con foto (URL o estructura distinta)'; return res; }
+    if (!list.length) {
+      res.warning = 'La web responde pero no se ha podido extraer ningún jugador con foto' + (list.stats ? ` (${list.stats.players} jugadores sin foto en el HTML)` : '');
+      if (list.debugHtml) res.htmlSample = list.debugHtml;
+      return res;
+    }
     try {
       const ctrl = new AbortController(); const tm = setTimeout(() => ctrl.abort(), 6000);
       const r = await fetch(list[0].photo, { method: 'GET', signal: ctrl.signal, headers: { 'User-Agent': 'Mozilla/5.0 (compatible; BasketRadarBot/1.0)' } });
@@ -414,7 +490,7 @@ export default async function handler(req, res) {
 
   // Las ligas que se descargan enteras no dependen del equipo: misma clave de caché para todos
   if (DISABLED[league]) return res.status(200).json({ players: [], disabled: DISABLED[league] });
-  const perTeam = league === 'ACB' || league === 'GBL';
+  const perTeam = league === 'ACB' || league === 'GBL' || league === 'Primera FEB';
   const cacheKey = `${league}|${perTeam ? norm(team) : '*'}|${season}`;
   const cached = CACHE.get(cacheKey);
   if (cached && Date.now() - cached.ts < CACHE_TTL_MS) {
@@ -430,7 +506,8 @@ export default async function handler(req, res) {
     if (!players.length) body.warning = perTeam && !team
       ? `${league} necesita el parámetro team`
       : `No se han podido extraer jugadores de ${league}${team ? ' (' + team + ')' : ''}`;
-    if (debug) { body.count = players.length; body.sample = players.slice(0, 3); }
+    if (players.stats) body.stats = players.stats;
+    if (debug) { body.count = players.length; body.sample = players.slice(0, 3); if (players.debugHtml) body.htmlSample = players.debugHtml; }
     return res.status(200).json(body);
   } catch (err) {
     return res.status(200).json({ players: [], warning: err.message });

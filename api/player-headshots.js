@@ -70,12 +70,24 @@ function parseAttrs(tag) {
   return out;
 }
 
+// Next.js sirve las imágenes como /_next/image?url=<original codificada>&w=..: se devuelve la original
+function unwrapNextImage(u) {
+  try {
+    const x = new URL(u);
+    if (/\/_next\/image/.test(x.pathname) && x.searchParams.get('url')) return absUrl(x.origin, x.searchParams.get('url'));
+  } catch (_) {}
+  return u;
+}
+
 // Foto utilizable de una etiqueta <img> (src, data-src, srcset...)
 function imgSrc(attrs, base) {
   let raw = attrs['data-src'] || attrs['data-lazy-src'] || attrs['data-original'] || attrs.src || '';
-  if (!raw && attrs.srcset) raw = attrs.srcset.split(',')[0].trim().split(/\s+/)[0];
-  if (/^data:/i.test(raw)) raw = attrs['data-src'] || '';
-  return absUrl(base, raw);
+  if ((!raw || /^data:/i.test(raw)) && attrs.srcset) {
+    const parts = attrs.srcset.split(',').map(x => x.trim().split(/\s+/)[0]).filter(Boolean);
+    raw = parts[parts.length - 1] || '';   // la última suele ser la más grande
+  }
+  if (!raw || /^data:/i.test(raw)) return '';
+  return unwrapNextImage(absUrl(base, raw.replace(/&amp;/g, '&')));
 }
 
 const BAD_PHOTO_RE = /logo|banner|sponsor|icon|placeholder|default|silueta|noimage|no-image|blank|spacer|escudo|crest|flag|\.svg(\?|$)|\.gif(\?|$)/i;
@@ -179,33 +191,66 @@ async function fetchEuroleagueFamily(compCode, startYear) {
   return dedupe(players);
 }
 
-// ── 2. ACB (acb.com) ───────────────────────────────────────────────────────
+// ── 2. ACB (acb.com) ──────────────────────────────────────────────────────
+// Web nueva (Next.js): acb.com/es/liga/equipos/<club>-<id>/plantilla. Cada jugador es un enlace
+// a /es/liga/jugadores/<nombre>-<id> con dos <img>: "Logo equipo de <Nombre completo>" y "<N. Apellido> photo".
+const ACB_BASE = 'https://acb.com';
+const ACB_ALIASES = { 'fc barcelona': 'barca', 'barcelona': 'barca', 'baskonia': 'kosner baskonia', 'bilbao basket': 'surne bilbao',
+  'joventut badalona': 'asisa joventut', 'joventut': 'asisa joventut', 'gran canaria': 'dreamland gran canaria', 'tenerife': 'la laguna tenerife',
+  'manresa': 'kidsandus manresa', 'zaragoza': 'casademont zaragoza', 'girona': 'fiatc girona', 'lleida': 'ilerna lleida',
+  'andorra': 'morabanc andorra', 'obradoiro': 'monbus obradoiro', 'burgos': 'recoletas salud san pablo burgos', 'coruna': 'leyma coruna' };
+
+const slugToName = slug => String(slug || '').replace(/-\d+$/, '').replace(/-/g, ' ').trim();
+
+async function findAcbTeamSlug(teamName) {
+  const html = await fetchText(`${ACB_BASE}/es/liga/equipos`);
+  const target = norm(ACB_ALIASES[norm(teamName)] || teamName);
+  const seen = new Map();
+  for (const m of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
+    const href = parseAttrs(`<a ${m[1]}>`).href || '';
+    const sm = href.match(/\/liga\/equipos\/([a-z0-9-]+-\d+)\/?$/i);
+    if (!sm) continue;
+    const alt = (m[2].match(/alt="([^"]*)"/i) || [])[1] || '';
+    const label = norm(alt.replace(/\s*logo\s*$/i, '') || stripTags(m[2]) || slugToName(sm[1]));
+    seen.set(sm[1], `${label} ${norm(slugToName(sm[1]))}`);
+  }
+  let best = '', bestScore = 0;
+  for (const [slug, label] of seen) {
+    const words = new Set(label.split(' '));
+    let score = label.split(' ').join(' ') === target ? 100 : 0;
+    if (!score && (label.includes(target) || target.includes(label.split(' ')[0] + ' ' + (label.split(' ')[1] || '')))) score = 60;
+    if (!score) score = target.split(' ').filter(w => w.length > 2 && words.has(w)).length * 20;
+    if (score > bestScore) { bestScore = score; best = slug; }
+  }
+  return bestScore >= 20 ? best : '';
+}
+
 async function fetchAcbTeam(teamName) {
   if (!teamName) return [];
-  const indexHtml = await fetchText('https://www.acb.com/club/index');
-  const target = norm(teamName);
-  let plantillaPath = '';
-  let best = 0;
-  for (const m of indexHtml.matchAll(/href="([^"]*\/club\/plantilla\/id\/\d+[^"]*)"[^>]*>([\s\S]*?)<\/a>/gi)) {
-    const label = norm(stripTags(m[2]));
-    if (!label) continue;
-    // puntuación: coincidencia exacta > contiene > palabras en común
-    let score = 0;
-    if (label === target) score = 100;
-    else if (label.includes(target) || target.includes(label)) score = 60;
-    else {
-      const common = target.split(' ').filter(w => w.length > 2 && label.split(' ').includes(w)).length;
-      score = common * 10;
-    }
-    if (score > best) { best = score; plantillaPath = m[1]; }
-  }
-  if (!plantillaPath || best < 10) return [];
-
-  const url = absUrl('https://www.acb.com', plantillaPath);
+  const slug = await findAcbTeamSlug(teamName);
+  if (!slug) return [];
+  const url = `${ACB_BASE}/es/liga/equipos/${slug}/plantilla`;
   const html = await fetchText(url);
-  const linked = linkedPlayers(html, url, /\/jugador\/ver\//i);
-  const pairs = imgNamePairs(html, url).filter(p => /static\.acb\.com/i.test(p.photo));
-  return dedupe([...linked, ...pairs]).map(p => ({ ...p, team: teamName, source: 'ACB' }));
+  const out = [];
+  for (const m of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
+    const href = parseAttrs(`<a ${m[1]}>`).href || '';
+    const hm = href.match(/\/liga\/(?:jugadores|entrenadores)\/([a-z0-9-]+)\/?$/i);
+    if (!hm) continue;
+    let name = '', photo = '';
+    for (const im of m[2].matchAll(/<img\b[^>]*>/gi)) {
+      const a = parseAttrs(im[0]);
+      const alt = stripTags(a.alt || '');
+      const logo = alt.match(/^Logo equipo de\s+(.+)$/i);
+      if (logo) { name = logo[1].trim(); continue; }
+      const p = imgSrc(a, ACB_BASE);
+      if (p && /photo\s*$/i.test(alt) && !BAD_PHOTO_RE.test(p)) photo = p;
+    }
+    const slugName = slugToName(hm[1]);
+    if (!name) name = slugName.replace(/\b\w/g, c => c.toUpperCase());
+    // El slug trae el nombre legal ("walter tavares") y el alt el de uso ("Edy Tavares"): se aceptan ambos
+    if (photo) out.push({ name, altNames: [slugName], team: teamName, photo, source: 'ACB' });
+  }
+  return dedupe(out);
 }
 
 // ── 3. GBL GRECIA (esake.gr, versión /en/ para nombres en alfabeto latino) ──

@@ -306,6 +306,16 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
       <option value="BBL">BBL (Alemania)</option>
       <option value="LKL">LKL (Lituania)</option>
       <option value="Winner League">Winner League (Israel)</option>
+      <option value="FIBA Europe Cup">FIBA Europe Cup</option>
+      <option value="Primera FEB">Primera FEB (España)</option>
+      <option value="Serie A2">Serie A2 (Italia, 2ª)</option>
+      <option value="LNB Pro B">LNB Pro B (Francia, 2ª)</option>
+      <option value="ProA">ProA (Alemania, 2ª)</option>
+      <option value="NKL">NKL (Lituania, 2ª)</option>
+      <option value="A2 Grecia">A2 Basket League (Grecia, 2ª)</option>
+      <option value="TBL">TBL (Turquía, 2ª)</option>
+      <option value="Liga Leumit">Liga Leumit (Israel, 2ª)</option>
+      <option value="ABA League 2">ABA League 2 (2ª)</option>
     </select>
     <select id="fp-temporada" onchange="renderPlantillas()" title="Consulta cómo era la plantilla en una temporada concreta, usando los datos del historial de cada jugador">
       <option value="">Temporada actual</option>
@@ -527,6 +537,16 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
       <option value="BBL">BBL (Alemania)</option>
       <option value="LKL">LKL (Lituania)</option>
       <option value="Winner League">Winner League (Israel)</option>
+      <option value="FIBA Europe Cup">FIBA Europe Cup</option>
+      <option value="Primera FEB">Primera FEB (España)</option>
+      <option value="Serie A2">Serie A2 (Italia, 2ª)</option>
+      <option value="LNB Pro B">LNB Pro B (Francia, 2ª)</option>
+      <option value="ProA">ProA (Alemania, 2ª)</option>
+      <option value="NKL">NKL (Lituania, 2ª)</option>
+      <option value="A2 Grecia">A2 Basket League (Grecia, 2ª)</option>
+      <option value="TBL">TBL (Turquía, 2ª)</option>
+      <option value="Liga Leumit">Liga Leumit (Israel, 2ª)</option>
+      <option value="ABA League 2">ABA League 2 (2ª)</option>
     </select>
     <input type="text" id="fm-pais" placeholder="🔍 Filtrar por país..." list="nacionalidad-list" oninput="debouncedRenderMapaView()">
   </div>
@@ -809,9 +829,21 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
         <option value="BBL">BBL Alemania (easycredit-bbl.de)</option>
         <option value="LKL">LKL Lituania (lkl.lt)</option>
         <option value="Winner League">Winner League (basket.co.il)</option>
+        <option value="FIBA Europe Cup">FIBA Europe Cup (fiba.basketball)</option>
+        <option value="Primera FEB">Primera FEB (feb.es)</option>
+        <option value="BSL">BSL Turquía</option>
+        <option value="Serie A2">Serie A2 (Italia, 2ª)</option>
+        <option value="LNB Pro B">LNB Pro B (Francia, 2ª)</option>
+        <option value="ProA">ProA (Alemania, 2ª)</option>
+        <option value="NKL">NKL (Lituania, 2ª)</option>
+        <option value="A2 Grecia">A2 Basket League (Grecia, 2ª)</option>
+        <option value="TBL">TBL (Turquía, 2ª)</option>
+        <option value="Liga Leumit">Liga Leumit (Israel, 2ª)</option>
+        <option value="ABA League 2">ABA League 2 (2ª)</option>
         <option value="wiki">Solo Wikipedia / Wikidata</option>
       </select>
       <button class="btn-save" id="ph-run" onclick="phRun()">🔎 Buscar fotos</button>
+      <button class="btn-secondary" id="ph-health" onclick="phHealthCheck()" title="Comprueba qué webs oficiales responden y sacan fotos">🩺 Comprobar webs</button>
       <button class="btn-cancel" id="ph-stop" onclick="phStop()" style="display:none;">Detener</button>
     </div>
     <div class="mv-hint">Con un <b>equipo</b> indicado busca a <b>toda su plantilla</b> (también a quienes ya tienen foto, que salen sin marcar para que decidas si reemplazarla). Sin equipo, busca solo a los jugadores sin foto, de 120 en 120. En modo <b>Auto</b> busca primero en las <b>webs oficiales</b> de las competiciones del equipo (EuroLeague/EuroCup, ACB, GBL, LBA…, fotos de cabeza) y, si el jugador no sale ahí, en Wikidata/Wikipedia (es y en), priorizando la imagen principal de cada persona y descartando escudos y fotos de grupo. Guarda únicamente el <b>enlace</b> a la imagen, no el archivo (así no engorda los datos). Revisa la selección antes de guardar: los jugadores poco conocidos pueden no tener foto.</div>

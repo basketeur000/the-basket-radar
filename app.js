@@ -11058,8 +11058,7 @@ async function wikiFindPlayerPhoto(name) {
     for (const pg of pages) {
       if (!PH_BASKET_RE.test(pg.description || '')) continue; // tiene que ser baloncestista
       const tTok = rNormMatch(String(pg.title).replace(/\(.*?\)/g, '')).split(' ').filter(Boolean);
-      const common = nTok.filter(t => tTok.includes(t)).length;
-      if (common < Math.min(2, nTok.length)) continue; // el nombre debe coincidir (evita homónimos o personas distintas)
+      if (!phNamesMatch(name, tTok.join(' '))) continue; // el nombre debe coincidir, tolerando diminutivos (Edu ~ Eduardo) pero no personas distintas
       const page = `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(String(pg.title).replace(/ /g, '_'))}`;
       // 1) retrato principal de Wikidata
       let file = null;
@@ -11133,21 +11132,71 @@ window._phWarnings = new Set();
 function phNameTokens(name) {
   return rNormMatch(name).replace(/\b(jr|sr|ii|iii|iv)\b/g, ' ').split(' ').filter(Boolean);
 }
-// Tolera tildes, orden "Apellido Nombre", inicial ("S. Llull") y segundo apellido omitido
+
+// Diminutivos / variantes habituales del mismo nombre de pila (todo sin tildes y en minúsculas)
+const PH_NICK_GROUPS = [
+  ['edu', 'eduardo', 'edy', 'eddy', 'edward', 'edouard', 'eduard'],
+  ['facu', 'facundo'], ['alex', 'alejandro', 'alexander', 'alexandre', 'aleksandar', 'aleksander', 'alexandros', 'sasha'],
+  ['nico', 'nicolas', 'nicola', 'nikola', 'nicolo', 'nikolaos', 'nikos', 'nick', 'nicholas'],
+  ['pepe', 'jose', 'josep', 'joseph', 'joe'], ['pau', 'pablo', 'paul', 'pol'], ['fran', 'francisco', 'francesco', 'francis', 'paco', 'quico'],
+  ['xavi', 'xavier', 'javi', 'javier'], ['dani', 'daniel', 'danilo'], ['sergi', 'sergio', 'serge'], ['joan', 'juan', 'jan', 'johan', 'johannes', 'john'],
+  ['guille', 'guillermo', 'guillem', 'william', 'will', 'bill', 'billy'], ['manu', 'manuel', 'emmanuel', 'emanuel'],
+  ['migue', 'miguel', 'miquel', 'michael', 'mike', 'mikel'], ['rafa', 'rafael', 'raphael'], ['rober', 'roberto', 'robert', 'rob', 'bob'],
+  ['tom', 'thomas', 'tomas', 'tommy'], ['chris', 'christopher', 'cristobal', 'kristoffer'], ['max', 'maksym', 'maximilian', 'maximiliano', 'maxime'],
+  ['kosta', 'kostas', 'konstantinos', 'constantinos', 'costas'], ['vasilis', 'vasileios', 'vassilis', 'basil'], ['giorgos', 'georgios', 'george', 'jorge', 'georges', 'giorgi'],
+  ['thanasis', 'athanasios', 'thanos'], ['dimitris', 'dimitrios', 'dimitri', 'dmitri', 'dimitar'], ['giannis', 'yannis', 'ioannis', 'yiannis', 'jani', 'yanni'],
+  ['pedro', 'pere', 'peter', 'petar', 'pierre'], ['toni', 'tony', 'antonio', 'anthony', 'antoni'], ['marc', 'marco', 'mark', 'marcos', 'marcus'],
+  ['luis', 'lluis', 'louis', 'luigi'], ['jordi', 'jorge', 'jordan'], ['mati', 'matias', 'mathias', 'matthias', 'matteo', 'matthew', 'matt'], ['andy', 'andres', 'andrew', 'andrea', 'andre'], ['chima', 'chimezie', 'chimaobi']
+];
+const PH_NICK = new Map();
+PH_NICK_GROUPS.forEach((g, i) => g.forEach(n => { if (!PH_NICK.has(n)) PH_NICK.set(n, new Set()); PH_NICK.get(n).add(i); }));
+function phSameNick(a, b) {
+  const x = PH_NICK.get(a), y = PH_NICK.get(b);
+  if (!x || !y) return false;
+  for (const i of x) if (y.has(i)) return true;
+  return false;
+}
+function phLev(a, b) {
+  if (Math.abs(a.length - b.length) > 2) return 9;
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+// 2 = igual o inicial ("S" ~ "Sergio"); 1.5 = diminutivo/prefijo (Edu ~ Eduardo); 1 = errata (Giannis ~ Yannis); 0 = distinto
+function phTokenMatch(t, u) {
+  if (t === u) return 2;
+  if (t.length === 1 && u[0] === t) return 2;
+  if (u.length === 1 && t[0] === u) return 2;
+  if (phSameNick(t, u)) return 1.5;
+  const [s, l] = t.length <= u.length ? [t, u] : [u, t];
+  if (s.length >= 3 && l.startsWith(s)) return 1.5;                     // Edu → Eduardo, Facu → Facundo
+  const maxLev = Math.min(t.length, u.length) >= 9 ? 2 : (Math.min(t.length, u.length) >= 5 ? 1 : 0);
+  if (maxLev && phLev(t, u) <= maxLev) return 1;                        // Giannis ~ Yannis, erratas
+  return 0;
+}
+// Compara dos nombres tolerando tildes, orden "Apellido Nombre", iniciales, segundo apellido omitido y diminutivos.
+// Lo "parecido" solo vale con como mucho una palabra parecida y otra exactamente igual (normalmente el apellido):
+// 4+ letras si es diminutivo ("Dani Diez" ~ "Daniel Diez") y 5+ si es una errata ("Mike Jones" ≠ "Mike Jonas").
 function phNamesMatch(a, b) {
   const ta = phNameTokens(a), tb = phNameTokens(b);
   if (!ta.length || !tb.length) return false;
+  if (ta.length === 1 || tb.length === 1) return ta.join(' ') === tb.join(' ');
   const covers = (short, long) => {
     if (short.length < 2 || short.length > long.length) return false;
     const pool = long.slice();
-    return short.every(t => {
-      const i = pool.findIndex(u => u === t || (t.length === 1 && u[0] === t));
-      if (i < 0) return false;
-      pool.splice(i, 1);
-      return true;
-    });
+    let fuzzy = 0, anchorLen = 0, lev = false;
+    for (const t of short) {
+      let bi = -1, bs = 0;
+      pool.forEach((u, i) => { const s = phTokenMatch(t, u); if (s > bs || (s === bs && s > 0 && bi < 0)) { bs = s; bi = i; } });
+      if (bi < 0) return false;
+      if (bs < 2) { fuzzy++; if (bs === 1) lev = true; }
+      else if (t === pool[bi]) anchorLen = Math.max(anchorLen, t.length);
+      pool.splice(bi, 1);
+    }
+    return fuzzy === 0 || (fuzzy === 1 && anchorLen >= (lev ? 5 : 4));
   };
-  if (ta.length === 1 || tb.length === 1) return ta.join(' ') === tb.join(' ');
   return covers(ta, tb) || covers(tb, ta);
 }
 
@@ -11172,7 +11221,7 @@ function phFetchRoster(league, team) {
   const key = `${league}|${perTeam ? normText(team) : '*'}|${season}`;
   if (_phRosterCache.has(key)) return _phRosterCache.get(key);
   const qs = new URLSearchParams({ league, season: String(season) });
-  if (perTeam) qs.set('team', team);
+  if (team) qs.set('team', team);   // siempre se envía: así cliente y servidor no pueden desincronizarse sobre qué ligas son por equipo
   const p = fetch(`${HEADSHOT_API}?${qs}`)
     .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
     .then(d => {

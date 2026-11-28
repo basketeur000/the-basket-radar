@@ -87,6 +87,38 @@ async function fetchText(url) {
   } finally { clearTimeout(timer); }
 }
 
+// Igual que fetchText pero conserva las cookies entre redirecciones (algunas webs fijan una cookie de sesión
+// en una redirección y, sin ella, devuelven otra página o entran en bucle).
+async function fetchTextCookies(url, referer) {
+  const cookies = new Map();
+  let cur = url;
+  for (let hop = 0; hop < 6; hop++) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
+    try {
+      const res = await fetch(cur, {
+        redirect: 'manual',
+        signal: ctrl.signal,
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'Accept-Language': 'el-GR,el;q=0.9,en;q=0.8',
+          ...(referer ? { 'Referer': referer } : {}),
+          ...(cookies.size ? { 'Cookie': [...cookies].map(([k, v]) => `${k}=${v}`).join('; ') } : {})
+        }
+      });
+      const setCookies = typeof res.headers.getSetCookie === 'function' ? res.headers.getSetCookie()
+        : (res.headers.get('set-cookie') ? [res.headers.get('set-cookie')] : []);
+      setCookies.forEach(sc => { const [kv] = sc.split(';'); const i = kv.indexOf('='); if (i > 0) cookies.set(kv.slice(0, i).trim(), kv.slice(i + 1).trim()); });
+      const loc = res.headers.get('location');
+      if (res.status >= 300 && res.status < 400 && loc) { cur = absUrl(cur, loc); continue; }
+      if (!res.ok) throw new Error(`HTTP ${res.status} en ${cur}`);
+      return await res.text();
+    } finally { clearTimeout(timer); }
+  }
+  throw new Error(`Demasiadas redirecciones en ${url}`);
+}
+
 const stripTags = h => String(h || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 
 function parseAttrs(tag) {
@@ -306,8 +338,17 @@ async function fetchEsakeTeam(teamName) {
   const team = ESAKE_TEAMS.find(t => t.keys.some(k => key.includes(` ${k} `)));
   if (!team) return [];
 
-  const url = `https://www.esake.gr/el/action/EsaketeamView?idteam=${team.id}&mode=1`;
-  const html = await fetchText(url);
+  // Se prueban la versión griega y la inglesa (con cookies y Referer) y se usa la primera que trae enlaces a jugadores
+  let url = '', html = '', lastErr = '';
+  for (const lang of ['el', 'en']) {
+    const u = `https://www.esake.gr/${lang}/action/EsaketeamView?idteam=${team.id}&mode=1`;
+    try {
+      const h = await fetchTextCookies(u, `https://www.esake.gr/${lang}/action/EsakeTeams`);
+      if (!url || /EsakeplayerView/i.test(h)) { url = u; html = h; }
+      if (/EsakeplayerView/i.test(h)) break;
+    } catch (e) { lastErr = e.message; }
+  }
+  if (!html) throw new Error(lastErr || 'esake.gr no responde');
   const anchors = [...html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)]
     .map(m => ({ idx: m.index, end: m.index + m[0].length, href: parseAttrs(`<a ${m[1]}>`).href || '', inner: m[2] }))
     .filter(a => /EsakeplayerView\?idplayer=/i.test(a.href));

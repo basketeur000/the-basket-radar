@@ -26,7 +26,6 @@ const KNOWN_LEAGUES = new Set([
 // aviso; la app usa Wikipedia. Para activar una: quítala de aquí y, si es genérica, añade su URL a GENERIC_LEAGUE_URLS.
 const DISABLED = {
   'BCL': 'championsleague.basketball carga los jugadores por JavaScript',
-  'LBA': 'el extractor genérico devolvía basura (patrocinadores); falta la URL real de plantillas',
   'LNB Pro A': 'el extractor genérico devolvía basura ("Read More"); falta la URL real de plantillas',
   'LNB Pro B': 'el extractor genérico devolvía basura ("Read More"); falta la URL real de plantillas',
   'Winner League': 'el extractor genérico devolvía basura (equipos, no jugadores); falta la URL real',
@@ -413,10 +412,9 @@ async function fetchFebTeam(teamName, season) {
   return res;
 }
 
-// ── 4. RESTO DE LIGAS (LBA, BCL, LNB, LKL, Winner League) ───────
+// ── 4. RESTO DE LIGAS (BCL, LNB, LKL, Winner League) ───────
 // Extractor genérico: enlaces a fichas de jugador + imágenes con el nombre en alt/title.
 const GENERIC_LEAGUE_URLS = {
-  'LBA': 'https://www.legabasket.it/protagonisti/giocatori',
   'BCL': 'https://www.championsleague.basketball/en/players',
   'LNB Pro A': 'https://www.lnb.fr/pro-a/joueurs',
   'LNB Pro B': 'https://www.lnb.fr/pro-b/joueurs',
@@ -515,6 +513,98 @@ async function fetchAbaLeague(season) {
   return res;
 }
 
+// ── LBA ITALIA (legabasket.it) ─────────────────────────────────────────────
+// La web nueva (Next.js) lo rellena todo por JavaScript desde su API REST, así que su HTML no sirve. Formas ya vistas:
+//   /api/v1/teams?items=50&page=1  ->  { teams: [{ id, name, year, logo_key }], pagination: { next, pages }, cdn_url }
+//   JSON de un equipo  ->  { team, coach: { name, surname, coach_picture_key }, players: [{ name, surname, player_picture_key }], cdn_url }
+// Foto = <cdn_url>/variants/<clave>/large (mismo patrón que el escudo en el og:image de la web).
+// Lo que NO se ha podido comprobar desde fuera es en qué host y ruta vive el JSON de un equipo: se prueban varias
+// combinaciones y la primera que devuelva "players" se reutiliza para los demás clubes. Si ninguna vale, el aviso y
+// ?debug=1 listan cada URL probada y su resultado; con la URL real (DevTools → Network) basta ajustar estas dos listas.
+const LBA_SITE = 'https://www.legabasket.it';
+const LBA_HOSTS = [LBA_SITE, 'https://api.legabasket.it'];
+const LBA_TEAM_PATHS = ['/api/v1/teams/{id}', '/api/v1/teams/{id}/roster', '/api/v1/teams/{id}/players', '/api/v1/teams/{id}/team'];
+const LBA_DEFAULT_CDN = 'https://lba-media.s3.eu-south-1.amazonaws.com';
+
+async function fetchJsonApi(url, log) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 7000);
+  try {
+    const res = await fetch(url, {
+      signal: ctrl.signal,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        'Accept': 'application/json, text/plain, */*', 'Accept-Language': 'it-IT,it;q=0.9,en;q=0.8',
+        'Referer': LBA_SITE + '/', 'Origin': LBA_SITE
+      }
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const text = await res.text();
+    try { return JSON.parse(text); } catch (_) { throw new Error('la respuesta no es JSON'); }
+  } catch (e) {
+    if (log) log.push(`${url} → ${e.name === 'AbortError' ? 'tiempo agotado' : e.message}`);
+    throw e;
+  } finally { clearTimeout(timer); }
+}
+
+const lbaUnwrap = j => (j && !Array.isArray(j.players) && j.data && typeof j.data === 'object') ? j.data : j;
+const lbaPhoto = (cdn, key) => key ? `${String(cdn || LBA_DEFAULT_CDN).replace(/\/+$/, '')}/variants/${key}/large` : '';
+
+// Jugadores (y entrenador) con foto de un JSON de equipo; quien no tiene clave de foto (p. ej. juveniles) se salta
+function lbaPeople(d, fallbackTeam, cdnFromList) {
+  const cdn = d.cdn_url || cdnFromList || LBA_DEFAULT_CDN;
+  const team = (d.team && d.team.name) || fallbackTeam || '';
+  const out = [];
+  const add = (p, key) => {
+    const name = `${p.name || ''} ${p.surname || ''}`.replace(/\s+/g, ' ').trim();
+    const photo = lbaPhoto(cdn, key);
+    if (name && photo) out.push({ name, team, photo, source: 'LBA' });
+  };
+  (d.players || []).forEach(p => add(p, p.player_picture_key));
+  if (d.coach) add(d.coach, d.coach.coach_picture_key);
+  return out;
+}
+
+async function fetchLbaLeague(season) {
+  const log = [];
+  let teams = [], host = '', cdn = '';
+  for (const h of LBA_HOSTS) {
+    try {
+      const all = [];
+      for (let page = 1; page <= 5; page++) {
+        const j = await fetchJsonApi(`${h}/api/v1/teams?items=50&page=${page}`, log);
+        all.push(...(Array.isArray(j) ? j : (j.teams || j.data || [])));
+        cdn = cdn || j.cdn_url || '';
+        if (!(j.pagination && j.pagination.next)) break;   // "next": null en la última página
+      }
+      if (all.length) { teams = all; host = h; break; }
+      log.push(`${h}/api/v1/teams → lista vacía`);
+    } catch (_) { /* ya anotado en log; se prueba el siguiente host */ }
+  }
+  if (!teams.length) throw new Error('LBA: la API de equipos no responde (' + log.join(' | ') + ')');
+
+  const cur = teams.filter(t => Number(t.year) === Number(season));
+  const list = (cur.length ? cur : teams).filter(t => t && t.id != null);
+
+  let path = '', first = null;
+  for (const p of LBA_TEAM_PATHS) {
+    try {
+      const j = lbaUnwrap(await fetchJsonApi(host + p.replace('{id}', list[0].id), log));
+      if (j && Array.isArray(j.players)) { path = p; first = j; break; }
+      log.push(`${host}${p.replace('{id}', list[0].id)} → JSON sin "players"`);
+    } catch (_) { /* anotado en log */ }
+  }
+  if (!path) throw new Error('LBA: no encuentro la ruta de la plantilla de un equipo (' + log.join(' | ') + ')');
+
+  const rest = await Promise.allSettled(list.slice(1).map(t => fetchJsonApi(host + path.replace('{id}', t.id), log)));
+  const players = lbaPeople(first, list[0].name, cdn);
+  rest.forEach((r, i) => { if (r.status === 'fulfilled') players.push(...lbaPeople(lbaUnwrap(r.value), list[i + 1].name, cdn)); });
+  const res = dedupe(players);
+  res.stats = { players: players.length, withPhoto: res.length, endpoint: host + path };
+  if (!res.length) res.debugHtml = log.join('\n') || `[LBA] ${list.length} equipos pero ninguno con fotos (endpoint ${host}${path})`;
+  return res;
+}
+
 // ── BBL (easycredit-bbl.de, Next.js) ──────────────────────────────────────
 // /saison/unsere-spieler trae los ids de los 18 clubes; cada /teams/<id> lista a sus jugadores con enlace
 // /spieler/<id>. La foto sigue un patrón fijo: api.basketball-bundesliga.de/images/player/portrait/<año>/<id>
@@ -565,6 +655,7 @@ function fetchLeague(league, team, season) {
   if (league === 'Primera FEB') return fetchFebTeam(team, season);
   if (league === 'BBL') return fetchBbl(season);
   if (league === 'ABA League') return fetchAbaLeague(season);
+  if (league === 'LBA') return fetchLbaLeague(season);
   return fetchGenericLeague(league);
 }
 

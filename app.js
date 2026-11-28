@@ -11007,24 +11007,58 @@ function ppSetPhoto(value) {
   savePlayerInfo();
 }
 
-// Busca en Wikipedia la imagen principal de un jugador. Devuelve {url, title, lang, page} o null.
+// Nombres de archivo que NO son un retrato (escudos, logos, banderas, mapas, firmas, fotos de grupo)
+const PH_BAD_FILE_RE = /(logo|crest|badge|escudo|emblem|flag|bandera|\bmap\b|mapa|signature|firma|autograph|squad|roster|team[ _-]?photo|plantilla|equipo|group|celebrat|trophy|trofeo)|\.svg$/i;
+function phIsPortraitFile(name) { return !!name && !PH_BAD_FILE_RE.test(name); }
+function phCommonsUrl(file, width) {
+  return 'https://commons.wikimedia.org/wiki/Special:FilePath/' + encodeURIComponent(String(file).replace(/ /g, '_')) + '?width=' + (width || 250);
+}
+
+// Imagen principal de una persona en Wikidata (propiedad P18). Es la que la comunidad marca
+// como su mejor retrato, normalmente mejor que la foto que casualmente abre su artículo.
+async function wikidataPortrait(qid) {
+  if (!qid) return null;
+  const url = 'https://www.wikidata.org/w/api.php?action=wbgetclaims&format=json&origin=*&entity=' + encodeURIComponent(qid) + '&property=P18';
+  const r = await fetch(url);
+  if (!r.ok) return null;
+  const data = await r.json();
+  const claims = (data.claims && data.claims.P18) || [];
+  // prioridad: rango "preferred" y luego el resto; se descartan logos/escudos/fotos de grupo
+  const order = { preferred: 0, normal: 1, deprecated: 9 };
+  const cand = claims
+    .filter(c => c.mainsnak && c.mainsnak.datavalue && typeof c.mainsnak.datavalue.value === 'string' && c.rank !== 'deprecated')
+    .sort((x, y) => (order[x.rank] ?? 1) - (order[y.rank] ?? 1))
+    .map(c => c.mainsnak.datavalue.value)
+    .filter(phIsPortraitFile);
+  return cand.length ? cand[0] : null;
+}
+
+// Busca la foto de un jugador. Devuelve {url, title, lang, page, source} o null.
+// Orden de preferencia: 1) imagen principal de Wikidata (P18)  2) foto del artículo de Wikipedia.
 async function wikiFindPlayerPhoto(name) {
   const nk = rNormMatch(name);
   const nTok = nk.split(' ').filter(Boolean);
   for (const lang of ['en', 'es']) {
     const q = name + (lang === 'es' ? ' baloncesto' : ' basketball');
     const url = `https://${lang}.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=0&gsrlimit=5` +
-      `&gsrsearch=${encodeURIComponent(q)}&prop=pageimages|description&piprop=thumbnail&pithumbsize=250`;
+      `&gsrsearch=${encodeURIComponent(q)}&prop=pageimages|description|pageprops&ppprop=wikibase_item&piprop=thumbnail|name&pithumbsize=250`;
     let data;
     try { const r = await fetch(url); if (!r.ok) continue; data = await r.json(); } catch (e) { throw new Error('network'); }
     const pages = Object.values((data.query && data.query.pages) || {}).sort((a, b) => (a.index || 99) - (b.index || 99));
     for (const pg of pages) {
-      if (!pg.thumbnail || !pg.thumbnail.source) continue;
       if (!PH_BASKET_RE.test(pg.description || '')) continue; // tiene que ser baloncestista
       const tTok = rNormMatch(String(pg.title).replace(/\(.*?\)/g, '')).split(' ').filter(Boolean);
       const common = nTok.filter(t => tTok.includes(t)).length;
       if (common < Math.min(2, nTok.length)) continue; // el nombre debe coincidir (evita homónimos o personas distintas)
-      return { url: pg.thumbnail.source, title: pg.title, lang, page: `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(String(pg.title).replace(/ /g, '_'))}` };
+      const page = `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(String(pg.title).replace(/ /g, '_'))}`;
+      // 1) retrato principal de Wikidata
+      let file = null;
+      try { file = await wikidataPortrait(pg.pageprops && pg.pageprops.wikibase_item); } catch (e) { /* si falla Wikidata se usa la foto del artículo */ }
+      if (file) return { url: phCommonsUrl(file, 250), title: pg.title, lang, page, source: 'wikidata' };
+      // 2) foto principal del artículo (si no es un logo/escudo)
+      if (pg.thumbnail && pg.thumbnail.source && phIsPortraitFile(pg.pageimage || pg.thumbnail.source)) {
+        return { url: pg.thumbnail.source, title: pg.title, lang, page, source: 'wikipedia' };
+      }
     }
   }
   return null;
@@ -11141,23 +11175,80 @@ async function phRun() {
 function phRenderGrid() {
   const grid = document.getElementById('ph-grid');
   const res = window._ph.results;
-  grid.innerHTML = res.map((r, i) => `
-    <label class="ph-item ${r.on ? 'on' : ''}">
+  grid.innerHTML = res.map((r, i) => {
+    const nameHtml = r.editable
+      ? `<input class="form-input ph-name-input" list="all-player-list" value="${mEsc(r.name)}" placeholder="Nombre del jugador" onclick="event.stopPropagation()" onchange="phRename(${i}, this.value)">`
+      : `<span class="ph-name">${mEsc(r.name)}</span>`;
+    const sub = r.editable
+      ? `<span class="ph-status ${r.known ? 'ok' : 'warn'}">${r.known ? '✓ jugador existente' : (r.suggest ? '¿' + mEsc(r.suggest) + '?' : '🆕 no existe en la base de datos')}${r.replaces ? ' · reemplaza la foto actual' : ''}</span>`
+      : `<span class="ph-sub">${mEsc(r.team || '')}</span>`;
+    const src = r.page
+      ? `<a class="ph-src" href="${mEsc(r.page)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${mEsc(r.title)} · ${r.lang}.wikipedia${r.source === 'wikidata' ? ' · Wikidata' : ''} ↗</a>`
+      : `<span class="ph-src" title="${mEsc(r.url)}">${mEsc(r.url.replace(/^https?:\/\//, '').slice(0, 38))}…</span>`;
+    return `<label class="ph-item ${r.on ? 'on' : ''} ${r.broken ? 'broken' : ''}">
       <input type="checkbox" ${r.on ? 'checked' : ''} onchange="phToggle(${i}, this.checked)">
-      <img src="${mEsc(r.url)}" alt="${mEsc(r.name)}" loading="lazy" referrerpolicy="no-referrer">
-      <span class="ph-name">${mEsc(r.name)}</span>
-      <span class="ph-sub">${mEsc(r.team)}</span>
-      <a class="ph-src" href="${mEsc(r.page)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${mEsc(r.title)} · ${r.lang}.wikipedia ↗</a>
-    </label>`).join('');
-  const n = res.filter(r => r.on).length;
+      <img src="${mEsc(r.url)}" alt="${mEsc(r.name)}" loading="lazy" referrerpolicy="no-referrer" onerror="phImgError(${i})">
+      ${nameHtml}${sub}${src}
+      ${r.broken ? '<span class="ph-status warn">⚠️ la imagen no carga</span>' : ''}
+    </label>`;
+  }).join('');
+  phRenderCount();
   document.getElementById('ph-actions').style.display = res.length ? '' : 'none';
-  document.getElementById('ph-save').textContent = 'Guardar seleccionadas (' + n + ')';
-  document.getElementById('ph-save').disabled = !n;
 }
+function phImgError(i) { const r = window._ph.results[i]; if (!r || r.broken) return; r.broken = true; r.on = false; phRenderGrid(); }
+function phRename(i, v) {
+  const r = window._ph.results[i]; if (!r) return;
+  v = (v || '').trim(); r.name = v;
+  const hit = v && mGetNames().find(n => n.toLowerCase() === v.toLowerCase());
+  if (hit) { r.name = hit; r.known = true; r.suggest = ''; r.replaces = phHasPhoto(hit); } else { r.known = false; r.suggest = (v && mSuggestNames(v)[0]) || ''; r.replaces = false; }
+  if (r.known && !r.broken) r.on = true;
+  phRenderGrid();
+}
+// ── Carga masiva: una lista "Nombre, URL de la foto" (una por línea) ──
+// Acepta coma, punto y coma, tabulador (copiado de una hoja de cálculo), "|" o "-" entre nombre y enlace,
+// y también el orden inverso (enlace primero). Así se pueden asignar decenas de fotos de golpe
+// (p. ej. fotos de un club o de una liga que tengas permiso para usar).
+function phParseList(text) {
+  const out = [];
+  String(text || '').split(/\r?\n/).forEach(line => {
+    line = line.trim();
+    if (!line) return;
+    const um = line.match(/https?:\/\/[^\s,;|\t"'<>]+/i);
+    if (!um) return;
+    const url = um[0].replace(/[)\].,;]+$/, '');
+    const name = line.replace(um[0], ' ').replace(/^[\s,;|\t"'\-–—:]+|[\s,;|\t"'\-–—:]+$/g, '').replace(/\s{2,}/g, ' ').trim();
+    if (name) out.push({ name, url });
+  });
+  return out;
+}
+function phImportList() {
+  const ta = document.getElementById('ph-list');
+  const items = phParseList(ta.value);
+  const prog = document.getElementById('ph-progress');
+  if (!items.length) { prog.textContent = 'No he encontrado ninguna línea con "Nombre, https://enlace-de-la-foto". Escribe una por línea.'; return; }
+  const replace = document.getElementById('ph-replace').checked;
+  const names = mGetNames();
+  const ph = window._ph;
+  let ok = 0, unknown = 0, skipped = 0;
+  const seen = new Set(ph.results.map(r => (r.name || '').toLowerCase() + '|' + r.url));
+  items.forEach(it => {
+    if (seen.has(it.name.toLowerCase() + '|' + it.url)) return;
+    const hit = names.find(n => n.toLowerCase() === it.name.toLowerCase());
+    const sugg = hit ? '' : (mSuggestNames(it.name)[0] || '');
+    const has = hit ? phHasPhoto(hit) : false;
+    if (has && !replace) { skipped++; return; }
+    ph.results.push({ name: hit || it.name, url: it.url, editable: true, known: !!hit, suggest: sugg, replaces: has, on: !!hit });
+    if (hit) ok++; else unknown++;
+  });
+  prog.innerHTML = `Lista leída: <b>${items.length}</b> líneas · ${ok} jugadores reconocidos` + (unknown ? ` · <b>${unknown}</b> con nombre que no existe (revisa el nombre o márcalas si quieres crearlas)` : '') + (skipped ? ` · ${skipped} omitidas porque ya tienen foto` : '') + '. Revisa y pulsa Guardar.';
+  ta.value = '';
+  phRenderGrid();
+}
+
 function phToggle(i, on) { window._ph.results[i].on = on; const el = document.querySelectorAll('.ph-item')[i]; if (el) el.classList.toggle('on', on); phRenderCount(); }
-function phRenderCount() { const n = window._ph.results.filter(r => r.on).length; document.getElementById('ph-save').textContent = 'Guardar seleccionadas (' + n + ')'; document.getElementById('ph-save').disabled = !n; }
+function phRenderCount() { const n = window._ph.results.filter(r => r.on && r.name).length; document.getElementById('ph-save').textContent = 'Guardar seleccionadas (' + n + ')'; document.getElementById('ph-save').disabled = !n; }
 function phSave() {
-  const sel = window._ph.results.filter(r => r.on);
+  const sel = window._ph.results.filter(r => r.on && r.name && !r.broken);
   if (!sel.length) return;
   sel.forEach(r => {
     const key = r.name.toLowerCase();

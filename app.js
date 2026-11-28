@@ -11069,10 +11069,11 @@ async function ppFindPhoto() {
   const btn = document.getElementById('pp-foto-find');
   btn.disabled = true; const old = btn.textContent; btn.textContent = '⏳';
   try {
-    const f = await wikiFindPlayerPhoto(currentPanelPlayer);
-    if (f) { ppSetPhoto(f.url); showToast('📷 Foto encontrada en Wikipedia (' + f.title + ')'); }
-    else showToast('No he encontrado foto de ' + currentPanelPlayer + ' en Wikipedia');
-  } catch (e) { showToast('No se pudo conectar con Wikipedia'); }
+    const cur = getPlayerCurrentTeam(currentPanelPlayer);
+    const f = await findBestPlayerPhoto(currentPanelPlayer, cur && cur.team, 'auto');
+    if (f) { ppSetPhoto(f.url); showToast('📷 Foto encontrada en ' + (f.official ? f.source + ' (web oficial)' : 'Wikipedia (' + f.title + ')')); }
+    else showToast('No he encontrado foto de ' + currentPanelPlayer + ' (ni en webs oficiales ni en Wikipedia)');
+  } catch (e) { showToast('No se pudo conectar para buscar la foto'); }
   btn.disabled = false; btn.textContent = old;
 }
 
@@ -11107,6 +11108,95 @@ document.addEventListener('error', (e) => {
   if (av && !av.dataset.fb) { av.dataset.fb = '1'; av.textContent = (img.alt || '').split(' ').slice(0, 2).map(w => w[0] || '').join('').toUpperCase(); }
 }, true);
 
+// ── Fotos OFICIALES por liga (EuroLeague, EuroCup, ACB, GBL, LBA...) ──
+// El navegador no puede leer esas webs (CORS), así que se piden a /api/player-headshots (en
+// api/, junto a extract-boxscore.js). Orden: webs oficiales de las competiciones del equipo
+// y, si el jugador no sale en ninguna, Wikidata/Wikipedia como respaldo.
+const HEADSHOT_API = '/api/player-headshots';
+// Mejor calidad / recorte de cabeza primero
+const LEAGUE_HEADSHOT_PRIORITY = ['EuroLeague', 'EuroCup', 'ACB', 'GBL', 'LBA', 'BCL', 'ABA League', 'LNB Pro A', 'BBL', 'LKL', 'Winner League'];
+// Estas dos se piden equipo a equipo; el resto devuelve la liga entera en una sola petición
+const HEADSHOT_PER_TEAM = ['ACB', 'GBL'];
+const _phRosterCache = new Map();   // clave -> Promise<[{name, team, photo, source}]> (evita pedir lo mismo 3 veces a la vez)
+window._phWarnings = new Set();
+
+function phNameTokens(name) {
+  return rNormMatch(name).replace(/\b(jr|sr|ii|iii|iv)\b/g, ' ').split(' ').filter(Boolean);
+}
+// Tolera tildes, orden "Apellido Nombre", inicial ("S. Llull") y segundo apellido omitido
+function phNamesMatch(a, b) {
+  const ta = phNameTokens(a), tb = phNameTokens(b);
+  if (!ta.length || !tb.length) return false;
+  const covers = (short, long) => {
+    if (short.length < 2 || short.length > long.length) return false;
+    const pool = long.slice();
+    return short.every(t => {
+      const i = pool.findIndex(u => u === t || (t.length === 1 && u[0] === t));
+      if (i < 0) return false;
+      pool.splice(i, 1);
+      return true;
+    });
+  };
+  if (ta.length === 1 || tb.length === 1) return ta.join(' ') === tb.join(' ');
+  return covers(ta, tb) || covers(tb, ta);
+}
+
+// Ligas en las que buscar a un jugador, según su equipo actual (o la liga forzada en el selector)
+function phLeaguesFor(team, forced) {
+  if (forced && forced !== 'auto') return forced === 'wiki' ? [] : [forced];
+  const comps = (team && !isNonTeam(team)) ? (TEAM_COMPETITIONS[team] || []) : [];
+  const ordered = comps.filter(c => LEAGUE_HEADSHOT_PRIORITY.includes(c))
+    .sort((a, b) => LEAGUE_HEADSHOT_PRIORITY.indexOf(a) - LEAGUE_HEADSHOT_PRIORITY.indexOf(b));
+  // Agentes libres / sin equipo: la API de EuroLeague/EuroCup también incluye a los que aún no han fichado
+  return ordered.length ? ordered : (team && !isNonTeam(team) ? [] : ['EuroLeague', 'EuroCup']);
+}
+
+function phFetchRoster(league, team) {
+  const season = getCurrentSeasonEndYear() - 1; // 2026-27 -> 2026
+  const perTeam = HEADSHOT_PER_TEAM.includes(league);
+  if (perTeam && !team) return Promise.resolve([]);
+  const key = `${league}|${perTeam ? normText(team) : '*'}|${season}`;
+  if (_phRosterCache.has(key)) return _phRosterCache.get(key);
+  const qs = new URLSearchParams({ league, season: String(season) });
+  if (perTeam) qs.set('team', team);
+  const p = fetch(`${HEADSHOT_API}?${qs}`)
+    .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(d => {
+      if (d.warning) window._phWarnings.add(`${league}${perTeam ? ' (' + team + ')' : ''}: ${d.warning}`);
+      const list = Array.isArray(d.players) ? d.players : [];
+      if (!list.length) _phRosterCache.delete(key);   // no cachear fallos: se reintentará
+      return list;
+    })
+    .catch(e => {
+      window._phWarnings.add(`${league}: el endpoint ${HEADSHOT_API} no responde (${e.message})`);
+      _phRosterCache.delete(key);
+      return [];
+    });
+  _phRosterCache.set(key, p);
+  return p;
+}
+
+// Devuelve {url, source, official, title?, lang?, page?} o null.
+// forced: 'auto' | nombre de liga | 'wiki'
+async function findBestPlayerPhoto(name, team, forced) {
+  forced = forced || 'auto';
+  for (const league of phLeaguesFor(team, forced)) {
+    const roster = await phFetchRoster(league, team);
+    const hits = roster.filter(p => p.photo && phNamesMatch(name, p.name));
+    if (!hits.length) continue;
+    // Si hay homónimos, preferir el del mismo equipo
+    const tk = normText(team || '');
+    const best = (tk && hits.find(h => h.team && (normText(h.team).includes(tk) || tk.includes(normText(h.team))))) || hits[0];
+    return { url: best.photo, source: best.source || league, official: true };
+  }
+  // Respaldo Wikipedia/Wikidata (no si se forzó una web oficial concreta)
+  if (forced === 'auto' || forced === 'wiki') {
+    const w = await wikiFindPlayerPhoto(name);
+    if (w) return { ...w, official: false };
+  }
+  return null;
+}
+
 // ── Herramienta por lotes (Admin → Fotos de jugadores) ──
 window._ph = { results: [], running: false, stop: false };
 function phPlayersAll(includeCoaches) {
@@ -11139,6 +11229,7 @@ async function phRun() {
   const ph = window._ph;
   if (ph.running) return;
   const scopeRaw = document.getElementById('ph-scope').value.trim();
+  const forcedSource = (document.getElementById('ph-source') || {}).value || 'auto';
   const prog = document.getElementById('ph-progress');
   // Con un EQUIPO indicado se busca a TODA su plantilla (incluidos los que ya tienen foto y el
   // cuerpo técnico), para poder revisar o renovar fotos. Sin equipo, solo a los que no tienen foto
@@ -11155,6 +11246,7 @@ async function phRun() {
   }
   const todo = scopeRaw ? pool : pool.slice(0, 120);
   ph.running = true; ph.stop = false; ph.results = [];
+  window._phWarnings.clear();
   document.getElementById('ph-run').disabled = true; document.getElementById('ph-stop').style.display = '';
   document.getElementById('ph-actions').style.display = 'none';
   let done = 0, news = 0, replaces = 0, same = 0, netError = false;
@@ -11163,7 +11255,7 @@ async function phRun() {
     while (queue.length && !ph.stop && !netError) {
       const p = queue.shift();
       try {
-        const f = await wikiFindPlayerPhoto(p.name);
+        const f = await findBestPlayerPhoto(p.name, p.team, forcedSource);
         if (f) {
           const cur = (PLAYER_INFO[p.name.toLowerCase()] || {}).foto || '';
           if (cur && cur === f.url) same++;                       // ya tiene exactamente esa foto
@@ -11180,8 +11272,9 @@ async function phRun() {
   ph.running = false;
   document.getElementById('ph-run').disabled = false; document.getElementById('ph-stop').style.display = 'none';
   const resumen = `<b>${news}</b> fotos nuevas` + (replaces ? ` · <b>${replaces}</b> de jugadores que ya tenían otra (sin marcar: márcalas para reemplazarlas)` : '') + (same ? ` · ${same} sin cambios` : '');
-  prog.innerHTML = netError ? '⚠️ No se pudo conectar con Wikipedia (revisa tu conexión). Se muestran las encontradas hasta ahora.'
-    : `${ph.stop ? 'Detenido' : 'Terminado'} (${done} de ${todo.length} buscados): ${resumen}. Revisa antes de guardar.`;
+  const avisos = window._phWarnings.size ? `<br>⚠️ ${[...window._phWarnings].map(mEsc).join('<br>⚠️ ')}` : '';
+  prog.innerHTML = netError ? '⚠️ No se pudo conectar (revisa tu conexión). Se muestran las encontradas hasta ahora.'
+    : `${ph.stop ? 'Detenido' : 'Terminado'} (${done} de ${todo.length} buscados): ${resumen}. Revisa antes de guardar.` + avisos;
   phRenderGrid();
 }
 function phRenderGrid() {
@@ -11194,7 +11287,9 @@ function phRenderGrid() {
     const sub = r.editable
       ? `<span class="ph-status ${r.known ? 'ok' : 'warn'}">${r.known ? '✓ jugador existente' : (r.suggest ? '¿' + mEsc(r.suggest) + '?' : '🆕 no existe en la base de datos')}${r.replaces ? ' · reemplaza la foto actual' : ''}</span>`
       : `<span class="ph-sub">${mEsc(r.team || '')}</span>` + (r.current ? `<span class="ph-status warn">↻ ya tiene otra foto: márcala para reemplazarla</span>` : '');
-    const src = r.page
+    const src = r.official
+      ? `<span class="ph-src ph-official" title="${mEsc(r.url)}">✔ ${mEsc(r.source)} · web oficial</span>`
+      : r.page
       ? `<a class="ph-src" href="${mEsc(r.page)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${mEsc(r.title)} · ${r.lang}.wikipedia${r.source === 'wikidata' ? ' · Wikidata' : ''} ↗</a>`
       : `<span class="ph-src" title="${mEsc(r.url)}">${mEsc(r.url.replace(/^https?:\/\//, '').slice(0, 38))}…</span>`;
     return `<label class="ph-item ${r.on ? 'on' : ''} ${r.broken ? 'broken' : ''}">

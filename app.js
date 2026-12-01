@@ -1493,6 +1493,34 @@ function renderSaveProgressUI() {
   }, 2500);
 }
 
+// Número del último guardado iniciado: un guardado solo da por confirmado ("limpio") un bloque si no ha
+// empezado otro más reciente mientras tanto (si no, el eco del viejo podría pisar lo nuevo).
+let _saveSeq = 0;
+
+// Red de seguridad contra la pérdida de fotos: si el servidor tiene fotos que este navegador NO tiene (3 o más),
+// casi seguro es una copia vieja o a medias y no un borrado a propósito (cada borrado se sube al momento, así que
+// entre dos guardados como mucho se quita 1 o 2). En ese caso se recuperan del servidor en vez de pisarlas.
+async function protectPhotosFromLoss(doc, getDoc) {
+  try {
+    const snap = await Promise.race([
+      getDoc(doc(db, 'mercado', 'shard_players')),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 5000))
+    ]);
+    if (!snap.exists()) return 0;
+    const remote = (snap.data() || {}).PLAYER_INFO || {};
+    const lost = Object.keys(remote).filter(k => remote[k] && remote[k].foto && !(PLAYER_INFO[k] && PLAYER_INFO[k].foto));
+    if (lost.length < 3) return 0;
+    lost.forEach(k => {
+      PLAYER_INFO[k] = Object.assign({}, remote[k], PLAYER_INFO[k] || {}, { foto: remote[k].foto });
+    });
+    persistLocalState();
+    showToast(`🛟 Se han recuperado ${lost.length} fotos que estaban en el servidor y este navegador no tenía (evitado un borrado)`, null, 9000);
+    return lost.length;
+  } catch (e) {
+    return 0;   // sin conexión o lento: no bloquear el guardado
+  }
+}
+
 async function saveData() {
   // 1. Guardar en local como respaldo (por si esta llamada viene de otro
   // sitio que no sea saveDataDebounced, nos aseguramos igualmente).
@@ -1502,10 +1530,18 @@ async function saveData() {
   // documentos ("shards") en paralelo, en vez de uno solo, para no toparse
   // con el límite de 1 MiB de Firestore (ver SHARD_LABELS más arriba).
   if (isFirebaseInitialized && db) {
+    // Marcar como "pendiente de confirmar" DESDE EL PRIMER MOMENTO. Antes solo lo hacía saveDataDebounced, y las
+    // otras ~50 llamadas directas a saveData() (guardar fotos incluido) no: si la subida fallaba o se cortaba, el
+    // bloque no estaba protegido y la siguiente carga traía la versión vieja del servidor encima de lo nuevo.
+    // Solo tras la primera sincronización completa (antes, la memoria puede ser una copia local vieja).
+    if (allShardsSeen()) markAllShardsDirty();
+    const mySeq = ++_saveSeq;
+    let uploadedOk = false;   // true solo si el servidor ha confirmado TODOS los bloques
     _writingOwnData = true;
     _pendingSaves++;
     try {
-      const { doc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+      const { doc, setDoc, getDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+      await protectPhotosFromLoss(doc, getDoc);
       const shards = buildFirestoreShards();
       const shardNames = Object.keys(shards);
       saveProgressStart(shardNames.length);
@@ -1522,11 +1558,12 @@ async function saveData() {
           // Este shard concreto ya está confirmado en el servidor: deja de
           // estar "sucio", así que a partir de ahora vuelve a aceptar
           // snapshots entrantes de otras sesiones para ese shard.
-          clearShardDirty(name);
+          if (mySeq === _saveSeq) clearShardDirty(name);
         }
       });
 
       if (failed.length) {
+        if (allShardsSeen()) { failed.forEach(f => _dirtyShards.add(f.name)); _persistDirtyShards(); }
         // Si esto falla, ese trozo de los datos se ha quedado SOLO en local
         // (localStorage de este navegador): no ha llegado al servidor
         // compartido, así que si recargas la página se traerá la versión
@@ -1546,9 +1583,11 @@ async function saveData() {
         // Pequeño margen para que el "eco" de este mismo guardado llegue por
         // onSnapshot antes de volver a permitir repintados por snapshot.
         setTimeout(() => { _writingOwnData = false; }, 1500);
+        uploadedOk = true;
       }
     } catch (err) {
       console.error('Error guardando en Firebase:', err);
+      if (allShardsSeen()) markAllShardsDirty();
       _writingOwnData = false;
       const reason = (err && (err.code || err.message)) ? ` [${err.code || ''} ${err.message || ''}]`.trim() : '';
       showToast(`⚠️ No se ha podido guardar en el servidor${reason}. Tus cambios están a salvo en este navegador y no se sobrescribirán; vuelve a pulsar Guardar para reintentarlo cuando puedas.`, null, 12000);
@@ -1562,8 +1601,11 @@ async function saveData() {
       // aviso de error) y arrancar la cuenta atrás para ocultarla.
       renderSaveProgressUI();
     }
+    scheduleLocalBackup();
+    return uploadedOk;
   }
   scheduleLocalBackup();
+  return false;   // sin conexión con Firebase: solo se ha guardado en este navegador
 }
 
 // ── COPIAS DE SEGURIDAD PERIÓDICAS (cada 5 minutos + en cada guardado) ──
@@ -11459,10 +11501,18 @@ function phSave() {
     const cur = PLAYER_INFO[key] || { posicion: '', altura: '', nacionalidad: '', nacionalidad2: '' };
     PLAYER_INFO[key] = Object.assign({}, cur, { foto: r.url });
   });
-  saveData();
   if (typeof runSnapshotRepaint === 'function') runSnapshotRepaint();
-  showToast('📷 ' + sel.length + ' fotos guardadas');
   phClear(); phRefreshStats();
+  showToast('📷 ' + sel.length + ' fotos guardadas en este navegador · subiendo al servidor…', null, 6000);
+  // Antes se anunciaba "guardadas" sin esperar al servidor: si la subida fallaba, las fotos parecían guardadas
+  // y desaparecían días después. Ahora se espera y se avisa con claridad.
+  saveData().then(ok => {
+    if (!ok) {
+      showToast('⚠️ Las ' + sel.length + ' fotos NO han llegado al servidor (solo están en este navegador). No borres los datos del navegador y vuelve a pulsar Guardar; revisa el medidor de KB de las fichas.', null, 20000);
+    } else {
+      showToast('✅ ' + sel.length + ' fotos guardadas en el servidor');
+    }
+  });
 }
 
 

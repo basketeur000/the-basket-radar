@@ -25,7 +25,6 @@ const KNOWN_LEAGUES = new Set([
 // Fuentes sin extractor fiable todavía (URL desconocida o estructura sin identificar). Responden vacío y sin
 // aviso; la app usa Wikipedia. Para activar una: quítala de aquí y, si es genérica, añade su URL a GENERIC_LEAGUE_URLS.
 const DISABLED = {
-  'BCL': 'championsleague.basketball carga los jugadores por JavaScript',
   'LNB Pro A': 'el extractor genérico devolvía basura ("Read More"); falta la URL real de plantillas',
   'LNB Pro B': 'el extractor genérico devolvía basura ("Read More"); falta la URL real de plantillas',
   'Winner League': 'el extractor genérico devolvía basura (equipos, no jugadores); falta la URL real',
@@ -412,10 +411,9 @@ async function fetchFebTeam(teamName, season) {
   return res;
 }
 
-// ── 4. RESTO DE LIGAS (BCL, LNB, LKL, Winner League) ───────
+// ── 4. RESTO DE LIGAS (LNB, LKL, Winner League) ───────
 // Extractor genérico: enlaces a fichas de jugador + imágenes con el nombre en alt/title.
 const GENERIC_LEAGUE_URLS = {
-  'BCL': 'https://www.championsleague.basketball/en/players',
   'LNB Pro A': 'https://www.lnb.fr/pro-a/joueurs',
   'LNB Pro B': 'https://www.lnb.fr/pro-b/joueurs',
   'LKL': 'https://www.lkl.lt/zaidejai',
@@ -522,9 +520,13 @@ async function fetchAbaLeague(season) {
 // combinaciones y la primera que devuelva "players" se reutiliza para los demás clubes. Si ninguna vale, el aviso y
 // ?debug=1 listan cada URL probada y su resultado; con la URL real (DevTools → Network) basta ajustar estas dos listas.
 const LBA_SITE = 'https://www.legabasket.it';
-const LBA_HOSTS = [LBA_SITE, 'https://api.legabasket.it'];
+// www.legabasket.it/api/v1/... da 404 y api.legabasket.it no existe (fetch failed): la API vive en otro host que la
+// web conoce en su propio código. Por eso, si el host conocido falla, se LEE el código de la web (HTML y sus
+// scripts) buscando de qué hosts habla, y se prueban esos. Lo encontrado se recuerda mientras viva la función.
+const LBA_HOSTS = [LBA_SITE];
 const LBA_TEAM_PATHS = ['/api/v1/teams/{id}', '/api/v1/teams/{id}/roster', '/api/v1/teams/{id}/players', '/api/v1/teams/{id}/team'];
 const LBA_DEFAULT_CDN = 'https://lba-media.s3.eu-south-1.amazonaws.com';
+let _lbaApiBase = '';
 
 async function fetchJsonApi(url, log) {
   const ctrl = new AbortController();
@@ -565,23 +567,60 @@ function lbaPeople(d, fallbackTeam, cdnFromList) {
   return out;
 }
 
+async function lbaListTeams(h, log) {
+  const all = []; let cdn = '';
+  for (let page = 1; page <= 5; page++) {
+    const j = await fetchJsonApi(`${h}/api/v1/teams?items=50&page=${page}`, log);
+    all.push(...(Array.isArray(j) ? j : (j.teams || j.data || [])));
+    cdn = cdn || j.cdn_url || '';
+    if (!(j.pagination && j.pagination.next)) break;   // "next": null en la última página
+  }
+  return { all, cdn };
+}
+
+// Lee el HTML de la web y sus scripts buscando los hosts de la API (y deja trozos de código con "api/v1" para diagnóstico)
+async function lbaDiscoverApiBases(log) {
+  const bases = new Set(), contexts = [];
+  try {
+    const html = await fetchText(`${LBA_SITE}/protagonisti/squadre`, 4000);
+    const scripts = [...new Set([...html.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["']/gi)].map(m => { try { return new URL(m[1], LBA_SITE).href; } catch (_) { return ''; } }))]
+      .filter(u => /^https?:\/\/([a-z0-9-]+\.)*legabasket\.it\//i.test(u)).slice(0, 20);
+    const settled = await Promise.allSettled(scripts.map(u => fetchText(u, 4500)));
+    const texts = [html, ...settled.map(r => r.status === 'fulfilled' ? r.value : '')];
+    for (const t of texts) {
+      for (const m of t.matchAll(/(https?:\/\/[A-Za-z0-9.\-]+(?::\d+)?)((?:\/[A-Za-z0-9_\-]+)*)\/api\/v1\b/g)) bases.add(m[1] + m[2]);
+      for (const m of t.matchAll(/https?:\/\/[A-Za-z0-9.\-]*(?:legabasket|lba)[A-Za-z0-9.\-]*(?::\d+)?/gi)) {
+        if (!/lba-media|amazonaws|s3\./i.test(m[0])) bases.add(m[0].replace(/\/+$/, ''));
+      }
+      for (const m of t.matchAll(/.{0,70}api\/v1.{0,40}/g)) { if (contexts.length < 5) contexts.push(m[0].replace(/\s+/g, ' ')); }
+    }
+    log.push(`código de la web leído: ${texts.length} archivos`);
+  } catch (e) { log.push(`no se pudo leer el código de la web: ${e.name === 'AbortError' ? 'tiempo agotado' : e.message}`); }
+  return { bases: [...bases].filter(b => b !== LBA_SITE).slice(0, 12), contexts };
+}
+
 async function fetchLbaLeague(season) {
   const log = [];
   let teams = [], host = '', cdn = '';
-  for (const h of LBA_HOSTS) {
-    try {
-      const all = [];
-      for (let page = 1; page <= 5; page++) {
-        const j = await fetchJsonApi(`${h}/api/v1/teams?items=50&page=${page}`, log);
-        all.push(...(Array.isArray(j) ? j : (j.teams || j.data || [])));
-        cdn = cdn || j.cdn_url || '';
-        if (!(j.pagination && j.pagination.next)) break;   // "next": null en la última página
-      }
-      if (all.length) { teams = all; host = h; break; }
-      log.push(`${h}/api/v1/teams → lista vacía`);
-    } catch (_) { /* ya anotado en log; se prueba el siguiente host */ }
+  const tryHosts = async (hosts) => {
+    for (const h of hosts) {
+      try {
+        const r = await lbaListTeams(h, log);
+        if (r.all.length) { teams = r.all; host = h; cdn = r.cdn; _lbaApiBase = h; return true; }
+        log.push(`${h}/api/v1/teams → lista vacía`);
+      } catch (_) { /* anotado en log */ }
+    }
+    return false;
+  };
+  if (!(await tryHosts([...new Set([_lbaApiBase, ...LBA_HOSTS].filter(Boolean))]))) {
+    const d = await lbaDiscoverApiBases(log);
+    const known = new Set(LBA_HOSTS);
+    if (!(await tryHosts(d.bases.filter(b => !known.has(b))))) {
+      throw new Error('LBA: la API de equipos no responde (' + log.join(' | ') + ')'
+        + (d.bases.length ? ' · hosts que aparecen en el código de la web: ' + d.bases.join(', ') : ' · el código de la web no menciona ningún otro host')
+        + (d.contexts.length ? ' · "api/v1" en el código: ' + d.contexts.join(' ¦ ') : ''));
+    }
   }
-  if (!teams.length) throw new Error('LBA: la API de equipos no responde (' + log.join(' | ') + ')');
 
   const cur = teams.filter(t => Number(t.year) === Number(season));
   const list = (cur.length ? cur : teams).filter(t => t && t.id != null);
@@ -602,6 +641,68 @@ async function fetchLbaLeague(season) {
   const res = dedupe(players);
   res.stats = { players: players.length, withPhoto: res.length, endpoint: host + path };
   if (!res.length) res.debugHtml = log.join('\n') || `[LBA] ${list.length} equipos pero ninguno con fotos (endpoint ${host}${path})`;
+  return res;
+}
+
+// ── BCL (championsleague.basketball, plataforma de FIBA) ───────────────────
+// La pestaña "Roster" se rellena por JavaScript, pero las páginas de equipo traen en su HTML los enlaces a cada
+// jugador (/en/teams/<club>/<id>-<nombre>) y los datos de la página (a veces dentro de datos de Next.js). No se ha
+// podido ver desde fuera cómo se llama la URL de la foto, así que SOLO se aceptan imágenes de assets.fiba.basketball
+// cuya URL contenga el id del jugador (asignar a ojo la foto "más cercana" podría poner la foto de otro jugador).
+// Si no se encuentra ninguna, el resultado vacío lleva un trozo de HTML de diagnóstico (?league=health lo enseña).
+const BCL_BASE = 'https://www.championsleague.basketball';
+const bclClean = t => t.replace(/\\u002[Ff]/g, '/').replace(/\\\//g, '/').replace(/\\u0026/g, '&').replace(/\\"/g, '"');
+const bclName = slug => slug.split('-').filter(Boolean).map(w => /^(ii|iii|iv|vi|vii|viii|ix)$/i.test(w) ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+
+async function bclTeamSlugs() {
+  const slugs = new Set();
+  for (const path of ['/en/teams', '/en/standings', '/en']) {
+    try {
+      const html = bclClean(await fetchText(BCL_BASE + path, 7000));
+      for (const m of html.matchAll(/\/en\/teams\/([a-z0-9][a-z0-9-]*)(?=["'#?])/g)) slugs.add(m[1]);
+    } catch (_) { /* se prueba la siguiente página */ }
+    if (slugs.size >= 8) break;
+  }
+  return [...slugs];
+}
+
+async function fetchBclTeam(slug) {
+  const raw = await fetchText(`${BCL_BASE}/en/teams/${slug}`, 8000);
+  const html = bclClean(raw);
+  const tm = html.match(/<title>([^<]*?)\s+Team Profile/i) || html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
+  const team = tm ? stripTags(tm[1]) : bclName(slug);
+  const players = new Map();
+  for (const m of html.matchAll(new RegExp(`/en/teams/${slug}/(\\d+)-([a-z0-9-]+)`, 'gi'))) {
+    if (!players.has(m[1])) players.set(m[1], bclName(m[2]));
+  }
+  const imgs = [...new Set([...html.matchAll(/https:\/\/assets\.fiba\.basketball\/image\/upload\/[^"'\s)<>\\]+/g)].map(m => m[0]))]
+    .filter(u => !/competition_|mainlogo|simplifiedbackground/i.test(u));
+  const out = [];
+  for (const [id, name] of players) {
+    const idRe = new RegExp(`(?:^|[^0-9])${id}(?:[^0-9]|$)`);
+    const hit = imgs.find(u => idRe.test(u));
+    if (hit) out.push({ name, team, photo: hit, source: 'BCL' });
+  }
+  return { out, players: players.size, imgs, html, team };
+}
+
+async function fetchBclLeague() {
+  const slugs = await bclTeamSlugs();
+  if (!slugs.length) throw new Error('BCL: no encuentro la lista de equipos en championsleague.basketball (/en/teams, /en/standings y /en no traen enlaces a equipos en el HTML)');
+  const settled = await Promise.allSettled(slugs.slice(0, 40).map(fetchBclTeam));
+  const ok = settled.filter(r => r.status === 'fulfilled').map(r => r.value);
+  if (!ok.length) throw new Error('BCL: ninguna página de equipo responde (' + (settled[0].reason && settled[0].reason.message) + ')');
+  const all = ok.flatMap(r => r.out);
+  const res = dedupe(all);
+  res.stats = { players: ok.reduce((n, r) => n + r.players, 0), withPhoto: res.length, teams: ok.length };
+  if (!res.length) {
+    const first = ok.find(r => r.players) || ok[0];
+    const pid = [...(first.html.matchAll(/\/en\/teams\/[a-z0-9-]+\/(\d+)-/g))][0];
+    const at = pid ? first.html.indexOf(pid[1]) : -1;
+    res.debugHtml = `[BCL] equipos=${ok.length} jugadores con enlace=${res.stats.players} imágenes de assets.fiba.basketball (sin logos)=${first.imgs.length}`
+      + ` | ${first.team}: ` + (first.imgs.slice(0, 6).join(' ; ') || '(ninguna)')
+      + (at >= 0 ? ` | HTML alrededor del primer jugador: ` + first.html.slice(Math.max(0, at - 500), at + 700).replace(/\s+/g, ' ') : '');
+  }
   return res;
 }
 
@@ -656,6 +757,7 @@ function fetchLeague(league, team, season) {
   if (league === 'BBL') return fetchBbl(season);
   if (league === 'ABA League') return fetchAbaLeague(season);
   if (league === 'LBA') return fetchLbaLeague(season);
+  if (league === 'BCL') return fetchBclLeague(season);
   return fetchGenericLeague(league);
 }
 

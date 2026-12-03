@@ -9479,10 +9479,20 @@ async function loadAndRenderPlayerStats(playerName) {
 
   try {
     const { collection, getDocs } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
-    const safePlayerId = playerName.replace(/\//g, '_');
-    const snap = await getDocs(collection(db, "jugadores_stats", safePlayerId, "stats_temporadas"));
-    const seasons = [];
-    snap.forEach(d => seasons.push(d.data()));
+    // Las estadísticas cuelgan del nombre EXACTO con el que se importaron los partidos. Si el jugador se renombró,
+    // se buscan también con sus nombres anteriores para que no se "desenganchen" (ver renameCurrentPlayer).
+    const namesToTry = [playerName, ...((PLAYER_INFO[playerName.toLowerCase()] || {}).prevNames || [])];
+    const seasons = [], seenSeasons = new Set();
+    for (const nm of [...new Set(namesToTry)]) {
+      const snap = await getDocs(collection(db, "jugadores_stats", nm.replace(/\//g, '_'), "stats_temporadas"));
+      snap.forEach(d => {
+        const data = d.data();
+        const sig = [data.temporada, data.competicion, data.equipo].join('|');
+        if (seenSeasons.has(sig)) return;
+        seenSeasons.add(sig);
+        seasons.push(data);
+      });
+    }
     // Más reciente primero (parseSeasonYear ya existe en la app para esto).
     seasons.sort((a, b) => (parseSeasonYear(b.temporada) || 0) - (parseSeasonYear(a.temporada) || 0));
     _currentPlayerStatsSeasons = seasons;
@@ -10877,7 +10887,11 @@ function qaPersistProfile(jugador) {
   const nacionalidad2 = document.getElementById('qa-nacionalidad2').value.trim();
   const fotoPrevia = (PLAYER_INFO[key] || {}).foto || '';
   if (posicion || altura || nacionalidad || nacionalidad2 || fotoPrevia) {
-    PLAYER_INFO[key] = { posicion, altura, nacionalidad, nacionalidad2, foto: fotoPrevia };
+    // Se fusiona con lo que ya hubiera: antes se reconstruía solo con estos 5 campos y se perdían
+    // fecha de nacimiento, peso, mano, dorsal y nombres anteriores.
+    PLAYER_INFO[key] = Object.assign({}, PLAYER_INFO[key] || {}, { posicion, altura, nacionalidad, nacionalidad2, foto: fotoPrevia });
+  } else if (PLAYER_INFO[key] && PLAYER_INFO[key].prevNames) {
+    PLAYER_INFO[key] = { prevNames: PLAYER_INFO[key].prevNames };
   } else {
     delete PLAYER_INFO[key];
   }
@@ -11558,10 +11572,15 @@ function savePlayerInfo() {
   const mano = manoEl ? manoEl.value : '';
   const dorsal = dorsalEl ? dorsalEl.value.trim() : '';
 
+  // prevNames = nombres anteriores del jugador (ver renameCurrentPlayer): este autoguardado reconstruye la ficha con
+  // una lista fija de campos, así que hay que llevárselos puestos o se perderían al tocar cualquier dato.
+  const prevNames = (PLAYER_INFO[key] && PLAYER_INFO[key].prevNames) || null;
   if (!posicion && !altura && !nacionalidad && !nacionalidad2 && !foto && !fechaNacimiento && !peso && !mano && !dorsal) {
-    delete PLAYER_INFO[key];
+    if (prevNames) PLAYER_INFO[key] = { prevNames };
+    else delete PLAYER_INFO[key];
   } else {
     PLAYER_INFO[key] = { posicion, altura, nacionalidad, nacionalidad2, foto, fechaNacimiento, peso, mano, dorsal };
+    if (prevNames) PLAYER_INFO[key].prevNames = prevNames;
   }
   refreshNacionalidadList();
 
@@ -11788,6 +11807,68 @@ function closePlayerPanel() {
   document.getElementById('pp-overlay').classList.remove('open');
   // Quitar la ruta del jugador de la URL al cerrar el panel (si sigue ahí)
   navDetachPage('jugador');
+}
+
+// ── CAMBIAR EL NOMBRE DE UN JUGADOR DESDE SU FICHA ─────────────
+// Solo cambia el nombre: el jugador conserva sus equipos, su trayectoria, notas, foto, movimientos, rumores y
+// todo lo demás (los datos se mueven con el nombre; no se borra ni se mezcla nada). Si el nombre nuevo ya lo
+// usa otro jugador NO se hace, para no mezclar ni perder datos de nadie. El nombre anterior se recuerda en
+// PLAYER_INFO[clave].prevNames para que sus estadísticas importadas (que cuelgan del nombre antiguo) sigan saliendo.
+function playerNameInUse(key, exceptKey) {
+  if (!key || key === exceptKey) return false;
+  const same = n => (n || '').trim().toLowerCase() === key;
+  if (PLAYER_INFO[key]) return true;
+  try {
+    if (JSON.parse(localStorage.getItem('em_player_notes') || '{}')[key] !== undefined) return true;
+    if (JSON.parse(localStorage.getItem('em_player_career') || '{}')[key] !== undefined) return true;
+  } catch (e) {}
+  if (movements.some(m => same(m.jugador)) || rumors.some(r => same(r.jugador)) || rumorsResolved.some(r => same(r.jugador))) return true;
+  return Object.keys(ROSTERS).some(team => ROSTERS[team].some(p => same(p.n)));
+}
+
+function renameCurrentPlayer() {
+  if (!currentPanelPlayer) return;
+  const oldName = currentPanelPlayer;
+  const oldKey = oldName.trim().toLowerCase();
+  const input = prompt(`Nuevo nombre para "${oldName}":\n\nSolo cambia el nombre. Sus equipos, trayectoria, notas, foto, movimientos y rumores se quedan exactamente igual.`, oldName);
+  if (input === null) return;
+  const newName = input.replace(/\s+/g, ' ').trim();
+  if (!newName) { alert('El nombre no puede estar vacío.'); return; }
+  if (newName === oldName) return;
+  if (newName.length > 80) { alert('El nombre es demasiado largo (máximo 80 caracteres).'); return; }
+  const newKey = newName.toLowerCase();
+
+  if (playerNameInUse(newKey, oldKey)) {
+    alert(`Ya existe otro jugador llamado "${newName}" (en plantillas, movimientos, rumores, notas o trayectoria).\n\nNo se ha cambiado nada, para no mezclar ni perder datos de ninguno de los dos.`);
+    return;
+  }
+
+  const carried = (PLAYER_INFO[oldKey] && PLAYER_INFO[oldKey].prevNames) || [];
+
+  if (newKey === oldKey) {
+    // Solo cambian mayúsculas o espacios: la clave es la misma, solo hay que actualizar el texto que se enseña.
+    movements.forEach(m => { if (m.jugador && m.jugador.trim().toLowerCase() === oldKey) m.jugador = newName; });
+    rumors.forEach(r => { if (r.jugador && r.jugador.trim().toLowerCase() === oldKey) r.jugador = newName; });
+    rumorsResolved.forEach(r => { if (r.jugador && r.jugador.trim().toLowerCase() === oldKey) r.jugador = newName; });
+    Object.keys(ROSTERS).forEach(team => ROSTERS[team].forEach(p => { if (p.n && p.n.trim().toLowerCase() === oldKey) p.n = newName; }));
+    syncPlayerRenameInMatches(oldName, newName);
+  } else {
+    renamePlayerEverywhere(oldName, newName);
+  }
+
+  // Recordar el nombre anterior (y los que ya tuviera) para que sus estadísticas sigan enganchadas
+  const prevNames = [...new Set([...carried, oldName])].filter(n => n && n !== newName);
+  PLAYER_INFO[newKey] = Object.assign({}, PLAYER_INFO[newKey] || {}, { prevNames });
+
+  currentPanelPlayer = newName;
+  saveData();
+  updateTeamLists();
+  updateStats();
+  renderMov();
+  renderPlantillas();
+  if (typeof renderAgentes === 'function') renderAgentes();
+  openPlayerEditPanel(newName);   // refresca el panel con el nombre nuevo
+  showToast(`✏️ "${oldName}" ahora se llama "${newName}". Equipos y trayectoria intactos.`, null, 6000);
 }
 
 function deleteCurrentPlayer() {

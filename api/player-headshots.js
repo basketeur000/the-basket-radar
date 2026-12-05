@@ -599,7 +599,7 @@ async function lbaDiscoverApiBases(log) {
         (/legabasket|lba/i.test(u) ? bases : others).add(u);
       }
       for (const m of t.matchAll(/["'`](\/api\/[A-Za-z0-9_\-\/.]*)/g)) paths.add(m[1].replace(/\/+$/, ''));
-      for (const m of t.matchAll(/.{0,60}(?:api\/v1|items=|v1\/teams|\/teams\b).{0,50}/g)) {
+      for (const m of t.matchAll(/.{0,90}get-team-by-id.{0,160}|.{0,60}(?:api\/v1|items=|v1\/teams|\/teams\b).{0,50}/g)) {
         if (contexts.length < 6) contexts.push(m[0].replace(/\s+/g, ' '));
       }
     }
@@ -612,8 +612,54 @@ async function lbaDiscoverApiBases(log) {
   };
 }
 
+// La web de la LBA no llama a la API REST directamente: pasa por su propio proxy en el mismo dominio
+// (en su código: `${base}/api/teams/get-teams`, `/api/teams/get-team-by-id`...). Los nombres de los parámetros del
+// segundo no se conocen, así que se prueban varias variantes a la vez y se usa la primera que devuelva "players".
+async function lbaViaProxy(season, log) {
+  let teams = [], cdn = '';
+  for (const q of [`?year=${season}&items=50&page=1`, `?items=50&page=1`, '', `?year=${season}`]) {
+    try {
+      const j = await fetchJsonApi(`${LBA_SITE}/api/teams/get-teams${q}`, log);
+      const list = Array.isArray(j) ? j : (j.teams || j.data || []);
+      if (Array.isArray(list) && list.length) { teams = list; cdn = j.cdn_url || ''; break; }
+      log.push(`get-teams${q} → JSON sin lista de equipos`);
+    } catch (_) { /* anotado en log */ }
+  }
+  if (!teams.length) return null;
+  const cur = teams.filter(t => Number(t.year) === Number(season));
+  const list = (cur.length ? cur : teams).filter(t => t && t.id != null);
+  const variants = [id => `id=${id}`, id => `teamId=${id}`, id => `team_id=${id}`, id => `id=${id}&year=${season}`, id => `teamId=${id}&year=${season}`,
+    id => `id=${id}&season=${season}`, id => `idTeam=${id}`, id => `team=${id}`];
+  const probes = await Promise.allSettled(variants.map(v => fetchJsonApi(`${LBA_SITE}/api/teams/get-team-by-id?${v(list[0].id)}`, log)));
+  for (let i = 0; i < variants.length; i++) {
+    if (probes[i].status !== 'fulfilled') continue;
+    const j = lbaUnwrap(probes[i].value);
+    if (j && Array.isArray(j.players)) return { list, cdn, first: j, fetchOne: t => fetchJsonApi(`${LBA_SITE}/api/teams/get-team-by-id?${variants[i](t.id)}`, log), param: variants[i]('{id}') };
+    log.push(`get-team-by-id?${variants[i](list[0].id)} → JSON sin "players"`);
+  }
+  return { list, cdn, first: null };
+}
+
 async function fetchLbaLeague(season) {
   const log = [];
+  // 1) Proxy propio de la web (lo que de verdad usa su código)
+  const px = await lbaViaProxy(season, log);
+  if (px && px.first) {
+    const rest = await Promise.allSettled(px.list.slice(1).map(t => px.fetchOne(t)));
+    const players = lbaPeople(px.first, px.list[0].name, px.cdn);
+    rest.forEach((r, i) => { if (r.status === 'fulfilled') players.push(...lbaPeople(lbaUnwrap(r.value), px.list[i + 1].name, px.cdn)); });
+    const res = dedupe(players);
+    res.stats = { players: players.length, withPhoto: res.length, endpoint: LBA_SITE + '/api/teams/get-team-by-id?' + px.param };
+    if (!res.length) res.debugHtml = log.join('\n') || `[LBA] ${px.list.length} equipos pero ninguno con fotos`;
+    return res;
+  }
+  // 2) La lista de equipos funcionó pero no se encontró el parámetro del detalle: se lee el código para ver cómo se llama
+  if (px) {
+    const d = await lbaDiscoverApiBases(log);
+    throw new Error('LBA: get-teams funciona (' + px.list.length + ' equipos) pero no encuentro cómo pedir la plantilla de un equipo en get-team-by-id (' + log.join(' | ') + ')'
+      + (d.contexts.length ? ' · trozos de código: ' + d.contexts.join(' ¦ ') : ''));
+  }
+  // 3) Plan B: API REST directa / otros hosts descubiertos en el código
   let teams = [], host = '', lp = '', cdn = '';
   const tried = new Set();
   const tryPairs = async (pairs) => {
@@ -689,6 +735,24 @@ async function bclTeamSlugs() {
   return [...slugs];
 }
 
+// Objeto JSON {...} más pequeño que rodea la posición `pos` (devuelve { text, start } o null)
+function bclEnclosing(html, pos, span = 3000) {
+  let depth = 0, start = -1;
+  for (let i = pos; i >= Math.max(0, pos - span); i--) {
+    const c = html[i];
+    if (c === '}') depth++;
+    else if (c === '{') { if (depth === 0) { start = i; break; } depth--; }
+  }
+  if (start < 0) return null;
+  depth = 0;
+  for (let i = start; i < Math.min(html.length, start + span * 2); i++) {
+    const c = html[i];
+    if (c === '{') depth++;
+    else if (c === '}') { depth--; if (depth === 0) return { text: html.slice(start, i + 1), start }; }
+  }
+  return null;
+}
+
 async function fetchBclTeam(slug) {
   const raw = await fetchText(`${BCL_BASE}/en/teams/${slug}`, 8000);
   const html = bclClean(raw);
@@ -698,15 +762,41 @@ async function fetchBclTeam(slug) {
   for (const m of html.matchAll(new RegExp(`/en/teams/${slug}/(\\d+)-([a-z0-9-]+)`, 'gi'))) {
     if (!players.has(m[1])) players.set(m[1], bclName(m[2]));
   }
-  const imgs = [...new Set([...html.matchAll(/https:\/\/assets\.fiba\.basketball\/image\/upload\/[^"'\s)<>\\]+/g)].map(m => m[0]))]
-    .filter(u => !/competition_|mainlogo|simplifiedbackground/i.test(u));
-  const out = [];
-  for (const [id, name] of players) {
-    const idRe = new RegExp(`(?:^|[^0-9])${id}(?:[^0-9]|$)`);
-    const hit = imgs.find(u => idRe.test(u));
-    if (hit) out.push({ name, team, photo: hit, source: 'BCL' });
+  // Las URLs de FIBA son hashes sin id de jugador: el emparejado se hace por el OBJETO JSON que contiene a la vez la
+  // imagen y el id de UN jugador conocido (subiendo hasta 5 niveles: {photo:{url}} -> {player:{id,...}}). Si el objeto
+  // tiene varios jugadores (ambiguo) o ninguno, la imagen no se asigna a nadie.
+  const idKey = /"(?:id|playerId|personId|player_id|person_id|fibaId)"\s*:\s*"?(\d+)"?/g;
+  const imgs = [], found = new Map();
+  for (const m of html.matchAll(/https:\/\/assets\.fiba\.basketball\/image\/upload\/[^"'\s)<>\\]+\.(?:jpe?g|png|webp)/gi)) {
+    imgs.push(m[0]);
+    let pos = m.index;
+    for (let level = 0; level < 5; level++) {
+      const o = bclEnclosing(html, pos);
+      if (!o) break;
+      const ids = new Set([...o.text.matchAll(idKey)].map(x => x[1]).filter(id => players.has(id)));
+      if (ids.size === 1) { const id = [...ids][0]; if (!found.has(id)) found.set(id, m[0]); break; }
+      if (ids.size > 1) break;
+      pos = o.start - 1;
+    }
   }
-  return { out, players: players.size, imgs, html, team };
+  const out = [...found].map(([id, photo]) => ({ name: players.get(id), team, photo, source: 'BCL' }));
+  return { out, players: players.size, imgs, html, raw, team, firstId: [...players.keys()][0] };
+}
+
+// Diagnóstico: de dónde saca datos la web (rutas /api/, GraphQL, trozos que mencionan "roster")
+async function bclDiscover(raw, log) {
+  const paths = new Set(), contexts = [];
+  try {
+    const scripts = [...new Set([...raw.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["']/gi)].map(m => { try { return new URL(m[1], BCL_BASE).href; } catch (_) { return ''; } }))]
+      .filter(u => /^https?:\/\/([a-z0-9-]+\.)*(championsleague\.basketball|fiba\.basketball)\//i.test(u)).slice(0, 20);
+    const settled = await Promise.allSettled(scripts.map(u => fetchText(u, 4500)));
+    for (const t of settled.map(r => r.status === 'fulfilled' ? bclClean(r.value) : '')) {
+      for (const m of t.matchAll(/["'`](\/api\/[A-Za-z0-9_\-\/.]*|[^"'`\s]*graphql[^"'`\s]*)/gi)) paths.add(m[1]);
+      for (const m of t.matchAll(/.{0,80}(?:roster|get-?players|\/players\b).{0,100}/gi)) { if (contexts.length < 4) contexts.push(m[0].replace(/\s+/g, ' ')); }
+    }
+    log.push(`scripts leídos: ${scripts.length}`);
+  } catch (e) { log.push('no se pudieron leer los scripts: ' + e.message); }
+  return { paths: [...paths].slice(0, 15), contexts };
 }
 
 async function fetchBclLeague() {
@@ -715,16 +805,27 @@ async function fetchBclLeague() {
   const settled = await Promise.allSettled(slugs.slice(0, 40).map(fetchBclTeam));
   const ok = settled.filter(r => r.status === 'fulfilled').map(r => r.value);
   if (!ok.length) throw new Error('BCL: ninguna página de equipo responde (' + (settled[0].reason && settled[0].reason.message) + ')');
-  const all = ok.flatMap(r => r.out);
-  const res = dedupe(all);
+  const res = dedupe(ok.flatMap(r => r.out));
   res.stats = { players: ok.reduce((n, r) => n + r.players, 0), withPhoto: res.length, teams: ok.length };
   if (!res.length) {
-    const first = ok.find(r => r.players) || ok[0];
-    const pid = [...(first.html.matchAll(/\/en\/teams\/[a-z0-9-]+\/(\d+)-/g))][0];
-    const at = pid ? first.html.indexOf(pid[1]) : -1;
-    res.debugHtml = `[BCL] equipos=${ok.length} jugadores con enlace=${res.stats.players} imágenes de assets.fiba.basketball (sin logos)=${first.imgs.length}`
-      + ` | ${first.team}: ` + (first.imgs.slice(0, 6).join(' ; ') || '(ninguna)')
-      + (at >= 0 ? ` | HTML alrededor del primer jugador: ` + first.html.slice(Math.max(0, at - 500), at + 700).replace(/\s+/g, ' ') : '');
+    const first = ok.find(r => r.players && r.imgs.length) || ok.find(r => r.players) || ok[0];
+    const log = [];
+    const d = await bclDiscover(first.raw, log);
+    let imgCtx = '', idCtx = '';
+    if (first.imgs[0]) {
+      const at = first.html.indexOf(first.imgs[0]);
+      const o = bclEnclosing(first.html, at);
+      imgCtx = (o ? o.text : first.html.slice(Math.max(0, at - 300), at + 300)).replace(/\s+/g, ' ').slice(0, 600);
+    }
+    if (first.firstId) {
+      const at = first.html.search(new RegExp(`["':=]\\s*"?${first.firstId}"?\\s*[,}\\]"]`));
+      if (at >= 0) idCtx = first.html.slice(Math.max(0, at - 350), at + 350).replace(/\s+/g, ' ');
+    }
+    res.debugHtml = `[BCL] equipos=${ok.length} jugadores con enlace=${res.stats.players} imágenes jpg/png/webp=${first.imgs.length} (equipo ${first.team}) | ${log.join(' ')}`
+      + ` | rutas /api/ o graphql en el código: ${d.paths.join(', ') || '(ninguna)'}`
+      + ` | código con "roster/players": ${d.contexts.join(' ¦ ') || '(ninguno)'}`
+      + ` | objeto JSON que contiene la 1ª imagen: ${imgCtx || '(no hay imágenes)'}`
+      + ` | datos alrededor del id del 1er jugador (${first.firstId}): ${idCtx || '(el id solo aparece en enlaces)'}`;
   }
   return res;
 }

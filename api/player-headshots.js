@@ -551,18 +551,37 @@ async function fetchJsonApi(url, log) {
 const lbaUnwrap = j => (j && !Array.isArray(j.players) && j.data && typeof j.data === 'object') ? j.data : j;
 const lbaPhoto = (cdn, key) => key ? `${String(cdn || LBA_DEFAULT_CDN).replace(/\/+$/, '')}/variants/${key}/large` : '';
 
+// Busca en TODO el JSON (no solo en .players) los objetos con clave de foto de jugador o de entrenador
+function lbaCollect(d) {
+  const players = [], coaches = [];
+  const walk = (o, depth) => {
+    if (!o || typeof o !== 'object' || depth > 7) return;
+    if (Array.isArray(o)) { o.forEach(x => walk(x, depth + 1)); return; }
+    if ('player_picture_key' in o && (o.name || o.surname)) players.push(o);
+    if ('coach_picture_key' in o && (o.name || o.surname)) coaches.push(o);
+    for (const k of Object.keys(o)) walk(o[k], depth + 1);
+  };
+  walk(d, 0);
+  return { players, coaches };
+}
+const lbaHasPeople = d => !!d && (Array.isArray(d.players) || lbaCollect(d).players.length > 0);
+const lbaKeys = d => d && typeof d === 'object' ? Object.keys(d).slice(0, 14).map(k => {
+  const v = d[k]; return Array.isArray(v) ? `${k}[${v.length}]` : (v && typeof v === 'object' ? `${k}{${Object.keys(v).slice(0, 6).join(',')}}` : k);
+}).join(', ') : typeof d;
+
 // Jugadores (y entrenador) con foto de un JSON de equipo; quien no tiene clave de foto (p. ej. juveniles) se salta
 function lbaPeople(d, fallbackTeam, cdnFromList) {
   const cdn = d.cdn_url || cdnFromList || LBA_DEFAULT_CDN;
-  const team = (d.team && d.team.name) || fallbackTeam || '';
+  const team0 = (d.team && d.team.name) || fallbackTeam || '';
+  const { players, coaches } = lbaCollect(d);
   const out = [];
   const add = (p, key) => {
     const name = `${p.name || ''} ${p.surname || ''}`.replace(/\s+/g, ' ').trim();
     const photo = lbaPhoto(cdn, key);
-    if (name && photo) out.push({ name, team, photo, source: 'LBA' });
+    if (name && photo) out.push({ name, team: p.team_name || team0, photo, source: 'LBA' });
   };
-  (d.players || []).forEach(p => add(p, p.player_picture_key));
-  if (d.coach) add(d.coach, d.coach.coach_picture_key);
+  players.forEach(p => add(p, p.player_picture_key));
+  coaches.forEach(c => add(c, c.coach_picture_key));
   return out;
 }
 
@@ -608,7 +627,7 @@ async function lbaDiscoverApiBases(log) {
   const allPaths = [...paths];
   return {
     bases: [...bases].slice(0, 8), others: [...others].slice(0, 6),
-    paths: allPaths.filter(p => /team|squad|club|roster/i.test(p)).slice(0, 6), allPaths: allPaths.slice(0, 15), contexts
+    paths: allPaths.filter(p => /team|squad|club|roster/i.test(p)).slice(0, 6), allPaths: allPaths.slice(0, 15), allPathsFull: allPaths, contexts
   };
 }
 
@@ -631,11 +650,27 @@ async function lbaViaProxy(season, log) {
   const variants = [id => `id=${id}`, id => `teamId=${id}`, id => `team_id=${id}`, id => `id=${id}&year=${season}`, id => `teamId=${id}&year=${season}`,
     id => `id=${id}&season=${season}`, id => `idTeam=${id}`, id => `team=${id}`];
   const probes = await Promise.allSettled(variants.map(v => fetchJsonApi(`${LBA_SITE}/api/teams/get-team-by-id?${v(list[0].id)}`, log)));
+  let jsonVariant = -1;
   for (let i = 0; i < variants.length; i++) {
     if (probes[i].status !== 'fulfilled') continue;
     const j = lbaUnwrap(probes[i].value);
-    if (j && Array.isArray(j.players)) return { list, cdn, first: j, fetchOne: t => fetchJsonApi(`${LBA_SITE}/api/teams/get-team-by-id?${variants[i](t.id)}`, log), param: variants[i]('{id}') };
-    log.push(`get-team-by-id?${variants[i](list[0].id)} → JSON sin "players"`);
+    if (lbaHasPeople(j)) return { list, cdn, first: j, fetchOne: t => fetchJsonApi(`${LBA_SITE}/api/teams/get-team-by-id?${variants[i](t.id)}`, log), param: variants[i]('{id}') };
+    log.push(`get-team-by-id?${variants[i](list[0].id)} → JSON sin jugadores (claves: ${lbaKeys(j)})`);
+    if (jsonVariant < 0) jsonVariant = i;
+  }
+  // La ruta acepta el parámetro pero la plantilla no viene ahí: se prueban las demás rutas de equipos/jugadores que aparecen en el código
+  if (jsonVariant >= 0) {
+    const d = await lbaDiscoverApiBases(log);
+    const v = variants[jsonVariant];
+    const cands = d.allPathsFull.filter(pth => /team|roster|player|squad/i.test(pth) && !/get-teams$/.test(pth) && pth !== '/api/teams/get-team-by-id').slice(0, 14);
+    const r2 = await Promise.allSettled(cands.map(pth => fetchJsonApi(`${LBA_SITE}${pth}?${v(list[0].id)}`, log)));
+    for (let i = 0; i < cands.length; i++) {
+      if (r2[i].status !== 'fulfilled') continue;
+      const j = lbaUnwrap(r2[i].value);
+      if (lbaHasPeople(j)) return { list, cdn, first: j, fetchOne: t => fetchJsonApi(`${LBA_SITE}${cands[i]}?${v(t.id)}`, log), param: v('{id}'), route: cands[i] };
+      log.push(`${cands[i]}?${v(list[0].id)} → JSON sin jugadores (claves: ${lbaKeys(j)})`);
+    }
+    return { list, cdn, first: null, contexts: d.contexts, routes: cands };
   }
   return { list, cdn, first: null };
 }
@@ -649,15 +684,16 @@ async function fetchLbaLeague(season) {
     const players = lbaPeople(px.first, px.list[0].name, px.cdn);
     rest.forEach((r, i) => { if (r.status === 'fulfilled') players.push(...lbaPeople(lbaUnwrap(r.value), px.list[i + 1].name, px.cdn)); });
     const res = dedupe(players);
-    res.stats = { players: players.length, withPhoto: res.length, endpoint: LBA_SITE + '/api/teams/get-team-by-id?' + px.param };
+    res.stats = { players: players.length, withPhoto: res.length, endpoint: LBA_SITE + (px.route || '/api/teams/get-team-by-id') + '?' + px.param };
     if (!res.length) res.debugHtml = log.join('\n') || `[LBA] ${px.list.length} equipos pero ninguno con fotos`;
     return res;
   }
   // 2) La lista de equipos funcionó pero no se encontró el parámetro del detalle: se lee el código para ver cómo se llama
   if (px) {
-    const d = await lbaDiscoverApiBases(log);
-    throw new Error('LBA: get-teams funciona (' + px.list.length + ' equipos) pero no encuentro cómo pedir la plantilla de un equipo en get-team-by-id (' + log.join(' | ') + ')'
-      + (d.contexts.length ? ' · trozos de código: ' + d.contexts.join(' ¦ ') : ''));
+    const ctx = px.contexts || (await lbaDiscoverApiBases(log)).contexts;
+    throw new Error('LBA: get-teams funciona (' + px.list.length + ' equipos) pero no encuentro la plantilla de un equipo (' + log.join(' | ') + ')'
+      + (px.routes && px.routes.length ? ' · rutas probadas: ' + px.routes.join(', ') : '')
+      + (ctx.length ? ' · trozos de código: ' + ctx.join(' ¦ ') : ''));
   }
   // 3) Plan B: API REST directa / otros hosts descubiertos en el código
   let teams = [], host = '', lp = '', cdn = '';
@@ -698,7 +734,7 @@ async function fetchLbaLeague(season) {
   for (const p of [`${lp}/{id}`, `${lp}/{id}/roster`, `${lp}/{id}/players`, `${lp}/{id}/team`]) {
     try {
       const j = lbaUnwrap(await fetchJsonApi(host + p.replace('{id}', list[0].id), log));
-      if (j && Array.isArray(j.players)) { path = p; first = j; break; }
+      if (lbaHasPeople(j)) { path = p; first = j; break; }
       log.push(`${host}${p.replace('{id}', list[0].id)} → JSON sin "players"`);
     } catch (_) { /* anotado en log */ }
   }
@@ -753,14 +789,30 @@ function bclEnclosing(html, pos, span = 3000) {
   return null;
 }
 
+// Objeto JSON {...} que empieza exactamente en la llave de `start`
+function bclObjectAt(html, start, span = 6000) {
+  let depth = 0;
+  for (let i = start; i < Math.min(html.length, start + span); i++) {
+    const c = html[i];
+    if (c === '{') depth++;
+    else if (c === '}') { depth--; if (depth === 0) return html.slice(start, i + 1); }
+  }
+  return '';
+}
+
 async function fetchBclTeam(slug) {
   const raw = await fetchText(`${BCL_BASE}/en/teams/${slug}`, 8000);
   const html = bclClean(raw);
   const tm = html.match(/<title>([^<]*?)\s+Team Profile/i) || html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
   const team = tm ? stripTags(tm[1]) : bclName(slug);
-  const players = new Map();
+  const players = new Map(), paths = new Map();
   for (const m of html.matchAll(new RegExp(`/en/teams/${slug}/(\\d+)-([a-z0-9-]+)`, 'gi'))) {
-    if (!players.has(m[1])) players.set(m[1], bclName(m[2]));
+    if (!players.has(m[1])) { players.set(m[1], bclName(m[2])); paths.set(m[1], `${m[1]}-${m[2]}`); }
+  }
+  // Nombre real (con tildes) de los objetos de plantilla {"personId":..,"firstName":..,"lastName":..}
+  for (const m of html.matchAll(/"personId"\s*:\s*"?(\d+)"?\s*,\s*"firstName"\s*:\s*"([^"]*)"\s*,\s*"lastName"\s*:\s*"([^"]*)"/g)) {
+    const nm = `${m[2]} ${m[3]}`.replace(/\s+/g, ' ').trim();
+    if (nm && players.has(m[1]) && players.get(m[1]) !== nm) players.set(m[1], nm);
   }
   // Las URLs de FIBA son hashes sin id de jugador: el emparejado se hace por el OBJETO JSON que contiene a la vez la
   // imagen y el id de UN jugador conocido (subiendo hasta 5 niveles: {photo:{url}} -> {player:{id,...}}). Si el objeto
@@ -774,13 +826,29 @@ async function fetchBclTeam(slug) {
       const o = bclEnclosing(html, pos);
       if (!o) break;
       const ids = new Set([...o.text.matchAll(idKey)].map(x => x[1]).filter(id => players.has(id)));
-      if (ids.size === 1) { const id = [...ids][0]; if (!found.has(id)) found.set(id, m[0]); break; }
-      if (ids.size > 1) break;
+      // Solo vale un objeto "de persona": pequeño, con nombre, con el id de UN jugador y sin listas de objetos dentro.
+      // Un contenedor grande (la página, una lista) que casualmente tenga un solo jugador NO sirve: pondría la foto
+      // equivocada (p. ej. el banner del equipo), y una foto equivocada es peor que ninguna.
+      if (ids.size === 1 && o.text.length <= 4000 && !/\[\s*\{/.test(o.text) && /"(?:firstName|lastName|name|fullName|displayName)"\s*:/.test(o.text)) {
+        const id = [...ids][0]; if (!found.has(id)) found.set(id, m[0]); break;
+      }
+      if (ids.size >= 1) break;   // tiene jugador(es) pero no es un objeto de persona: no se asigna ni se sube más
       pos = o.start - 1;
     }
   }
+  // Segundo formato posible: un mapa {"<id>": { ...imagen... }}
+  for (const id of players.keys()) {
+    if (found.has(id)) continue;
+    const re = new RegExp(`"${id}"\\s*:\\s*\\{`, 'g');
+    let mm;
+    while ((mm = re.exec(html))) {
+      const obj = bclObjectAt(html, mm.index + mm[0].length - 1);
+      const um = obj.match(/https:\/\/assets\.fiba\.basketball\/image\/upload\/[^"'\s)<>\\]+\.(?:jpe?g|png|webp)/i);
+      if (um) { found.set(id, um[0]); break; }
+    }
+  }
   const out = [...found].map(([id, photo]) => ({ name: players.get(id), team, photo, source: 'BCL' }));
-  return { out, players: players.size, imgs, html, raw, team, firstId: [...players.keys()][0] };
+  return { out, players: players.size, imgs, html, raw, team, slug, paths, firstId: [...players.keys()][0] };
 }
 
 // Diagnóstico: de dónde saca datos la web (rutas /api/, GraphQL, trozos que mencionan "roster")
@@ -821,11 +889,32 @@ async function fetchBclLeague() {
       const at = first.html.search(new RegExp(`["':=]\\s*"?${first.firstId}"?\\s*[,}\\]"]`));
       if (at >= 0) idCtx = first.html.slice(Math.max(0, at - 350), at + 350).replace(/\s+/g, ' ');
     }
+    // Sonda: la ficha individual del jugador seguro que enseña su foto; se mira cómo la liga con su id
+    let probe = '';
+    try {
+      const pagePath = first.paths.get(first.firstId);
+      const ph = bclClean(await fetchText(`${BCL_BASE}/en/teams/${first.slug}/${pagePath}`, 8000));
+      const pImgs = [...ph.matchAll(/https:\/\/assets\.fiba\.basketball\/image\/upload\/[^"'\s)<>\\]+\.(?:jpe?g|png|webp)/gi)];
+      const keysOf = txt => { try { const o = JSON.parse(txt); return Object.keys(o).slice(0, 40).map(k => (o[k] && typeof o[k] === 'object') ? k + '{' + Object.keys(o[k]).slice(0, 8).join(',') + '}' : k).join(' '); } catch (_) { return [...new Set([...txt.matchAll(/"([A-Za-z_]+)"\s*:/g)].map(x => x[1]))].slice(0, 40).join(' '); } };
+      const at = ph.search(new RegExp(`"personId"\\s*:\\s*"?${first.firstId}\\b`));
+      let personKeys = '';
+      if (at >= 0) { const o = bclEnclosing(ph, at); if (o) personKeys = keysOf(o.text); }
+      const near = [];
+      for (const im of pImgs) {
+        const around = ph.slice(Math.max(0, im.index - 700), im.index + 300);
+        if (around.includes(first.firstId)) { near.push(around.replace(/\s+/g, ' ')); if (near.length >= 2) break; }
+      }
+      probe = ` | FICHA ${pagePath}: imágenes=${pImgs.length} primeras=${pImgs.slice(0, 3).map(x => x[0]).join(' ; ')} | claves del objeto de la persona: ${personKeys || '(no encontrado)'} | imágenes cerca del id: ${near.join(' ¦ ') || '(ninguna)'}`;
+    } catch (e) { probe = ' | FICHA no disponible: ' + e.message; }
+    const census = {};
+    for (const m of first.html.matchAll(/"([A-Za-z_]*(?:[Hh]eadshot|[Pp]hoto|[Pp]icture|[Aa]vatar|[Ii]mage|[Ss]rc)[A-Za-z_]*)"\s*:/g)) census[m[1]] = (census[m[1]] || 0) + 1;
+    probe += ' | claves tipo foto/imagen en la página del equipo: ' + (Object.entries(census).sort((x, y) => y[1] - x[1]).slice(0, 14).map(([k, n]) => `${k}×${n}`).join(' ') || '(ninguna)');
     res.debugHtml = `[BCL] equipos=${ok.length} jugadores con enlace=${res.stats.players} imágenes jpg/png/webp=${first.imgs.length} (equipo ${first.team}) | ${log.join(' ')}`
       + ` | rutas /api/ o graphql en el código: ${d.paths.join(', ') || '(ninguna)'}`
       + ` | código con "roster/players": ${d.contexts.join(' ¦ ') || '(ninguno)'}`
       + ` | objeto JSON que contiene la 1ª imagen: ${imgCtx || '(no hay imágenes)'}`
-      + ` | datos alrededor del id del 1er jugador (${first.firstId}): ${idCtx || '(el id solo aparece en enlaces)'}`;
+      + ` | datos alrededor del id del 1er jugador (${first.firstId}): ${idCtx || '(el id solo aparece en enlaces)'}`
+      + probe;
   }
   return res;
 }

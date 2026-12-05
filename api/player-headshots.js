@@ -650,16 +650,24 @@ async function lbaViaProxy(season, log) {
   const variants = [id => `id=${id}`, id => `teamId=${id}`, id => `team_id=${id}`, id => `id=${id}&year=${season}`, id => `teamId=${id}&year=${season}`,
     id => `id=${id}&season=${season}`, id => `idTeam=${id}`, id => `team=${id}`];
   const probes = await Promise.allSettled(variants.map(v => fetchJsonApi(`${LBA_SITE}/api/teams/get-team-by-id?${v(list[0].id)}`, log)));
-  let jsonVariant = -1;
+  // Se elige la ruta que devuelva MÁS jugadores, no la primera que devuelva alguno: get-team-by-id puede traer solo
+  // unos pocos sueltos (líderes, capitán...) y la plantilla entera estar en otra ruta.
+  let best = null, jsonVariant = -1;
+  const countPeople = j => Math.max(lbaCollect(j).players.length, Array.isArray(j && j.players) ? j.players.length : 0);
+  const consider = (j, fetchOne, param, route, label) => {
+    const n = countPeople(j);
+    log.push(`${label} → ${n} jugadores con campo de foto`);
+    if (n > 0 && (!best || n > best.n)) best = { n, first: j, fetchOne, param, route };
+  };
   for (let i = 0; i < variants.length; i++) {
     if (probes[i].status !== 'fulfilled') continue;
     const j = lbaUnwrap(probes[i].value);
-    if (lbaHasPeople(j)) return { list, cdn, first: j, fetchOne: t => fetchJsonApi(`${LBA_SITE}/api/teams/get-team-by-id?${variants[i](t.id)}`, log), param: variants[i]('{id}') };
-    log.push(`get-team-by-id?${variants[i](list[0].id)} → JSON sin jugadores (claves: ${lbaKeys(j)})`);
     if (jsonVariant < 0) jsonVariant = i;
+    if (lbaHasPeople(j)) consider(j, t => fetchJsonApi(`${LBA_SITE}/api/teams/get-team-by-id?${variants[i](t.id)}`, log), variants[i]('{id}'), '', `get-team-by-id?${variants[i](list[0].id)}`);
+    else log.push(`get-team-by-id?${variants[i](list[0].id)} → JSON sin jugadores (claves: ${lbaKeys(j)})`);
   }
-  // La ruta acepta el parámetro pero la plantilla no viene ahí: se prueban las demás rutas de equipos/jugadores que aparecen en el código
-  if (jsonVariant >= 0) {
+  // Si no hay plantilla clara (menos de 10), se prueban las demás rutas de equipos/jugadores que aparecen en el código
+  if (jsonVariant >= 0 && (!best || best.n < 10)) {
     const d = await lbaDiscoverApiBases(log);
     const v = variants[jsonVariant];
     const cands = d.allPathsFull.filter(pth => /team|roster|player|squad/i.test(pth) && !/get-teams$/.test(pth) && pth !== '/api/teams/get-team-by-id').slice(0, 14);
@@ -667,12 +675,12 @@ async function lbaViaProxy(season, log) {
     for (let i = 0; i < cands.length; i++) {
       if (r2[i].status !== 'fulfilled') continue;
       const j = lbaUnwrap(r2[i].value);
-      if (lbaHasPeople(j)) return { list, cdn, first: j, fetchOne: t => fetchJsonApi(`${LBA_SITE}${cands[i]}?${v(t.id)}`, log), param: v('{id}'), route: cands[i] };
-      log.push(`${cands[i]}?${v(list[0].id)} → JSON sin jugadores (claves: ${lbaKeys(j)})`);
+      if (lbaHasPeople(j)) consider(j, t => fetchJsonApi(`${LBA_SITE}${cands[i]}?${v(t.id)}`, log), v('{id}'), cands[i], `${cands[i]}?${v(list[0].id)}`);
+      else log.push(`${cands[i]}?${v(list[0].id)} → JSON sin jugadores (claves: ${lbaKeys(j)})`);
     }
-    return { list, cdn, first: null, contexts: d.contexts, routes: cands };
+    if (!best) return { list, cdn, first: null, contexts: d.contexts, routes: cands };
   }
-  return { list, cdn, first: null };
+  return best ? { list, cdn, first: best.first, fetchOne: best.fetchOne, param: best.param, route: best.route, n: best.n } : { list, cdn, first: null };
 }
 
 async function fetchLbaLeague(season) {
@@ -684,8 +692,11 @@ async function fetchLbaLeague(season) {
     const players = lbaPeople(px.first, px.list[0].name, px.cdn);
     rest.forEach((r, i) => { if (r.status === 'fulfilled') players.push(...lbaPeople(lbaUnwrap(r.value), px.list[i + 1].name, px.cdn)); });
     const res = dedupe(players);
-    res.stats = { players: players.length, withPhoto: res.length, endpoint: LBA_SITE + (px.route || '/api/teams/get-team-by-id') + '?' + px.param };
-    if (!res.length) res.debugHtml = log.join('\n') || `[LBA] ${px.list.length} equipos pero ninguno con fotos`;
+    const teamsOk = 1 + rest.filter(r => r.status === 'fulfilled').length;
+    res.stats = { players: players.length, withPhoto: res.length, teamsOk, teams: px.list.length, endpoint: LBA_SITE + (px.route || '/api/teams/get-team-by-id') + '?' + px.param };
+    if (teamsOk < px.list.length) res.note = `solo ${teamsOk} de ${px.list.length} equipos respondieron`;
+    else if (res.length < px.list.length * 5) res.note = `solo ${res.length} fotos para ${px.list.length} equipos: parece que no es la plantilla completa`;
+    if (!res.length || res.note) res.debugHtml = log.join('\n') || `[LBA] ${px.list.length} equipos pero ninguno con fotos`;
     return res;
   }
   // 2) La lista de equipos funcionó pero no se encontró el parámetro del detalle: se lee el código para ver cómo se llama
@@ -825,6 +836,16 @@ async function fetchBclTeam(slug) {
     for (let level = 0; level < 5; level++) {
       const o = bclEnclosing(html, pos);
       if (!o) break;
+      if (level === 0) {
+        // El descriptor de la propia imagen puede traer el id de la persona en sus metadatos o etiquetas
+        // ("personid":"272250", tags:["person_272250"]...). Solo se acepta si es un retrato, no una foto de acción.
+        const own = new Set([...o.text.matchAll(/(?:person|player)[A-Za-z_]*["']?\s*[:=_\-]\s*["']?(\d{4,8})/gi)].map(x => x[1]).filter(id => players.has(id)));
+        if (own.size === 1) {
+          const th = o.text.match(/"istransformedheadshot"\s*:\s*"?(\d)/), cat = o.text.match(/"photo_category"\s*:\s*"([^"]*)"/);
+          const portrait = (th && th[1] === '1') || !cat || /head|portrait|mug|media/i.test(cat[1]);
+          if (portrait) { const id = [...own][0]; if (!found.has(id)) found.set(id, m[0]); break; }
+        }
+      }
       const ids = new Set([...o.text.matchAll(idKey)].map(x => x[1]).filter(id => players.has(id)));
       // Solo vale un objeto "de persona": pequeño, con nombre, con el id de UN jugador y sin listas de objetos dentro.
       // Un contenedor grande (la página, una lista) que casualmente tenga un solo jugador NO sirve: pondría la foto
@@ -906,6 +927,24 @@ async function fetchBclLeague() {
       }
       probe = ` | FICHA ${pagePath}: imágenes=${pImgs.length} primeras=${pImgs.slice(0, 3).map(x => x[0]).join(' ; ')} | claves del objeto de la persona: ${personKeys || '(no encontrado)'} | imágenes cerca del id: ${near.join(' ¦ ') || '(ninguna)'}`;
     } catch (e) { probe = ' | FICHA no disponible: ' + e.message; }
+    // Activos de imagen marcados como retrato transformado (istransformedheadshot=1) y qué campos llevan en "metadata"
+    let assetInfo = '';
+    try {
+      const metaKeys = {}, cats = {}, th = { 0: 0, 1: 0 };
+      for (const m of first.html.matchAll(/"metadata"\s*:\s*\{([^{}]*)\}/g)) for (const k of m[1].matchAll(/"([A-Za-z_]+)"\s*:/g)) metaKeys[k[1]] = (metaKeys[k[1]] || 0) + 1;
+      for (const m of first.html.matchAll(/"photo_category"\s*:\s*"([^"]*)"/g)) cats[m[1]] = (cats[m[1]] || 0) + 1;
+      for (const m of first.html.matchAll(/"istransformedheadshot"\s*:\s*"?(\d)/g)) th[m[1]] = (th[m[1]] || 0) + 1;
+      const hs = [];
+      const re = /"istransformedheadshot"\s*:\s*"?1/g; let mm;
+      while ((mm = re.exec(first.html)) && hs.length < 2) {
+        const meta = bclEnclosing(first.html, mm.index);
+        const desc = meta && bclEnclosing(first.html, meta.start - 1);
+        hs.push(((desc && desc.text.length < 2500) ? desc.text : (meta ? meta.text : '')).replace(/\s+/g, ' ').slice(0, 1100));
+      }
+      assetInfo = ` | istransformedheadshot 0×${th[0]} 1×${th[1]} | campos de metadata: ${Object.entries(metaKeys).map(([k, n]) => `${k}×${n}`).join(' ') || '(ninguno)'}`
+        + ` | photo_category: ${Object.entries(cats).sort((x, y) => y[1] - x[1]).slice(0, 8).map(([k, n]) => `${k}×${n}`).join(' ') || '(ninguna)'}`
+        + ` | descriptores de retrato: ${hs.join(' ¦ ') || '(ninguno)'}`;
+    } catch (e) { assetInfo = ' | no se pudo analizar los activos: ' + e.message; }
     const census = {};
     for (const m of first.html.matchAll(/"([A-Za-z_]*(?:[Hh]eadshot|[Pp]hoto|[Pp]icture|[Aa]vatar|[Ii]mage|[Ss]rc)[A-Za-z_]*)"\s*:/g)) census[m[1]] = (census[m[1]] || 0) + 1;
     probe += ' | claves tipo foto/imagen en la página del equipo: ' + (Object.entries(census).sort((x, y) => y[1] - x[1]).slice(0, 14).map(([k, n]) => `${k}×${n}`).join(' ') || '(ninguna)');
@@ -914,7 +953,7 @@ async function fetchBclLeague() {
       + ` | código con "roster/players": ${d.contexts.join(' ¦ ') || '(ninguno)'}`
       + ` | objeto JSON que contiene la 1ª imagen: ${imgCtx || '(no hay imágenes)'}`
       + ` | datos alrededor del id del 1er jugador (${first.firstId}): ${idCtx || '(el id solo aparece en enlaces)'}`
-      + probe;
+      + probe + assetInfo;
   }
   return res;
 }
@@ -1001,6 +1040,8 @@ async function checkOne(league, season) {
       res.photoOk = r.ok && /^image\//i.test(r.headers.get('content-type') || '');
     } catch (_) { res.photoOk = false; }
     res.ok = true;
+    if (list.stats) res.stats = list.stats;
+    if (list.note) { res.note = list.note; if (list.debugHtml) res.htmlSample = list.debugHtml; }
   } catch (e) {
     res.ms = Date.now() - t0;
     res.warning = e.name === 'AbortError' ? 'Tiempo de espera agotado' : e.message;
@@ -1046,6 +1087,7 @@ export default async function handler(req, res) {
       ? `${league} necesita el parámetro team`
       : `No se han podido extraer jugadores de ${league}${team ? ' (' + team + ')' : ''}`;
     if (players.stats) body.stats = players.stats;
+    if (players.note) body.note = players.note;
     if (debug) { body.count = players.length; body.sample = players.slice(0, 3); if (players.debugHtml) body.htmlSample = players.debugHtml; }
     return res.status(200).json(body);
   } catch (err) {

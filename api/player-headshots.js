@@ -524,9 +524,8 @@ const LBA_SITE = 'https://www.legabasket.it';
 // web conoce en su propio código. Por eso, si el host conocido falla, se LEE el código de la web (HTML y sus
 // scripts) buscando de qué hosts habla, y se prueban esos. Lo encontrado se recuerda mientras viva la función.
 const LBA_HOSTS = [LBA_SITE];
-const LBA_TEAM_PATHS = ['/api/v1/teams/{id}', '/api/v1/teams/{id}/roster', '/api/v1/teams/{id}/players', '/api/v1/teams/{id}/team'];
 const LBA_DEFAULT_CDN = 'https://lba-media.s3.eu-south-1.amazonaws.com';
-let _lbaApiBase = '';
+let _lbaApi = null;   // { h: host, lp: ruta de la lista de equipos } ya encontrado
 
 async function fetchJsonApi(url, log) {
   const ctrl = new AbortController();
@@ -567,73 +566,97 @@ function lbaPeople(d, fallbackTeam, cdnFromList) {
   return out;
 }
 
-async function lbaListTeams(h, log) {
+// Hosts que NO pueden ser la API (terceros, tickets, archivos...): se ignoran al buscar en el código de la web
+const LBA_NOISE = /(google|gstatic|facebook|twitter|x\.com|youtube|youtu\.be|instagram|tiktok|linkedin|apple\.com|w3\.org|schema\.org|reactjs|react\.dev|nextjs|vercel|mozilla|github|npmjs|cloudflare|doubleclick|googletagmanager|iubenda|cookiebot|onetrust|sentry|jsdelivr|unpkg|cdnjs|fontawesome|wikipedia|amazonaws|lba-media|vivaticket|procne|sky\.it|mediaset|dazn|vimeo|bit\.ly|goo\.gl|ietf\.org|whatwg\.org|stripe|paypal|adobe|microsoft|bing)/i;
+
+async function lbaListTeams(h, lp, log) {
   const all = []; let cdn = '';
   for (let page = 1; page <= 5; page++) {
-    const j = await fetchJsonApi(`${h}/api/v1/teams?items=50&page=${page}`, log);
-    all.push(...(Array.isArray(j) ? j : (j.teams || j.data || [])));
+    const j = await fetchJsonApi(`${h}${lp}?items=50&page=${page}`, log);
+    const list = Array.isArray(j) ? j : (j.teams || j.data || []);
+    all.push(...(Array.isArray(list) ? list : []));
     cdn = cdn || j.cdn_url || '';
     if (!(j.pagination && j.pagination.next)) break;   // "next": null en la última página
   }
   return { all, cdn };
 }
 
-// Lee el HTML de la web y sus scripts buscando los hosts de la API (y deja trozos de código con "api/v1" para diagnóstico)
+// Lee el HTML de la web y sus scripts buscando de dónde sale la API: hosts, rutas /api/... del propio sitio (por si
+// la web usa un proxy interno) y trozos de código que construyen las URLs. Todo se deja en el aviso para diagnóstico.
 async function lbaDiscoverApiBases(log) {
-  const bases = new Set(), contexts = [];
+  const bases = new Set(), others = new Set(), paths = new Set(), contexts = [];
   try {
     const html = await fetchText(`${LBA_SITE}/protagonisti/squadre`, 4000);
     const scripts = [...new Set([...html.matchAll(/<script\b[^>]*\bsrc=["']([^"']+)["']/gi)].map(m => { try { return new URL(m[1], LBA_SITE).href; } catch (_) { return ''; } }))]
-      .filter(u => /^https?:\/\/([a-z0-9-]+\.)*legabasket\.it\//i.test(u)).slice(0, 20);
+      .filter(u => /^https?:\/\/([a-z0-9-]+\.)*legabasket\.it\//i.test(u)).slice(0, 25);
     const settled = await Promise.allSettled(scripts.map(u => fetchText(u, 4500)));
     const texts = [html, ...settled.map(r => r.status === 'fulfilled' ? r.value : '')];
     for (const t of texts) {
       for (const m of t.matchAll(/(https?:\/\/[A-Za-z0-9.\-]+(?::\d+)?)((?:\/[A-Za-z0-9_\-]+)*)\/api\/v1\b/g)) bases.add(m[1] + m[2]);
-      for (const m of t.matchAll(/https?:\/\/[A-Za-z0-9.\-]*(?:legabasket|lba)[A-Za-z0-9.\-]*(?::\d+)?/gi)) {
-        if (!/lba-media|amazonaws|s3\./i.test(m[0])) bases.add(m[0].replace(/\/+$/, ''));
+      for (const m of t.matchAll(/https?:\/\/[A-Za-z0-9.\-]+(?::\d+)?/g)) {
+        const u = m[0].replace(/\/+$/, '');
+        if (u === LBA_SITE || LBA_NOISE.test(u)) continue;
+        (/legabasket|lba/i.test(u) ? bases : others).add(u);
       }
-      for (const m of t.matchAll(/.{0,70}api\/v1.{0,40}/g)) { if (contexts.length < 5) contexts.push(m[0].replace(/\s+/g, ' ')); }
+      for (const m of t.matchAll(/["'`](\/api\/[A-Za-z0-9_\-\/.]*)/g)) paths.add(m[1].replace(/\/+$/, ''));
+      for (const m of t.matchAll(/.{0,60}(?:api\/v1|items=|v1\/teams|\/teams\b).{0,50}/g)) {
+        if (contexts.length < 6) contexts.push(m[0].replace(/\s+/g, ' '));
+      }
     }
     log.push(`código de la web leído: ${texts.length} archivos`);
   } catch (e) { log.push(`no se pudo leer el código de la web: ${e.name === 'AbortError' ? 'tiempo agotado' : e.message}`); }
-  return { bases: [...bases].filter(b => b !== LBA_SITE).slice(0, 12), contexts };
+  const allPaths = [...paths];
+  return {
+    bases: [...bases].slice(0, 8), others: [...others].slice(0, 6),
+    paths: allPaths.filter(p => /team|squad|club|roster/i.test(p)).slice(0, 6), allPaths: allPaths.slice(0, 15), contexts
+  };
 }
 
 async function fetchLbaLeague(season) {
   const log = [];
-  let teams = [], host = '', cdn = '';
-  const tryHosts = async (hosts) => {
-    for (const h of hosts) {
+  let teams = [], host = '', lp = '', cdn = '';
+  const tried = new Set();
+  const tryPairs = async (pairs) => {
+    for (const pr of pairs) {
+      const k = pr.h + pr.lp;
+      if (tried.has(k)) continue;
+      tried.add(k);
       try {
-        const r = await lbaListTeams(h, log);
-        if (r.all.length) { teams = r.all; host = h; cdn = r.cdn; _lbaApiBase = h; return true; }
-        log.push(`${h}/api/v1/teams → lista vacía`);
+        const r = await lbaListTeams(pr.h, pr.lp, log);
+        if (r.all.length) { teams = r.all; host = pr.h; lp = pr.lp; cdn = r.cdn; _lbaApi = pr; return true; }
+        log.push(`${pr.h}${pr.lp} → JSON sin lista de equipos`);
       } catch (_) { /* anotado en log */ }
     }
     return false;
   };
-  if (!(await tryHosts([...new Set([_lbaApiBase, ...LBA_HOSTS].filter(Boolean))]))) {
+  if (!(await tryPairs([...(_lbaApi ? [_lbaApi] : []), ...LBA_HOSTS.map(h => ({ h, lp: '/api/v1/teams' }))]))) {
     const d = await lbaDiscoverApiBases(log);
-    const known = new Set(LBA_HOSTS);
-    if (!(await tryHosts(d.bases.filter(b => !known.has(b))))) {
+    const pairs = [
+      ...d.bases.map(h => ({ h, lp: '/api/v1/teams' })),
+      ...d.paths.map(p => ({ h: LBA_SITE, lp: p })),
+      ...d.others.slice(0, 3).map(h => ({ h, lp: '/api/v1/teams' }))
+    ];
+    if (!(await tryPairs(pairs))) {
       throw new Error('LBA: la API de equipos no responde (' + log.join(' | ') + ')'
-        + (d.bases.length ? ' · hosts que aparecen en el código de la web: ' + d.bases.join(', ') : ' · el código de la web no menciona ningún otro host')
-        + (d.contexts.length ? ' · "api/v1" en el código: ' + d.contexts.join(' ¦ ') : ''));
+        + (d.allPaths.length ? ' · rutas /api/… en el código: ' + d.allPaths.join(', ') : ' · el código no contiene rutas /api/…')
+        + (d.others.length ? ' · otros hosts en el código: ' + d.others.join(', ') : '')
+        + (d.contexts.length ? ' · trozos de código: ' + d.contexts.join(' ¦ ') : ' · el código no menciona api/v1, items= ni /teams'));
     }
   }
 
   const cur = teams.filter(t => Number(t.year) === Number(season));
   const list = (cur.length ? cur : teams).filter(t => t && t.id != null);
 
+  // Ruta del JSON de un equipo: se prueban variantes de la misma ruta de la lista y la primera con "players" se reutiliza
   let path = '', first = null;
-  for (const p of LBA_TEAM_PATHS) {
+  for (const p of [`${lp}/{id}`, `${lp}/{id}/roster`, `${lp}/{id}/players`, `${lp}/{id}/team`]) {
     try {
       const j = lbaUnwrap(await fetchJsonApi(host + p.replace('{id}', list[0].id), log));
       if (j && Array.isArray(j.players)) { path = p; first = j; break; }
       log.push(`${host}${p.replace('{id}', list[0].id)} → JSON sin "players"`);
     } catch (_) { /* anotado en log */ }
   }
-  if (!path) throw new Error('LBA: no encuentro la ruta de la plantilla de un equipo (' + log.join(' | ') + ')');
+  if (!path) throw new Error('LBA: la lista de equipos funciona en ' + host + lp + ' pero no encuentro la ruta de la plantilla de un equipo (' + log.join(' | ') + ')');
 
   const rest = await Promise.allSettled(list.slice(1).map(t => fetchJsonApi(host + path.replace('{id}', t.id), log)));
   const players = lbaPeople(first, list[0].name, cdn);
@@ -775,7 +798,7 @@ async function checkOne(league, season) {
     res.count = list.length;
     res.ms = Date.now() - t0;
     res.sample = list.slice(0, 2).map(p => p.name);
-    res.samplePhoto = list[0].photo;
+    res.samplePhoto = list[0] && list[0].photo;
     if (!list.length) {
       res.warning = 'La web responde pero no se ha podido extraer ningún jugador con foto' + (list.stats ? ` (${list.stats.players} jugadores sin foto en el HTML)` : '');
       if (list.debugHtml) res.htmlSample = list.debugHtml;

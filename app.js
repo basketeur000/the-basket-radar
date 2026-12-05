@@ -11335,9 +11335,9 @@ async function phHealthCheck() {
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const d = await r.json();
     const rows = d.results.slice().sort((a, b) => (b.ok - a.ok) || (!!a.disabled - !!b.disabled) || a.league.localeCompare(b.league)).map(x => {
-      const icon = x.disabled ? '⚪' : (x.ok ? (x.photoOk === false ? '🟡' : '🟢') : '🔴');
+      const icon = x.disabled ? '⚪' : (x.ok ? ((x.photoOk === false || x.note) ? '🟡' : '🟢') : '🔴');
       const info = x.disabled ? 'sin fuente oficial todavía (usa Wikipedia): ' + mEsc(x.disabled) : x.ok
-        ? `${x.count} jugadores con foto · ${x.ms} ms${x.photoOk === false ? ' · la imagen no se pudo descargar' : ''}${x.sample && x.sample.length ? ' · ej. ' + mEsc(x.sample.join(', ')) : ''}${x.samplePhoto ? ` · <a href="${mEsc(x.samplePhoto)}" target="_blank" rel="noopener noreferrer">ver foto de muestra</a>` : ''}`
+        ? `${x.count} jugadores con foto · ${x.ms} ms${x.photoOk === false ? ' · la imagen no se pudo descargar' : ''}${x.note ? ' · ⚠️ ' + mEsc(x.note) : ''}${x.note && x.htmlSample ? `<details><summary>Detalle (cópialo y pásamelo)</summary><textarea readonly style="width:100%;height:90px;font-size:11px;">${mEsc(x.htmlSample)}</textarea></details>` : ''}${x.sample && x.sample.length ? ' · ej. ' + mEsc(x.sample.join(', ')) : ''}${x.samplePhoto ? ` · <a href="${mEsc(x.samplePhoto)}" target="_blank" rel="noopener noreferrer">ver foto de muestra</a>` : ''}`
         : mEsc(x.warning || 'Sin respuesta') + (x.htmlSample ? `<details><summary>HTML de muestra (cópialo y pásamelo)</summary><textarea readonly style="width:100%;height:90px;font-size:11px;">${mEsc(x.htmlSample)}</textarea></details>` : '');
       return `<div style="padding:3px 0;">${icon} <b>${mEsc(x.league)}</b> — ${info}</div>`;
     }).join('');

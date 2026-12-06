@@ -825,6 +825,29 @@ function bclObjectAt(html, start, span = 6000) {
   return '';
 }
 
+// Ids de jugadores conocidos que son claves DIRECTAS del objeto (profundidad 1), no anidadas en listas u objetos hijos
+function bclTopLevelIds(text, idKey, players) {
+  const out = new Set(), re = new RegExp(idKey.source, 'g');
+  let m;
+  while ((m = re.exec(text))) {
+    let depth = 0;
+    for (let i = 0; i < m.index; i++) { const c = text[i]; if (c === '{') depth++; else if (c === '}') depth--; }
+    if (depth === 1 && players.has(m[1])) out.add(m[1]);
+  }
+  return out;
+}
+
+// Clave de primer nivel del objeto que contiene la posición `rel` (p. ej. "photos", "headshot", "topNewsImage")
+function bclOwningKey(text, rel) {
+  let depth = 0, pos = 0, key = '';
+  for (const m of text.matchAll(/"([A-Za-z_]+)"\s*:/g)) {
+    if (m.index >= rel) break;
+    for (; pos < m.index; pos++) { const c = text[pos]; if (c === '{') depth++; else if (c === '}') depth--; }
+    if (depth === 1) key = m[1];
+  }
+  return key;
+}
+
 async function fetchBclTeam(slug) {
   const raw = await fetchText(`${BCL_BASE}/en/teams/${slug}`, 8000);
   const html = bclClean(raw);
@@ -843,31 +866,42 @@ async function fetchBclTeam(slug) {
   // imagen y el id de UN jugador conocido (subiendo hasta 5 niveles: {photo:{url}} -> {player:{id,...}}). Si el objeto
   // tiene varios jugadores (ambiguo) o ninguno, la imagen no se asigna a nadie.
   const idKey = /"(?:id|playerId|personId|player_id|person_id|fibaId)"\s*:\s*"?(\d+)"?/g;
-  const imgs = [], found = new Map();
+  const imgs = [], found = new Map(), rules = {}, samples = [];
+  const assign = (id, url, rule, sample) => {
+    if (found.has(id)) return;
+    found.set(id, url); rules[rule] = (rules[rule] || 0) + 1;
+    if (samples.length < 2) samples.push(`[${rule}] ` + sample.replace(/\s+/g, ' ').slice(0, 600));
+  };
+  const portraitOk = t => {
+    const th = t.match(/"istransformedheadshot"\s*:\s*"?(\d)/), cat = t.match(/"photo_category"\s*:\s*"([^"]*)"/);
+    return (th && th[1] === '1') || !cat || /head|portrait|mug|media/i.test(cat[1]);
+  };
+  const NOT_PERSON_IMG = /news|article|hero|banner|logo|club|team|video|thumb|homepage|tag|sponsor/i;
   for (const m of html.matchAll(/https:\/\/assets\.fiba\.basketball\/image\/upload\/[^"'\s)<>\\]+\.(?:jpe?g|png|webp)/gi)) {
     imgs.push(m[0]);
-    let pos = m.index;
-    for (let level = 0; level < 5; level++) {
-      const o = bclEnclosing(html, pos);
+    let pos = m.index, desc = '';
+    for (let level = 0; level < 6; level++) {
+      const o = bclEnclosing(html, pos, 4000);
       if (!o) break;
       if (level === 0) {
+        desc = o.text;
         // El descriptor de la propia imagen puede traer el id de la persona en sus metadatos o etiquetas
         // ("personid":"272250", tags:["person_272250"]...). Solo se acepta si es un retrato, no una foto de acción.
-        const own = new Set([...o.text.matchAll(/(?:person|player)[A-Za-z_]*["']?\s*[:=_\-]\s*["']?(\d{4,8})/gi)].map(x => x[1]).filter(id => players.has(id)));
-        if (own.size === 1) {
-          const th = o.text.match(/"istransformedheadshot"\s*:\s*"?(\d)/), cat = o.text.match(/"photo_category"\s*:\s*"([^"]*)"/);
-          const portrait = (th && th[1] === '1') || !cat || /head|portrait|mug|media/i.test(cat[1]);
-          if (portrait) { const id = [...own][0]; if (!found.has(id)) found.set(id, m[0]); break; }
-        }
+        const own = new Set([...desc.matchAll(/(?:person|player)[A-Za-z_]*["']?\s*[:=_\-]\s*["']?(\d{4,8})/gi)].map(x => x[1]).filter(id => players.has(id)));
+        if (own.size === 1 && portraitOk(desc)) { assign([...own][0], m[0], 'descriptor', desc); break; }
       }
-      const ids = new Set([...o.text.matchAll(idKey)].map(x => x[1]).filter(id => players.has(id)));
-      // Solo vale un objeto "de persona": pequeño, con nombre, con el id de UN jugador y sin listas de objetos dentro.
-      // Un contenedor grande (la página, una lista) que casualmente tenga un solo jugador NO sirve: pondría la foto
-      // equivocada (p. ej. el banner del equipo), y una foto equivocada es peor que ninguna.
-      if (ids.size === 1 && o.text.length <= 4000 && !/\[\s*\{/.test(o.text) && /"(?:firstName|lastName|name|fullName|displayName)"\s*:/.test(o.text)) {
-        const id = [...ids][0]; if (!found.has(id)) found.set(id, m[0]); break;
+      // Objeto "de persona": el id de UN jugador conocido es clave directa suya (la imagen puede estar anidada dentro,
+      // p. ej. en photos:[{...}]). Un contenedor (la página, una lista) que tenga jugadores más abajo NO vale: pondría
+      // la foto equivocada (el banner del equipo, una noticia...), y una foto equivocada es peor que ninguna.
+      const top = bclTopLevelIds(o.text, idKey, players);
+      if (top.size === 1 && o.text.length <= 8000) {
+        // Solo importa la clave DUEÑA de la imagen (photos, headshot, topNewsImage...), no los demás campos de la persona
+        const owner = bclOwningKey(o.text, Math.max(0, m.index - o.start));
+        if (!NOT_PERSON_IMG.test(owner) && portraitOk(desc)) assign([...top][0], m[0], 'persona', o.text);
+        break;
       }
-      if (ids.size >= 1) break;   // tiene jugador(es) pero no es un objeto de persona: no se asigna ni se sube más
+      if (top.size > 1) break;
+      if ([...o.text.matchAll(idKey)].some(x => players.has(x[1]))) break;   // jugadores más abajo = contenedor
       pos = o.start - 1;
     }
   }
@@ -879,11 +913,11 @@ async function fetchBclTeam(slug) {
     while ((mm = re.exec(html))) {
       const obj = bclObjectAt(html, mm.index + mm[0].length - 1);
       const um = obj.match(/https:\/\/assets\.fiba\.basketball\/image\/upload\/[^"'\s)<>\\]+\.(?:jpe?g|png|webp)/i);
-      if (um) { found.set(id, um[0]); break; }
+      if (um) { assign(id, um[0], 'mapa', obj); break; }
     }
   }
   const out = [...found].map(([id, photo]) => ({ name: players.get(id), team, photo, source: 'BCL' }));
-  return { out, players: players.size, imgs, html, raw, team, slug, paths, firstId: [...players.keys()][0] };
+  return { out, players: players.size, playersMap: players, imgs, html, raw, team, slug, paths, rules, samples, firstId: [...players.keys()][0] };
 }
 
 // Diagnóstico: de dónde saca datos la web (rutas /api/, GraphQL, trozos que mencionan "roster")
@@ -902,15 +936,7 @@ async function bclDiscover(raw, log) {
   return { paths: [...paths].slice(0, 15), contexts };
 }
 
-async function fetchBclLeague() {
-  const slugs = await bclTeamSlugs();
-  if (!slugs.length) throw new Error('BCL: no encuentro la lista de equipos en championsleague.basketball (/en/teams, /en/standings y /en no traen enlaces a equipos en el HTML)');
-  const settled = await Promise.allSettled(slugs.slice(0, 40).map(fetchBclTeam));
-  const ok = settled.filter(r => r.status === 'fulfilled').map(r => r.value);
-  if (!ok.length) throw new Error('BCL: ninguna página de equipo responde (' + (settled[0].reason && settled[0].reason.message) + ')');
-  const res = dedupe(ok.flatMap(r => r.out));
-  res.stats = { players: ok.reduce((n, r) => n + r.players, 0), withPhoto: res.length, teams: ok.length };
-  if (!res.length) {
+async function bclBuildDiag(ok, res) {
     const first = ok.find(r => r.players && r.imgs.length) || ok.find(r => r.players) || ok[0];
     const log = [];
     const d = await bclDiscover(first.raw, log);
@@ -968,6 +994,44 @@ async function fetchBclLeague() {
       + ` | objeto JSON que contiene la 1ª imagen: ${imgCtx || '(no hay imágenes)'}`
       + ` | datos alrededor del id del 1er jugador (${first.firstId}): ${idCtx || '(el id solo aparece en enlaces)'}`
       + probe + assetInfo;
+    return res.debugHtml;
+}
+
+// Un jugador sin foto y el contexto de su id en los datos de la página (sin contar los enlaces), para ver cómo se liga
+function bclUnmatchedSample(ok) {
+  for (const t of ok) {
+    const got = new Set(t.out.map(p => p.name));
+    for (const [id, name] of t.playersMap) {
+      if (got.has(name)) continue;
+      const ctx = [], re = new RegExp(`["':=]\\s*"?${id}"?\\s*[,}\\]"]`, 'g');
+      let m;
+      while ((m = re.exec(t.html)) && ctx.length < 2) ctx.push(t.html.slice(Math.max(0, m.index - 220), m.index + 260).replace(/\s+/g, ' '));
+      return `${name} (${id}, ${t.team}): ${ctx.join(' ¦ ') || 'el id solo aparece en enlaces'}`;
+    }
+  }
+  return '(todos con foto)';
+}
+
+async function fetchBclLeague() {
+  const slugs = await bclTeamSlugs();
+  if (!slugs.length) throw new Error('BCL: no encuentro la lista de equipos en championsleague.basketball (/en/teams, /en/standings y /en no traen enlaces a equipos en el HTML)');
+  const settled = await Promise.allSettled(slugs.slice(0, 40).map(fetchBclTeam));
+  const ok = settled.filter(r => r.status === 'fulfilled').map(r => r.value);
+  if (!ok.length) throw new Error('BCL: ninguna página de equipo responde (' + (settled[0].reason && settled[0].reason.message) + ')');
+  const res = dedupe(ok.flatMap(r => r.out));
+  res.stats = { players: ok.reduce((n, r) => n + r.players, 0), withPhoto: res.length, teams: ok.length };
+  const total = res.stats.players;
+  const rules = {}; ok.forEach(r => Object.entries(r.rules || {}).forEach(([k, n]) => { rules[k] = (rules[k] || 0) + n; }));
+  res.stats.rules = rules;
+  if (!res.length || res.length < total * 0.5) {
+    const diag = await bclBuildDiag(ok, res);
+    if (res.length) {
+      // Resultado parcial: la nota visible lleva lo esencial para ajustar las reglas
+      const samples = ok.flatMap(r => r.samples || []).slice(0, 2);
+      res.note = `solo ${res.length} fotos de ${total} jugadores con enlace en ${ok.length} equipos · reglas: ${Object.entries(rules).map(([k, n]) => k + '×' + n).join(' ')}`
+        + ` · coincidencias: ${samples.join(' ¦ ')} · SIN FOTO: ${bclUnmatchedSample(ok)}`;
+      res.debugHtml = diag;
+    }
   }
   return res;
 }

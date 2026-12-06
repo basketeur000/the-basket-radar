@@ -666,20 +666,32 @@ async function lbaViaProxy(season, log) {
     if (lbaHasPeople(j)) consider(j, t => fetchJsonApi(`${LBA_SITE}/api/teams/get-team-by-id?${variants[i](t.id)}`, log), variants[i]('{id}'), '', `get-team-by-id?${variants[i](list[0].id)}`);
     else log.push(`get-team-by-id?${variants[i](list[0].id)} → JSON sin jugadores (claves: ${lbaKeys(j)})`);
   }
-  // Si no hay plantilla clara (menos de 10), se prueban las demás rutas de equipos/jugadores que aparecen en el código
+  // Si no hay plantilla clara (menos de 10), se prueban las demás rutas del código (primero las de roster/player/squad),
+  // con varios estilos de parámetro, por tandas para no saturar la web
   if (jsonVariant >= 0 && (!best || best.n < 10)) {
+    try { log.push('vista previa de get-team-by-id: ' + JSON.stringify(lbaUnwrap(probes[jsonVariant].value)).slice(0, 450)); } catch (_) {}
     const d = await lbaDiscoverApiBases(log);
     const v = variants[jsonVariant];
-    const cands = d.allPathsFull.filter(pth => /team|roster|player|squad/i.test(pth) && !/get-teams$/.test(pth) && pth !== '/api/teams/get-team-by-id').slice(0, 14);
-    const r2 = await Promise.allSettled(cands.map(pth => fetchJsonApi(`${LBA_SITE}${pth}?${v(list[0].id)}`, log)));
-    for (let i = 0; i < cands.length; i++) {
-      if (r2[i].status !== 'fulfilled') continue;
-      const j = lbaUnwrap(r2[i].value);
-      if (lbaHasPeople(j)) consider(j, t => fetchJsonApi(`${LBA_SITE}${cands[i]}?${v(t.id)}`, log), v('{id}'), cands[i], `${cands[i]}?${v(list[0].id)}`);
-      else log.push(`${cands[i]}?${v(list[0].id)} → JSON sin jugadores (claves: ${lbaKeys(j)})`);
+    const all = d.allPathsFull.filter(pth => /team|roster|player|squad|coach|club|stat/i.test(pth) && !/get-teams$/.test(pth) && pth !== '/api/teams/get-team-by-id');
+    const prio = all.filter(pth => /roster|player|squad/i.test(pth));
+    const cands = [...prio, ...all.filter(pth => !prio.includes(pth))].slice(0, 30);
+    log.push('rutas /api/ del código probadas (' + cands.length + '): ' + cands.join(', '));
+    const styles = [v, id => `teamId=${id}`, id => `team_id=${id}`, id => `id=${id}&year=${season}`];
+    const tasks = [];
+    cands.forEach(pth => styles.forEach((st, si) => { if (si === 0 || prio.includes(pth)) tasks.push({ pth, st }); }));
+    for (let k = 0; k < tasks.length; k += 10) {
+      const chunk = tasks.slice(k, k + 10);
+      const r2 = await Promise.allSettled(chunk.map(tk => fetchJsonApi(`${LBA_SITE}${tk.pth}?${tk.st(list[0].id)}`, log)));
+      r2.forEach((r, i) => {
+        if (r.status !== 'fulfilled') return;
+        const tk = chunk[i], j = lbaUnwrap(r.value), label = `${tk.pth}?${tk.st(list[0].id)}`;
+        if (lbaHasPeople(j)) consider(j, t => fetchJsonApi(`${LBA_SITE}${tk.pth}?${tk.st(t.id)}`, log), tk.st('{id}'), tk.pth, label);
+        else log.push(`${label} → JSON sin jugadores (claves: ${lbaKeys(j)})`);
+      });
     }
     if (!best) return { list, cdn, first: null, contexts: d.contexts, routes: cands };
   }
+
   return best ? { list, cdn, first: best.first, fetchOne: best.fetchOne, param: best.param, route: best.route, n: best.n } : { list, cdn, first: null };
 }
 
@@ -696,6 +708,8 @@ async function fetchLbaLeague(season) {
     res.stats = { players: players.length, withPhoto: res.length, teamsOk, teams: px.list.length, endpoint: LBA_SITE + (px.route || '/api/teams/get-team-by-id') + '?' + px.param };
     if (teamsOk < px.list.length) res.note = `solo ${teamsOk} de ${px.list.length} equipos respondieron`;
     else if (res.length < px.list.length * 5) res.note = `solo ${res.length} fotos para ${px.list.length} equipos: parece que no es la plantilla completa`;
+    // Resumen del sondeo en la propia nota (el desplegable de detalle no siempre se copia)
+    if (res.note) res.note += ' · SONDEO: ' + log.filter(l => /jugadores con campo|claves:|vista previa|rutas \/api\//.test(l)).join(' ¦ ').slice(0, 1800);
     if (!res.length || res.note) res.debugHtml = log.join('\n') || `[LBA] ${px.list.length} equipos pero ninguno con fotos`;
     return res;
   }

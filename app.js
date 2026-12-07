@@ -11374,6 +11374,7 @@ function phRefreshStats() {
     size = ` · Fichas de jugadores: <b>${kb} KB</b> de ${lim} KB <span class="ph-bar"><i style="width:${Math.min(100, Math.round(100 * kb / lim))}%; background:${kb > 800 ? 'var(--c-red)' : 'var(--brand-orange)'}"></i></span>`;
   } catch (e) { /* sin medidor */ }
   el.innerHTML = `<b>${withPhoto}</b> de ${all.length} jugadores con foto (${pct}%)${size}`;
+  mirrorRefreshStatus();
 }
 function phStop() { window._ph.stop = true; }
 function phClear() { window._ph.results = []; document.getElementById('ph-grid').innerHTML = ''; document.getElementById('ph-actions').style.display = 'none'; document.getElementById('ph-progress').textContent = ''; }
@@ -11510,6 +11511,8 @@ function phRenderCount() { const n = window._ph.results.filter(r => r.on && r.na
 function phSave() {
   const sel = window._ph.results.filter(r => r.on && r.name && !r.broken);
   if (!sel.length) return;
+  const mirrorOn = !!((document.getElementById('ph-mirror-on') || {}).checked);
+  const mirrorKeys = sel.map(r => r.name.toLowerCase());
   sel.forEach(r => {
     const key = r.name.toLowerCase();
     const cur = PLAYER_INFO[key] || { posicion: '', altura: '', nacionalidad: '', nacionalidad2: '' };
@@ -11527,8 +11530,137 @@ function phSave() {
       showToast('✅ ' + sel.length + ' fotos guardadas en el servidor');
     }
   });
+  if (mirrorOn) mirrorSelected(mirrorKeys);
 }
 
+
+// ── COPIA DE LAS FOTOS EN GITHUB ──────────────────────────────────────────
+// Las fichas solo guardan el ENLACE a la foto: si la web de origen la cambia o la quita, se pierde. Esto guarda una
+// copia del archivo en tu repositorio (por /api/save-photo, solo para el admin) y cambia el enlace de la ficha por el
+// de la copia, que ya no depende de nadie más. Si una foto no se puede copiar, conserva su enlace de siempre.
+const MIRROR_API = '/api/save-photo';
+window._mirror = { running: false, stop: false, cfg: null, loading: false, failed: [] };
+
+async function mirrorConfig(force) {
+  const m = window._mirror;
+  if (m.cfg && !force) return m.cfg;
+  try {
+    const r = await fetch(MIRROR_API);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    m.cfg = await r.json();
+  } catch (e) {
+    m.cfg = { configured: false, missing: ['el servidor no responde (' + e.message + ')'], base: '' };
+  }
+  return m.cfg;
+}
+function mirrorIsCopy(url, base) { return !!base && typeof url === 'string' && url.startsWith(base + '/'); }
+function mirrorPending(base) {
+  return Object.keys(PLAYER_INFO).filter(k => { const f = PLAYER_INFO[k] && PLAYER_INFO[k].foto; return f && !mirrorIsCopy(f, base); });
+}
+
+// Copia las fotos de `keys` (claves de PLAYER_INFO) en tandas. Devuelve { ok, failed, error, stopped, total }.
+async function mirrorPhotos(keys, progress) {
+  const m = window._mirror;
+  if (m.running) return { ok: 0, failed: [], error: 'Ya hay una copia en curso', total: 0 };
+  const cfg = await mirrorConfig();
+  if (!cfg.configured) return { ok: 0, failed: [], error: 'Falta configurar en Vercel: ' + cfg.missing.join(', '), total: 0 };
+  const user = firebaseAuth && firebaseAuth.currentUser;
+  if (!user) return { ok: 0, failed: [], error: 'Inicia sesión con tu cuenta de administrador para guardar copias', total: 0 };
+
+  const todo = keys.filter(k => { const f = PLAYER_INFO[k] && PLAYER_INFO[k].foto; return f && !mirrorIsCopy(f, cfg.base); });
+  // Tandas de hasta 12 fotos y ~2 MB de datos por petición (las subidas desde archivo van incrustadas como data:)
+  const batches = []; let cur = [], size = 0;
+  todo.forEach(k => {
+    const f = PLAYER_INFO[k].foto;
+    if (cur.length >= 12 || (cur.length && size + f.length > 2e6)) { batches.push(cur); cur = []; size = 0; }
+    cur.push({ key: k, url: f }); size += f.length;
+  });
+  if (cur.length) batches.push(cur);
+
+  m.running = true; m.stop = false; m.failed = [];
+  let ok = 0, done = 0, fatal = '';
+  try {
+    for (let i = 0; i < batches.length && !m.stop && !fatal; i++) {
+      const batch = batches[i];
+      let d;
+      try {
+        const token = await user.getIdToken();   // se renueva solo si ha caducado
+        const r = await fetch(MIRROR_API, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token }, body: JSON.stringify({ items: batch }) });
+        d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+      } catch (e) { fatal = e.message; break; }
+      const results = d.results || [];
+      // Si TODA la tanda falla por un error de GitHub (token sin permiso, repositorio mal puesto...) no tiene sentido seguir
+      if (results.length && results.every(x => !x.ok) && /^GitHub/.test(results[0].error || '')) { fatal = results[0].error; break; }
+      results.forEach(res => {
+        const orig = batch.find(b => b.key === res.key);
+        if (res.ok && orig) {
+          // Solo se cambia el enlace si la foto de la ficha sigue siendo la que se copió (por si cambió mientras tanto)
+          if (PLAYER_INFO[res.key] && PLAYER_INFO[res.key].foto === orig.url) { PLAYER_INFO[res.key] = Object.assign({}, PLAYER_INFO[res.key], { foto: res.url }); ok++; }
+        } else if (!res.ok) m.failed.push({ key: res.key, error: res.error });
+      });
+      done += batch.length;
+      if (progress) progress({ done, total: todo.length, ok, failed: m.failed.length });
+      if (i % 4 === 3) saveDataDebounced();
+    }
+  } finally { m.running = false; }
+  if (ok) { if (typeof runSnapshotRepaint === 'function') runSnapshotRepaint(); await saveData(); }
+  return { ok, failed: m.failed, error: fatal, stopped: m.stop, total: todo.length };
+}
+
+// Tras guardar fotos nuevas desde el buscador
+async function mirrorSelected(keys) {
+  const cfg = await mirrorConfig();
+  if (!cfg.configured) { showToast('💾 Copia en GitHub sin configurar: falta ' + cfg.missing.join(', '), null, 9000); return; }
+  showToast('💾 Copiando ' + keys.length + ' fotos a GitHub…', null, 4000);
+  const r = await mirrorPhotos(keys);
+  if (r.error) showToast('⚠️ ' + r.error, null, 12000);
+  else showToast('💾 ' + r.ok + ' fotos copiadas a GitHub' + (r.failed.length ? ' · ' + r.failed.length + ' no se pudieron copiar (se conserva su enlace)' : ''), null, 8000);
+  phRefreshStats();
+}
+
+function mirrorStop() { window._mirror.stop = true; }
+
+// Copia TODAS las fotos que aún dependen de una web externa (o van incrustadas como archivo)
+async function mirrorAll() {
+  const m = window._mirror;
+  if (m.running) return;
+  const st = document.getElementById('ph-mirror-status');
+  const btn = document.getElementById('ph-mirror-btn'), stop = document.getElementById('ph-mirror-stop');
+  const cfg = await mirrorConfig(true);
+  if (!cfg.configured) { st.textContent = '⚠️ Falta configurar en Vercel: ' + cfg.missing.join(', '); return; }
+  const pending = mirrorPending(cfg.base);
+  if (!pending.length) { st.textContent = '✅ Todas las fotos ya tienen copia en GitHub.'; return; }
+  if (!confirm('Se van a copiar ' + pending.length + ' fotos a tu repositorio de GitHub (en tandas de 12). Las que no se puedan descargar conservan su enlace actual.\n\n¿Continuar?')) return;
+  if (btn) btn.disabled = true; if (stop) stop.style.display = '';
+  const r = await mirrorPhotos(pending, p => { st.textContent = '💾 Copiando… ' + p.done + ' de ' + p.total + ' · copiadas ' + p.ok + ' · fallos ' + p.failed; });
+  if (btn) btn.disabled = false; if (stop) stop.style.display = 'none';
+  const fails = document.getElementById('ph-mirror-fails');
+  if (fails) {
+    if (r.failed.length) {
+      fails.style.display = '';
+      fails.innerHTML = '<summary>' + r.failed.length + ' fotos no se pudieron copiar (conservan su enlace)</summary><div style="font-size:11px; max-height:160px; overflow:auto; margin-top:6px;">'
+        + r.failed.map(f => '<div><b>' + f.key.replace(/[<>&]/g, '') + '</b> — ' + String(f.error).replace(/[<>&]/g, '') + '</div>').join('') + '</div>';
+    } else fails.style.display = 'none';
+  }
+  if (r.error) st.textContent = '⚠️ ' + r.error + (r.ok ? ' · antes de parar se copiaron ' + r.ok : '');
+  else st.textContent = (r.stopped ? '⏹ Detenido · ' : '✅ ') + r.ok + ' fotos copiadas a GitHub' + (r.failed.length ? ' · ' + r.failed.length + ' con fallo' : '');
+  phRefreshStats();
+}
+
+function mirrorRefreshStatus() {
+  const el = document.getElementById('ph-mirror-status');
+  const m = window._mirror;
+  if (!el || m.running) return;
+  if (!m.cfg) {
+    if (!m.loading) { m.loading = true; mirrorConfig().then(() => { m.loading = false; mirrorRefreshStatus(); }); }
+    return;
+  }
+  if (!m.cfg.configured) { el.textContent = '⚠️ Copias en GitHub sin configurar (falta en Vercel: ' + m.cfg.missing.join(', ') + ')'; return; }
+  const all = Object.keys(PLAYER_INFO).filter(k => PLAYER_INFO[k] && PLAYER_INFO[k].foto);
+  const pending = mirrorPending(m.cfg.base).length;
+  el.innerHTML = '💾 Copias en GitHub: <b>' + (all.length - pending) + '</b> de ' + all.length + ' fotos' + (pending ? ' · <b>' + pending + '</b> aún dependen de una web externa' : ' · todas a salvo ✅');
+}
 
 // ── PERFIL DEL JUGADOR (posición, altura, nacionalidad, foto) ──
 function previewPlayerPhoto() {

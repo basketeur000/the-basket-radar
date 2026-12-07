@@ -17,6 +17,10 @@
 //   GITHUB_BRANCH    (opcional, "main")
 //   PHOTOS_DIR       (opcional, "fotos")
 //   PHOTOS_BASE_URL  (opcional) si el repositorio es privado: dónde se sirven las fotos (p. ej. https://tu-web.vercel.app/fotos)
+//
+// IMPORTANTE: raw.githubusercontent.com solo sirve repositorios PÚBLICOS (en uno privado da 404 hasta a tu propia web), y
+// GitHub no permite hacer pública solo una carpeta. Lo recomendable es un repositorio APARTE y público solo para las
+// fotos (p. ej. tuusuario/tracker-fichajes-fotos) y dejar privado el del código: GITHUB_REPO apunta al de las fotos.
 //   ADMIN_EMAILS     (opcional, separados por comas) quién puede guardar; por defecto, los mismos de la app
 //   FIREBASE_API_KEY (opcional) clave web de Firebase; por defecto la de la app
 import { createHash } from 'crypto';
@@ -133,7 +137,25 @@ async function gh(cfg, path, method, body) {
   return j;
 }
 
+// Un repositorio recién creado y vacío no tiene rama y GitHub rechaza los commits: se crea con un README (la API de
+// contenidos hace el primer commit). Si la rama sigue sin existir (p. ej. el repositorio usa "master"), error claro.
+async function ensureBranch(cfg) {
+  try { await gh(cfg, `/git/ref/heads/${cfg.branch}`, 'GET'); return; }
+  catch (e) {
+    if (e.status !== 404 && e.status !== 409) throw e;
+    try {
+      await gh(cfg, '/contents/README.md', 'PUT', {
+        message: 'Inicializar repositorio de fotos' + (cfg.baseOverride ? '' : ' [skip ci]'),
+        content: Buffer.from('# Fotos de jugadores\n\nCopias de las fotos de la app. Se guardan automáticamente.\n').toString('base64')
+      });
+    } catch (e2) {
+      throw new Error(`GitHub: la rama "${cfg.branch}" no existe en ${cfg.repo} y no he podido crearla (${e2.message}). Crea el repositorio con un archivo README o revisa GITHUB_BRANCH.`);
+    }
+  }
+}
+
 async function commitFiles(cfg, files, message) {
+  await ensureBranch(cfg);
   const blobs = await Promise.all(files.map(f => gh(cfg, '/git/blobs', 'POST', { content: f.buf.toString('base64'), encoding: 'base64' })));
   for (let attempt = 0; attempt < 4; attempt++) {
     const ref = await gh(cfg, `/git/ref/heads/${cfg.branch}`, 'GET');

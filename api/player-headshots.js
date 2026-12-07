@@ -875,15 +875,24 @@ async function fetchBclTeam(slug) {
   const imgs = [], found = new Map(), rules = {}, samples = [];
   const assign = (id, url, rule, sample) => {
     if (found.has(id)) return;
-    found.set(id, url); rules[rule] = (rules[rule] || 0) + 1;
+    found.set(id, url.replace(/^http:/i, 'https:')); rules[rule] = (rules[rule] || 0) + 1;
     if (samples.length < 2) samples.push(`[${rule}] ` + sample.replace(/\s+/g, ' ').slice(0, 600));
   };
-  const portraitOk = t => {
+  // Una coincidencia por etiquetas/metadatos (el id solo aparece en los datos de la imagen) puede ser CUALQUIER foto de esa
+  // persona (de partido, de grupo...): solo vale si está marcada como retrato (istransformedheadshot=1 o categoría headshot).
+  const strictPortrait = t => {
     const th = t.match(/"istransformedheadshot"\s*:\s*"?(\d)/), cat = t.match(/"photo_category"\s*:\s*"([^"]*)"/);
-    return (th && th[1] === '1') || !cat || /head|portrait|mug|media/i.test(cat[1]);
+    return !!((th && th[1] === '1') || (cat && /head|playercover|portrait/i.test(cat[1])));
+  };
+  // Si la imagen cuelga del propio objeto de la persona (photos, headshot...) basta con que no sea una foto de partido
+  const lenientPortrait = t => {
+    const th = t.match(/"istransformedheadshot"\s*:\s*"?(\d)/), cat = t.match(/"photo_category"\s*:\s*"([^"]*)"/);
+    if (th && th[1] === '1') return true;
+    if (/\.game--|"gameid"|"gamevs"/i.test(t)) return false;
+    return !cat || /head|portrait|mug|media|playercover/i.test(cat[1]);
   };
   const NOT_PERSON_IMG = /news|article|hero|banner|logo|club|team|video|thumb|homepage|tag|sponsor/i;
-  for (const m of html.matchAll(/https:\/\/assets\.fiba\.basketball\/image\/upload\/[^"'\s)<>\\]+\.(?:jpe?g|png|webp)/gi)) {
+  for (const m of html.matchAll(/https?:\/\/assets\.fiba\.basketball\/image\/upload\/[^"'\s)<>\\]+\.(?:jpe?g|png|webp)/gi)) {
     imgs.push(m[0]);
     let pos = m.index, desc = '';
     for (let level = 0; level < 6; level++) {
@@ -893,8 +902,8 @@ async function fetchBclTeam(slug) {
         desc = o.text;
         // El descriptor de la propia imagen puede traer el id de la persona en sus metadatos o etiquetas
         // ("personid":"272250", tags:["person_272250"]...). Solo se acepta si es un retrato, no una foto de acción.
-        const own = new Set([...desc.matchAll(/(?:person|player)[A-Za-z_]*["']?\s*[:=_\-]\s*["']?(\d{4,8})/gi)].map(x => x[1]).filter(id => players.has(id)));
-        if (own.size === 1 && portraitOk(desc)) { assign([...own][0], m[0], 'descriptor', desc); break; }
+        const own = new Set([...desc.matchAll(/(?:person|player)[A-Za-z_]*["']?\s*[:=_\-]\s*["']?\{?(\d{4,8})/gi)].map(x => x[1]).filter(id => players.has(id)));
+        if (own.size === 1 && strictPortrait(desc)) { assign([...own][0], m[0], 'descriptor', desc); break; }
       }
       // Objeto "de persona": el id de UN jugador conocido es clave directa suya (la imagen puede estar anidada dentro,
       // p. ej. en photos:[{...}]). Un contenedor (la página, una lista) que tenga jugadores más abajo NO vale: pondría
@@ -903,7 +912,7 @@ async function fetchBclTeam(slug) {
       if (top.size === 1 && o.text.length <= 8000) {
         // Solo importa la clave DUEÑA de la imagen (photos, headshot, topNewsImage...), no los demás campos de la persona
         const owner = bclOwningKey(o.text, Math.max(0, m.index - o.start));
-        if (!NOT_PERSON_IMG.test(owner) && portraitOk(desc)) assign([...top][0], m[0], 'persona', o.text);
+        if (!NOT_PERSON_IMG.test(owner) && lenientPortrait(desc)) assign([...top][0], m[0], 'persona', o.text);
         break;
       }
       if (top.size > 1) break;
@@ -918,7 +927,7 @@ async function fetchBclTeam(slug) {
     let mm;
     while ((mm = re.exec(html))) {
       const obj = bclObjectAt(html, mm.index + mm[0].length - 1);
-      const um = obj.match(/https:\/\/assets\.fiba\.basketball\/image\/upload\/[^"'\s)<>\\]+\.(?:jpe?g|png|webp)/i);
+      const um = obj.match(/https?:\/\/assets\.fiba\.basketball\/image\/upload\/[^"'\s)<>\\]+\.(?:jpe?g|png|webp)/i);
       if (um) { assign(id, um[0], 'mapa', obj); break; }
     }
   }
@@ -942,7 +951,8 @@ async function bclDiscover(raw, log) {
       set.forEach(r => texts.push(r.status === 'fulfilled' ? bclClean(r.value) : ''));
     }
     const seen = new Set();
-    const pats = [/.{0,110}[Hh]eadshot.{0,150}/g, /.{0,100}image\/upload.{0,150}/g, /.{0,90}(?:getPlayerImage|playerImage|personImage|avatarUrl|photoUrl).{0,130}/g];
+    const pats = [/.{0,110}[Hh]eadshot.{0,150}/g, /.{0,260}gdap-custom.{0,320}/g, /.{0,140}gallery--person.{0,200}/g, /.{0,150}getcfgraphqlresult.{0,250}/gi,
+      /.{0,100}image\/upload.{0,150}/g, /.{0,90}(?:getPlayerImage|playerImage|personImage|avatarUrl|photoUrl).{0,130}/g];
     for (const t of texts) {
       for (const m of t.matchAll(/["'`](\/api\/[A-Za-z0-9_\-\/.]*|[^"'`\s]*graphql[^"'`\s]*)/gi)) if (!/^graphql(error)?$/i.test(m[1])) paths.add(m[1]);
       for (const m of t.matchAll(/https?:\/\/[A-Za-z0-9.\-]*(?:fiba|championsleague)[A-Za-z0-9.\-]*(?:\/[A-Za-z0-9_\-\/.]*)?/g)) hosts.add(m[0].slice(0, 90));
@@ -950,7 +960,7 @@ async function bclDiscover(raw, log) {
         const c = m[0].replace(/\s+/g, ' ');
         if (!/headshot/i.test(c.replace(/istransformedheadshot/gi, '')) && re === pats[0]) continue;   // "istransformedheadshot" solo no interesa
         const key = c.slice(0, 70);
-        if (!seen.has(key) && contexts.length < 8) { seen.add(key); contexts.push(c); }
+        if (!seen.has(key) && contexts.length < 12) { seen.add(key); contexts.push(c); }
       }
     }
     log.push(`archivos de código leídos: ${texts.length}`);
@@ -958,11 +968,27 @@ async function bclDiscover(raw, log) {
   return { paths: [...paths].slice(0, 15), hosts: [...hosts].slice(0, 8), contexts };
 }
 
+// Sondas a las fuentes candidatas de las fotos de plantilla: el proxy de la web y el listado por etiqueta de la biblioteca de imágenes
+async function bclProbes(firstId) {
+  const urls = [`${BCL_BASE}/api/gdap-custom`, `https://assets.fiba.basketball/image/list/.gallery--person:${firstId}.json`,
+    'https://assets.fiba.basketball/image/list/.person.json', 'https://assets.fiba.basketball/image/list/headshot.json'];
+  const out = [];
+  await Promise.all(urls.map(async u => {
+    const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), 5000);
+    try {
+      const r = await fetch(u, { signal: ctrl.signal, headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36', 'Accept': '*/*' } });
+      out.push(`${u.replace(BCL_BASE, '')} → HTTP ${r.status}: ${(await r.text()).replace(/\s+/g, ' ').slice(0, 220)}`);
+    } catch (e) { out.push(`${u} → ${e.name === 'AbortError' ? 'tiempo agotado' : e.message}`); } finally { clearTimeout(t); }
+  }));
+  return out;
+}
+
 async function bclBuildDiag(ok, res) {
     const first = ok.find(r => r.players && r.imgs.length) || ok.find(r => r.players) || ok[0];
     const log = [];
     const d = await bclDiscover(first.raw, log);
     res._d = d;
+    res._probes = await bclProbes(first.firstId || '0');
     let imgCtx = '', idCtx = '';
     if (first.imgs[0]) {
       const at = first.html.indexOf(first.imgs[0]);
@@ -1017,7 +1043,7 @@ async function bclBuildDiag(ok, res) {
       + ` | código con headshot/image-upload: ${d.contexts.join(' ¦ ') || '(ninguno)'}`
       + ` | objeto JSON que contiene la 1ª imagen: ${imgCtx || '(no hay imágenes)'}`
       + ` | datos alrededor del id del 1er jugador (${first.firstId}): ${idCtx || '(el id solo aparece en enlaces)'}`
-      + probe + assetInfo;
+      + probe + assetInfo + ` | SONDAS: ${(res._probes || []).join(' ¦ ')}`;
     return res.debugHtml;
 }
 
@@ -1054,7 +1080,8 @@ async function fetchBclLeague() {
       const samples = ok.flatMap(r => r.samples || []).slice(0, 2);
       res.note = `solo ${res.length} fotos de ${total} jugadores de plantilla en ${ok.length} equipos · reglas: ${Object.entries(rules).map(([k, n]) => k + '×' + n).join(' ')}`
         + ` · coincidencias: ${samples.join(' ¦ ')} · SIN FOTO: ${bclUnmatchedSample(ok)}`
-        + (res._d ? ` · CÓDIGO DE LA WEB: ${res._d.contexts.join(' ¦ ') || '(sin menciones a headshot ni image/upload)'} · hosts: ${res._d.hosts.join(', ') || '-'} · rutas: ${res._d.paths.join(', ') || '-'}` : '');
+        + (res._d ? ` · CÓDIGO DE LA WEB: ${res._d.contexts.join(' ¦ ') || '(sin menciones a headshot ni image/upload)'} · hosts: ${res._d.hosts.join(', ') || '-'} · rutas: ${res._d.paths.join(', ') || '-'}` : '')
+        + (res._probes ? ` · SONDAS: ${res._probes.join(' ¦ ')}` : '');
       res.debugHtml = diag;
     }
   }

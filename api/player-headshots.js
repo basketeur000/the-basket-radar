@@ -1043,7 +1043,7 @@ async function bclBuildDiag(ok, res) {
       + ` | código con headshot/image-upload: ${d.contexts.join(' ¦ ') || '(ninguno)'}`
       + ` | objeto JSON que contiene la 1ª imagen: ${imgCtx || '(no hay imágenes)'}`
       + ` | datos alrededor del id del 1er jugador (${first.firstId}): ${idCtx || '(el id solo aparece en enlaces)'}`
-      + (res._pages ? ` | PÁGINAS DE RETRATOS PROBADAS: ${res._pages}` : '') + probe + assetInfo + ` | SONDAS: ${(res._probes || []).join(' ¦ ')}`;
+      + (res._cl ? ` | RETRATOS FIBA: ${res._cl}` : '') + (res._pages ? ` | PÁGINAS DE RETRATOS PROBADAS: ${res._pages}` : '') + probe + assetInfo + ` | SONDAS: ${(res._probes || []).join(' ¦ ')}`;
     return res.debugHtml;
 }
 
@@ -1113,6 +1113,83 @@ async function bclHeadshotPages(first) {
   return { map, summary: lines.join(' ¦ ') };
 }
 
+// ── Retratos oficiales de FIBA (biblioteca de imágenes, Cloudinary) ───────────────────────────────────
+// Los retratos se llaman  .headshot--person_<idPersona>--competition_<idCompetición>  y el listado público por etiqueta
+// (/image/list/headshot.json) está activado: de ahí sale la foto de CADA jugador a partir de su personId (que ya tenemos
+// de las plantillas), sin emparejar objetos ni adivinar. Los originales son de 2000×3000 px: se piden reducidos.
+const FIBA_ASSETS = 'https://assets.fiba.basketball';
+const BCL_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+// De más a menos deseable (cuadrado alineado arriba para que se vea la cara); se usa la primera que la web permita
+const BCL_VARIANTS = ['c_fill,w_400,h_400,g_north,f_auto,q_auto', 'c_limit,w_400,f_auto,q_auto', 'f_auto,q_auto'];
+
+function bclHeadshotUrl(variant, ref) {
+  return `${FIBA_ASSETS}/image/upload/${variant}/${ref.version ? 'v' + ref.version + '/' : ''}.headshot--person_${ref.id}--competition_${ref.cid}.${ref.format || 'png'}`;
+}
+async function bclFetchJson(url, ms = 12000) {
+  const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), ms);
+  try {
+    const r = await fetch(url, { signal: ctrl.signal, headers: { 'User-Agent': BCL_UA, 'Accept': 'application/json' } });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return JSON.parse(await r.text());
+  } finally { clearTimeout(t); }
+}
+async function bclHead(url, ms = 6000) {
+  const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), ms);
+  try {
+    const r = await fetch(url, { method: 'HEAD', signal: ctrl.signal, headers: { 'User-Agent': BCL_UA, 'Accept': 'image/webp,image/*' } });
+    const ct = (r.headers && r.headers.get && r.headers.get('content-type')) || '';
+    return r.ok && (!ct || /^image\//i.test(ct));
+  } catch (_) { return false; } finally { clearTimeout(t); }
+}
+
+async function bclCloudinaryHeadshots(ok) {
+  const info = { listed: 0, fromList: 0, fromDirect: 0, variant: '', comps: '', error: '' };
+  const map = new Map(), best = new Map(), comps = {};
+  let resources = [];
+  try {
+    const j = await bclFetchJson(`${FIBA_ASSETS}/image/list/headshot.json`);
+    resources = Array.isArray(j.resources) ? j.resources : [];
+  } catch (e) { info.error = 'listado: ' + (e.name === 'AbortError' ? 'tiempo agotado' : e.message); }
+  info.listed = resources.length;
+  for (const r of resources) {
+    const m = /^\.headshot--person_(\d+)--competition_(\d+)$/.exec(r.public_id || '');
+    if (!m) continue;
+    comps[m[2]] = (comps[m[2]] || 0) + 1;
+    const cur = best.get(m[1]);
+    if (!cur || (r.version || 0) > cur.version) best.set(m[1], { id: m[1], cid: m[2], version: r.version || 0, format: r.format || 'png' });
+  }
+  // Qué transformación permite la web (si bloquea las de tamaño, se queda con la más sencilla)
+  let variant = BCL_VARIANTS[BCL_VARIANTS.length - 1];
+  const sample = [...best.values()][0];
+  if (sample) for (const v of BCL_VARIANTS) { if (await bclHead(bclHeadshotUrl(v, sample))) { variant = v; break; } }
+  info.variant = variant;
+
+  const wanted = new Set();
+  ok.forEach(t => t.playersMap.forEach((name, id) => { if (!t.out.some(p => p.name === name)) wanted.add(id); }));
+  wanted.forEach(id => { const b = best.get(id); if (b) map.set(id, bclHeadshotUrl(variant, b)); });
+  info.fromList = map.size;
+
+  // Los que no salen en el listado (puede estar limitado): se prueba la URL directa con la competición actual y las más habituales
+  const cur = {};
+  ok.forEach(t => { for (const m of t.html.matchAll(/"competitionId"\s*:\s*"?(\d+)"?/g)) cur[m[1]] = (cur[m[1]] || 0) + 1; });
+  const cids = [...new Set([...Object.entries(cur).sort((a, b) => b[1] - a[1]).slice(0, 2).map(x => x[0]),
+    ...Object.entries(comps).sort((a, b) => b[1] - a[1]).slice(0, 2).map(x => x[0])])];
+  info.comps = cids.join(',');
+  const rest = [...wanted].filter(id => !map.has(id));
+  const deadline = Date.now() + 9000;
+  for (let k = 0; k < rest.length && Date.now() < deadline; k += 25) {
+    await Promise.all(rest.slice(k, k + 25).map(async id => {
+      for (const cid of cids) {
+        const url = bclHeadshotUrl(variant, { id, cid });
+        if (await bclHead(url, 5000)) { map.set(id, url); return; }
+      }
+    }));
+  }
+  info.fromDirect = map.size - info.fromList;
+  info.summary = `listado=${info.listed} retratos · del listado=${info.fromList} · por URL directa=${info.fromDirect} (competiciones ${info.comps || '-'}) · variante=${info.variant}` + (info.error ? ' · ' + info.error : '');
+  return { map, info };
+}
+
 async function fetchBclLeague() {
   const slugs = await bclTeamSlugs();
   if (!slugs.length) throw new Error('BCL: no encuentro la lista de equipos en championsleague.basketball (/en/teams, /en/standings y /en no traen enlaces a equipos en el HTML)');
@@ -1122,30 +1199,39 @@ async function fetchBclLeague() {
   let res = dedupe(ok.flatMap(r => r.out));
   const totalPlayers = ok.reduce((n, r) => n + r.players, 0);
   // Las páginas de equipo solo traen fotos de partido y de líderes: si no llega, se buscan las páginas de retratos oficiales
-  let pagesSummary = '';
+  let pagesSummary = '', clSummary = '';
+  const addExtra = (map) => {
+    const extra = [];
+    ok.forEach(t => t.playersMap.forEach((name, id) => {
+      if (map.has(id) && !t.out.some(p => p.name === name)) extra.push({ name, team: t.team, photo: map.get(id), source: 'BCL' });
+    }));
+    res = dedupe([...res, ...extra]);
+  };
+  // 1) Retratos oficiales de la biblioteca de imágenes de FIBA, por id de persona
+  if (res.length < totalPlayers * 0.8) {
+    const cl = await bclCloudinaryHeadshots(ok);
+    clSummary = cl.info.summary;
+    if (cl.map.size) addExtra(cl.map);
+  }
+  // 2) Si aun así no llega, se buscan páginas de retratos del sitio
   if (res.length < totalPlayers * 0.8) {
     const hp = await bclHeadshotPages(ok.find(r => r.players && r.imgs.length) || ok.find(r => r.players) || ok[0]);
     pagesSummary = hp.summary;
-    if (hp.map.size) {
-      const extra = [];
-      ok.forEach(t => t.playersMap.forEach((name, id) => {
-        if (hp.map.has(id) && !t.out.some(p => p.name === name)) extra.push({ name, team: t.team, photo: hp.map.get(id), source: 'BCL' });
-      }));
-      res = dedupe([...res, ...extra]);
-    }
+    if (hp.map.size) addExtra(hp.map);
   }
   res.stats = { players: totalPlayers, withPhoto: res.length, teams: ok.length };
   const total = res.stats.players;
   const rules = {}; ok.forEach(r => Object.entries(r.rules || {}).forEach(([k, n]) => { rules[k] = (rules[k] || 0) + n; }));
   res.stats.rules = rules;
   if (!res.length || res.length < total * 0.8) {
-    res._pages = pagesSummary;
+    res._pages = pagesSummary; res._cl = clSummary;
     const diag = await bclBuildDiag(ok, res);
     if (res.length) {
       // Resultado parcial: la nota visible lleva lo esencial para ajustar las reglas
       const samples = ok.flatMap(r => r.samples || []).slice(0, 2);
       res.note = `solo ${res.length} fotos de ${total} jugadores de plantilla en ${ok.length} equipos · reglas: ${Object.entries(rules).map(([k, n]) => k + '×' + n).join(' ')}`
         + ` · coincidencias: ${samples.join(' ¦ ')} · SIN FOTO: ${bclUnmatchedSample(ok)}`
+        + (clSummary ? ` · RETRATOS FIBA: ${clSummary}` : '')
         + (pagesSummary ? ` · PÁGINAS DE RETRATOS PROBADAS: ${pagesSummary}` : '')
         + (res._d ? ` · CÓDIGO DE LA WEB: ${res._d.contexts.join(' ¦ ') || '(sin menciones a headshot ni image/upload)'} · hosts: ${res._d.hosts.join(', ') || '-'} · rutas: ${res._d.paths.join(', ') || '-'}` : '')
         + (res._probes ? ` · SONDAS: ${res._probes.join(' ¦ ')}` : '');

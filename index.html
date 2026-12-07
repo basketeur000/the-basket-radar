@@ -850,6 +850,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
     <div class="ph-mirror" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:8px 0;">
       <span id="ph-mirror-status" style="font-size:12px; color:var(--text-sub); flex:1; min-width:220px;">💾 Copias en GitHub: comprobando…</span>
       <button class="btn-secondary" id="ph-mirror-btn" onclick="mirrorAll()" title="Guarda en tu repositorio de GitHub una copia de cada foto que aún depende de una web externa, para que no se pierdan">💾 Copiar fotos a GitHub</button>
+      <button class="btn-secondary" id="ph-mirror-fix" onclick="mirrorRewrite()" title="Si cambiaste el repositorio de las fotos, cambia los enlaces antiguos por los del repositorio actual (los archivos ya deben estar copiados allí)">🔁 Arreglar enlaces antiguos</button>
       <button class="btn-cancel" id="ph-mirror-stop" onclick="mirrorStop()" style="display:none;">Detener</button>
     </div>
     <details id="ph-mirror-fails" style="display:none; margin-bottom:8px;"></details>

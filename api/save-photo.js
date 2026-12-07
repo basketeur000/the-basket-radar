@@ -74,7 +74,7 @@ const isPrivateHost = h => /^(localhost|.*\.local|.*\.internal)$/i.test(h) || /^
 
 // Las imágenes originales de FIBA pesan varios MB (miles de píxeles): se pide una versión de 600 px en jpg
 function shrinkIfFiba(u) {
-  if (u.hostname !== 'assets.fiba.basketball' || !u.pathname.includes('/image/upload/') || /\/(w_|c_limit)/.test(u.pathname)) return u.href;
+  if (u.hostname !== 'assets.fiba.basketball' || !u.pathname.includes('/image/upload/') || /\/upload\/[^/]*\b(?:w_\d+|c_limit)/.test(u.pathname)) return u.href;
   const c = new URL(u.href);
   c.pathname = c.pathname.replace('/image/upload/', '/image/upload/c_limit,w_600/').replace('/f_auto/', '/f_jpg/');
   return c.href;

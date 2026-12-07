@@ -22,6 +22,9 @@
   "functions": {
     "api/player-headshots.js": {
       "maxDuration": 30
+    },
+    "api/save-photo.js": {
+      "maxDuration": 30
     }
   }
 }

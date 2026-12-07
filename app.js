@@ -11554,8 +11554,24 @@ async function mirrorConfig(force) {
   return m.cfg;
 }
 function mirrorIsCopy(url, base) { return !!base && typeof url === 'string' && url.startsWith(base + '/'); }
+// Copia hecha en OTRO repositorio (p. ej. el privado de antes): no se vuelve a descargar, hay que cambiarle el enlace
+function mirrorIsOldCopy(url, base) {
+  if (typeof url !== 'string' || !base || mirrorIsCopy(url, base) || !/^https:\/\/raw\.githubusercontent\.com\//.test(url)) return false;
+  const dir = base.split('/').pop().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp('/' + dir + '/[^/?#]+(?:\\?[^#]*)?$').test(url);   // solo si está en la carpeta de fotos (p. ej. /fotos/...)
+}
 function mirrorPending(base) {
-  return Object.keys(PLAYER_INFO).filter(k => { const f = PLAYER_INFO[k] && PLAYER_INFO[k].foto; return f && !mirrorIsCopy(f, base); });
+  return Object.keys(PLAYER_INFO).filter(k => { const f = PLAYER_INFO[k] && PLAYER_INFO[k].foto; return f && !mirrorIsCopy(f, base) && !mirrorIsOldCopy(f, base); });
+}
+function mirrorProbe(url, ms = 8000) {
+  return new Promise(resolve => {
+    const img = new Image();
+    const t = setTimeout(() => { img.onload = img.onerror = null; resolve(false); }, ms);
+    img.onload = () => { clearTimeout(t); resolve(true); };
+    img.onerror = () => { clearTimeout(t); resolve(false); };
+    img.referrerPolicy = 'no-referrer';
+    img.src = url;
+  });
 }
 
 // Copia las fotos de `keys` (claves de PLAYER_INFO) en tandas. Devuelve { ok, failed, error, stopped, total }.
@@ -11567,7 +11583,7 @@ async function mirrorPhotos(keys, progress) {
   const user = firebaseAuth && firebaseAuth.currentUser;
   if (!user) return { ok: 0, failed: [], error: 'Inicia sesión con tu cuenta de administrador para guardar copias', total: 0 };
 
-  const todo = keys.filter(k => { const f = PLAYER_INFO[k] && PLAYER_INFO[k].foto; return f && !mirrorIsCopy(f, cfg.base); });
+  const todo = keys.filter(k => { const f = PLAYER_INFO[k] && PLAYER_INFO[k].foto; return f && !mirrorIsCopy(f, cfg.base) && !mirrorIsOldCopy(f, cfg.base); });
   // Tandas de hasta 12 fotos y ~2 MB de datos por petición (las subidas desde archivo van incrustadas como data:)
   const batches = []; let cur = [], size = 0;
   todo.forEach(k => {
@@ -11619,6 +11635,32 @@ async function mirrorSelected(keys) {
   phRefreshStats();
 }
 
+// Si cambiaste las copias de repositorio (p. ej. de uno privado a uno público solo de fotos), cambia los enlaces antiguos
+// por los del repositorio actual. NO descarga nada: los archivos deben estar ya copiados allí con el mismo nombre.
+async function mirrorRewrite() {
+  const st = document.getElementById('ph-mirror-status');
+  if (window._mirror.running) return;
+  const cfg = await mirrorConfig(true);
+  if (!cfg.configured) { st.textContent = '⚠️ Falta configurar en Vercel: ' + cfg.missing.join(', '); return; }
+  const dir = cfg.base.split('/').pop();   // p. ej. "fotos"
+  const re = new RegExp('^https://raw\\.githubusercontent\\.com/[^/]+/[^/]+/[^/]+/(?:.*/)?' + dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '/([^/?#]+)(\\?[^#]*)?$');
+  const keys = Object.keys(PLAYER_INFO).filter(k => { const f = PLAYER_INFO[k] && PLAYER_INFO[k].foto; return f && !mirrorIsCopy(f, cfg.base) && re.test(f); });
+  if (!keys.length) { st.textContent = 'ℹ️ No hay copias de otro repositorio que cambiar.'; return; }
+  const before = PLAYER_INFO[keys[0]].foto, after = before.replace(re, cfg.base + '/$1$2');
+  st.textContent = '🔎 Comprobando que las fotos están en el repositorio nuevo…';
+  const reachable = await mirrorProbe(after);
+  const msg = 'Se van a cambiar ' + keys.length + ' enlaces al repositorio actual.\n\nEjemplo:\n  de: ' + before + '\n  a:  ' + after + '\n\n'
+    + (reachable ? '✅ La foto de ejemplo SÍ se ve en el repositorio nuevo.'
+                 : '⚠️ La foto de ejemplo NO se ve todavía en el repositorio nuevo. ¿Has copiado ya allí la carpeta de fotos y es público? Si cambias los enlaces ahora seguirán rotos hasta que los archivos estén.')
+    + '\n\n¿Continuar?';
+  if (!confirm(msg)) { mirrorRefreshStatus(); return; }
+  keys.forEach(k => { PLAYER_INFO[k] = Object.assign({}, PLAYER_INFO[k], { foto: PLAYER_INFO[k].foto.replace(re, cfg.base + '/$1$2') }); });
+  if (typeof runSnapshotRepaint === 'function') runSnapshotRepaint();
+  await saveData();
+  st.textContent = '✅ ' + keys.length + ' enlaces cambiados al repositorio actual.';
+  phRefreshStats();
+}
+
 function mirrorStop() { window._mirror.stop = true; }
 
 // Copia TODAS las fotos que aún dependen de una web externa (o van incrustadas como archivo)
@@ -11659,7 +11701,11 @@ function mirrorRefreshStatus() {
   if (!m.cfg.configured) { el.textContent = '⚠️ Copias en GitHub sin configurar (falta en Vercel: ' + m.cfg.missing.join(', ') + ')'; return; }
   const all = Object.keys(PLAYER_INFO).filter(k => PLAYER_INFO[k] && PLAYER_INFO[k].foto);
   const pending = mirrorPending(m.cfg.base).length;
-  el.innerHTML = '💾 Copias en GitHub: <b>' + (all.length - pending) + '</b> de ' + all.length + ' fotos' + (pending ? ' · <b>' + pending + '</b> aún dependen de una web externa' : ' · todas a salvo ✅');
+  const old = all.filter(k => mirrorIsOldCopy(PLAYER_INFO[k].foto, m.cfg.base)).length;
+  el.innerHTML = '💾 Copias en GitHub: <b>' + (all.length - pending - old) + '</b> de ' + all.length + ' fotos'
+    + (pending ? ' · <b>' + pending + '</b> aún dependen de una web externa' : '')
+    + (old ? ' · <b>' + old + '</b> apuntan a otro repositorio (pulsa 🔁 Arreglar enlaces antiguos)' : '')
+    + (!pending && !old ? ' · todas a salvo ✅' : '');
 }
 
 // ── PERFIL DEL JUGADOR (posición, altura, nacionalidad, foto) ──

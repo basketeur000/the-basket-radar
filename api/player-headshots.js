@@ -1043,7 +1043,7 @@ async function bclBuildDiag(ok, res) {
       + ` | código con headshot/image-upload: ${d.contexts.join(' ¦ ') || '(ninguno)'}`
       + ` | objeto JSON que contiene la 1ª imagen: ${imgCtx || '(no hay imágenes)'}`
       + ` | datos alrededor del id del 1er jugador (${first.firstId}): ${idCtx || '(el id solo aparece en enlaces)'}`
-      + probe + assetInfo + ` | SONDAS: ${(res._probes || []).join(' ¦ ')}`;
+      + (res._pages ? ` | PÁGINAS DE RETRATOS PROBADAS: ${res._pages}` : '') + probe + assetInfo + ` | SONDAS: ${(res._probes || []).join(' ¦ ')}`;
     return res.debugHtml;
 }
 
@@ -1062,24 +1062,91 @@ function bclUnmatchedSample(ok) {
   return '(todos con foto)';
 }
 
+// Regla de retrato (global): solo vale una imagen marcada como retrato (istransformedheadshot=1 o categoría headshot)
+function bclStrictPortrait(t) {
+  const th = t.match(/"istransformedheadshot"\s*:\s*"?(\d)/), cat = t.match(/"photo_category"\s*:\s*"([^"]*)"/);
+  return !!((th && th[1] === '1') || (cat && /head|playercover|portrait/i.test(cat[1])));
+}
+
+// Recorre los descriptores de imagen de CUALQUIER página y reúne los retratos por id de persona (etiquetas .gallery--person:ID
+// o metadatos personids:"{ID}"). Devuelve el mapa id -> url y un resumen de lo que había en la página.
+function bclHarvest(html) {
+  const map = new Map(), seen = new Set(), cats = {};
+  let descriptors = 0, withPerson = 0, strict = 0;
+  for (const m of html.matchAll(/https?:\/\/assets\.fiba\.basketball\/image\/upload\/[^"'\s)<>\\]+\.(?:jpe?g|png|webp)/gi)) {
+    const o = bclEnclosing(html, m.index, 4000);
+    if (!o || seen.has(o.start) || !/"public_id"|"secure_url"|"resource_type"/.test(o.text)) continue;
+    seen.add(o.start); descriptors++;
+    const cat = o.text.match(/"photo_category"\s*:\s*"([^"]*)"/);
+    if (cat) cats[cat[1]] = (cats[cat[1]] || 0) + 1;
+    const ids = new Set([...o.text.matchAll(/(?:person|player)[A-Za-z_]*["']?\s*[:=_\-]\s*["']?\{?(\d{4,8})/gi)].map(x => x[1]));
+    if (ids.size) withPerson++;
+    if (ids.size === 1 && bclStrictPortrait(o.text)) {
+      strict++;
+      const id = [...ids][0], sec = o.text.match(/"secure_url"\s*:\s*"([^"]+)"/);
+      if (!map.has(id)) map.set(id, (sec ? sec[1] : m[0]).replace(/^http:/i, 'https:'));
+    }
+  }
+  return { map, descriptors, withPerson, strict, cats };
+}
+
+// Busca las páginas de retratos oficiales (la web tiene tipos "tvHeadshots" y "tvHeadshotsTeam"): enlaces del propio sitio
+// que hablen de fotos/retratos, más rutas probables. De cada una que responda reúne los retratos por id de persona.
+async function bclHeadshotPages(first) {
+  const paths = new Set();
+  const decoded = bclClean(first.raw);
+  for (const m of decoded.matchAll(/href=["'](?:https?:\/\/www\.championsleague\.basketball)?(\/en\/[^"'#?\s]*)/g)) {
+    if (/head|photo|media|gallery|\btv\b|people|player/i.test(m[1]) && !/^\/en\/teams\/[a-z0-9-]+$/.test(m[1])) paths.add(m[1]);
+  }
+  [`/en/teams/${first.slug}/tv-headshots`, `/en/teams/${first.slug}/headshots`, `/en/teams/${first.slug}/photos`,
+    '/en/tv-headshots', '/en/photos/tv-headshots', '/en/headshots', '/en/photos', '/en/media/photos'].forEach(x => paths.add(x));
+  const list = [...paths].slice(0, 16);
+  const settled = await Promise.allSettled(list.map(pth => fetchText(BCL_BASE + pth, 9000)));
+  const map = new Map(), lines = [];
+  settled.forEach((r, i) => {
+    if (r.status !== 'fulfilled') { lines.push(`${list[i]} → ${String(r.reason && r.reason.message).slice(0, 40)}`); return; }
+    const h = bclHarvest(bclClean(r.value));
+    h.map.forEach((url, id) => { if (!map.has(id)) map.set(id, url); });
+    lines.push(`${list[i]} → ${h.descriptors} imágenes · ${h.withPerson} con persona · ${h.strict} retratos`
+      + (Object.keys(h.cats).length ? ' · categorías ' + Object.entries(h.cats).map(([k, n]) => k + '×' + n).join(' ') : ''));
+  });
+  return { map, summary: lines.join(' ¦ ') };
+}
+
 async function fetchBclLeague() {
   const slugs = await bclTeamSlugs();
   if (!slugs.length) throw new Error('BCL: no encuentro la lista de equipos en championsleague.basketball (/en/teams, /en/standings y /en no traen enlaces a equipos en el HTML)');
   const settled = await Promise.allSettled(slugs.slice(0, 40).map(fetchBclTeam));
   const ok = settled.filter(r => r.status === 'fulfilled').map(r => r.value);
   if (!ok.length) throw new Error('BCL: ninguna página de equipo responde (' + (settled[0].reason && settled[0].reason.message) + ')');
-  const res = dedupe(ok.flatMap(r => r.out));
-  res.stats = { players: ok.reduce((n, r) => n + r.players, 0), withPhoto: res.length, teams: ok.length };
+  let res = dedupe(ok.flatMap(r => r.out));
+  const totalPlayers = ok.reduce((n, r) => n + r.players, 0);
+  // Las páginas de equipo solo traen fotos de partido y de líderes: si no llega, se buscan las páginas de retratos oficiales
+  let pagesSummary = '';
+  if (res.length < totalPlayers * 0.8) {
+    const hp = await bclHeadshotPages(ok.find(r => r.players && r.imgs.length) || ok.find(r => r.players) || ok[0]);
+    pagesSummary = hp.summary;
+    if (hp.map.size) {
+      const extra = [];
+      ok.forEach(t => t.playersMap.forEach((name, id) => {
+        if (hp.map.has(id) && !t.out.some(p => p.name === name)) extra.push({ name, team: t.team, photo: hp.map.get(id), source: 'BCL' });
+      }));
+      res = dedupe([...res, ...extra]);
+    }
+  }
+  res.stats = { players: totalPlayers, withPhoto: res.length, teams: ok.length };
   const total = res.stats.players;
   const rules = {}; ok.forEach(r => Object.entries(r.rules || {}).forEach(([k, n]) => { rules[k] = (rules[k] || 0) + n; }));
   res.stats.rules = rules;
   if (!res.length || res.length < total * 0.8) {
+    res._pages = pagesSummary;
     const diag = await bclBuildDiag(ok, res);
     if (res.length) {
       // Resultado parcial: la nota visible lleva lo esencial para ajustar las reglas
       const samples = ok.flatMap(r => r.samples || []).slice(0, 2);
       res.note = `solo ${res.length} fotos de ${total} jugadores de plantilla en ${ok.length} equipos · reglas: ${Object.entries(rules).map(([k, n]) => k + '×' + n).join(' ')}`
         + ` · coincidencias: ${samples.join(' ¦ ')} · SIN FOTO: ${bclUnmatchedSample(ok)}`
+        + (pagesSummary ? ` · PÁGINAS DE RETRATOS PROBADAS: ${pagesSummary}` : '')
         + (res._d ? ` · CÓDIGO DE LA WEB: ${res._d.contexts.join(' ¦ ') || '(sin menciones a headshot ni image/upload)'} · hosts: ${res._d.hosts.join(', ') || '-'} · rutas: ${res._d.paths.join(', ') || '-'}` : '')
         + (res._probes ? ` · SONDAS: ${res._probes.join(' ¦ ')}` : '');
       res.debugHtml = diag;

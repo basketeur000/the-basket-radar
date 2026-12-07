@@ -846,7 +846,13 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
       <button class="btn-secondary" id="ph-health" onclick="phHealthCheck()" title="Comprueba qué webs oficiales responden y sacan fotos">🩺 Comprobar webs</button>
       <button class="btn-cancel" id="ph-stop" onclick="phStop()" style="display:none;">Detener</button>
     </div>
-    <div class="mv-hint">Con un <b>equipo</b> indicado busca a <b>toda su plantilla</b> (también a quienes ya tienen foto, que salen sin marcar para que decidas si reemplazarla). Sin equipo, busca solo a los jugadores sin foto, de 120 en 120. En modo <b>Auto</b> busca primero en las <b>webs oficiales</b> de las competiciones del equipo (EuroLeague/EuroCup, ACB, GBL, LBA…, fotos de cabeza) y, si el jugador no sale ahí, en Wikidata/Wikipedia (es y en), priorizando la imagen principal de cada persona y descartando escudos y fotos de grupo. Guarda únicamente el <b>enlace</b> a la imagen, no el archivo (así no engorda los datos). Revisa la selección antes de guardar: los jugadores poco conocidos pueden no tener foto.</div>
+    <div class="mv-hint">Con un <b>equipo</b> indicado busca a <b>toda su plantilla</b> (también a quienes ya tienen foto, que salen sin marcar para que decidas si reemplazarla). Sin equipo, busca solo a los jugadores sin foto, de 120 en 120. En modo <b>Auto</b> busca primero en las <b>webs oficiales</b> de las competiciones del equipo (EuroLeague/EuroCup, ACB, GBL, LBA…, fotos de cabeza) y, si el jugador no sale ahí, en Wikidata/Wikipedia (es y en), priorizando la imagen principal de cada persona y descartando escudos y fotos de grupo. Guarda el <b>enlace</b> a la imagen (así no engorda los datos) y, con la opción de copia activada, además <b>guarda el archivo en tu repositorio de GitHub</b> para que no se pierda si la web de origen cambia o la quita. Revisa la selección antes de guardar: los jugadores poco conocidos pueden no tener foto.</div>
+    <div class="ph-mirror" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:8px 0;">
+      <span id="ph-mirror-status" style="font-size:12px; color:var(--text-sub); flex:1; min-width:220px;">💾 Copias en GitHub: comprobando…</span>
+      <button class="btn-secondary" id="ph-mirror-btn" onclick="mirrorAll()" title="Guarda en tu repositorio de GitHub una copia de cada foto que aún depende de una web externa, para que no se pierdan">💾 Copiar fotos a GitHub</button>
+      <button class="btn-cancel" id="ph-mirror-stop" onclick="mirrorStop()" style="display:none;">Detener</button>
+    </div>
+    <details id="ph-mirror-fails" style="display:none; margin-bottom:8px;"></details>
     <details class="ph-list-box">
       <summary>📋 Cargar fotos desde una lista (muchas de golpe)</summary>
       <div class="mv-hint" style="margin:8px 0;">Una línea por jugador, con el nombre y el enlace de la foto separados por coma, tabulador o <code>|</code> (vale pegar desde una hoja de cálculo). Ej.: <code>Pau Gasol, https://…/pau.jpg</code>. Usa solo fotos que tengas permiso para usar.</div>
@@ -859,6 +865,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
     <div class="ph-progress" id="ph-progress"></div>
     <div class="ph-grid" id="ph-grid"></div>
     <div class="ph-actions" id="ph-actions" style="display:none;">
+      <label style="display:flex; align-items:center; gap:6px; font-size:12px; color:var(--text-sub); cursor:pointer;"><input type="checkbox" id="ph-mirror-on" checked style="width:15px; height:15px; accent-color:var(--brand-orange);"> 💾 Guardar también una copia en GitHub</label>
       <button class="btn-save" onclick="phSave()" id="ph-save">Guardar seleccionadas</button>
       <button class="btn-cancel" onclick="phClear()">Descartar</button>
     </div>

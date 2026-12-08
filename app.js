@@ -11329,7 +11329,7 @@ async function phHealthCheck() {
   const prog = document.getElementById('ph-progress');
   const btn = document.getElementById('ph-health');
   if (btn) btn.disabled = true;
-  prog.textContent = 'Comprobando todas las webs (puede tardar ~10 s)…';
+  prog.textContent = 'Comprobando todas las webs (puede tardar hasta ~25 s)…';
   try {
     const r = await fetch(HEADSHOT_API + '?league=health');
     if (!r.ok) throw new Error('HTTP ' + r.status);

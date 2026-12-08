@@ -1142,12 +1142,13 @@ async function bclHead(url, ms = 6000) {
   } catch (_) { return false; } finally { clearTimeout(t); }
 }
 
-async function bclCloudinaryHeadshots(ok) {
+async function bclCloudinaryHeadshots(ok, opts = {}) {
+  const t0 = Date.now(), budget = opts.budgetMs || 9000;
   const info = { listed: 0, fromList: 0, fromDirect: 0, variant: '', comps: '', error: '' };
   const map = new Map(), best = new Map(), comps = {};
   let resources = [];
   try {
-    const j = await bclFetchJson(`${FIBA_ASSETS}/image/list/headshot.json`);
+    const j = await bclFetchJson(`${FIBA_ASSETS}/image/list/headshot.json`, Math.min(9000, budget));
     resources = Array.isArray(j.resources) ? j.resources : [];
   } catch (e) { info.error = 'listado: ' + (e.name === 'AbortError' ? 'tiempo agotado' : e.message); }
   info.listed = resources.length;
@@ -1176,12 +1177,13 @@ async function bclCloudinaryHeadshots(ok) {
     ...Object.entries(comps).sort((a, b) => b[1] - a[1]).slice(0, 2).map(x => x[0])])];
   info.comps = cids.join(',');
   const rest = [...wanted].filter(id => !map.has(id));
-  const deadline = Date.now() + 9000;
-  for (let k = 0; k < rest.length && Date.now() < deadline; k += 25) {
-    await Promise.all(rest.slice(k, k + 25).map(async id => {
+  const deadline = t0 + budget;
+  for (let k = 0; k < rest.length && Date.now() < deadline; k += 40) {
+    await Promise.all(rest.slice(k, k + 40).map(async id => {
       for (const cid of cids) {
         const url = bclHeadshotUrl(variant, { id, cid });
-        if (await bclHead(url, 5000)) { map.set(id, url); return; }
+        if (Date.now() > deadline) return;
+        if (await bclHead(url, 4000)) { map.set(id, url); return; }
       }
     }));
   }
@@ -1190,7 +1192,21 @@ async function bclCloudinaryHeadshots(ok) {
   return { map, info };
 }
 
-async function fetchBclLeague() {
+// Nombres de algunos jugadores sin foto (para la nota corta)
+function bclUnmatchedNames(ok, n) {
+  const out = [];
+  for (const t of ok) for (const [, name] of t.playersMap) {
+    if (out.length >= n) return out.join(', ');
+    if (!t.out.some(p => p.name === name)) out.push(`${name} (${t.team})`);
+  }
+  return out.join(', ') || '(ninguno)';
+}
+
+// Presupuesto de ~22 s (la función entera tiene 30): los pasos pesados se omiten si no queda tiempo. El diagnóstico
+// completo (leer ~70 archivos de código, sondas, buscar páginas) solo se hace con opts.diag (?debug=1).
+async function fetchBclLeague(season, opts = {}) {
+  const t0 = Date.now(), total0 = Number(process.env.PH_BUDGET_MS) || 22000;
+  const left = () => total0 - (Date.now() - t0);
   const slugs = await bclTeamSlugs();
   if (!slugs.length) throw new Error('BCL: no encuentro la lista de equipos en championsleague.basketball (/en/teams, /en/standings y /en no traen enlaces a equipos en el HTML)');
   const settled = await Promise.allSettled(slugs.slice(0, 40).map(fetchBclTeam));
@@ -1198,7 +1214,6 @@ async function fetchBclLeague() {
   if (!ok.length) throw new Error('BCL: ninguna página de equipo responde (' + (settled[0].reason && settled[0].reason.message) + ')');
   let res = dedupe(ok.flatMap(r => r.out));
   const totalPlayers = ok.reduce((n, r) => n + r.players, 0);
-  // Las páginas de equipo solo traen fotos de partido y de líderes: si no llega, se buscan las páginas de retratos oficiales
   let pagesSummary = '', clSummary = '';
   const addExtra = (map) => {
     const extra = [];
@@ -1209,33 +1224,41 @@ async function fetchBclLeague() {
   };
   // 1) Retratos oficiales de la biblioteca de imágenes de FIBA, por id de persona
   if (res.length < totalPlayers * 0.8) {
-    const cl = await bclCloudinaryHeadshots(ok);
-    clSummary = cl.info.summary;
-    if (cl.map.size) addExtra(cl.map);
+    if (left() > 5000) {
+      const cl = await bclCloudinaryHeadshots(ok, { budgetMs: Math.min(9000, left() - 3500) });
+      clSummary = cl.info.summary;
+      if (cl.map.size) addExtra(cl.map);
+    } else clSummary = 'no se consultó (poco tiempo: las páginas de equipo tardaron ' + Math.round((Date.now() - t0) / 1000) + ' s)';
   }
-  // 2) Si aun así no llega, se buscan páginas de retratos del sitio
-  if (res.length < totalPlayers * 0.8) {
+  // 2) Solo en modo diagnóstico: buscar además páginas de retratos del sitio
+  if (opts.diag && res.length < totalPlayers * 0.8 && left() > 8000) {
     const hp = await bclHeadshotPages(ok.find(r => r.players && r.imgs.length) || ok.find(r => r.players) || ok[0]);
     pagesSummary = hp.summary;
     if (hp.map.size) addExtra(hp.map);
   }
-  res.stats = { players: totalPlayers, withPhoto: res.length, teams: ok.length };
+  res.stats = { players: totalPlayers, withPhoto: res.length, teams: ok.length, ms: Date.now() - t0 };
   const total = res.stats.players;
   const rules = {}; ok.forEach(r => Object.entries(r.rules || {}).forEach(([k, n]) => { rules[k] = (rules[k] || 0) + n; }));
   res.stats.rules = rules;
   if (!res.length || res.length < total * 0.8) {
-    res._pages = pagesSummary; res._cl = clSummary;
-    const diag = await bclBuildDiag(ok, res);
-    if (res.length) {
-      // Resultado parcial: la nota visible lleva lo esencial para ajustar las reglas
-      const samples = ok.flatMap(r => r.samples || []).slice(0, 2);
-      res.note = `solo ${res.length} fotos de ${total} jugadores de plantilla en ${ok.length} equipos · reglas: ${Object.entries(rules).map(([k, n]) => k + '×' + n).join(' ')}`
-        + ` · coincidencias: ${samples.join(' ¦ ')} · SIN FOTO: ${bclUnmatchedSample(ok)}`
-        + (clSummary ? ` · RETRATOS FIBA: ${clSummary}` : '')
-        + (pagesSummary ? ` · PÁGINAS DE RETRATOS PROBADAS: ${pagesSummary}` : '')
-        + (res._d ? ` · CÓDIGO DE LA WEB: ${res._d.contexts.join(' ¦ ') || '(sin menciones a headshot ni image/upload)'} · hosts: ${res._d.hosts.join(', ') || '-'} · rutas: ${res._d.paths.join(', ') || '-'}` : '')
-        + (res._probes ? ` · SONDAS: ${res._probes.join(' ¦ ')}` : '');
+    const short = `RETRATOS FIBA: ${clSummary || '-'} · sin foto p. ej.: ${bclUnmatchedNames(ok, 5)}`;
+    if (opts.diag && left() > 8000) {
+      res._pages = pagesSummary; res._cl = clSummary;
+      const diag = await bclBuildDiag(ok, res);
+      if (res.length) {
+        const samples = ok.flatMap(r => r.samples || []).slice(0, 2);
+        res.note = `solo ${res.length} fotos de ${total} jugadores de plantilla en ${ok.length} equipos · reglas: ${Object.entries(rules).map(([k, n]) => k + '×' + n).join(' ')}`
+          + ` · coincidencias: ${samples.join(' ¦ ')} · SIN FOTO: ${bclUnmatchedSample(ok)} · ${short}`
+          + (pagesSummary ? ` · PÁGINAS DE RETRATOS PROBADAS: ${pagesSummary}` : '')
+          + (res._d ? ` · CÓDIGO DE LA WEB: ${res._d.contexts.join(' ¦ ') || '(sin menciones a headshot ni image/upload)'} · hosts: ${res._d.hosts.join(', ') || '-'} · rutas: ${res._d.paths.join(', ') || '-'}` : '')
+          + (res._probes ? ` · SONDAS: ${res._probes.join(' ¦ ')}` : '');
+      }
       res.debugHtml = diag;
+    } else {
+      // Nota corta: lo esencial sin gastar tiempo (para el diagnóstico completo, añadir &debug=1)
+      const base = `[BCL] equipos=${ok.length} jugadores de plantilla=${total} con foto=${res.length} · ${short}`;
+      if (res.length) res.note = `solo ${res.length} fotos de ${total} jugadores de plantilla en ${ok.length} equipos · ${short}`;
+      res.debugHtml = base;
     }
   }
   return res;
@@ -1283,7 +1306,7 @@ async function fetchBbl(season) {
   return dedupe(out);
 }
 
-function fetchLeague(league, team, season) {
+function fetchLeague(league, team, season, opts = {}) {
   if (league === 'EuroLeague') return fetchEuroleagueFamily('E', season);
   if (league === 'EuroCup') return fetchEuroleagueFamily('U', season);
   if (league === 'ACB') return fetchAcbTeam(team);
@@ -1292,7 +1315,7 @@ function fetchLeague(league, team, season) {
   if (league === 'BBL') return fetchBbl(season);
   if (league === 'ABA League') return fetchAbaLeague(season);
   if (league === 'LBA') return fetchLbaLeague(season);
-  if (league === 'BCL') return fetchBclLeague(season);
+  if (league === 'BCL') return fetchBclLeague(season, opts);
   return fetchGenericLeague(league);
 }
 
@@ -1306,7 +1329,14 @@ async function checkOne(league, season) {
   const res = { league, ok: false, count: 0, ms: 0 };
   if (DISABLED[league]) { res.disabled = DISABLED[league]; return res; }
   try {
-    const list = await fetchLeague(league, HEALTH_SAMPLE_TEAM[league] || '', season);
+    // Cada liga tiene su propio límite: una lenta no puede llevarse por delante la respuesta de todas (la función entera
+    // tiene 30 s y, si se pasa, no llega ninguna comprobación)
+    const limit = (Number(process.env.PH_BUDGET_MS) || 22000) + 2000;
+    let timer;
+    const list = await Promise.race([
+      fetchLeague(league, HEALTH_SAMPLE_TEAM[league] || '', season, { diag: false }),
+      new Promise((_, rej) => { timer = setTimeout(() => rej(new Error(`Tiempo agotado (${Math.round(limit / 1000)} s): la web tarda demasiado en responder`)), limit); })
+    ]).finally(() => clearTimeout(timer));
     res.count = list.length;
     res.ms = Date.now() - t0;
     res.sample = list.slice(0, 2).map(p => p.name);
@@ -1361,7 +1391,7 @@ export default async function handler(req, res) {
   }
 
   try {
-    const players = await fetchLeague(league, team, season);
+    const players = await fetchLeague(league, team, season, { diag: debug });
 
     // Solo se cachean resultados con datos: un fallo puntual no se queda 1 hora
     if (players.length) CACHE.set(cacheKey, { ts: Date.now(), players });

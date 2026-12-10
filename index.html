@@ -592,6 +592,9 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
       <button type="button" class="adm-quick-btn" onclick="document.getElementById('admin-sec-etapas').scrollIntoView({behavior:'smooth',block:'start'}); setTimeout(()=>document.getElementById('qa-jugador').focus(),350)">
         <span class="adm-quick-ico">🏀</span><span><b>Nueva etapa de carrera</b><small>Equipo, años y salarios</small></span>
       </button>
+      <button type="button" class="adm-quick-btn" onclick="admGoTo('admin-sec-wikicarrera'); setTimeout(()=>document.getElementById('wc-names').focus(),350)">
+        <span class="adm-quick-ico">🌐</span><span><b>Carrera desde Wikipedia</b><small>Importa las etapas de uno o varios jugadores</small></span>
+      </button>
       <button type="button" class="adm-quick-btn" onclick="openAddFaModal()">
         <span class="adm-quick-ico">🧑‍🦱</span><span><b>Añadir jugador sin equipo</b><small>Agente libre o retirado</small></span>
       </button>
@@ -602,6 +605,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
     <div class="adm-index" id="adm-index">
       <span class="adm-index-label">Ir a:</span>
       <button type="button" onclick="admGoTo('admin-sec-etapas')">Etapas</button>
+      <button type="button" onclick="admGoTo('admin-sec-wikicarrera')">Wikipedia</button>
       <button type="button" onclick="admGoTo('admin-sec-acta')">Acta</button>
       <button type="button" onclick="admGoTo('admin-sec-fotos')">Fotos</button>
       <button type="button" onclick="admGoTo('admin-sec-competiciones')">Competiciones</button>
@@ -701,6 +705,36 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
       </div>
     </div>
     <p style="font-size:11px; color:var(--text-sub); margin-top:10px;">💡 Al escribir "Desde" y "Hasta" se generan solas las filas de salario por temporada. Tras guardar se mantiene el jugador y el año de inicio se rellena con el fin de la etapa anterior, para encadenar varias etapas suyas más rápido.</p>
+  </div>
+
+  <div class="chart-card adm-collapsible" id="admin-sec-wikicarrera">
+    <h4 style="border-bottom:none; padding-bottom:0; margin-bottom:1rem;">🌐 Importar carrera desde Wikipedia <span style="font-size:12px; font-weight:400; color:var(--text-sub); margin-left:6px;">lee la ficha del jugador y rellena sus etapas por años</span></h4>
+    <p style="font-size:12px; color:var(--text-sub); margin-bottom:10px;">Escribe uno o varios jugadores (uno por línea). Si Wikipedia no lo encuentra, añade el enlace tras una barra: <code>Nombre | https://en.wikipedia.org/wiki/…</code>. Los años siguen tu regla de temporada (1 julio): <b>2018–2020</b> = temporadas 2018-19 y 2019-20; <b>2026–actualidad</b> = sin año de fin. Nada se guarda hasta que revises la tabla y pulses Importar.</p>
+    <textarea id="wc-names" placeholder="Alize Johnson&#10;Kenneth Faried&#10;Nombre Apellido | https://en.wikipedia.org/wiki/Nombre_Apellido" style="width:100%; min-height:90px; padding:10px; border-radius:8px; border:1px solid var(--border); background:var(--bg-card); color:var(--text-main); font-size:13px; resize:vertical;"></textarea>
+    <div class="wc-opts">
+      <label><input type="checkbox" id="wc-opt-college" checked> 🎓 Incluir universidad</label>
+      <label><input type="checkbox" id="wc-opt-profile" checked> Rellenar perfil vacío (posición, altura, nacimiento)</label>
+      <label><input type="checkbox" id="wc-opt-coach"> 🧑‍💼 Incluir etapas de entrenador</label>
+      <label>Año suelto (ej. «2021»):
+        <select id="wc-opt-single"><option value="same">2021 → 2021 (como ya tienes)</option><option value="season">2020 → 2021 (temporada que acaba ese año)</option></select>
+      </label>
+    </div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:10px;">
+      <button type="button" id="wc-run-btn" class="pp-career-save" onclick="wcRun()">🔍 Buscar en Wikipedia</button>
+      <button type="button" id="wc-stop-btn" class="btn-secondary" style="display:none;" onclick="wcStop()">⏹ Parar</button>
+      <span style="font-size:12px; color:var(--text-sub);">o</span>
+      <button type="button" class="btn-secondary" onclick="wcFillPending()">📋 Rellenar con jugadores sin historial</button>
+      <input type="number" id="wc-count" value="25" min="1" max="200" style="width:64px; height:36px; text-align:center;" title="Cuántos jugadores cargar por tanda">
+      <button type="button" class="btn-secondary" onclick="wcClear()">Limpiar resultados</button>
+    </div>
+    <div id="wc-status" style="font-size:12px; color:var(--text-sub); margin-top:8px;"></div>
+    <div id="wc-size" style="font-size:11px; color:var(--text-sub); margin-top:2px;"></div>
+    <div id="wc-actions" class="wc-actions" style="display:none;">
+      <button type="button" class="pp-career-save" onclick="wcImportAll()">✅ Importar todo lo marcado</button>
+      <button type="button" class="btn-secondary" onclick="wcToggleAll(true)">Marcar todo</button>
+      <button type="button" class="btn-secondary" onclick="wcToggleAll(false)">Desmarcar todo</button>
+    </div>
+    <div id="wc-results"></div>
   </div>
 
   <div class="chart-card">

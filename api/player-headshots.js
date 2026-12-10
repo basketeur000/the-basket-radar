@@ -1402,26 +1402,33 @@ function lnbPersonName(o) {
   return '';
 }
 
-function lnbAbsImage(v) {
+function lnbAbsImage(v, strong) {
   const s = lnbStr(v);
-  if (!s || /^data:/i.test(s)) return '';
-  if (!/\.(png|jpe?g|webp|avif)(\?|#|$)/i.test(s) && !/cdn\.lnb\.fr|\/uploads\//i.test(s)) return '';
+  if (!s || /^data:/i.test(s) || /\s/.test(s)) return '';
+  // 'strong' = el valor está en un campo claramente de foto (photo/picture/image…): se acepta cualquier URL o ruta,
+  // aunque no acabe en .jpg (muchas CDN sirven la imagen sin extensión). Un texto suelto sin "/" no se acepta: no se
+  // sabría construir su URL y daría imágenes rotas.
+  if (!/\.(png|jpe?g|webp|avif)(\?|#|$)/i.test(s) && !/cdn\.lnb\.fr|\/uploads\//i.test(s) && !(strong && /^(https?:)?\/\/|\//.test(s))) return '';
   if (/^https?:\/\//i.test(s)) return s;
   if (s.startsWith('//')) return 'https:' + s;
   return `${LNB_CDN}/${s.replace(/^\/+/, '')}`;
 }
 const LNB_PHOTO_KEY = /(photo|picture|image|img|headshot|avatar|portrait|pic)/i;
 const LNB_LOGO_KEY = /(logo|badge|crest|emblem|shield)/i;
-function lnbImage(o, keyRe, depth = 0, skipNested = /team|club|competition|sponsor/i) {
+function lnbImage(o, keyRe, depth = 0, skipNested = /team|club|competition|sponsor/i, inPhoto = false) {
   if (!o || typeof o !== 'object' || depth > 3) return '';
   for (const [k, v] of Object.entries(o)) {
-    if (typeof v === 'string' && keyRe.test(k)) { const u = lnbAbsImage(v); if (u) return u; }
+    if (typeof v === 'string' && (inPhoto || keyRe.test(k))) { const u = lnbAbsImage(v, true); if (u) return u; }
   }
   for (const [k, v] of Object.entries(o)) {
-    if (v && typeof v === 'object' && !Array.isArray(v) && !skipNested.test(k)) { const u = lnbImage(v, keyRe, depth + 1, skipNested); if (u) return u; }
+    if (!v || typeof v !== 'object' || skipNested.test(k)) continue;
+    // Foto anidada: picture: { url: '…' }  ·  images: [ { path: '…' } ]
+    const u = Array.isArray(v) ? v.map(x => lnbImage(x, keyRe, depth + 1, skipNested, inPhoto || keyRe.test(k))).find(Boolean) : lnbImage(v, keyRe, depth + 1, skipNested, inPhoto || keyRe.test(k));
+    if (u) return u;
   }
   return '';
 }
+const lnbDescribe = o => Object.entries(o).map(([k, v]) => `${k}=${v && typeof v === 'object' ? JSON.stringify(v).slice(0, 80) : String(v).slice(0, 70)}`).join(' ; ').slice(0, 1000);
 
 // La lista más larga de objetos con nombre e identificador = los equipos de la competición
 function lnbTeamList(json) {
@@ -1448,14 +1455,29 @@ const lnbTeamName = t => lnbFirst(t, ['name', 'team_name', 'teamName', 'club_nam
 // Personas (jugadores y staff) de una respuesta de plantilla, con foto
 function lnbPeople(json, teamName) {
   const out = [];
-  lnbWalk(json, o => {
-    const name = lnbPersonName(o);
+  const visit = (n, parent, d) => {
+    if (d > 8 || n == null) return;
+    if (Array.isArray(n)) { n.forEach(x => visit(x, parent, d + 1)); return; }
+    if (typeof n !== 'object') return;
+    const name = lnbPersonName(n);
     if (name) {
-      const photo = lnbImage(o, LNB_PHOTO_KEY);
-      out.push({ name, team: teamName, photo: photo && !BAD_PHOTO_RE.test(photo) ? photo : '', source: 'LNB' });
+      // La foto puede estar en la propia persona o en el objeto que la envuelve ({ person: {…}, picture: '…', stats… })
+      let photo = lnbImage(n, LNB_PHOTO_KEY);
+      // Solo campos HERMANOS directos de esta persona (nunca se baja a otros objetos: se le pondría la foto de otro jugador)
+      if (!photo && parent && !Array.isArray(parent) && Object.values(parent).includes(n)) {
+        for (const [k, v] of Object.entries(parent)) {
+          if (v === n || !LNB_PHOTO_KEY.test(k)) continue;
+          photo = typeof v === 'string' ? lnbAbsImage(v, true) : (v && typeof v === 'object' ? lnbImage(v, LNB_PHOTO_KEY, 0, /team|club|competition|sponsor/i, true) : '');
+          if (photo) break;
+        }
+      }
+      if (photo && BAD_PHOTO_RE.test(photo)) photo = '';
+      out.push({ name, team: teamName, photo, source: 'LNB' });
+      if (!out.rawPerson) { out.rawPerson = lnbDescribe(n); if (parent && parent !== n) out.rawParent = lnbDescribe(parent); }
     }
-    return false;   // seguir bajando: también hay objetos de persona anidados
-  });
+    Object.values(n).forEach(v => visit(v, n, d + 1));
+  };
+  visit(json, null, 0);
   return out;
 }
 
@@ -1486,6 +1508,7 @@ async function fetchLnbLeague(season, opts = {}) {
             const rj = await lnbJson(`/teams/getRoster?team_external_id=${encodeURIComponent(id)}`, log);
             if (!sample.roster) sample.roster = JSON.stringify(rj).slice(0, 2500);
             people = lnbPeople(rj, tname);
+            if (people.length && !sample.person) { sample.person = people.rawPerson; if (people.rawParent) sample.parent = people.rawParent; }
             if (people.length) break;
           } catch (e) { log.push(`plantilla ${tname} (${id}): ${e.message}`); }
         }
@@ -1497,8 +1520,9 @@ async function fetchLnbLeague(season, opts = {}) {
   const withPhoto = dedupe(players.filter(p => p.photo));
   if (!withPhoto.length) {
     const why = log.slice(0, 4).join(' | ') || (players.length ? `${players.length} personas leídas pero ninguna con foto reconocible` : 'la API no devolvió jugadores');
-    const raw = sample.roster || sample[Object.keys(sample)[0]] || '';
-    throw new Error(`LNB: ${why}${raw ? ' · muestra: ' + raw.slice(0, 350) : ''}`);
+    // Campos reales de una persona (y de lo que la envuelve): lo que hace falta para localizar el campo de la foto
+    const raw = sample.person ? `persona{${sample.person}}${sample.parent ? ' envoltorio{' + sample.parent + '}' : ''}` : (sample.roster || sample[Object.keys(sample)[0]] || '');
+    throw new Error(`LNB: ${why}${raw ? ' · campos: ' + raw.slice(0, 1400) : ''}`);
   }
   withPhoto.teams = teamsOut;
   if (log.length) withPhoto.note = `LNB parcial: ${log.slice(0, 3).join(' | ')}`;

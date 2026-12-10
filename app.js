@@ -2723,7 +2723,12 @@ function renderPlantillasImpl(){
   
   const el = document.getElementById('plantillas-list');
   const allTeams = getAllTeams();
-  const teams = allTeams; 
+  const isEuroLeague = t => (TEAM_COMPETITIONS[t] || []).includes('EuroLeague');
+  const teams = [...allTeams].sort((a, b) => {
+    const aEl = isEuroLeague(a) ? 0 : 1;
+    const bEl = isEuroLeague(b) ? 0 : 1;
+    return aEl - bEl;
+  }); 
   let html = '';
   let shownTeamsCount = 0;
   let hiddenTeamsCount = 0;

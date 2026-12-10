@@ -884,7 +884,20 @@ body.dark-theme .stat-toggle-btn.on { color: #fff; }
   /* Bottom Navigation (Barra de app inferior) */
   /* ── Barra Inferior Estilo App (SÓLO MÓVIL) ── */
   .app { padding-bottom: 90px; }
-  .nav { margin-bottom: 1rem; }
+  .nav {
+    position: sticky;
+    top: 0;
+    z-index: 990;
+    margin: 0 -14px 1rem;
+    padding: 10px 14px;
+    background: rgba(248, 250, 252, 0.92);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+  }
+  body.dark-theme .nav {
+    background: rgba(13, 17, 23, 0.90);
+  }
   .tabs { 
     position: fixed; 
     bottom: 0; 
@@ -893,15 +906,21 @@ body.dark-theme .stat-toggle-btn.on { color: #fff; }
     z-index: 999; 
     display: flex;
     flex-direction: row;
-    justify-content: space-around;
+    justify-content: space-between;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
     border-radius: 20px 20px 0 0; 
     border: none;
     border-top: 1px solid rgba(255, 255, 255, 0.3);
-    padding: 10px 5px calc(10px + env(safe-area-inset-bottom)) 5px; 
-    background: rgba(255, 255, 255, 0.97); 
-    box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.05); 
-    gap: 2px;
+    padding: 8px 6px calc(8px + env(safe-area-inset-bottom)) 6px; 
+    background: rgba(255, 255, 255, 0.92); 
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.06); 
+    gap: 4px;
   }
+  .tabs::-webkit-scrollbar { display: none; }
   
   body.dark-theme .tabs { 
     background: rgba(13, 17, 23, 0.85);
@@ -910,8 +929,8 @@ body.dark-theme .stat-toggle-btn.on { color: #fff; }
   }
 
   .tab { 
-    flex: 1;
-    min-width: 0; /* ESTA ES LA CLAVE: Evita que el contenedor explote */
+    flex: 1 0 auto;
+    min-width: 58px;
     display: flex;
     flex-direction: column; 
     align-items: center; 
@@ -919,7 +938,7 @@ body.dark-theme .stat-toggle-btn.on { color: #fff; }
     gap: 3px; 
     font-size: 10px; /* Tamaño app nativa */
     font-weight: 600;
-    padding: 6px 2px;
+    padding: 6px 6px;
     border-radius: 12px;
     background: transparent !important;
     color: var(--text-sub);
@@ -1358,6 +1377,8 @@ body:not(.admin-mode) .player-card.has-edit {
   background: var(--bg-app);
 }
 #mapa-map .leaflet-container, #lgp-map .leaflet-container {
+  isolation: isolate;
+  z-index: 1;
   background: var(--bg-app);
   font-family: 'Inter', system-ui, sans-serif;
 }
@@ -1606,7 +1627,7 @@ body:not(.admin-mode) .player-card.has-edit {
 }
 
 /* ── LIGAS ── */
-.comp-logo-xl { width: 108px; height: 108px; border-radius: 18px; }
+.comp-logo-xl { width: 108px; height: 108px; border-radius: 18px; object-fit: contain; flex-shrink: 0; }
 .ligas-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 16px; }
 .liga-card {
   background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-md);
@@ -2146,7 +2167,7 @@ select.form-input, .filters select, .toolbar select {
 textarea.form-input { font-family: inherit; line-height: 1.45; }
 
 /* ═══ Fotos de jugadores ═══ */
-.av img, .pj-hero-photo img, #pp-avatar img { object-position: center 20%; }
+.av img, .pj-hero-photo img:not(.team-logo-xl):not(.comp-logo-xl), #pp-avatar img { object-position: center 20%; }
 .ph-stats { font-size: 13px; color: var(--text-main); margin-bottom: 12px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .ph-bar { display: inline-block; width: 90px; height: 6px; border-radius: 3px; background: var(--border); vertical-align: middle; margin-left: 6px; overflow: hidden; }
 .ph-bar i { display: block; height: 100%; }
@@ -2220,7 +2241,7 @@ textarea.form-input { font-family: inherit; line-height: 1.45; }
 @media (max-width: 600px) { .pj-hero-photo { width: 140px; height: 140px; } }
 
 /* Encuadre base: alineado arriba, para que nunca se corte la cabeza */
-.av img, .eqp-player-photo img, .pj-related-avatar img, .pj-hero-photo img, #pp-avatar img {
+.av img, .eqp-player-photo img, .pj-related-avatar img, .pj-hero-photo img:not(.team-logo-xl):not(.comp-logo-xl), #pp-avatar img {
   object-fit: cover; object-position: 50% 8%;
 }
 
@@ -2238,7 +2259,7 @@ textarea.form-input { font-family: inherit; line-height: 1.45; }
   transform: scale(1.8);
 }
 /* Cabecera y panel lateral (fotos grandes): zoom suave */
-:is(.pj-hero-photo, #pp-avatar) img:is(
+:is(.pj-hero-photo, #pp-avatar) img:not(.team-logo-xl):not(.comp-logo-xl):is(
   [src*="incrowdsports"], [src*="cortextech"], [src*="euroleague"],
   [src*="static.acb.com"], [src*="basketball-bundesliga"]
 ) {

@@ -25,7 +25,6 @@ const KNOWN_LEAGUES = new Set([
 // Fuentes sin extractor fiable todavía (URL desconocida o estructura sin identificar). Responden vacío y sin
 // aviso; la app usa Wikipedia. Para activar una: quítala de aquí y, si es genérica, añade su URL a GENERIC_LEAGUE_URLS.
 const DISABLED = {
-  'LNB Pro A': 'el extractor genérico devolvía basura ("Read More"); falta la URL real de plantillas',
   'LNB Pro B': 'el extractor genérico devolvía basura ("Read More"); falta la URL real de plantillas',
   'Winner League': 'el extractor genérico devolvía basura (equipos, no jugadores); falta la URL real',
   'BSL': 'tbf.org.tr bloquea las peticiones de servidor (403)',
@@ -1306,6 +1305,207 @@ async function fetchBbl(season) {
   return dedupe(out);
 }
 
+// ── LNB · Betclic Élite (Francia) ──────────────────────────────────────────
+// lnb.fr es una SPA: su HTML no trae datos (solo el menú), así que se lee la API pública que usa la propia web.
+//   · Token anónimo (dura ~15 min):  GET https://lnb.fr/api/token
+//   · Equipos de la competición:     GET https://api-prod.lnb.fr/competition/getCompetitionTeams?competition_external_id=<cid>
+//   · Plantilla de un equipo:        GET https://api-prod.lnb.fr/teams/getRoster?team_external_id=<id>
+// <cid> es el parámetro "cid" de la URL de lnb.fr (317 = Betclic Élite 2026-27) y cambia cada temporada: se puede
+// sobrescribir con &cid=… en la petición o con la variable de entorno LNB_COMPETITION_ID (admite varios separados por coma).
+// La API no está documentada y no tengo acceso a ella desde el entorno de desarrollo, así que el lector de respuestas
+// NO depende de nombres de campo exactos: busca personas (nombre/apellido) e imágenes (campos photo/picture/image…)
+// por contenido. Si algo no cuadra, usa &debug=1: devuelve una muestra de lo que contesta la API.
+const LNB_API = 'https://api-prod.lnb.fr';
+const LNB_SITE = 'https://lnb.fr';
+const LNB_CDN = 'https://cdn.lnb.fr';
+const LNB_DEFAULT_CID = '317';
+let _lnbTok = null;
+
+async function lnbGet(url, token, ms = 9000) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  try {
+    const headers = {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+      'Accept': 'application/json, text/plain, */*', 'Accept-Language': 'fr-FR,fr;q=0.9,en;q=0.8',
+      'Referer': LNB_SITE + '/', 'Origin': LNB_SITE
+    };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetch(url, { signal: ctrl.signal, headers });
+    const text = await res.text();
+    if (!res.ok) throw new Error(`HTTP ${res.status} (${text.slice(0, 120).replace(/\s+/g, ' ')})`);
+    return text;
+  } catch (e) {
+    throw new Error(e.name === 'AbortError' ? 'tiempo agotado' : e.message);
+  } finally { clearTimeout(timer); }
+}
+
+// Recorre cualquier JSON; la función devuelve true para parar
+function lnbWalk(node, fn, depth = 0) {
+  if (depth > 8 || node == null) return false;
+  if (Array.isArray(node)) return node.some(x => lnbWalk(x, fn, depth + 1));
+  if (typeof node !== 'object') return false;
+  if (fn(node)) return true;
+  return Object.values(node).some(v => lnbWalk(v, fn, depth + 1));
+}
+
+function lnbPickToken(text) {
+  const t = String(text || '').trim().replace(/^Bearer\s+/i, '');
+  let found = '';
+  try {
+    const j = JSON.parse(t);
+    if (typeof j === 'string') return j.replace(/^Bearer\s+/i, '');
+    lnbWalk(j, o => {
+      for (const [k, v] of Object.entries(o)) {
+        if (typeof v === 'string' && v.length > 20 && /^(token|access_?token|jwt|bearer|id_?token)$/i.test(k)) { found = v.replace(/^Bearer\s+/i, ''); return true; }
+      }
+      return false;
+    });
+    return found;
+  } catch (_) { return /^[\w-]+\.[\w-]+\.[\w-]+$/.test(t) ? t : ''; }
+}
+
+async function lnbToken(force) {
+  if (!force && _lnbTok && Date.now() < _lnbTok.exp) return _lnbTok.value;
+  const value = lnbPickToken(await lnbGet(`${LNB_SITE}/api/token`, null, 8000));
+  if (!value) throw new Error('lnb.fr/api/token no devolvió un token legible');
+  _lnbTok = { value, exp: Date.now() + 10 * 60 * 1000 };
+  return value;
+}
+
+async function lnbJson(path, log) {
+  const url = LNB_API + path;
+  let tok = await lnbToken();
+  let text;
+  try { text = await lnbGet(url, tok); }
+  catch (e) {
+    if (/HTTP 40[13]/.test(e.message)) { tok = await lnbToken(true); text = await lnbGet(url, tok); }   // token caducado
+    else throw e;
+  }
+  try { return JSON.parse(text); } catch (_) { throw new Error('la respuesta no es JSON: ' + text.slice(0, 100).replace(/\s+/g, ' ')); }
+}
+
+const lnbStr = v => typeof v === 'string' ? v.trim() : (typeof v === 'number' && Number.isFinite(v) ? String(v) : '');
+const lnbFirst = (o, keys) => { for (const k of keys) { const v = lnbStr(o[k]); if (v) return v; } return ''; };
+// "BOUZIDI" -> "Bouzidi", "DE COLO" -> "De Colo" (la LNB suele dar los apellidos en mayúsculas)
+const lnbCase = s => String(s).split(/(\s+)/).map(w => (w.length > 1 && w === w.toUpperCase() && /\p{Lu}{2}/u.test(w)) ? w.toLowerCase().replace(/(^|['’-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase()) : w).join('');
+
+function lnbPersonName(o) {
+  const first = lnbFirst(o, ['first_name', 'firstName', 'firstname', 'given_name', 'givenName', 'prenom']);
+  const last = lnbFirst(o, ['last_name', 'lastName', 'lastname', 'family_name', 'familyName', 'surname', 'nom']);
+  if (first && last) return `${lnbCase(first)} ${lnbCase(last)}`.trim();
+  const full = lnbFirst(o, ['full_name', 'fullName', 'display_name', 'displayName', 'player_name', 'playerName']);
+  if (full) return lnbCase(flipLastFirst(full));
+  // Solo "name": se acepta si parece persona y el objeto no parece un equipo/competición
+  const nm = lnbFirst(o, ['name']);
+  if (nm && looksLikePersonName(nm) && !Object.keys(o).some(k => /logo|badge|crest|arena|stadium|city|ville|competition/i.test(k))) return lnbCase(flipLastFirst(nm));
+  return '';
+}
+
+function lnbAbsImage(v) {
+  const s = lnbStr(v);
+  if (!s || /^data:/i.test(s)) return '';
+  if (!/\.(png|jpe?g|webp|avif)(\?|#|$)/i.test(s) && !/cdn\.lnb\.fr|\/uploads\//i.test(s)) return '';
+  if (/^https?:\/\//i.test(s)) return s;
+  if (s.startsWith('//')) return 'https:' + s;
+  return `${LNB_CDN}/${s.replace(/^\/+/, '')}`;
+}
+const LNB_PHOTO_KEY = /(photo|picture|image|img|headshot|avatar|portrait|pic)/i;
+const LNB_LOGO_KEY = /(logo|badge|crest|emblem|shield)/i;
+function lnbImage(o, keyRe, depth = 0, skipNested = /team|club|competition|sponsor/i) {
+  if (!o || typeof o !== 'object' || depth > 3) return '';
+  for (const [k, v] of Object.entries(o)) {
+    if (typeof v === 'string' && keyRe.test(k)) { const u = lnbAbsImage(v); if (u) return u; }
+  }
+  for (const [k, v] of Object.entries(o)) {
+    if (v && typeof v === 'object' && !Array.isArray(v) && !skipNested.test(k)) { const u = lnbImage(v, keyRe, depth + 1, skipNested); if (u) return u; }
+  }
+  return '';
+}
+
+// La lista más larga de objetos con nombre e identificador = los equipos de la competición
+function lnbTeamList(json) {
+  let best = [];
+  const visit = (n, d = 0) => {
+    if (d > 8 || n == null) return;
+    if (Array.isArray(n)) {
+      const objs = n.filter(x => x && typeof x === 'object' && !Array.isArray(x));
+      const ok = objs.filter(x => lnbFirst(x, ['name', 'team_name', 'teamName', 'club_name', 'clubName', 'full_name', 'short_name', 'shortName', 'nickname']) && lnbIds(x).length);
+      if (ok.length >= 2 && ok.length >= objs.length * 0.6 && ok.length > best.length) best = ok;
+      n.forEach(x => visit(x, d + 1));
+    } else if (typeof n === 'object') Object.values(n).forEach(x => visit(x, d + 1));
+  };
+  visit(json);
+  return best;
+}
+function lnbIds(t) {
+  const out = [];
+  ['team_external_id', 'external_id', 'externalId', 'club_external_id', 'team_id', 'teamId', 'id', 'uuid', 'slug'].forEach(k => { const v = lnbStr(t[k]); if (v && !out.includes(v)) out.push(v); });
+  return out;
+}
+const lnbTeamName = t => lnbFirst(t, ['name', 'team_name', 'teamName', 'club_name', 'clubName', 'full_name', 'short_name', 'shortName', 'nickname']);
+
+// Personas (jugadores y staff) de una respuesta de plantilla, con foto
+function lnbPeople(json, teamName) {
+  const out = [];
+  lnbWalk(json, o => {
+    const name = lnbPersonName(o);
+    if (name) {
+      const photo = lnbImage(o, LNB_PHOTO_KEY);
+      out.push({ name, team: teamName, photo: photo && !BAD_PHOTO_RE.test(photo) ? photo : '', source: 'LNB' });
+    }
+    return false;   // seguir bajando: también hay objetos de persona anidados
+  });
+  return out;
+}
+
+async function fetchLnbLeague(season, opts = {}) {
+  const log = [];
+  const cids = String(opts.cid || process.env.LNB_COMPETITION_ID || LNB_DEFAULT_CID).split(',').map(x => x.trim()).filter(Boolean);
+  const players = [];
+  const teamsOut = [];
+  const sample = {};
+
+  for (const cid of cids) {
+    let teamsJson;
+    try { teamsJson = await lnbJson(`/competition/getCompetitionTeams?competition_external_id=${encodeURIComponent(cid)}`, log); }
+    catch (e) { log.push(`equipos cid=${cid}: ${e.message}`); continue; }
+    sample[`teams_${cid}`] = JSON.stringify(teamsJson).slice(0, 1500);
+    const teams = lnbTeamList(teamsJson);
+    if (!teams.length) { log.push(`equipos cid=${cid}: la respuesta no trae ninguna lista de equipos`); continue; }
+
+    // Plantillas en tandas de 6 para no saturar la API
+    for (let i = 0; i < teams.length; i += 6) {
+      await Promise.all(teams.slice(i, i + 6).map(async t => {
+        const tname = lnbTeamName(t);
+        const logo = lnbImage(t, LNB_LOGO_KEY, 0, /^$/);
+        if (tname) teamsOut.push({ name: tname, logo, cid });
+        let people = [];
+        for (const id of lnbIds(t)) {
+          try {
+            const rj = await lnbJson(`/teams/getRoster?team_external_id=${encodeURIComponent(id)}`, log);
+            if (!sample.roster) sample.roster = JSON.stringify(rj).slice(0, 2500);
+            people = lnbPeople(rj, tname);
+            if (people.length) break;
+          } catch (e) { log.push(`plantilla ${tname} (${id}): ${e.message}`); }
+        }
+        players.push(...people);
+      }));
+    }
+  }
+
+  const withPhoto = dedupe(players.filter(p => p.photo));
+  if (!withPhoto.length) {
+    const why = log.slice(0, 4).join(' | ') || (players.length ? `${players.length} personas leídas pero ninguna con foto reconocible` : 'la API no devolvió jugadores');
+    const raw = sample.roster || sample[Object.keys(sample)[0]] || '';
+    throw new Error(`LNB: ${why}${raw ? ' · muestra: ' + raw.slice(0, 350) : ''}`);
+  }
+  withPhoto.teams = teamsOut;
+  if (log.length) withPhoto.note = `LNB parcial: ${log.slice(0, 3).join(' | ')}`;
+  if (opts.diag) withPhoto.debugHtml = JSON.stringify({ cids, personas: players.length, conFoto: withPhoto.length, equipos: teamsOut.length, log, muestra: sample }).slice(0, 6000);
+  return withPhoto;
+}
+
 function fetchLeague(league, team, season, opts = {}) {
   if (league === 'EuroLeague') return fetchEuroleagueFamily('E', season);
   if (league === 'EuroCup') return fetchEuroleagueFamily('U', season);
@@ -1316,6 +1516,7 @@ function fetchLeague(league, team, season, opts = {}) {
   if (league === 'ABA League') return fetchAbaLeague(season);
   if (league === 'LBA') return fetchLbaLeague(season);
   if (league === 'BCL') return fetchBclLeague(season, opts);
+  if (league === 'LNB Pro A') return fetchLnbLeague(season, opts);
   return fetchGenericLeague(league);
 }
 
@@ -1384,17 +1585,18 @@ export default async function handler(req, res) {
   // Las ligas que se descargan enteras no dependen del equipo: misma clave de caché para todos
   if (DISABLED[league]) { res.setHeader('Cache-Control', 'no-store'); return res.status(200).json({ players: [], disabled: DISABLED[league] }); }
   const perTeam = league === 'ACB' || league === 'GBL' || league === 'Primera FEB';
-  const cacheKey = `${league}|${perTeam ? norm(team) : '*'}|${season}`;
+  const cid = String(req.query.cid || '').replace(/[^0-9,]/g, '').slice(0, 20);
+  const cacheKey = `${league}|${perTeam ? norm(team) : '*'}|${season}${cid ? '|' + cid : ''}`;
   const cached = CACHE.get(cacheKey);
   if (cached && Date.now() - cached.ts < CACHE_TTL_MS) {
-    return res.status(200).json({ players: cached.players, cached: true, ...(debug ? { count: cached.players.length } : {}) });
+    return res.status(200).json({ players: cached.players, ...(cached.teams ? { teams: cached.teams } : {}), cached: true, ...(debug ? { count: cached.players.length } : {}) });
   }
 
   try {
-    const players = await fetchLeague(league, team, season, { diag: debug });
+    const players = await fetchLeague(league, team, season, { diag: debug, cid });
 
     // Solo se cachean resultados con datos: un fallo puntual no se queda 1 hora
-    if (players.length) CACHE.set(cacheKey, { ts: Date.now(), players });
+    if (players.length) CACHE.set(cacheKey, { ts: Date.now(), players, teams: players.teams });
     const body = { players };
     // Solo se cachea en el CDN un resultado con datos y sin avisos: un fallo o un resultado parcial no se queda horas
     if (!players.length || players.note) res.setHeader('Cache-Control', 'no-store');
@@ -1402,6 +1604,7 @@ export default async function handler(req, res) {
       ? `${league} necesita el parámetro team`
       : `No se han podido extraer jugadores de ${league}${team ? ' (' + team + ')' : ''}`;
     if (players.stats) body.stats = players.stats;
+    if (players.teams) body.teams = players.teams;   // LNB: escudos oficiales por equipo
     if (players.note) body.note = players.note;
     if (debug) { body.count = players.length; body.sample = players.slice(0, 3); if (players.debugHtml) body.htmlSample = players.debugHtml; }
     return res.status(200).json(body);

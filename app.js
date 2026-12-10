@@ -5600,13 +5600,21 @@ document.addEventListener('keydown', e => {
 
 // ── TOAST / DESHACER ──────────────────────────────────────────
 let toastTimers = {};
+let _toastSeq = 0;
+const TOAST_MAX_VISIBLE = 4;
 
 function showToast(msg, undoFn, duration = 5000) {
-  const id = Date.now();
+  // Id único por contador. Antes era Date.now(): dos avisos creados en el mismo milisegundo compartían id, el segundo
+  // pisaba el temporizador del primero y ese primero se quedaba en pantalla para siempre.
+  const id = ++_toastSeq;
   const container = document.getElementById('toast-container');
+  // Red de seguridad: nunca más de TOAST_MAX_VISIBLE avisos a la vez (se cierran los más antiguos).
+  Object.keys(toastTimers).map(Number).sort((a, b) => a - b).slice(0, Math.max(0, Object.keys(toastTimers).length - (TOAST_MAX_VISIBLE - 1))).forEach(oldId => dismissToast(oldId));
   const div = document.createElement('div');
   div.className = 'toast';
   div.style.position = 'relative';
+  div.title = 'Clic para cerrar';
+  div.addEventListener('click', e => { if (!e.target.closest('.toast-undo')) dismissToast(id); });
   div.innerHTML = `
     <span style="flex:1">${msg}</span>
     ${undoFn ? `<button class="toast-undo" onclick="undoToast(${id})">Deshacer</button>` : ''}
@@ -5643,6 +5651,7 @@ function commitToast(id) {
 function dismissToast(id) {
   const t = toastTimers[id];
   if (!t) return;
+  clearTimeout(t.timer);
   t.el.classList.remove('show');
   setTimeout(() => t.el.remove(), 300);
   delete toastTimers[id];
@@ -11113,6 +11122,12 @@ function wcTeamKey(s) {
   return wcNorm(s).replace(/\b(basketball|basket|baloncesto|bc|kk|bk|bb|cb|club)\b/g, ' ').replace(/\s+/g, ' ').trim();
 }
 function wcGetDone() { try { return new Set(JSON.parse(localStorage.getItem(WC_DONE_KEY) || '[]')); } catch (e) { return new Set(); } }
+// Aviso único del importador: sustituye al anterior en vez de apilarse (al importar varios jugadores seguidos)
+let _wcToastId = null;
+function wcToast(msg, ms) {
+  if (_wcToastId != null) dismissToast(_wcToastId);
+  _wcToastId = showToast(msg, null, ms || 4000);
+}
 function wcMarkDone(name) {
   try { const s = wcGetDone(); s.add(String(name).toLowerCase()); localStorage.setItem(WC_DONE_KEY, JSON.stringify([...s])); } catch (e) { /* sin almacenamiento */ }
 }
@@ -11144,6 +11159,83 @@ function wcParseYears(label) {
   m = t.match(/^(\d{4})(?!\d)/);
   if (m) return { from: +m[1], to: +m[1], single: true, open: false };
   return null;
+}
+
+// ── Nacionalidad: gentilicios/países (inglés y español) → nombre de país como lo guardas en la app ──
+const WC_NAT_RAW = [
+  ['España', 'spain|spanish|espanol|espanola|espana'], ['Estados Unidos', 'united states|united states of america|american|usa|u s|us|u s a|estadounidense|norteamericano|norteamericana|americano|americana|eeuu'],
+  ['Serbia', 'serbia|serbian|serbio|serbia'], ['Francia', 'france|french|frances|francesa|francia'], ['Grecia', 'greece|greek|griego|griega|grecia'],
+  ['Italia', 'italy|italian|italiano|italiana|italia'], ['Lituania', 'lithuania|lithuanian|lituano|lituana'], ['Turquía', 'turkey|turkiye|turkish|turco|turca|turquia'],
+  ['Alemania', 'germany|german|aleman|alemana'], ['Croacia', 'croatia|croatian|croata'], ['Eslovenia', 'slovenia|slovenian|slovene|esloveno|eslovena'],
+  ['Montenegro', 'montenegro|montenegrin|montenegrino|montenegrina'], ['Israel', 'israel|israeli'], ['Rusia', 'russia|russian|ruso|rusa'],
+  ['Canadá', 'canada|canadian|canadiense'], ['Australia', 'australia|australian|australiano|australiana'], ['Bélgica', 'belgium|belgian|belga'],
+  ['Polonia', 'poland|polish|polaco|polaca'], ['República Checa', 'czech republic|czechia|czech|checo|checa'], ['Georgia', 'georgia|georgian|georgiano|georgiana'],
+  ['Letonia', 'latvia|latvian|leton|letona'], ['Ucrania', 'ukraine|ukrainian|ucraniano|ucraniana'], ['Portugal', 'portugal|portuguese|portugues|portuguesa'],
+  ['Bosnia y Herzegovina', 'bosnia and herzegovina|bosnia herzegovina|bosnia|bosnian|bosnian and herzegovinian|bosnio|bosnia y herzegovina|bosnioherzegovino'],
+  ['Macedonia del Norte', 'north macedonia|macedonia|north macedonian|macedonian|macedonio|macedonia del norte'],
+  ['Finlandia', 'finland|finnish|finlandes|finlandesa'], ['Suecia', 'sweden|swedish|sueco|sueca'], ['Angola', 'angola|angolan|angoleno|angolena'],
+  ['Senegal', 'senegal|senegalese|senegales|senegalesa'], ['Nigeria', 'nigeria|nigerian|nigeriano|nigeriana'], ['Brasil', 'brazil|brazilian|brasileno|brasilena'],
+  ['Argentina', 'argentina|argentine|argentinian|argentino'], ['Puerto Rico', 'puerto rico|puerto rican|puertorriqueno|puertorriquena'],
+  ['República Dominicana', 'dominican republic|dominican|dominicano|dominicana|republica dominicana'], ['Camerún', 'cameroon|cameroonian|camerunes|camerunesa|camerun'],
+  ['República Democrática del Congo', 'democratic republic of the congo|democratic republic of congo|dr congo|drc|d r congo|congolese|congoleno|congolena|rd congo|republica democratica del congo'],
+  ['República del Congo', 'republic of the congo|republic of congo|congo brazzaville|congo|republica del congo'],
+  ['Mali', 'mali|malian|maliense'], ['Reino Unido', 'united kingdom|uk|u k|british|great britain|britanico|britanica|reino unido'],
+  ['Inglaterra', 'england|english|ingles|inglesa|inglaterra'], ['Escocia', 'scotland|scottish|escoces|escocesa|escocia'], ['Gales', 'wales|welsh|gales|galesa'],
+  ['Suiza', 'switzerland|swiss|suizo|suiza'], ['Países Bajos', 'netherlands|the netherlands|dutch|holland|neerlandes|holandes|holandesa|paises bajos'],
+  ['Hungría', 'hungary|hungarian|hungaro|hungara|hungria'], ['Eslovaquia', 'slovakia|slovak|eslovaco|eslovaca'], ['Austria', 'austria|austrian|austriaco|austriaca'],
+  ['Japón', 'japan|japanese|japones|japonesa|japon'], ['China', 'china|chinese|chino'], ['Nueva Zelanda', 'new zealand|new zealander|kiwi|neozelandes|neozelandesa'],
+  ['Chipre', 'cyprus|cypriot|chipriota'], ['Albania', 'albania|albanian|albanes|albanesa'], ['Estonia', 'estonia|estonian|estonio'],
+  ['Rumanía', 'romania|romanian|rumano|rumana|rumania'], ['Bulgaria', 'bulgaria|bulgarian|bulgaro|bulgara'], ['Irlanda', 'ireland|irish|irlandes|irlandesa|irlanda'],
+  ['Islandia', 'iceland|icelandic|islandes|islandesa'], ['Dinamarca', 'denmark|danish|danes|danesa'], ['Noruega', 'norway|norwegian|noruego|noruega'],
+  ['Luxemburgo', 'luxembourg|luxembourgish|luxembourgian|luxemburgues'], ['Malta', 'malta|maltese|maltes'], ['Kosovo', 'kosovo|kosovar|kosovan'],
+  ['México', 'mexico|mexican|mexicano|mexicana'], ['Venezuela', 'venezuela|venezuelan|venezolano|venezolana'], ['Colombia', 'colombia|colombian|colombiano|colombiana'],
+  ['Uruguay', 'uruguay|uruguayan|uruguayo|uruguaya'], ['Chile', 'chile|chilean|chileno|chilena'], ['Panamá', 'panama|panamanian|panameno|panamena'],
+  ['Cuba', 'cuba|cuban|cubano|cubana'], ['Costa de Marfil', 'ivory coast|cote d ivoire|ivorian|marfileno|marfilena|costa de marfil'],
+  ['Túnez', 'tunisia|tunisian|tunecino|tunecina|tunez'], ['Egipto', 'egypt|egyptian|egipcio|egipcia'], ['Marruecos', 'morocco|moroccan|marroqui'],
+  ['Sudán del Sur', 'south sudan|south sudanese|sursudanes|sursudanesa|sudan del sur'], ['Guinea', 'guinea|guinean|guineano|guineana'],
+  ['Corea del Sur', 'south korea|south korean|korean|surcoreano|surcoreana|coreano|coreana|corea del sur'], ['Filipinas', 'philippines|philippine|filipino|filipina|filipinas'],
+  ['Cabo Verde', 'cape verde|cabo verde|cape verdean|capeverdean|caboverdiano|caboverdiana'], ['Gambia', 'gambia|the gambia|gambian|gambiano|gambiana'],
+  ['Gabón', 'gabon|gabonese|gabones|gabonesa'], ['Jamaica', 'jamaica|jamaican|jamaicano|jamaicana'], ['Bahamas', 'bahamas|the bahamas|bahamian|bahameno|bahamena'],
+  ['Ghana', 'ghana|ghanaian|ghanes|ghanesa'], ['Líbano', 'lebanon|lebanese|libanes|libanesa'], ['Irán', 'iran|iranian|irani'],
+  ['Tanzania', 'tanzania|tanzanian|tanzano'], ['Mozambique', 'mozambique|mozambican|mozambiqueno'], ['Sudán', 'sudan|sudanese|sudanes'],
+  ['Haití', 'haiti|haitian|haitiano'], ['Trinidad y Tobago', 'trinidad and tobago|trinidadian|trinitense'], ['Bielorrusia', 'belarus|belarusian|bielorruso|bielorrusa'],
+  ['Armenia', 'armenia|armenian|armenio'], ['Azerbaiyán', 'azerbaijan|azerbaijani|azerbaiyano'], ['Kazajistán', 'kazakhstan|kazakh|kazajo'],
+  ['Moldavia', 'moldova|moldovan|moldavo'], ['Argelia', 'algeria|algerian|argelino'], ['Sudáfrica', 'south africa|south african|sudafricano|sudafricana'],
+  ['Uganda', 'uganda|ugandan|ugandes'], ['Kenia', 'kenya|kenyan|keniano'], ['Guinea-Bisáu', 'guinea bissau|bissau guinean']
+];
+let _wcNatMap = null;
+function wcNatMap() {
+  if (_wcNatMap) return _wcNatMap;
+  _wcNatMap = new Map();
+  WC_NAT_RAW.forEach(([es, keys]) => keys.split('|').forEach(k => { if (!_wcNatMap.has(k)) _wcNatMap.set(k, es); }));
+  return _wcNatMap;
+}
+// "American / Bulgarian", "Serbian-American", "Española" → ['Estados Unidos','Bulgaria'] (máx. 2, sin repetir)
+function wcMapNationalities(lines) {
+  const map = wcNatMap(), out = [];
+  const add = es => { if (es && !out.includes(es)) out.push(es); };
+  (Array.isArray(lines) ? lines : [lines]).forEach(line => {
+    String(line || '').replace(/\[[^\]]*\]/g, '').split(/[\/,;&]| and (?=[a-z])|\bo\b|\by\b/i).forEach(part => {
+      const p = part.replace(/\([^)]*\)/g, ' ').trim();
+      if (!p) return;
+      const k = wcNorm(p);
+      if (map.has(k)) { add(map.get(k)); return; }
+      if (/[-–—]/.test(p)) { p.split(/[-–—]/).forEach(x => add(map.get(wcNorm(x)))); return; }
+      if (/\s/.test(p)) p.split(/\s+/).forEach(x => add(map.get(wcNorm(x))));   // "Greek American"
+    });
+  });
+  return out.slice(0, 2);
+}
+// Qué campos del perfil se pueden rellenar (solo los vacíos)
+function wcProfileFill(prof, cur) {
+  prof = prof || {}; cur = cur || {};
+  const fill = {};
+  ['posicion', 'altura', 'fechaNacimiento'].forEach(k => { if (prof[k] && !cur[k]) fill[k] = prof[k]; });
+  const have = [cur.nacionalidad, cur.nacionalidad2].filter(Boolean);
+  const nats = (prof.nats || []).filter(n => !have.includes(n));
+  if (!cur.nacionalidad && nats.length) fill.nacionalidad = nats.shift();
+  if (!cur.nacionalidad2 && nats.length) fill.nacionalidad2 = nats.shift();
+  return fill;
 }
 
 // ── Texto de una celda de la ficha → líneas limpias ─────────────
@@ -11219,6 +11311,7 @@ function wcParseInfobox(html, opts) {
       // Perfil
       if (/^(position|posici[oó]n|posiciones)\b/i.test(label) && !out.profile.posicion) { const p = wcMapPosition(valueText); if (p) out.profile.posicion = p; continue; }
       if (/^(listed height|height|altura|estatura)\b/i.test(label) && !out.profile.altura) { const h = wcParseHeight(valueText); if (h) out.profile.altura = h; continue; }
+      if (/^(nationality|nationalities|nacionalidad|nacionalidades|citizenship|ciudadan[ií]a)\b/i.test(label) && !(out.profile.nats && out.profile.nats.length)) { const n = wcMapNationalities(valueLines); if (n.length) out.profile.nats = n; continue; }
 
       // Universidad: "Missouri State (2016–2018)"
       if (/^(college|colleges|universidad|universidades|ncaa)$/i.test(label)) {
@@ -11317,7 +11410,10 @@ async function wcScrape(name, manualUrl, opts) {
     if (parsed.rows.length) { best = { page, parsed }; break; }
   }
   if (!best) return { error: 'No se pudo leer la página de Wikipedia' };
-  if (!best.parsed.rows.length) return { error: 'Su ficha de Wikipedia no tiene historial de equipos', page: best.page, profile: best.parsed.profile };
+  if (!best.parsed.rows.length) {
+    if (Object.keys(best.parsed.profile).length) return { page: best.page, parsed: best.parsed, noCareer: true };   // solo perfil
+    return { error: 'Su ficha de Wikipedia no tiene historial de equipos ni datos de perfil', page: best.page, profile: best.parsed.profile };
+  }
   return { page: best.page, parsed: best.parsed };
 }
 
@@ -11386,8 +11482,12 @@ function wcRenderBlock(i) {
   }
   const prof = b.profile || {};
   const cur = getPlayerInfo(b.name) || {};
-  const profBits = [['posicion', 'Posición', ''], ['altura', 'Altura', ' cm'], ['fechaNacimiento', 'Nacimiento', '']].filter(([k]) => prof[k] && !cur[k]).map(([k, l, u]) => `${l}: <b>${mEsc(prof[k])}${u}</b>`);
-  const profHtml = profBits.length ? `<div class="wc-profile"><label><input type="checkbox" class="wc-prof-chk" ${b.applyProfile !== false ? 'checked' : ''}> Rellenar perfil vacío → ${profBits.join(' · ')}</label></div>` : '';
+  const fill = wcProfileFill(prof, cur);
+  const profBits = [['nacionalidad', 'Nacionalidad', ''], ['nacionalidad2', '2ª nacionalidad', ''], ['posicion', 'Posición', ''], ['altura', 'Altura', ' cm'], ['fechaNacimiento', 'Nacimiento', '']].filter(([k]) => fill[k]).map(([k, l, u]) => `${l}: <b>${mEsc(fill[k])}${u}</b>`);
+  const missing = [!prof.nats && !cur.nacionalidad ? 'nacionalidad' : '', !prof.posicion && !cur.posicion ? 'posición' : '', !prof.altura && !cur.altura ? 'altura' : '', !prof.fechaNacimiento && !cur.fechaNacimiento ? 'nacimiento' : ''].filter(Boolean);
+  const profHtml = (profBits.length ? `<div class="wc-profile"><label><input type="checkbox" class="wc-prof-chk" ${b.applyProfile !== false ? 'checked' : ''}> Rellenar perfil vacío → ${profBits.join(' · ')}</label></div>` : '')
+    + (missing.length ? `<div class="wc-note">Wikipedia no trae: ${missing.join(', ')} (se queda a mano).</div>` : '')
+    + (b.noCareer ? `<div class="wc-note">Su ficha no tiene historial de equipos: solo se importa el perfil.</div>` : '');
   const ign = b.ignored && (b.ignored.national || b.ignored.coach) ? `<div class="wc-note">Ignorado: ${b.ignored.national ? b.ignored.national + ' fila(s) de selección' : ''}${b.ignored.national && b.ignored.coach ? ' y ' : ''}${b.ignored.coach ? b.ignored.coach + ' de entrenador (actívalo en Opciones)' : ''}.</div>` : '';
   const rowsHtml = b.rows.map((r, j) => {
     const flags = r.flags.map(f => `<span class="wc-flag wc-f-${f}" title="${mEsc(WC_FLAG_LABEL[f][1] + (f === 'dup' || f === 'near' ? ' (' + (r.dupInfo ? r.dupInfo.team + ' ' + (r.dupInfo.from || '?') + '–' + (r.dupInfo.to || 'actual') : '') + ')' : ''))}">${WC_FLAG_LABEL[f][0]}</span>`).join('');
@@ -11426,7 +11526,7 @@ async function wcProcess(entry, opts) {
     const res = await wcScrape(name, url, opts);
     const b = WC.blocks[i];
     if (res.error) { Object.assign(b, { status: 'error', error: res.error, page: res.page, profile: res.profile }); }
-    else Object.assign(b, { status: 'ready', page: res.page, profile: res.parsed.profile, ignored: res.parsed.ignored, rows: wcBuildRows(name, res.parsed, opts), applyProfile: opts.profile });
+    else Object.assign(b, { status: 'ready', page: res.page, noCareer: !!res.noCareer, profile: res.parsed.profile, ignored: res.parsed.ignored, rows: wcBuildRows(name, res.parsed, opts), applyProfile: opts.profile });
   } catch (e) {
     Object.assign(WC.blocks[i], { status: 'error', error: 'Sin conexión con Wikipedia (' + (e.message || 'error') + ')' });
   }
@@ -11478,7 +11578,7 @@ async function wcRetry(i) {
   try {
     const res = await wcScrape(b.name, url.trim(), opts);
     if (res.error) Object.assign(b, { status: 'error', error: res.error, page: res.page, profile: res.profile });
-    else Object.assign(b, { status: 'ready', error: '', page: res.page, profile: res.parsed.profile, ignored: res.parsed.ignored, rows: wcBuildRows(b.name, res.parsed, opts), applyProfile: opts.profile });
+    else Object.assign(b, { status: 'ready', error: '', page: res.page, noCareer: !!res.noCareer, profile: res.parsed.profile, ignored: res.parsed.ignored, rows: wcBuildRows(b.name, res.parsed, opts), applyProfile: opts.profile });
   } catch (e) { Object.assign(b, { status: 'error', error: 'Sin conexión con Wikipedia' }); }
   wcRenderBlock(i);
   document.getElementById('wc-actions').style.display = WC.blocks.some(x => x.status === 'ready') ? 'flex' : 'none';
@@ -11491,21 +11591,24 @@ function wcImportAll() { wcImport(WC.blocks.map((b, i) => b.status === 'ready' ?
 function wcClear() { WC.blocks = []; document.getElementById('wc-results').innerHTML = ''; document.getElementById('wc-actions').style.display = 'none'; document.getElementById('wc-status').textContent = ''; }
 
 // Rellena el cuadro con jugadores de plantillas que casi no tienen historial (≤1 etapa)
-function wcFillPending() {
+function wcFillPending(mode) {
   const n = Math.max(1, Math.min(200, parseInt(document.getElementById('wc-count').value) || 25));
   const done = wcGetDone();
   const career = getCareerData();
+  const noProfile = mode === 'profile';
+  const needsProfile = k => { const i = PLAYER_INFO[k] || {}; return !i.nacionalidad || !i.altura || !i.posicion || !i.fechaNacimiento; };
   const seen = new Set(), list = [];
   Object.values(ROSTERS).forEach(pl => (pl || []).forEach(p => {
     if (!p || !p.n) return;
     const k = p.n.toLowerCase();
     if (seen.has(k) || done.has(k)) return;
     seen.add(k);
-    if ((career[k] || []).length <= 1) list.push(p.n);
+    if (noProfile ? needsProfile(k) : (career[k] || []).length <= 1) list.push(p.n);
   }));
   const total = list.length;
   document.getElementById('wc-names').value = list.slice(0, n).join('\n');
-  document.getElementById('wc-status').textContent = total ? `Hay ${total} jugadores de plantillas con 0–1 etapas registradas. He puesto los primeros ${Math.min(n, total)}.` : 'No quedan jugadores pendientes 🎉';
+  const what = noProfile ? 'a los que les falta nacionalidad, altura, posición o fecha de nacimiento' : 'con 0–1 etapas registradas';
+  document.getElementById('wc-status').textContent = total ? `Hay ${total} jugadores de plantillas ${what}. He puesto los primeros ${Math.min(n, total)}.` : 'No quedan jugadores pendientes 🎉';
 }
 
 // ── Importar ────────────────────────────────────────────────────
@@ -11513,8 +11616,7 @@ function wcImport(indices) {
   const data = getCareerData();
   const log = getQaLog();
   const newTeams = new Set();
-  let added = 0, updated = 0, skipped = 0, players = 0;
-  const sizeBefore = wcShardKB();
+  let added = 0, updated = 0, skipped = 0, players = 0, profFilled = 0;
 
   indices.forEach(i => {
     const b = WC.blocks[i]; if (!b || b.status !== 'ready') return;
@@ -11557,10 +11659,9 @@ function wcImport(indices) {
       a++;
     });
     if (applyProf) {
-      const prof = b.profile || {}, cur = PLAYER_INFO[key] || {};
-      const fill = {};
-      ['posicion', 'altura', 'fechaNacimiento'].forEach(k => { if (prof[k] && !cur[k]) fill[k] = prof[k]; });
-      if (Object.keys(fill).length) PLAYER_INFO[key] = Object.assign({}, cur, fill);
+      const cur = PLAYER_INFO[key] || {};
+      const fill = wcProfileFill(b.profile, cur);
+      if (Object.keys(fill).length) { PLAYER_INFO[key] = Object.assign({}, cur, fill); profFilled++; }
     }
     added += a; updated += u; players++;
     b.status = 'imported'; b.summary = `${a} etapa(s) añadida(s)${u ? ', ' + u + ' actualizada(s)' : ''}`;
@@ -11568,20 +11669,22 @@ function wcImport(indices) {
     wcRenderBlock(i);
   });
 
-  if (!players) { showToast('No había nada marcado para importar'); return; }
+  if (!players) { wcToast('No había nada marcado para importar', 3000); return; }
   newTeams.forEach(t => addNewTeams(t));
   saveCareerData(data);
   saveQaLog(log);
   populateFpTemporadaSelect();
   populateAllPlayerList();
-  saveData();
+  // Guardado agrupado: copia local al instante y UNA sola subida a Firestore cuando dejes de importar (si no, cada
+  // jugador lanzaba un guardado completo de todos los documentos y la página se quedaba pesada).
+  saveDataDebounced(2500);
   renderAdminRecentEntries();
   renderQaExistingCareer();
   if (typeof currentPanelPlayer !== 'undefined' && currentPanelPlayer) renderCareer();
   wcUpdateStatusLine();
   const sizeAfter = wcShardKB();
-  showToast(`✅ ${players} jugador(es): ${added} etapas nuevas${updated ? ', ' + updated + ' actualizadas' : ''}${skipped ? ', ' + skipped + ' omitidas (datos incompletos)' : ''}`, null, 6000);
-  if (sizeAfter != null && sizeAfter > 900) showToast(`⚠️ Un documento de fichas/carrera ocupa ${sizeAfter} KB de 1024 KB: estás cerca del límite de Firestore`, null, 12000);
+  wcToast(`✅ ${players} jugador(es): ${added} etapas nuevas${updated ? ', ' + updated + ' actualizadas' : ''}${skipped ? ', ' + skipped + ' omitidas (datos incompletos)' : ''}${profFilled ? ' · perfil rellenado en ' + profFilled : ''}`, 4000);
+  if (sizeAfter != null && sizeAfter > 900) showToast(`⚠️ Un documento de fichas/carrera ocupa ${sizeAfter} KB de 1024 KB: estás cerca del límite de Firestore`, null, 8000);
   document.getElementById('wc-actions').style.display = WC.blocks.some(b => b.status === 'ready') ? 'flex' : 'none';
 }
 

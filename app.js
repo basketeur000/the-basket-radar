@@ -11045,6 +11045,495 @@ function renderAdminRecentEntries() {
 }
 
 // ═══════════════════════════════════════════════════════════════════
+// IMPORTAR CARRERA DESDE WIKIPEDIA (Admin)
+//   · Busca al jugador en Wikipedia (en → es), lee su ficha (infobox) y
+//     convierte "Career history" en etapas con el MISMO formato que usa la
+//     app: from = año en que EMPIEZA la primera temporada y to = año en que
+//     TERMINA la última (temporada = 1 julio – 30 junio; 2025-26 → 2025–2026).
+//     "2018–2020" son dos temporadas (2018-19 y 2019-20) → from 2018, to 2020.
+//     "2026–present" → from 2026 y to vacío (sigue en el equipo).
+//   · Se hace todo desde el navegador (la API de Wikipedia admite CORS), así
+//     que no necesita claves ni funciones de servidor.
+//   · Nunca guarda nada sin que lo revises: sale una tabla editable por
+//     jugador y solo se importa lo que dejes marcado.
+// ═══════════════════════════════════════════════════════════════════
+const WC = { blocks: [], running: false, stop: false, teamIdx: null };
+const WC_DONE_KEY = 'em_wc_done';   // jugadores ya importados/descartados (para no volver a proponerlos)
+
+function wcNorm(s) {
+  return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
+}
+function wcTeamKey(s) {
+  return wcNorm(s).replace(/\b(basketball|basket|baloncesto|bc|kk|bk|bb|cb|club)\b/g, ' ').replace(/\s+/g, ' ').trim();
+}
+function wcGetDone() { try { return new Set(JSON.parse(localStorage.getItem(WC_DONE_KEY) || '[]')); } catch (e) { return new Set(); } }
+function wcMarkDone(name) {
+  try { const s = wcGetDone(); s.add(String(name).toLowerCase()); localStorage.setItem(WC_DONE_KEY, JSON.stringify([...s])); } catch (e) { /* sin almacenamiento */ }
+}
+function wcShardKB() {
+  try { return Math.round(new TextEncoder().encode(JSON.stringify(buildFirestoreShards().shard_players)).length / 1024); } catch (e) { return null; }
+}
+
+// ── Años ────────────────────────────────────────────────────────
+// Devuelve { from, to, single, open } o null si el texto no empieza por un año.
+function wcParseYears(label) {
+  const t = String(label || '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+  let m = t.match(/^(\d{4})\s*[–—‒−\-]\s*(present|presente|actualidad|actual|now|current|hoy)\b/i);
+  if (m) return { from: +m[1], to: null, single: false, open: true };
+  m = t.match(/^(\d{4})\s*[–—‒−\-\/]\s*(\d{4}|\d{2})(?!\d)/);
+  if (m) {
+    const a = +m[1];
+    let b = m[2].length === 2 ? Math.floor(a / 100) * 100 + (+m[2]) : +m[2];
+    if (b < a) b += 100;
+    return { from: a, to: b, single: a === b, open: false };
+  }
+  m = t.match(/^(\d{4})\s*[–—‒−\-]\s*$/);
+  if (m) return { from: +m[1], to: null, single: false, open: true };
+  m = t.match(/^(\d{4})(?!\d)/);
+  if (m) return { from: +m[1], to: +m[1], single: true, open: false };
+  return null;
+}
+
+// ── Texto de una celda de la ficha → líneas limpias ─────────────
+function wcCellLines(el) {
+  const c = el.cloneNode(true);
+  c.querySelectorAll('sup, .reference, style, script, .mw-editsection, .noprint').forEach(n => n.remove());
+  c.querySelectorAll('br').forEach(b => b.replaceWith('\n'));
+  c.querySelectorAll('li, p, div').forEach(n => n.append('\n'));
+  return c.textContent.replace(/\u00a0/g, ' ').split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+}
+
+// Limpia el nombre del equipo: quita flechas de cesión, notas [1] y "(loan)"
+function wcCleanTeam(line) {
+  let t = String(line || '').trim();
+  let loan = false, twoWay = false;
+  if (/^[→➜➔⇒>]/.test(t)) { loan = true; t = t.replace(/^[→➜➔⇒>\s]+/, ''); }
+  t = t.replace(/\[[^\]]*\]/g, '');
+  t = t.replace(/\s*\([^)]*\btwo[- ]?way\b[^)]*\)/i, () => { twoWay = true; return ''; });
+  t = t.replace(/\s*\([^)]*\b(?:loan|on loan|cedido|préstamo|prestamo)\b[^)]*\)/i, () => { loan = true; return ''; });
+  t = t.replace(/[;,]\s*$/, '').replace(/\s+/g, ' ').trim();
+  return { team: t, vinculo: twoWay ? 'two_way' : (loan ? 'cedido' : '') };
+}
+
+function wcSectionOf(text, current) {
+  const t = String(text || '').toLowerCase();
+  if (t.length > 70) return current;
+  if (/coach|entrenador|t[eé]cnico|staff/.test(t)) return 'coach';
+  if (/national|selecci|international|internacional|representing|representa/.test(t)) return 'national';
+  if (/medal|medall|honou?r|award|highlight|premio|palmar|stat|estad[ií]st|draft|jugador del|hall of/.test(t)) return 'skip';
+  if (/career|history|trayectoria|clubes|club|playing|carrera|equipos|teams?|college|universidad/.test(t)) return 'club';
+  return current;
+}
+
+function wcMapPosition(txt) {
+  const first = String(txt || '').toLowerCase().split(/[\/,;&\n]| and | y /)[0].trim();
+  if (/point guard|^base$|armador|^pg$/.test(first)) return 'Base';
+  if (/shooting guard|escolta|^sg$/.test(first)) return 'Escolta';
+  if (/small forward|alero|^sf$/.test(first)) return 'Alero';
+  if (/power forward|ala[- ]?p[ií]vot|^pf$/.test(first)) return 'Ala-Pívot';
+  if (/center|centre|p[ií]vot|^c$/.test(first)) return 'Pívot';
+  return '';
+}
+function wcParseHeight(txt) {
+  const t = String(txt || '');
+  let m = t.match(/(\d)[.,](\d{2})\s*m\b/); if (m) return String(+m[1] * 100 + (+m[2]));
+  m = t.match(/(\d{3})\s*cm/); if (m) return m[1];
+  m = t.match(/(\d)\s*ft\s*(\d{1,2})?/); if (m) return String(Math.round(((+m[1]) * 12 + (+(m[2] || 0))) * 2.54));
+  return '';
+}
+
+// ── Lee la ficha de Wikipedia (HTML ya renderizado, sirve para cualquier idioma) ──
+// opts: { college: bool, coach: bool }
+function wcParseInfobox(html, opts) {
+  opts = opts || {};
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const boxes = [...doc.querySelectorAll('table.infobox')];
+  const out = { rows: [], profile: {}, ignored: { national: 0, coach: 0 } };
+  const bday = doc.querySelector('.bday');
+  if (bday && /^\d{4}-\d{2}-\d{2}$/.test(bday.textContent.trim())) out.profile.fechaNacimiento = bday.textContent.trim();
+
+  for (const box of boxes) {
+    let section = 'club';
+    const rows = [];
+    for (const tr of box.querySelectorAll('tr')) {
+      const cells = [...tr.children].filter(c => /^(TH|TD)$/.test(c.tagName));
+      if (!cells.length) continue;
+      const lines0 = wcCellLines(cells[0]);
+      const label = lines0.join(' ');
+      if (cells.length === 1) { section = wcSectionOf(label, section); continue; }
+      const valueLines = wcCellLines(cells[1]);
+      const valueText = valueLines.join(' ');
+
+      // Perfil
+      if (/^(position|posici[oó]n|posiciones)\b/i.test(label) && !out.profile.posicion) { const p = wcMapPosition(valueText); if (p) out.profile.posicion = p; continue; }
+      if (/^(listed height|height|altura|estatura)\b/i.test(label) && !out.profile.altura) { const h = wcParseHeight(valueText); if (h) out.profile.altura = h; continue; }
+
+      // Universidad: "Missouri State (2016–2018)"
+      if (/^(college|colleges|universidad|universidades|ncaa)$/i.test(label)) {
+        if (opts.college === false) continue;
+        valueLines.forEach(line => {
+          const m = line.replace(/\[[^\]]*\]/g, '').match(/^(.*?)\s*\((\d{4}(?:\s*[–—‒−\-\/]\s*(?:\d{4}|\d{2}))?)\)\s*$/);
+          if (!m) return;
+          const y = wcParseYears(m[2]);
+          if (y && m[1].trim()) rows.push({ team: m[1].trim(), vinculo: '', from: y.from, to: y.to, single: y.single, open: false, rol: 'Jugador', source: 'college', raw: m[2] });
+        });
+        continue;
+      }
+
+      // Etapas con años en la primera columna
+      const y = wcParseYears(label);
+      if (!y) continue;
+      if (section === 'national') { out.ignored.national++; continue; }
+      if (section === 'skip') continue;
+      if (section === 'coach' && !opts.coach) { out.ignored.coach++; continue; }
+      valueLines.forEach(line => {
+        const c = wcCleanTeam(line);
+        if (!c.team) return;
+        rows.push({ team: c.team, vinculo: c.vinculo, from: y.from, to: y.to, single: y.single, open: y.open, rol: section === 'coach' ? 'Entrenador' : 'Jugador', source: section === 'coach' ? 'coach' : 'club', raw: label });
+      });
+    }
+    if (rows.length || !out.rows.length) {
+      // El perfil se toma de la primera ficha; las etapas de la primera que tenga
+      if (rows.length) { out.rows = rows; break; }
+    }
+  }
+  return out;
+}
+
+// ── Wikipedia (API pública, con CORS) ───────────────────────────
+async function wcApi(lang, params) {
+  const qs = new URLSearchParams(Object.assign({ format: 'json', formatversion: '2', origin: '*' }, params));
+  const r = await fetch(`https://${lang}.wikipedia.org/w/api.php?${qs}`);
+  if (!r.ok) throw new Error('Wikipedia respondió HTTP ' + r.status);
+  return r.json();
+}
+function wcUrlToPage(url) {
+  const m = String(url || '').trim().match(/^https?:\/\/([a-z-]+)\.(?:m\.)?wikipedia\.org\/wiki\/([^?#]+)/i);
+  if (!m) return null;
+  let title = m[2]; try { title = decodeURIComponent(title); } catch (e) { /* se deja tal cual */ }
+  return { lang: m[1].toLowerCase(), title: title.replace(/_/g, ' ') };
+}
+async function wcFindPages(name) {
+  const out = [];
+  for (const lang of ['en', 'es']) {
+    const q = name + (lang === 'es' ? ' baloncesto' : ' basketball');
+    const data = await wcApi(lang, { action: 'query', generator: 'search', gsrnamespace: '0', gsrlimit: '5', gsrsearch: q, prop: 'description' });
+    const pages = ((data.query && data.query.pages) || []).slice().sort((a, b) => (a.index || 99) - (b.index || 99));
+    for (const pg of pages) {
+      if (!PH_BASKET_RE.test(pg.description || '')) continue;
+      const tTok = rNormMatch(String(pg.title).replace(/\(.*?\)/g, '')).split(' ').filter(Boolean);
+      if (!phNamesMatch(name, tTok.join(' '))) continue;
+      out.push({ lang, title: pg.title, description: pg.description || '' });
+    }
+  }
+  return out;
+}
+async function wcFetchHtml(lang, title) {
+  const data = await wcApi(lang, { action: 'parse', page: title, prop: 'text', redirects: '1', disableeditsection: '1', disablelimitreport: '1', disabletoc: '1' });
+  if (data.error) throw new Error(data.error.info || 'página no encontrada');
+  return (data.parse && data.parse.text) || '';
+}
+
+// ── Equipos de la app ───────────────────────────────────────────
+function wcMatchTeam(raw) {
+  const name = String(raw || '').trim();
+  const alias = resolveTeamAlias(name);
+  if (alias) return { team: alias.canonical, aliasNombre: name, status: 'alias' };
+  const all = getAllTeams();
+  if (all.includes(name)) return { team: name, aliasNombre: '', status: 'exact' };
+  if (!WC.teamIdx) { WC.teamIdx = new Map(); all.forEach(t => { const k = wcTeamKey(t); if (k && !WC.teamIdx.has(k)) WC.teamIdx.set(k, t); }); }
+  const hit = WC.teamIdx.get(wcTeamKey(name));
+  if (hit) return { team: hit, aliasNombre: '', status: 'fuzzy' };
+  return { team: name, aliasNombre: '', status: 'new' };
+}
+
+// ── Scrape de un jugador → datos para la tabla de revisión ──────
+async function wcScrape(name, manualUrl, opts) {
+  let cands = [];
+  const manual = manualUrl ? wcUrlToPage(manualUrl) : null;
+  if (manualUrl && !manual) return { error: 'El enlace no es de Wikipedia (esperaba https://en.wikipedia.org/wiki/…)' };
+  cands = manual ? [manual] : await wcFindPages(name);
+  if (!cands.length) return { error: 'No he encontrado su página de Wikipedia (prueba pegando el enlace)' };
+
+  let best = null;
+  for (const c of cands.slice(0, 3)) {
+    let html;
+    try { html = await wcFetchHtml(c.lang, c.title); } catch (e) { continue; }
+    const parsed = wcParseInfobox(html, opts);
+    const page = { lang: c.lang, title: c.title, url: `https://${c.lang}.wikipedia.org/wiki/${encodeURIComponent(c.title.replace(/ /g, '_'))}` };
+    if (!best) best = { page, parsed };
+    if (parsed.rows.length) { best = { page, parsed }; break; }
+  }
+  if (!best) return { error: 'No se pudo leer la página de Wikipedia' };
+  if (!best.parsed.rows.length) return { error: 'Su ficha de Wikipedia no tiene historial de equipos', page: best.page, profile: best.parsed.profile };
+  return { page: best.page, parsed: best.parsed };
+}
+
+function wcBuildRows(name, parsed, opts) {
+  const existing = getPlayerCareerWithIds(name);
+  return parsed.rows.map(r => {
+    const m = wcMatchTeam(r.team);
+    let from = r.from, to = r.to;
+    if (r.single && opts.single === 'season') from = r.from - 1;
+    const flags = [];
+    if (r.single) flags.push('single');
+    if (r.source === 'college') flags.push('college');
+    if (r.source === 'coach') flags.push('coach');
+    if (m.status === 'new') flags.push('newteam');
+    const rol = r.rol || 'Jugador';
+    const sameStart = existing.find(s => s.team === m.team && s.from === from && (s.rol || 'Jugador') === rol);
+    let near = null;
+    if (!sameStart) {
+      const aTo = to || 9999;
+      near = existing.find(s => s.team === m.team && (s.rol || 'Jugador') === rol && (from || 0) <= (s.to || 9999) && (s.from || 0) <= aTo);
+    }
+    if (sameStart) flags.push('dup');
+    else if (near) flags.push('near');
+    const checked = !sameStart && !near && r.source !== 'coach';
+    return {
+      team: m.team, aliasNombre: m.aliasNombre, teamStatus: m.status, from, to, vinculo: r.vinculo || '', rol,
+      comp: (r.open || !to) ? ((TEAM_COMPETITIONS[m.team] || [])[0] || '') : '',
+      raw: r.raw, flags, checked, dupInfo: sameStart || near || null
+    };
+  });
+}
+
+// ── Interfaz ────────────────────────────────────────────────────
+function wcReadOpts() {
+  const g = id => document.getElementById(id);
+  return { college: g('wc-opt-college') ? g('wc-opt-college').checked : true, coach: g('wc-opt-coach') ? g('wc-opt-coach').checked : false, single: g('wc-opt-single') ? g('wc-opt-single').value : 'same', profile: g('wc-opt-profile') ? g('wc-opt-profile').checked : true };
+}
+
+function wcEnsureContainer(i) {
+  let el = document.getElementById('wc-b-' + i);
+  if (!el) { el = document.createElement('div'); el.id = 'wc-b-' + i; el.className = 'wc-block'; document.getElementById('wc-results').appendChild(el); }
+  return el;
+}
+
+const WC_FLAG_LABEL = {
+  single: ['⚠️ Año suelto', 'Wikipedia solo da un año: revisa Desde/Hasta'],
+  college: ['🎓 Universidad', 'Etapa universitaria'],
+  coach: ['🧑‍💼 Entrenador', 'Etapa como entrenador'],
+  newteam: ['🆕 Equipo nuevo', 'Se creará al importar (puedes cambiar el nombre)'],
+  dup: ['= Ya existe', 'Ya hay una etapa en ese equipo con el mismo año de inicio: si la marcas, solo se actualiza el año de fin'],
+  near: ['≈ Parecida', 'Ya hay una etapa en ese equipo con años que se solapan']
+};
+
+function wcRenderBlock(i) {
+  const b = WC.blocks[i]; if (!b) return;
+  const el = wcEnsureContainer(i);
+  const nameEsc = mEsc(b.name);
+  if (b.status === 'loading') { el.innerHTML = `<div class="wc-head"><b>${nameEsc}</b><span class="wc-sub">⏳ Buscando en Wikipedia…</span></div>`; return; }
+  if (b.status === 'imported') { el.innerHTML = `<div class="wc-head"><b>${nameEsc}</b><span class="wc-sub wc-ok">✅ ${mEsc(b.summary || 'Importado')}</span></div>`; return; }
+  if (b.status === 'dismissed') { el.innerHTML = `<div class="wc-head"><b>${nameEsc}</b><span class="wc-sub">Descartado</span></div>`; return; }
+  const link = b.page ? `<a href="${mEsc(b.page.url)}" target="_blank" rel="noopener">Wikipedia (${mEsc(b.page.lang)}): ${mEsc(b.page.title)} ↗</a>` : '';
+  const retry = `<div class="wc-retry"><input type="text" id="wc-url-${i}" placeholder="Pega aquí el enlace de Wikipedia del jugador…" value="${b.page && b.status === 'error' ? '' : ''}"><button type="button" class="btn-secondary" onclick="wcRetry(${i})">↻ Reintentar con este enlace</button></div>`;
+  if (b.status === 'error') {
+    el.innerHTML = `<div class="wc-head"><b>${nameEsc}</b><span class="wc-sub wc-err">❌ ${mEsc(b.error)}</span> ${link}<button type="button" class="wc-x" onclick="wcDismiss(${i})" title="Descartar">✕</button></div>${retry}`;
+    return;
+  }
+  const prof = b.profile || {};
+  const cur = getPlayerInfo(b.name) || {};
+  const profBits = [['posicion', 'Posición', ''], ['altura', 'Altura', ' cm'], ['fechaNacimiento', 'Nacimiento', '']].filter(([k]) => prof[k] && !cur[k]).map(([k, l, u]) => `${l}: <b>${mEsc(prof[k])}${u}</b>`);
+  const profHtml = profBits.length ? `<div class="wc-profile"><label><input type="checkbox" class="wc-prof-chk" ${b.applyProfile !== false ? 'checked' : ''}> Rellenar perfil vacío → ${profBits.join(' · ')}</label></div>` : '';
+  const ign = b.ignored && (b.ignored.national || b.ignored.coach) ? `<div class="wc-note">Ignorado: ${b.ignored.national ? b.ignored.national + ' fila(s) de selección' : ''}${b.ignored.national && b.ignored.coach ? ' y ' : ''}${b.ignored.coach ? b.ignored.coach + ' de entrenador (actívalo en Opciones)' : ''}.</div>` : '';
+  const rowsHtml = b.rows.map((r, j) => {
+    const flags = r.flags.map(f => `<span class="wc-flag wc-f-${f}" title="${mEsc(WC_FLAG_LABEL[f][1] + (f === 'dup' || f === 'near' ? ' (' + (r.dupInfo ? r.dupInfo.team + ' ' + (r.dupInfo.from || '?') + '–' + (r.dupInfo.to || 'actual') : '') + ')' : ''))}">${WC_FLAG_LABEL[f][0]}</span>`).join('');
+    return `<tr data-j="${j}">
+      <td><input type="checkbox" class="wc-chk" ${r.checked ? 'checked' : ''}></td>
+      <td><input type="text" class="wc-team" list="team-list" value="${mEsc(r.aliasNombre || r.team)}" title="Texto en Wikipedia: ${mEsc(r.raw)}"></td>
+      <td><input type="number" class="wc-from" value="${r.from || ''}" min="1950" max="2099"></td>
+      <td><input type="number" class="wc-to" value="${r.to || ''}" min="1950" max="2099" placeholder="actual"></td>
+      <td><select class="wc-vin"><option value="" ${!r.vinculo ? 'selected' : ''}>Normal</option><option value="cedido" ${r.vinculo === 'cedido' ? 'selected' : ''}>🔄 Cedido</option><option value="two_way" ${r.vinculo === 'two_way' ? 'selected' : ''}>⇄ Two-Way</option></select></td>
+      <td><input type="text" class="wc-comp" list="pcf-comp-list" value="${mEsc(r.comp)}" placeholder="—"></td>
+      <td class="wc-flags">${flags}</td>
+    </tr>`;
+  }).join('');
+  el.innerHTML = `
+    <div class="wc-head"><b>${nameEsc}</b><span class="wc-sub">${b.rows.length} etapa(s) · ${link}</span>
+      <span class="wc-spacer"></span>
+      <button type="button" class="btn-secondary wc-mini" onclick="wcToggleBlock(${i}, true)">Todas</button>
+      <button type="button" class="btn-secondary wc-mini" onclick="wcToggleBlock(${i}, false)">Ninguna</button>
+      <button type="button" class="pp-career-save wc-mini" onclick="wcImport([${i}])">Importar</button>
+      <button type="button" class="wc-x" onclick="wcDismiss(${i})" title="Descartar">✕</button></div>
+    ${profHtml}${ign}
+    <div class="wc-table-wrap"><table class="wc-table"><thead><tr><th></th><th>Equipo</th><th>Desde</th><th>Hasta</th><th>Situación</th><th>Competición</th><th></th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`;
+}
+
+function wcUpdateStatusLine() {
+  const el = document.getElementById('wc-size'); if (!el) return;
+  const kb = wcShardKB();
+  el.innerHTML = kb == null ? '' : `Fichas de jugadores: <b style="color:${kb > 900 ? 'var(--c-red)' : 'inherit'}">${kb} KB</b> de 1024 KB${kb > 900 ? ' ⚠️ cerca del límite de Firestore' : ''}`;
+}
+
+async function wcProcess(entry, opts) {
+  const [name, url] = entry;
+  const i = WC.blocks.push({ name, status: 'loading', manual: url || '' }) - 1;
+  wcRenderBlock(i);
+  try {
+    const res = await wcScrape(name, url, opts);
+    const b = WC.blocks[i];
+    if (res.error) { Object.assign(b, { status: 'error', error: res.error, page: res.page, profile: res.profile }); }
+    else Object.assign(b, { status: 'ready', page: res.page, profile: res.parsed.profile, ignored: res.parsed.ignored, rows: wcBuildRows(name, res.parsed, opts), applyProfile: opts.profile });
+  } catch (e) {
+    Object.assign(WC.blocks[i], { status: 'error', error: 'Sin conexión con Wikipedia (' + (e.message || 'error') + ')' });
+  }
+  wcRenderBlock(i);
+}
+
+function wcParseNames() {
+  const seen = new Set();
+  return document.getElementById('wc-names').value.split(/\n+/).map(l => l.trim()).filter(Boolean).map(l => {
+    const [n, ...rest] = l.split('|'); return [n.trim(), rest.join('|').trim()];
+  }).filter(([n]) => n && !seen.has(n.toLowerCase()) && seen.add(n.toLowerCase()));
+}
+
+async function wcRun() {
+  if (WC.running) return;
+  const names = wcParseNames();
+  const st = document.getElementById('wc-status');
+  if (!names.length) { st.textContent = 'Escribe al menos un jugador (uno por línea).'; return; }
+  const opts = wcReadOpts();
+  WC.running = true; WC.stop = false; WC.teamIdx = null;
+  document.getElementById('wc-run-btn').disabled = true;
+  document.getElementById('wc-stop-btn').style.display = '';
+  let idx = 0, done = 0;
+  const worker = async () => {
+    while (!WC.stop) {
+      const n = idx++; if (n >= names.length) return;
+      await wcProcess(names[n], opts);
+      done++; st.textContent = `⏳ ${done} de ${names.length} leídos…`;
+      await new Promise(r => setTimeout(r, 120));
+    }
+  };
+  try { await Promise.all([worker(), worker(), worker()]); } finally {
+    WC.running = false;
+    document.getElementById('wc-run-btn').disabled = false;
+    document.getElementById('wc-stop-btn').style.display = 'none';
+    st.textContent = WC.stop ? `Parado tras ${done} jugadores.` : `Listo: ${done} jugadores leídos. Revisa las tablas y pulsa Importar.`;
+    document.getElementById('wc-actions').style.display = WC.blocks.some(b => b.status === 'ready') ? 'flex' : 'none';
+    wcUpdateStatusLine();
+  }
+}
+function wcStop() { WC.stop = true; }
+
+async function wcRetry(i) {
+  const b = WC.blocks[i]; if (!b) return;
+  const url = (document.getElementById('wc-url-' + i) || {}).value || '';
+  if (!url.trim()) { showToast('Pega primero el enlace de Wikipedia'); return; }
+  const opts = wcReadOpts();
+  b.status = 'loading'; wcRenderBlock(i);
+  try {
+    const res = await wcScrape(b.name, url.trim(), opts);
+    if (res.error) Object.assign(b, { status: 'error', error: res.error, page: res.page, profile: res.profile });
+    else Object.assign(b, { status: 'ready', error: '', page: res.page, profile: res.parsed.profile, ignored: res.parsed.ignored, rows: wcBuildRows(b.name, res.parsed, opts), applyProfile: opts.profile });
+  } catch (e) { Object.assign(b, { status: 'error', error: 'Sin conexión con Wikipedia' }); }
+  wcRenderBlock(i);
+  document.getElementById('wc-actions').style.display = WC.blocks.some(x => x.status === 'ready') ? 'flex' : 'none';
+}
+
+function wcDismiss(i) { const b = WC.blocks[i]; if (!b) return; b.status = 'dismissed'; wcMarkDone(b.name); wcRenderBlock(i); }
+function wcToggleBlock(i, on) { document.querySelectorAll(`#wc-b-${i} .wc-chk`).forEach(c => { c.checked = on; }); }
+function wcToggleAll(on) { WC.blocks.forEach((b, i) => { if (b.status === 'ready') wcToggleBlock(i, on); }); }
+function wcImportAll() { wcImport(WC.blocks.map((b, i) => b.status === 'ready' ? i : -1).filter(i => i >= 0)); }
+function wcClear() { WC.blocks = []; document.getElementById('wc-results').innerHTML = ''; document.getElementById('wc-actions').style.display = 'none'; document.getElementById('wc-status').textContent = ''; }
+
+// Rellena el cuadro con jugadores de plantillas que casi no tienen historial (≤1 etapa)
+function wcFillPending() {
+  const n = Math.max(1, Math.min(200, parseInt(document.getElementById('wc-count').value) || 25));
+  const done = wcGetDone();
+  const career = getCareerData();
+  const seen = new Set(), list = [];
+  Object.values(ROSTERS).forEach(pl => (pl || []).forEach(p => {
+    if (!p || !p.n) return;
+    const k = p.n.toLowerCase();
+    if (seen.has(k) || done.has(k)) return;
+    seen.add(k);
+    if ((career[k] || []).length <= 1) list.push(p.n);
+  }));
+  const total = list.length;
+  document.getElementById('wc-names').value = list.slice(0, n).join('\n');
+  document.getElementById('wc-status').textContent = total ? `Hay ${total} jugadores de plantillas con 0–1 etapas registradas. He puesto los primeros ${Math.min(n, total)}.` : 'No quedan jugadores pendientes 🎉';
+}
+
+// ── Importar ────────────────────────────────────────────────────
+function wcImport(indices) {
+  const data = getCareerData();
+  const log = getQaLog();
+  const newTeams = new Set();
+  let added = 0, updated = 0, skipped = 0, players = 0;
+  const sizeBefore = wcShardKB();
+
+  indices.forEach(i => {
+    const b = WC.blocks[i]; if (!b || b.status !== 'ready') return;
+    const trs = [...document.querySelectorAll(`#wc-b-${i} tbody tr`)];
+    const picked = trs.map(tr => ({ tr, j: +tr.dataset.j })).filter(x => x.tr.querySelector('.wc-chk').checked);
+    const profChk = document.querySelector(`#wc-b-${i} .wc-prof-chk`);
+    const applyProf = !!(profChk && profChk.checked);
+    if (!picked.length && !applyProf) return;
+
+    const key = b.name.toLowerCase();
+    if (!data[key]) data[key] = [];
+    const stints = data[key];
+    let a = 0, u = 0;
+    // en orden cronológico (el orden de Wikipedia se respeta entre años iguales)
+    picked.map((x, n) => ({ x, n, from: parseInt(x.tr.querySelector('.wc-from').value) || 9999 })).sort((p, q) => p.from - q.from || p.n - q.n).forEach(({ x }) => {
+      const tr = x.tr, src = b.rows[x.j];
+      const raw = tr.querySelector('.wc-team').value.trim();
+      const from = parseInt(tr.querySelector('.wc-from').value) || null;
+      const to = parseInt(tr.querySelector('.wc-to').value) || null;
+      if (!raw || !from || (to && to < from) || isNonTeam(raw)) { skipped++; return; }
+      const m = wcMatchTeam(raw);
+      if (m.status === 'new') newTeams.add(m.team);
+      const vinculo = tr.querySelector('.wc-vin').value;
+      const comp = tr.querySelector('.wc-comp').value.trim();
+      const rol = src.rol || 'Jugador';
+      const same = stints.find(s => s.team === m.team && s.from === from && (s.rol || 'Jugador') === rol);
+      if (same) {
+        same.to = to; if (vinculo) same.vinculo = vinculo; if (comp && !same.comp) same.comp = comp;
+        ensureStintId(same); u++; return;
+      }
+      // Etapa compacta: solo los campos necesarios (las fichas de jugadores comparten un documento de Firestore de 1 MiB)
+      const st = { id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team: m.team, from, to, playerName: b.name };
+      if (m.aliasNombre) { st.aliasNombre = m.aliasNombre; const lh = findTeamLogoHistoryEntry(m.team, to || from); if (lh && lh.logo) st.aliasLogo = lh.logo; }
+      if (comp) st.comp = comp;
+      if (vinculo) st.vinculo = vinculo;
+      if (rol === 'Entrenador') { st.rol = 'Entrenador'; st.cargo = ''; }
+      stints.push(st);
+      insertStintChronologically(stints, st);
+      log.unshift({ playerKey: key, playerName: b.name, stintId: st.id, team: m.team, from, to, seasons: 0, ts: Date.now() });
+      a++;
+    });
+    if (applyProf) {
+      const prof = b.profile || {}, cur = PLAYER_INFO[key] || {};
+      const fill = {};
+      ['posicion', 'altura', 'fechaNacimiento'].forEach(k => { if (prof[k] && !cur[k]) fill[k] = prof[k]; });
+      if (Object.keys(fill).length) PLAYER_INFO[key] = Object.assign({}, cur, fill);
+    }
+    added += a; updated += u; players++;
+    b.status = 'imported'; b.summary = `${a} etapa(s) añadida(s)${u ? ', ' + u + ' actualizada(s)' : ''}`;
+    wcMarkDone(b.name);
+    wcRenderBlock(i);
+  });
+
+  if (!players) { showToast('No había nada marcado para importar'); return; }
+  newTeams.forEach(t => addNewTeams(t));
+  saveCareerData(data);
+  saveQaLog(log);
+  populateFpTemporadaSelect();
+  populateAllPlayerList();
+  saveData();
+  renderAdminRecentEntries();
+  renderQaExistingCareer();
+  if (typeof currentPanelPlayer !== 'undefined' && currentPanelPlayer) renderCareer();
+  wcUpdateStatusLine();
+  const sizeAfter = wcShardKB();
+  showToast(`✅ ${players} jugador(es): ${added} etapas nuevas${updated ? ', ' + updated + ' actualizadas' : ''}${skipped ? ', ' + skipped + ' omitidas (datos incompletos)' : ''}`, null, 6000);
+  if (sizeAfter != null && sizeAfter > 900) showToast(`⚠️ Las fichas de jugadores ocupan ${sizeAfter} KB de 1024 KB: estás cerca del límite de Firestore`, null, 12000);
+  document.getElementById('wc-actions').style.display = WC.blocks.some(b => b.status === 'ready') ? 'flex' : 'none';
+}
+
+// ═══════════════════════════════════════════════════════════════════
 // FOTOS DE JUGADORES
 //   · 🔎 buscar la foto de un jugador en Wikipedia (es/en) con un clic
 //   · pegar una imagen (Ctrl+V), pegar un enlace o arrastrar un archivo

@@ -713,7 +713,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
     <textarea id="wc-names" placeholder="Alize Johnson&#10;Kenneth Faried&#10;Nombre Apellido | https://en.wikipedia.org/wiki/Nombre_Apellido" style="width:100%; min-height:90px; padding:10px; border-radius:8px; border:1px solid var(--border); background:var(--bg-card); color:var(--text-main); font-size:13px; resize:vertical;"></textarea>
     <div class="wc-opts">
       <label><input type="checkbox" id="wc-opt-college" checked> 🎓 Incluir universidad</label>
-      <label><input type="checkbox" id="wc-opt-profile" checked> Rellenar perfil vacío (posición, altura, nacimiento)</label>
+      <label><input type="checkbox" id="wc-opt-profile" checked> Rellenar perfil vacío (nacionalidad, altura, posición, nacimiento)</label>
       <label><input type="checkbox" id="wc-opt-coach"> 🧑‍💼 Incluir etapas de entrenador</label>
       <label>Año suelto (ej. «2021»):
         <select id="wc-opt-single"><option value="same">2021 → 2021 (como ya tienes)</option><option value="season">2020 → 2021 (temporada que acaba ese año)</option></select>
@@ -723,7 +723,8 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
       <button type="button" id="wc-run-btn" class="pp-career-save" onclick="wcRun()">🔍 Buscar en Wikipedia</button>
       <button type="button" id="wc-stop-btn" class="btn-secondary" style="display:none;" onclick="wcStop()">⏹ Parar</button>
       <span style="font-size:12px; color:var(--text-sub);">o</span>
-      <button type="button" class="btn-secondary" onclick="wcFillPending()">📋 Rellenar con jugadores sin historial</button>
+      <button type="button" class="btn-secondary" onclick="wcFillPending()">📋 Sin historial</button>
+      <button type="button" class="btn-secondary" onclick="wcFillPending('profile')">🧾 Sin perfil (nacionalidad, altura, posición, nacimiento)</button>
       <input type="number" id="wc-count" value="25" min="1" max="200" style="width:64px; height:36px; text-align:center;" title="Cuántos jugadores cargar por tanda">
       <button type="button" class="btn-secondary" onclick="wcClear()">Limpiar resultados</button>
     </div>

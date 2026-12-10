@@ -661,6 +661,23 @@ const SHARD_LABELS = {
   shard_team_media: 'escudos e información de equipos',
   shard_players: 'fichas de jugadores'
 };
+// La CARRERA de los jugadores (PLAYER_CAREER) llegó a ocupar ~850 KB ella sola y, junto a las fichas, superaba el
+// límite de 1 MiB de un documento. Ahora se reparte en CAREER_SHARDS documentos (shard_career_0, _1, _2) según un
+// hash del nombre del jugador, así que cada uno ocupa ~1/3 y hay mucho margen para crecer (más importaciones).
+const CAREER_SHARDS = 3;
+for (let i = 0; i < CAREER_SHARDS; i++) SHARD_LABELS['shard_career_' + i] = `carrera de jugadores (${i + 1}/${CAREER_SHARDS})`;
+let _careerShardsPresent = false;   // true en cuanto el servidor ya tiene (o hemos subido) los documentos de carrera
+function careerShardOf(key) {
+  let h = 5381;
+  const s = String(key);
+  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+  return Math.abs(h) % CAREER_SHARDS;
+}
+function splitCareerIntoShards(career) {
+  const parts = Array.from({ length: CAREER_SHARDS }, () => ({}));
+  Object.keys(career || {}).forEach(k => { parts[careerShardOf(k)][k] = career[k]; });
+  return parts;
+}
 function buildFirestoreShards() {
   const shards = {
     shard_core: {
@@ -673,10 +690,12 @@ function buildFirestoreShards() {
     shard_players: {
       PLAYER_INFO,
       PLAYER_NOTES: JSON.parse(localStorage.getItem('em_player_notes') || '{}'),
-      PLAYER_CAREER: JSON.parse(localStorage.getItem('em_player_career') || '{}'),
       TROPHIES: JSON.parse(localStorage.getItem('em_trophies') || '{}')
     }
   };
+  splitCareerIntoShards(JSON.parse(localStorage.getItem('em_player_career') || '{}')).forEach((part, i) => {
+    shards['shard_career_' + i] = { careerShard: i, PLAYER_CAREER_PART: part };
+  });
   // Firestore rechaza el guardado ENTERO del documento si cualquier campo,
   // por dentro que esté anidado, vale "undefined" (a diferencia de "null",
   // que sí admite). Es fácil que se cuele sin querer —por ejemplo al borrar
@@ -714,7 +733,17 @@ function applyFirestoreShardData(data) {
   if (data.TEAM_ASSOCIATES) TEAM_ASSOCIATES = data.TEAM_ASSOCIATES;
   if (data.EUROLEAGUE_RENAMES) EUROLEAGUE_RENAMES = data.EUROLEAGUE_RENAMES;
   if (data.PLAYER_NOTES) localStorage.setItem('em_player_notes', JSON.stringify(data.PLAYER_NOTES));
-  if (data.PLAYER_CAREER) localStorage.setItem('em_player_career', JSON.stringify(data.PLAYER_CAREER));
+  // Carrera repartida: cada documento solo trae los jugadores que le tocan por hash → se sustituye solo esa parte.
+  if (data.PLAYER_CAREER_PART && typeof data.careerShard === 'number') {
+    _careerShardsPresent = true;
+    let cur = {};
+    try { cur = JSON.parse(localStorage.getItem('em_player_career') || '{}'); } catch (e) { cur = {}; }
+    Object.keys(cur).forEach(k => { if (careerShardOf(k) === data.careerShard) delete cur[k]; });
+    Object.assign(cur, data.PLAYER_CAREER_PART);
+    localStorage.setItem('em_player_career', JSON.stringify(cur));
+  }
+  // Formato antiguo (carrera completa dentro de shard_players): solo se acepta mientras no existan los documentos nuevos
+  if (data.PLAYER_CAREER && !_careerShardsPresent) localStorage.setItem('em_player_career', JSON.stringify(data.PLAYER_CAREER));
   if (data.TROPHIES) localStorage.setItem('em_trophies', JSON.stringify(data.TROPHIES));
 }
 // Varios documentos pueden llegar casi a la vez (sobre todo al cargar la
@@ -1545,11 +1574,28 @@ async function saveData() {
       const shards = buildFirestoreShards();
       const shardNames = Object.keys(shards);
       saveProgressStart(shardNames.length);
-      const results = await Promise.allSettled(
-        shardNames.map(name => setDoc(doc(db, "mercado", name), shards[name])
-          .then(r => { saveProgressTick(true); return r; })
-          .catch(e => { saveProgressTick(false); throw e; }))
-      );
+      const writeShard = (name, payload) => setDoc(doc(db, "mercado", name), payload || shards[name])
+        .then(r => { saveProgressTick(true); return r; })
+        .catch(e => { saveProgressTick(false); throw e; });
+      let results;
+      if (_careerShardsPresent) {
+        results = await Promise.allSettled(shardNames.map(n => writeShard(n)));
+      } else {
+        // MIGRACIÓN (primer guardado tras repartir la carrera en varios documentos): se suben primero los documentos
+        // de carrera y solo si TODOS salen bien se reescribe shard_players SIN la carrera. Si alguno falla, shard_players
+        // se sube como antes (con la carrera dentro) para no dejar nunca el servidor sin ella.
+        const isCareer = n => n.indexOf('shard_career_') === 0;
+        const careerNames = shardNames.filter(isCareer), restNames = shardNames.filter(n => !isCareer(n));
+        const careerRes = await Promise.allSettled(careerNames.map(n => writeShard(n)));
+        const careerOk = careerRes.every(r => r.status === 'fulfilled');
+        if (careerOk) _careerShardsPresent = true;
+        const legacy = Object.assign({}, shards.shard_players, { PLAYER_CAREER: JSON.parse(localStorage.getItem('em_player_career') || '{}') });
+        const restRes = await Promise.allSettled(restNames.map(n => writeShard(n, (!careerOk && n === 'shard_players') ? legacy : undefined)));
+        const byName = new Map();
+        careerNames.forEach((n, i) => byName.set(n, careerRes[i]));
+        restNames.forEach((n, i) => byName.set(n, restRes[i]));
+        results = shardNames.map(n => byName.get(n));
+      }
       const failed = [];
       shardNames.forEach((name, i) => {
         if (results[i].status === 'rejected') {
@@ -11071,7 +11117,13 @@ function wcMarkDone(name) {
   try { const s = wcGetDone(); s.add(String(name).toLowerCase()); localStorage.setItem(WC_DONE_KEY, JSON.stringify([...s])); } catch (e) { /* sin almacenamiento */ }
 }
 function wcShardKB() {
-  try { return Math.round(new TextEncoder().encode(JSON.stringify(buildFirestoreShards().shard_players)).length / 1024); } catch (e) { return null; }
+  // Tamaño del documento más grande entre fichas de jugadores y los documentos de carrera (el que se acerca al límite)
+  try {
+    const sh = buildFirestoreShards();
+    let max = 0;
+    Object.keys(sh).forEach(n => { if (n === 'shard_players' || n.indexOf('shard_career_') === 0) max = Math.max(max, Math.round(new TextEncoder().encode(JSON.stringify(sh[n])).length / 1024)); });
+    return max;
+  } catch (e) { return null; }
 }
 
 // ── Años ────────────────────────────────────────────────────────
@@ -11363,7 +11415,7 @@ function wcRenderBlock(i) {
 function wcUpdateStatusLine() {
   const el = document.getElementById('wc-size'); if (!el) return;
   const kb = wcShardKB();
-  el.innerHTML = kb == null ? '' : `Fichas de jugadores: <b style="color:${kb > 900 ? 'var(--c-red)' : 'inherit'}">${kb} KB</b> de 1024 KB${kb > 900 ? ' ⚠️ cerca del límite de Firestore' : ''}`;
+  el.innerHTML = kb == null ? '' : `Documento más grande de fichas/carrera: <b style="color:${kb > 900 ? 'var(--c-red)' : 'inherit'}">${kb} KB</b> de 1024 KB${kb > 900 ? ' ⚠️ cerca del límite de Firestore' : ''}`;
 }
 
 async function wcProcess(entry, opts) {
@@ -11529,7 +11581,7 @@ function wcImport(indices) {
   wcUpdateStatusLine();
   const sizeAfter = wcShardKB();
   showToast(`✅ ${players} jugador(es): ${added} etapas nuevas${updated ? ', ' + updated + ' actualizadas' : ''}${skipped ? ', ' + skipped + ' omitidas (datos incompletos)' : ''}`, null, 6000);
-  if (sizeAfter != null && sizeAfter > 900) showToast(`⚠️ Las fichas de jugadores ocupan ${sizeAfter} KB de 1024 KB: estás cerca del límite de Firestore`, null, 12000);
+  if (sizeAfter != null && sizeAfter > 900) showToast(`⚠️ Un documento de fichas/carrera ocupa ${sizeAfter} KB de 1024 KB: estás cerca del límite de Firestore`, null, 12000);
   document.getElementById('wc-actions').style.display = WC.blocks.some(b => b.status === 'ready') ? 'flex' : 'none';
 }
 

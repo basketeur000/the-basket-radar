@@ -4802,7 +4802,7 @@ function teamLogoHtml(team, size, year) {
   let cls = 'team-logo';
   let sz = '28px';
   if (size === 'sm') { cls = 'team-logo-sm'; sz = '20px'; }
-  if (size === 'lg') { cls = 'team-logo-lg'; sz = '40px'; }
+  if (size === 'lg') { cls = 'team-logo-lg'; sz = '52px'; }
   if (size === 'xl') { cls = 'team-logo-xl'; sz = '104px'; }
 
   const logo = year ? getTeamLogoForYear(team, year) : getTeamLogo(team);
@@ -4922,7 +4922,7 @@ function getStintLogoHtml(stint, size) {
   let cls = 'team-logo';
   let sz = '28px';
   if (size === 'sm') { cls = 'team-logo-sm'; sz = '20px'; }
-  if (size === 'lg') { cls = 'team-logo-lg'; sz = '40px'; }
+  if (size === 'lg') { cls = 'team-logo-lg'; sz = '52px'; }
 
   const displayName = stint.aliasNombre || stint.team;
   let logo = null;
@@ -8429,8 +8429,8 @@ function renderLigaPage(compKey) {
   document.getElementById('lgp-header').innerHTML = `
     <button class="pj-back" onclick="navBack()">← Volver</button>
     <div class="pj-hero">
-      <div class="pj-hero-photo" style="border-radius:50%; background:var(--bg-card); padding:8px;">
-        ${logo ? `<img loading="lazy" decoding="async" class="comp-logo-xl" src="${logo}" alt="${displayName}">` : `<div class="comp-logo-placeholder" style="width:108px; height:108px; font-size:32px;">${displayName[0]}</div>`}
+      <div class="pj-hero-photo pj-hero-logo">
+        ${logo ? `<img loading="lazy" decoding="async" class="comp-logo-xl" src="${logo}" alt="${displayName}">` : `<div class="comp-logo-placeholder">${displayName[0]}</div>`}
       </div>
       <div class="pj-hero-info">
         <div class="pj-hero-flags">${isHistorical ? `<span class="pj-flag">📅 Temporada ${seasonEndYearToLabel(lgpSeasonYear)}</span>` : `<span class="pj-flag">📅 Temporada actual</span>`}</div>
@@ -8794,7 +8794,7 @@ function renderTeamPage(team) {
   document.getElementById('eqp-header').innerHTML = `
     <button class="pj-back" onclick="navBack()">← Volver</button>
     <div class="pj-hero">
-      <div class="pj-hero-photo" style="border-radius:50%; background:var(--bg-card); padding:8px;">${teamLogoHtml(team, 'xl', eqpSeasonYear || undefined)}</div>
+      <div class="pj-hero-photo pj-hero-logo">${teamLogoHtml(team, 'xl', eqpSeasonYear || undefined)}</div>
       <div class="pj-hero-info">
         <div class="pj-hero-flags">${tinfo.pais ? `<span class="pj-flag">${flagEmoji(tinfo.pais)} ${tinfo.pais}</span>` : ''}${tinfo.ciudad ? `<span class="pj-flag">📍 ${tinfo.ciudad}</span>` : ''}</div>
         <h1 class="pj-hero-name">${team}</h1>

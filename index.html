@@ -710,6 +710,12 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
   <div class="chart-card adm-collapsible" id="admin-sec-wikicarrera">
     <h4 style="border-bottom:none; padding-bottom:0; margin-bottom:1rem;">🌐 Importar carrera desde Wikipedia <span style="font-size:12px; font-weight:400; color:var(--text-sub); margin-left:6px;">lee la ficha del jugador y rellena sus etapas por años</span></h4>
     <p style="font-size:12px; color:var(--text-sub); margin-bottom:10px;">Escribe uno o varios jugadores (uno por línea). Si Wikipedia no lo encuentra, añade el enlace tras una barra: <code>Nombre | https://en.wikipedia.org/wiki/…</code>. Los años siguen tu regla de temporada (1 julio): <b>2018–2020</b> = temporadas 2018-19 y 2019-20; <b>2026–actualidad</b> = sin año de fin. Nada se guarda hasta que revises la tabla y pulses Importar.</p>
+    <div class="wc-team-row">
+      <input type="text" id="wc-team" list="team-list" placeholder="Equipo (o varios separados por ;)… ej. Real Madrid" autocomplete="off">
+      <select id="wc-team-scope"><option value="missing">Solo los que les falta historial</option><option value="all">Todos los jugadores</option></select>
+      <button type="button" class="pp-career-save" onclick="wcFillTeam(true)">🏀 Buscar historial del equipo</button>
+      <button type="button" class="btn-secondary" onclick="wcFillTeam(false)">Solo cargar nombres</button>
+    </div>
     <textarea id="wc-names" placeholder="Alize Johnson&#10;Kenneth Faried&#10;Nombre Apellido | https://en.wikipedia.org/wiki/Nombre_Apellido" style="width:100%; min-height:90px; padding:10px; border-radius:8px; border:1px solid var(--border); background:var(--bg-card); color:var(--text-main); font-size:13px; resize:vertical;"></textarea>
     <div class="wc-opts">
       <label><input type="checkbox" id="wc-opt-college" checked> 🎓 Incluir universidad</label>

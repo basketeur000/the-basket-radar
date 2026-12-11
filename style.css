@@ -2330,3 +2330,8 @@ img.comp-logo, img.comp-logo-sm, img.comp-logo-lg, img.comp-logo-xl, img.comp-ba
 @media (max-width: 600px) {
   .pj-hero-photo.pj-hero-logo { width: 140px; height: 140px; padding: 20px; border-radius: 24px; }
 }
+
+/* Importar carrera: buscar por equipo */
+.wc-team-row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:10px; padding:10px; background:var(--bg-app); border:1px solid var(--border); border-radius:10px; }
+.wc-team-row input[type="text"] { flex:1; min-width:220px; height:36px; padding:0 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg-card); color:var(--text-main); font-size:13px; }
+.wc-team-row select { height:36px; border-radius:8px; border:1px solid var(--border); background:var(--bg-card); color:var(--text-main); font-size:12.5px; padding:0 8px; }

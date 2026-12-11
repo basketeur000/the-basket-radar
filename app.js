@@ -11595,6 +11595,34 @@ function wcToggleAll(on) { WC.blocks.forEach((b, i) => { if (b.status === 'ready
 function wcImportAll() { wcImport(WC.blocks.map((b, i) => b.status === 'ready' ? i : -1).filter(i => i >= 0)); }
 function wcClear() { WC.blocks = []; document.getElementById('wc-results').innerHTML = ''; document.getElementById('wc-actions').style.display = 'none'; document.getElementById('wc-status').textContent = ''; }
 
+// Carga los jugadores de uno o varios equipos (separados por «;») y, si se pide, lanza la búsqueda en Wikipedia
+function wcFillTeam(run) {
+  const st = document.getElementById('wc-status');
+  const raw = document.getElementById('wc-team').value.trim();
+  if (!raw) { st.textContent = 'Escribe o elige un equipo.'; return; }
+  const onlyMissing = document.getElementById('wc-team-scope').value === 'missing';
+  const career = getCareerData();
+  const rosterKeys = Object.keys(ROSTERS);
+  const names = [], seen = new Set(), unknown = [];
+  let total = 0, skipped = 0;
+  raw.split(';').map(x => x.trim()).filter(Boolean).forEach(tn => {
+    const m = wcMatchTeam(tn);
+    const key = rosterKeys.find(t => t === m.team) || rosterKeys.find(t => wcNorm(t) === wcNorm(tn));
+    if (!key) { unknown.push(tn); return; }
+    (ROSTERS[key] || []).forEach(p => {
+      if (!p || !p.n || seen.has(p.n.toLowerCase())) return;
+      seen.add(p.n.toLowerCase()); total++;
+      if (onlyMissing && (career[p.n.toLowerCase()] || []).length > 1) { skipped++; return; }
+      names.push(p.n);
+    });
+  });
+  if (unknown.length) { st.textContent = `No encuentro la plantilla de: ${unknown.join(', ')}. Elige el nombre de la lista desplegable.`; if (!names.length) return; }
+  document.getElementById('wc-names').value = names.join('\n');
+  if (!names.length) { st.textContent = total ? `Los ${total} jugadores de ese equipo ya tienen historial (más de 1 etapa). Cambia a «Todos los jugadores» si quieres revisarlos igualmente.` : 'Ese equipo no tiene jugadores en su plantilla.'; return; }
+  st.textContent = `${names.length} jugador(es) cargados${skipped ? ` (${skipped} omitidos por tener ya historial)` : ''}${unknown.length ? ` · sin plantilla: ${unknown.join(', ')}` : ''}.`;
+  if (run) wcRun();
+}
+
 // Rellena el cuadro con jugadores de plantillas que casi no tienen historial (≤1 etapa)
 function wcFillPending(mode) {
   const n = Math.max(1, Math.min(200, parseInt(document.getElementById('wc-count').value) || 25));

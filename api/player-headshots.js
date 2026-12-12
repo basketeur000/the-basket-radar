@@ -26,7 +26,6 @@ const KNOWN_LEAGUES = new Set([
 // aviso; la app usa Wikipedia. Para activar una: quítala de aquí y, si es genérica, añade su URL a GENERIC_LEAGUE_URLS.
 const DISABLED = {
   'LNB Pro B': 'el extractor genérico devolvía basura ("Read More"); falta la URL real de plantillas',
-  'Winner League': 'el extractor genérico devolvía basura (equipos, no jugadores); falta la URL real',
   'BSL': 'tbf.org.tr bloquea las peticiones de servidor (403)',
   'LKL': 'lkl.lt bloquea las peticiones de servidor (403)',
   'Serie A2': 'sin URL oficial verificada',
@@ -1593,6 +1592,107 @@ async function fetchFibaEuropeCup(season, opts = {}) {
   return res;
 }
 
+// ── Winner League (Israel · basket.co.il) ──────────────────────────────────────
+// Web de ASP clásico con el HTML completo (sin JavaScript): la cabecera de cualquier página lista los clubes
+// (team.asp?TeamId=NNNN), la ficha de cada club enlaza a su plantilla (player.asp?PlayerId=NNNNN) y la ficha de cada jugador
+// trae su foto oficial (/pics/<temporada>/<día de medios>/<apellido>.jpg, también en og:image) con el nombre en la
+// versión inglesa (&lang=en). Hay que abrir una ficha por jugador (~190): se hace en tandas de 24 con presupuesto de tiempo.
+// Los TeamId cambian cada temporada: se leen de la web; se pueden forzar con la variable de entorno WL_TEAM_IDS (coma).
+const WL_BASE = 'https://basket.co.il';
+const wlMeta = (html, prop) => {
+  const m = html.match(new RegExp(`<meta\\b[^>]*(?:property|name)=["']${prop}["'][^>]*content=["']([^"']*)["']`, 'i'))
+    || html.match(new RegExp(`<meta\\b[^>]*content=["']([^"']*)["'][^>]*(?:property|name)=["']${prop}["']`, 'i'));
+  return m ? stripTags(m[1]) : '';
+};
+const wlUrl = u => { try { return new URL(String(u).trim(), WL_BASE + '/').href.replace(/^(https?:\/\/[^/]+)\/\/+/, '$1/').replace(/^http:/i, 'https:'); } catch (_) { return ''; } };
+// El título de la web viene como "Basketball | Season | Team | Player | Israeli Basketball…": el nombre es el segmento más "de persona"
+const wlTitleName = t => String(t || '').split('|').map(x => x.trim()).find(x => looksLikePersonName(x) && /[A-Za-z]/.test(x)) || '';
+
+async function wlTeamIds() {
+  const forced = String(process.env.WL_TEAM_IDS || '').split(',').map(x => x.trim()).filter(x => /^\d+$/.test(x));
+  if (forced.length) return forced;
+  const ids = new Set();
+  for (const path of ['/', '/table.asp', '/results.asp']) {
+    try { for (const m of (await fetchText(WL_BASE + path, 8000)).matchAll(/team\.asp\?TeamId=(\d+)/gi)) ids.add(m[1]); } catch (_) { /* siguiente página */ }
+    if (ids.size >= 8) break;
+  }
+  return [...ids].slice(0, 24);
+}
+
+async function wlTeam(id) {
+  const html = await fetchText(`${WL_BASE}/team.asp?TeamId=${id}&lang=en`, 9000);
+  const og = wlMeta(html, 'og:title');
+  const team = og.split('|')[0].trim() || `TeamId ${id}`;
+  // Solo el bloque de la plantilla (la cabecera y las tablas de líderes enlazan a jugadores de otros clubes)
+  const a = html.search(/id=["']team-roster["']/i), b = html.search(/id=["']team-results["']/i);
+  const chunk = a >= 0 && b > a ? html.slice(a, b) : html;
+  const pids = [...new Set([...chunk.matchAll(/player\.asp\?PlayerId=(\d+)/gi)].map(m => m[1]))];
+  // Nombre que enseña la propia plantilla: "Malik Hall 7 Malik Hall Forward" (nombre, dorsal, nombre, posición)
+  const names = new Map();
+  for (const m of chunk.matchAll(/<a\b[^>]*href=["'][^"']*player\.asp\?PlayerId=(\d+)[^"']*["'][^>]*>([\s\S]*?)<\/a>/gi)) {
+    if (names.has(m[1])) continue;
+    const t = stripTags(m[2]);
+    const nm = (t.match(/^(.+?)\s+\d{1,3}\s+\1\b/) || t.match(/^(.+?)\s+\1\b/) || [])[1];
+    if (nm && /[A-Za-z]/.test(nm) && looksLikePersonName(nm)) names.set(m[1], nm.trim());
+  }
+  return { id, team, teamImg: wlUrl(wlMeta(html, 'og:image')), pids, names, scoped: a >= 0 && b > a };
+}
+
+// Ficha de un jugador → { name, photo }
+function wlParsePlayer(html, teamImg) {
+  const og = wlMeta(html, 'og:image'), title = wlMeta(html, 'og:title');
+  let name = wlTitleName(title), photo = '';
+  // 1) <img> de la foto: bajo /pics/, y con el nombre del jugador en el alt
+  for (const m of html.matchAll(/<img\b[^>]*>/gi)) {
+    const a = parseAttrs(m[0]);
+    const src = a.src || a['data-src'] || '';
+    const alt = flipLastFirst(stripTags(a.alt || ''));
+    if (!/\/pics\//i.test(src) || !/\.(jpe?g|png|webp)(\?|$)/i.test(src) || !looksLikePersonName(alt) || !/[A-Za-z]/.test(alt)) continue;
+    const u = wlUrl(src);
+    if (u && !BAD_PHOTO_RE.test(u) && u !== teamImg) { photo = u; if (!name) name = alt; break; }
+  }
+  // 2) respaldo: la imagen de la ficha (og:image), si no es la del club ni un recurso del sitio
+  if (!photo && og && /\/pics\//i.test(og)) { const u = wlUrl(og); if (u && u !== teamImg && !BAD_PHOTO_RE.test(u) && /\.(jpe?g|png|webp)(\?|$)/i.test(u)) photo = u; }
+  return { name, photo };
+}
+
+async function fetchWinnerLeague(season, opts = {}) {
+  const t0 = Date.now(), total0 = Number(process.env.PH_BUDGET_MS) || 24000;
+  const left = () => total0 - (Date.now() - t0);
+  const ids = await wlTeamIds();
+  if (!ids.length) throw new Error('Winner League: no encuentro los equipos en basket.co.il (la web no devuelve enlaces team.asp?TeamId=… a este servidor: ¿bloqueo 403? usa WL_TEAM_IDS)');
+  const teamRes = await Promise.allSettled(ids.map(wlTeam));
+  const teams = teamRes.filter(r => r.status === 'fulfilled').map(r => r.value);
+  if (!teams.length) throw new Error('Winner League: ninguna página de equipo responde (' + ((teamRes[0].reason || {}).message || '?') + ')');
+
+  const jobs = teams.flatMap(t => t.pids.map(pid => ({ pid, team: t.team, teamImg: t.teamImg, hint: t.names.get(pid) || '' })));
+  const seen = new Set(), uniq = jobs.filter(j => !seen.has(j.pid) && seen.add(j.pid));
+  const out = [], failed = [];
+  let noPhoto = 0, done = 0;
+  for (let i = 0; i < uniq.length && left() > 3500; i += 24) {
+    await Promise.all(uniq.slice(i, i + 24).map(async j => {
+      try {
+        const html = await fetchText(`${WL_BASE}/player.asp?PlayerId=${j.pid}&lang=en`, 8000);
+        const parsed = wlParsePlayer(html, j.teamImg);
+        const photo = parsed.photo, name = j.hint || parsed.name;   // el nombre de la plantilla (en inglés) manda sobre el de la ficha
+        done++;
+        if (name && photo) out.push({ name, team: j.team, photo, source: 'Winner League' });
+        else if (name) noPhoto++;
+        else failed.push(`${j.pid}(sin nombre en inglés)`);
+      } catch (e) { failed.push(`${j.pid}(${e.message.replace(/ en https?:\S+/, '')})`); }
+    }));
+  }
+  const res = dedupe(out);
+  res.stats = { players: uniq.length, withPhoto: res.length, teams: teams.length, ms: Date.now() - t0 };
+  const notes = [];
+  if (done < uniq.length) notes.push(`se leyeron ${done} de ${uniq.length} fichas (tiempo)`);
+  if (teams.length < ids.length) notes.push(`${ids.length - teams.length} equipos sin respuesta`);
+  if (!teams.some(t => t.scoped)) notes.push('no se localizó el bloque de plantilla (puede haber jugadores de otros clubes)');
+  if (notes.length) res.note = 'Winner League parcial: ' + notes.join(' · ');
+  if (!res.length || opts.diag) res.debugHtml = `[Winner League] equipos=${teams.length}/${ids.length} fichas=${uniq.length} leídas=${done} con foto=${res.length} sin foto=${noPhoto} · fallos: ${failed.slice(0, 6).join(', ') || '-'} · ejemplo: ${teams[0].team} (${teams[0].pids.length} jugadores)`;
+  return res;
+}
+
 function fetchLeague(league, team, season, opts = {}) {
   if (league === 'EuroLeague') return fetchEuroleagueFamily('E', season);
   if (league === 'EuroCup') return fetchEuroleagueFamily('U', season);
@@ -1603,6 +1703,7 @@ function fetchLeague(league, team, season, opts = {}) {
   if (league === 'ABA League') return fetchAbaLeague(season);
   if (league === 'LBA') return fetchLbaLeague(season);
   if (league === 'BCL') return fetchBclLeague(season, opts);
+  if (league === 'Winner League') return fetchWinnerLeague(season, opts);
   if (league === 'FIBA Europe Cup') return fetchFibaEuropeCup(season, opts);
   if (league === 'LNB Pro A') return fetchLnbLeague(season, opts);
   return fetchGenericLeague(league);

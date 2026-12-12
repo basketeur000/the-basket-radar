@@ -29,7 +29,6 @@ const DISABLED = {
   'Winner League': 'el extractor genérico devolvía basura (equipos, no jugadores); falta la URL real',
   'BSL': 'tbf.org.tr bloquea las peticiones de servidor (403)',
   'LKL': 'lkl.lt bloquea las peticiones de servidor (403)',
-  'FIBA Europe Cup': 'sin URL oficial verificada',
   'Serie A2': 'sin URL oficial verificada',
   'ProA': 'sin URL oficial verificada',
   'NKL': 'sin URL oficial verificada',
@@ -847,13 +846,15 @@ function bclOwningKey(text, rel) {
   return key;
 }
 
-async function fetchBclTeam(slug) {
-  const raw = await fetchText(`${BCL_BASE}/en/teams/${slug}`, 8000);
+// cfg: { base, teamsPath, source }. Por defecto BCL; la FIBA Europe Cup (misma plataforma de FIBA) usa otra base/ruta.
+const BCL_CFG = { base: BCL_BASE, teamsPath: '/en/teams', source: 'BCL' };
+async function fetchBclTeam(slug, cfg = BCL_CFG) {
+  const raw = await fetchText(`${cfg.base}${cfg.teamsPath}/${slug}`, 8000);
   const html = bclClean(raw);
   const tm = html.match(/<title>([^<]*?)\s+Team Profile/i) || html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
   const team = tm ? stripTags(tm[1]) : bclName(slug);
   const players = new Map(), paths = new Map();
-  for (const m of html.matchAll(new RegExp(`/en/teams/${slug}/(\\d+)-([a-z0-9-]+)`, 'gi'))) {
+  for (const m of html.matchAll(new RegExp(`${cfg.teamsPath}/${slug}/(\\d+)-([a-z0-9-]+)`, 'gi'))) {
     if (!players.has(m[1])) { players.set(m[1], bclName(m[2])); paths.set(m[1], `${m[1]}-${m[2]}`); }
   }
   // Nombre real (con tildes) de los objetos de plantilla {"personId":..,"firstName":..,"lastName":..}; además se añaden
@@ -930,7 +931,7 @@ async function fetchBclTeam(slug) {
       if (um) { assign(id, um[0], 'mapa', obj); break; }
     }
   }
-  const out = [...found].map(([id, photo]) => ({ name: players.get(id), team, photo, source: 'BCL' }));
+  const out = [...found].map(([id, photo]) => ({ name: players.get(id), team, photo, source: cfg.source }));
   return { out, players: players.size, playersMap: players, imgs, html, raw, team, slug, paths, rules, samples, firstId: [...players.keys()][0] };
 }
 
@@ -1171,7 +1172,10 @@ async function bclCloudinaryHeadshots(ok, opts = {}) {
 
   // Los que no salen en el listado (puede estar limitado): se prueba la URL directa con la competición actual y las más habituales
   const cur = {};
-  ok.forEach(t => { for (const m of t.html.matchAll(/"competitionId"\s*:\s*"?(\d+)"?/g)) cur[m[1]] = (cur[m[1]] || 0) + 1; });
+  ok.forEach(t => {
+    for (const m of t.html.matchAll(/"competitionId"\s*:\s*"?(\d+)"?/g)) cur[m[1]] = (cur[m[1]] || 0) + 1;
+    if (opts.assetCids) for (const m of t.html.matchAll(/--competition_(\d+)/g)) cur[m[1]] = (cur[m[1]] || 0) + 1;
+  });
   const cids = [...new Set([...Object.entries(cur).sort((a, b) => b[1] - a[1]).slice(0, 2).map(x => x[0]),
     ...Object.entries(comps).sort((a, b) => b[1] - a[1]).slice(0, 2).map(x => x[0])])];
   info.comps = cids.join(',');
@@ -1208,7 +1212,7 @@ async function fetchBclLeague(season, opts = {}) {
   const left = () => total0 - (Date.now() - t0);
   const slugs = await bclTeamSlugs();
   if (!slugs.length) throw new Error('BCL: no encuentro la lista de equipos en championsleague.basketball (/en/teams, /en/standings y /en no traen enlaces a equipos en el HTML)');
-  const settled = await Promise.allSettled(slugs.slice(0, 40).map(fetchBclTeam));
+  const settled = await Promise.allSettled(slugs.slice(0, 40).map(sl => fetchBclTeam(sl)));
   const ok = settled.filter(r => r.status === 'fulfilled').map(r => r.value);
   if (!ok.length) throw new Error('BCL: ninguna página de equipo responde (' + (settled[0].reason && settled[0].reason.message) + ')');
   let res = dedupe(ok.flatMap(r => r.out));
@@ -1522,12 +1526,71 @@ async function fetchLnbLeague(season, opts = {}) {
     const why = log.slice(0, 4).join(' | ') || (players.length ? `${players.length} personas leídas pero ninguna con foto reconocible` : 'la API no devolvió jugadores');
     // Campos reales de una persona (y de lo que la envuelve): lo que hace falta para localizar el campo de la foto
     const raw = sample.person ? `persona{${sample.person}}${sample.parent ? ' envoltorio{' + sample.parent + '}' : ''}` : (sample.roster || sample[Object.keys(sample)[0]] || '');
-    throw new Error(`LNB: ${why}${raw ? ' · campos: ' + raw.slice(0, 1400) : ''}`);
+    throw new Error(`LNB v3: ${why}${raw ? ' · campos: ' + raw.slice(0, 1400) : ''}`);
   }
   withPhoto.teams = teamsOut;
   if (log.length) withPhoto.note = `LNB parcial: ${log.slice(0, 3).join(' | ')}`;
   if (opts.diag) withPhoto.debugHtml = JSON.stringify({ cids, personas: players.length, conFoto: withPhoto.length, equipos: teamsOut.length, log, muestra: sample }).slice(0, 6000);
   return withPhoto;
+}
+
+// ── FIBA Europe Cup (fiba.basketball/en/events/fiba-europe-cup-26-27) ──────────
+// Misma plataforma de FIBA que la BCL: /teams lista los clubes (enlaces en el HTML), cada /teams/<club> enlaza a sus
+// jugadores (/teams/<club>/<idPersona>-<nombre>) y trae los datos de la plantilla; la foto oficial se resuelve por
+// idPersona con la biblioteca de retratos de FIBA (.headshot--person_<id>--competition_<idCompetición>), igual que en la BCL.
+// El nombre del evento cambia cada temporada (26-27, 27-28…): se deduce de la temporada, o se fuerza con la variable de
+// entorno FIBA_EUROPE_CUP_SLUG (p. ej. fiba-europe-cup-26-27).
+function fecConfig(season) {
+  const y = Number(season) || seasonStartYear();
+  const yy = n => String(n % 100).padStart(2, '0');
+  const slug = process.env.FIBA_EUROPE_CUP_SLUG || `fiba-europe-cup-${yy(y)}-${yy(y + 1)}`;
+  return { base: 'https://www.fiba.basketball', teamsPath: `/en/events/${slug}/teams`, source: 'FIBA Europe Cup', slug };
+}
+async function fecTeamSlugs(cfg) {
+  const html = bclClean(await fetchText(cfg.base + cfg.teamsPath, 9000));
+  const slugs = new Set();
+  for (const m of html.matchAll(new RegExp(`${cfg.teamsPath}/([a-z0-9][a-z0-9-]*)(?=["'#?])`, 'g'))) slugs.add(m[1]);
+  return [...slugs];
+}
+async function fetchFibaEuropeCup(season, opts = {}) {
+  const t0 = Date.now(), total0 = Number(process.env.PH_BUDGET_MS) || 22000;
+  const left = () => total0 - (Date.now() - t0);
+  const cfg = fecConfig(season);
+  let slugs;
+  try { slugs = await fecTeamSlugs(cfg); }
+  catch (e) { throw new Error(`FIBA Europe Cup: no se pudo abrir ${cfg.base}${cfg.teamsPath} (${e.message})`); }
+  if (!slugs.length) throw new Error(`FIBA Europe Cup: ${cfg.base}${cfg.teamsPath} no trae enlaces a equipos (¿cambió el nombre del evento? usa FIBA_EUROPE_CUP_SLUG)`);
+
+  // ~50 clubes: en tandas de 25 para no saturar la web, mientras quede tiempo
+  const settled = [];
+  for (let i = 0; i < slugs.length && left() > 9000; i += 25) {
+    settled.push(...await Promise.allSettled(slugs.slice(i, i + 25).map(sl => fetchBclTeam(sl, cfg))));
+  }
+  const ok = settled.filter(r => r.status === 'fulfilled').map(r => r.value);
+  if (!ok.length) throw new Error('FIBA Europe Cup: ninguna página de equipo responde (' + ((settled.find(r => r.status === 'rejected') || {}).reason || {}).message + ')');
+
+  let res = dedupe(ok.flatMap(r => r.out));
+  const totalPlayers = ok.reduce((n, r) => n + r.players, 0);
+  let clSummary = '';
+  if (res.length < totalPlayers * 0.8) {
+    if (left() > 5000) {
+      const cl = await bclCloudinaryHeadshots(ok, { budgetMs: Math.min(9000, left() - 3500), assetCids: true });
+      clSummary = cl.info.summary;
+      if (cl.map.size) {
+        const extra = [];
+        ok.forEach(t => t.playersMap.forEach((name, id) => { if (cl.map.has(id) && !t.out.some(p => p.name === name)) extra.push({ name, team: t.team, photo: cl.map.get(id), source: cfg.source }); }));
+        res = dedupe([...res, ...extra]);
+      }
+    } else clSummary = 'no se consultó (poco tiempo: las páginas de equipo tardaron ' + Math.round((Date.now() - t0) / 1000) + ' s)';
+  }
+  res.stats = { players: totalPlayers, withPhoto: res.length, teams: ok.length, ms: Date.now() - t0 };
+  if (!res.length || res.length < totalPlayers * 0.8) {
+    const short = `RETRATOS FIBA: ${clSummary || '-'} · sin foto p. ej.: ${bclUnmatchedNames(ok, 5)}`;
+    const base = `[${cfg.source}] evento=${cfg.slug} equipos=${ok.length}/${slugs.length} jugadores de plantilla=${totalPlayers} con foto=${res.length} · ${short}`;
+    if (res.length) res.note = `solo ${res.length} fotos de ${totalPlayers} jugadores de plantilla en ${ok.length} equipos · ${short}`;
+    res.debugHtml = base;
+  }
+  return res;
 }
 
 function fetchLeague(league, team, season, opts = {}) {
@@ -1540,6 +1603,7 @@ function fetchLeague(league, team, season, opts = {}) {
   if (league === 'ABA League') return fetchAbaLeague(season);
   if (league === 'LBA') return fetchLbaLeague(season);
   if (league === 'BCL') return fetchBclLeague(season, opts);
+  if (league === 'FIBA Europe Cup') return fetchFibaEuropeCup(season, opts);
   if (league === 'LNB Pro A') return fetchLnbLeague(season, opts);
   return fetchGenericLeague(league);
 }

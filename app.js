@@ -11059,12 +11059,63 @@ function initAdminCollapsibles() {
   document.querySelectorAll('#view-admin .adm-collapsible > h4').forEach(h => {
     h.addEventListener('click', () => h.parentElement.classList.toggle('adm-collapsed'));
   });
+  loadAdminFallos();
 }
 function admGoTo(id) {
   const el = document.getElementById(id);
   if (!el) return;
   el.classList.remove('adm-collapsed');
   el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+const ADMIN_FALLOS_KEY = 'em_admin_fallos';
+
+function loadAdminFallos() {
+  const el = document.getElementById('admin-fallos-input');
+  if (!el) return;
+  try {
+    el.value = localStorage.getItem(ADMIN_FALLOS_KEY) || '';
+  } catch (e) {}
+}
+
+function saveAdminFallos() {
+  const el = document.getElementById('admin-fallos-input');
+  const status = document.getElementById('admin-fallos-status');
+  if (!el) return;
+  try {
+    localStorage.setItem(ADMIN_FALLOS_KEY, el.value);
+    if (status) {
+      status.textContent = 'Guardado ✓';
+      clearTimeout(window._fallosStatusTimer);
+      window._fallosStatusTimer = setTimeout(() => { status.textContent = ''; }, 2000);
+    }
+  } catch (e) {
+    if (status) status.textContent = 'Error al guardar';
+  }
+}
+
+function copyAdminFallos() {
+  const el = document.getElementById('admin-fallos-input');
+  if (!el || !el.value.trim()) {
+    showToast('No hay texto para copiar');
+    return;
+  }
+  navigator.clipboard.writeText(el.value).then(() => {
+    showToast('📋 Fallos copiados al portapapeles');
+  }).catch(() => {
+    el.select();
+    document.execCommand('copy');
+    showToast('📋 Fallos copiados');
+  });
+}
+
+function clearAdminFallos() {
+  const el = document.getElementById('admin-fallos-input');
+  if (!el || !el.value) return;
+  if (!confirm('¿Seguro que quieres borrar todo el texto de fallos?')) return;
+  el.value = '';
+  saveAdminFallos();
+  showToast('🗑️ Registro de fallos limpiado');
 }
 
 function qaDeleteEntry(playerKey, stintId) {

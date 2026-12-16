@@ -1,4 +1,7 @@
 // api/extract-boxscore.js
+// Solo administradores: cada llamada gasta cuota de Gemini. Se exige el token de sesión de Firebase (cabecera Authorization)
+// y se comprueba contra las reglas de Firestore (ver _auth.js).
+import { verifyAdmin } from './_auth.js';
 export const config = { api: { bodyParser: { sizeLimit: '10mb' } } };
 
 const BASE_SCHEMA_PROMPT = `Eres un extractor de actas de baloncesto. Te paso una imagen o PDF de una hoja de estadísticas (acta / box score).
@@ -111,6 +114,8 @@ async function callGemini(base64, mediaType, knownPlayers) {
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).end();
+  const auth = await verifyAdmin(req);
+  if (!auth.ok) return res.status(auth.status || 401).json({ error: auth.error });
   const { base64, mediaType, knownPlayers = [] } = req.body; // 'image/png', 'image/jpeg' o 'application/pdf'
 
   try {

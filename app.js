@@ -697,6 +697,8 @@ let _salaryVault = null;
 try { _salaryVault = JSON.parse(localStorage.getItem(VAULT_LOCAL_KEY) || 'null'); } catch (e) { _salaryVault = null; }
 // Estado de la caja fuerte EN EL SERVIDOR, solo tras leerla bien: 'unknown' | 'empty' (aún no migrado) | 'present'
 let _vaultState = 'unknown';
+let _vaultLoadError = '';   // motivo de que no se pudiera leer la caja fuerte (para el botón del Admin)
+let _vaultLastWarn = '';    // aviso del último guardado de salarios
 
 const _hasKeys = o => !!o && typeof o === 'object' && Object.keys(o).length > 0;
 const _cloneJson = o => JSON.parse(JSON.stringify(o));
@@ -791,6 +793,7 @@ async function loadSalaryVault() {
   try {
     const { getFirestore, doc, getDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
     const snap = await getDoc(doc(getFirestore(firebaseApp), VAULT_COLLECTION, VAULT_DOC));
+    _vaultLoadError = '';
     const admin = isAdmin();
     if (!snap.exists()) { if (admin) _vaultState = 'empty'; return; }
     if (admin) { _vaultState = 'present'; try { localStorage.setItem(VAULT_MIGRATED_KEY, '1'); } catch (e) { /* nada */ } }
@@ -799,24 +802,61 @@ async function loadSalaryVault() {
     try { localStorage.setItem(VAULT_LOCAL_KEY, JSON.stringify(_salaryVault)); } catch (e) { /* cuota llena: se volverá a bajar */ }
     if (salaryVaultAttachAll(!admin)) refreshSalaryViews();
   } catch (e) {
+    _vaultLoadError = (e && (e.code || e.message)) || 'error desconocido';
     console.error('No se pudo cargar la caja fuerte de salarios:', e);
   }
 }
+// Cuenta los salarios que quedan en los documentos PÚBLICOS de "mercado" leyéndolos del servidor (comprobación real, no supuesta)
+async function countPublicSalaries() {
+  const { getFirestore, doc, getDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+  const fsDb = getFirestore(firebaseApp);
+  const names = ['shard_core', 'shard_rosters'];
+  for (let i = 0; i < CAREER_SHARDS; i++) names.push('shard_career_' + i);
+  const snaps = await Promise.all(names.map(n => getDoc(doc(fsDb, 'mercado', n))));
+  let mov = 0, ros = 0, car = 0;
+  snaps.forEach((snap, i) => {
+    if (!snap.exists()) return;
+    const d = snap.data();
+    if (Array.isArray(d.movements)) d.movements.forEach(m => { if (m && m.salario) mov++; });
+    if (d.ROSTERS) Object.values(d.ROSTERS).forEach(pl => (pl || []).forEach(p => { if (p && p.salario) ros++; }));
+    if (d.PLAYER_CAREER_PART) Object.values(d.PLAYER_CAREER_PART).forEach(arr => (arr || []).forEach(st => { if (st && (_hasKeys(st.salarios) || st.salario)) car++; }));
+    if (d.PLAYER_CAREER) Object.values(d.PLAYER_CAREER).forEach(arr => (arr || []).forEach(st => { if (st && (_hasKeys(st.salarios) || st.salario)) car++; }));
+  });
+  return { mov, ros, car, total: mov + ros + car };
+}
+
 // Botón del Admin: crea la caja fuerte de salarios y deja los documentos públicos sin salarios (la migración, una sola vez)
 async function adminProtectSalaries() {
   const st = document.getElementById('vault-status');
   if (!st) return;
-  if (!isAdmin()) { st.textContent = 'Solo para administradores.'; return; }
-  if (!allShardsSeen()) { st.textContent = '⏳ Espera a que termine la sincronización inicial y vuelve a pulsar.'; return; }
-  st.textContent = '⏳ Comprobando la caja fuerte…';
+  st.style.whiteSpace = 'pre-line';
+  const say = t => { st.textContent = t; };
+  if (!isAdmin()) { say('❌ Esta sesión no es de administrador (o aún se está comprobando). Inicia sesión con tu cuenta de admin y espera un par de segundos.'); return; }
+  if (!allShardsSeen()) { say(`⏳ La sincronización inicial no ha terminado (${_initialShardsLoaded.size} de ${Object.keys(SHARD_LABELS).length} documentos leídos). Espera unos segundos y vuelve a pulsar.`); return; }
+  say('⏳ 1/3 Comprobando la caja fuerte…');
   if (_vaultState === 'unknown') await loadSalaryVault();
-  if (_vaultState === 'unknown') { st.textContent = '❌ No se puede leer premium_salarios. Publica primero las reglas nuevas de Firestore (archivo firestore.rules), recarga la página y vuelve a pulsar.'; return; }
-  const wasPresent = _vaultState === 'present';
-  st.textContent = '⏳ Guardando…';
-  await saveData();   // el guardado crea/actualiza la caja fuerte y sube los documentos públicos sin salarios
-  st.textContent = _vaultState === 'present'
-    ? `✅ ${wasPresent ? 'Caja fuerte actualizada' : 'Salarios protegidos'}: ya no están en los documentos públicos de «mercado» (${new Date().toLocaleTimeString('es-ES')}).`
-    : '❌ No se pudo crear la caja fuerte: mira el aviso que ha salido y revisa las reglas de Firestore.';
+  if (_vaultState === 'unknown') {
+    const denied = /permission|denied/i.test(_vaultLoadError);
+    say(`❌ No se puede leer la colección premium_salarios.\nMotivo: ${_vaultLoadError || 'sin respuesta'}\n` + (denied
+      ? '→ Las reglas de Firestore todavía no incluyen premium_salarios (o no se han publicado). Pega el contenido de firestore.rules en Firebase → Firestore → Reglas → Publicar, espera un minuto, recarga la página e inténtalo otra vez.'
+      : '→ Parece un problema de conexión. Recarga la página e inténtalo de nuevo.'));
+    return;
+  }
+  say('⏳ 2/3 Guardando (crea la caja fuerte y sube los documentos públicos sin salarios)…');
+  try { await saveData(); } catch (e) { say('❌ Falló el guardado: ' + ((e && (e.code || e.message)) || e)); return; }
+  if (_vaultState !== 'present') {
+    say(`❌ No se pudo crear la caja fuerte.\nMotivo: ${_vaultLastWarn || 'revisa el aviso que ha salido en pantalla'}\n→ Si dice permission-denied, publica las reglas nuevas (firestore.rules) y repite.`);
+    return;
+  }
+  say('⏳ 3/3 Comprobando en el servidor que ya no quedan salarios públicos…');
+  try {
+    const left = await countPublicSalaries();
+    say(left.total === 0
+      ? `✅ Salarios protegidos: ya no hay ningún salario en los documentos públicos de «mercado» (comprobado en el servidor a las ${new Date().toLocaleTimeString('es-ES')}).`
+      : `⚠️ La caja fuerte está creada, pero en los documentos públicos aún quedan salarios (${left.mov} en fichajes, ${left.car} en carreras, ${left.ros} en plantillas). Espera unos segundos a que termine de subirse y pulsa otra vez.`);
+  } catch (e) {
+    say(`✅ Caja fuerte creada y documentos públicos subidos sin salarios. (No se pudo hacer la comprobación final: ${(e && (e.code || e.message)) || e})`);
+  }
 }
 
 // Cada etapa necesita un id estable para poder separar sus salarios (148 etapas antiguas no lo tenían)
@@ -841,22 +881,24 @@ async function planSalaryVaultWrite(full, doc, setDoc) {
     _vaultState = 'present';
     try { localStorage.setItem(VAULT_LOCAL_KEY, JSON.stringify(vault)); localStorage.setItem(VAULT_MIGRATED_KEY, '1'); localStorage.removeItem(VAULT_DIRTY_KEY); } catch (e) { /* nada */ }
   };
+  _vaultLastWarn = '';
   if (_vaultState === 'present') {
     // La caja fuerte ya existe en el servidor: los documentos públicos van SIEMPRE sin salarios; si la subida falla, queda pendiente
     try { await writeVault(); return { shards: stripped }; }
     catch (e) {
       try { localStorage.setItem(VAULT_DIRTY_KEY, '1'); } catch (e2) { /* nada */ }
-      return { shards: stripped, warn: `No se han podido subir los salarios premium (${code(e)}). Quedan en este navegador y se reintentarán al guardar.` };
+      _vaultLastWarn = `No se han podido subir los salarios premium (${code(e)}). Quedan en este navegador y se reintentarán al guardar.`;
+      return { shards: stripped, warn: _vaultLastWarn };
     }
   }
   if (_vaultState === 'empty') {
     // Primera migración: se crea la caja fuerte PRIMERO; solo si sale bien se quitan los salarios de los documentos públicos
     try { await writeVault(); return { shards: stripped }; }
-    catch (e) { return { shards: full, warn: `Los salarios siguen siendo públicos: no se pudo crear premium_salarios (${code(e)}). Revisa que las reglas de Firestore incluyan esa colección.` }; }
+    catch (e) { _vaultLastWarn = `no se pudo crear premium_salarios (${code(e)}). Revisa que las reglas de Firestore incluyan esa colección.`; return { shards: full, warn: 'Los salarios siguen siendo públicos: ' + _vaultLastWarn }; }
   }
   // 'unknown': no se pudo leer la caja fuerte. Si este navegador ya la vio creada, se sube sin salarios (no se toca la caja fuerte);
   // si no, se sube como siempre (con salarios) para no perder nada.
-  if (migrated) return { shards: stripped, warn: 'No se pudo leer la caja fuerte de salarios: este guardado no ha tocado los salarios premium.' };
+  if (migrated) { _vaultLastWarn = 'no se pudo leer la caja fuerte de salarios; este guardado no ha tocado los salarios premium.'; return { shards: stripped, warn: 'No se pudo leer la caja fuerte de salarios: este guardado no ha tocado los salarios premium.' }; }
   return { shards: full };
 }
 

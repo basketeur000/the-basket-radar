@@ -1162,7 +1162,7 @@ let premiumCheckDone = false;
 // desde la consola del navegador saltándose la interfaz por completo.
 // ═══════════════════════════════════════════════════════════════
 // Ya NO hay correos escritos aquí (este archivo es público). Quién es administrador lo deciden únicamente las REGLAS de
-// Firestore (función esAdmin): para saber si la sesión actual es de admin se intenta leer apremiumUsers/__admin_probe__, un
+// Firestore (función esAdmin): para saber si la sesión actual es de admin se intenta leer apremiumUsers/admin_probe, un
 // documento que solo los admins pueden leer. Si la lectura se permite → admin; si da "permission-denied" → no lo es.
 // Esto solo decide qué ve la interfaz; escribir en la base de datos lo impiden las reglas aunque alguien manipule esta página.
 
@@ -1185,6 +1185,8 @@ async function initPremiumAuth() {
 
     firebaseAuth = getAuth(firebaseApp);
     window._premiumGoogleProvider = new GoogleAuthProvider();
+    // Que Google enseñe SIEMPRE el selector de cuentas (si no, reutiliza en silencio la cuenta con la que ya tengas abierto el navegador)
+    window._premiumGoogleProvider.setCustomParameters({ prompt: 'select_account' });
     window._premiumSignIn = () => signInWithPopup(firebaseAuth, window._premiumGoogleProvider);
     window._premiumSignOut = () => signOut(firebaseAuth);
 
@@ -1201,7 +1203,7 @@ async function initPremiumAuth() {
       if (user && user.email) {
         const fsDb = getFirestore(firebaseApp);
         const [adm, prem] = await Promise.allSettled([
-          getDoc(doc(fsDb, 'apremiumUsers', '__admin_probe__')),
+          getDoc(doc(fsDb, 'apremiumUsers', 'admin_probe')),
           getDoc(doc(fsDb, 'apremiumUsers', user.email.toLowerCase()))
         ]);
         nowAdmin = adm.status === 'fulfilled';
@@ -1296,7 +1298,13 @@ async function handlePremiumButtonClick() {
       await window._premiumSignOut();
       showToast('Sesión cerrada');
     } else {
-      await requestPremiumAccess();
+      // Sesión sin acceso premium: antes este botón solo avisaba y no dejaba salir, así que no se podía cambiar de cuenta
+      if (confirm(`${currentAuthUser.email} no tiene acceso premium.\n\nAceptar → cerrar sesión para entrar con otra cuenta.\nCancelar → ver cómo pedir acceso.`)) {
+        await window._premiumSignOut();
+        showToast('Sesión cerrada');
+      } else {
+        await requestPremiumAccess();
+      }
     }
     return;
   }

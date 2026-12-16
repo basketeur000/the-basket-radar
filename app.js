@@ -678,6 +678,188 @@ function splitCareerIntoShards(career) {
   Object.keys(career || {}).forEach(k => { parts[careerShardOf(k)][k] = career[k]; });
   return parts;
 }
+// ═══════════════════════════════════════════════════════════════
+// ── CAJA FUERTE DE SALARIOS ─────────────────────────────────────
+// Los salarios son de pago, pero los documentos de "mercado" son de LECTURA PÚBLICA (la web los lee sin iniciar sesión), y el
+// candado "premium" de la interfaz es solo visual: cualquiera podía leer los salarios directamente de Firestore. Ahora los
+// salarios se SEPARAN al subir los datos y viven en un documento aparte (premium_salarios/vault) que las reglas solo dejan
+// leer a premium y admin. En memoria y en este navegador los datos siguen siendo los de siempre (con salarios), así que
+// el resto de la app no cambia: solo se separan/recomponen al subir y al bajar.
+//   · salarios de las etapas de carrera (por jugador e id de etapa)  → car
+//   · salario de cada fichaje (por id de fichaje)                     → mov
+//   · salario de los jugadores en plantillas (equipo||jugador)        → ros
+const VAULT_COLLECTION = 'premium_salarios';
+const VAULT_DOC = 'vault';
+const VAULT_LOCAL_KEY = 'em_salary_vault';        // copia local de la caja fuerte (solo admin/premium)
+const VAULT_DIRTY_KEY = 'em_vault_dirty';         // '1' = hay cambios de salarios sin subir: manda lo local
+const VAULT_MIGRATED_KEY = 'em_vault_migrated';   // '1' = este navegador ya vio la caja fuerte creada en el servidor
+let _salaryVault = null;
+try { _salaryVault = JSON.parse(localStorage.getItem(VAULT_LOCAL_KEY) || 'null'); } catch (e) { _salaryVault = null; }
+// Estado de la caja fuerte EN EL SERVIDOR, solo tras leerla bien: 'unknown' | 'empty' (aún no migrado) | 'present'
+let _vaultState = 'unknown';
+
+const _hasKeys = o => !!o && typeof o === 'object' && Object.keys(o).length > 0;
+const _cloneJson = o => JSON.parse(JSON.stringify(o));
+
+// Quita los salarios de los documentos públicos (MUTA "shards", que debe ser una copia) y los devuelve aparte.
+// Lo que no se puede identificar con seguridad (etapa o fichaje sin id) se deja donde está: nunca se pierde un salario.
+function salaryVaultExtract(shards) {
+  const vault = { v: 1, car: {}, mov: {}, ros: {} };
+  const core = shards.shard_core;
+  if (core && Array.isArray(core.movements)) core.movements.forEach(m => {
+    if (m && m.salario && m.id != null) { vault.mov[String(m.id)] = m.salario; delete m.salario; }
+  });
+  const rost = shards.shard_rosters && shards.shard_rosters.ROSTERS;
+  if (rost) Object.keys(rost).forEach(team => (rost[team] || []).forEach(p => {
+    if (p && p.salario && p.n) { vault.ros[team + '||' + p.n] = p.salario; delete p.salario; }
+  }));
+  Object.keys(shards).forEach(name => {
+    if (name.indexOf('shard_career_') !== 0) return;
+    const part = shards[name].PLAYER_CAREER_PART || {};
+    Object.keys(part).forEach(pk => (part[pk] || []).forEach(st => {
+      if (!st || !st.id) return;
+      const e = {};
+      if (_hasKeys(st.salarios)) { e.s = st.salarios; st.salarios = {}; }
+      if (st.salario) { e.o = st.salario; delete st.salario; }
+      if (e.s || e.o) (vault.car[pk] = vault.car[pk] || {})[st.id] = e;
+    }));
+  });
+  return vault;
+}
+// Devuelven cuántos valores han rellenado. "overwrite" = imponer lo del servidor aunque ya haya algo (usuarios premium
+// no admin, que no pueden tener cambios propios); por defecto solo se rellena lo que falta (el admin manda sobre su copia).
+function salaryVaultAttachMovements(vault, movs, overwrite) {
+  if (!vault || !vault.mov || !Array.isArray(movs)) return 0;
+  let n = 0;
+  movs.forEach(m => { const v = m && m.id != null && vault.mov[String(m.id)]; if (v && (overwrite || !m.salario) && m.salario !== v) { m.salario = v; n++; } });
+  return n;
+}
+function salaryVaultAttachRosters(vault, rosters, overwrite) {
+  if (!vault || !vault.ros || !rosters) return 0;
+  let n = 0;
+  Object.keys(rosters).forEach(team => (rosters[team] || []).forEach(p => { const v = p && p.n && vault.ros[team + '||' + p.n]; if (v && (overwrite || !p.salario) && p.salario !== v) { p.salario = v; n++; } }));
+  return n;
+}
+function salaryVaultAttachCareer(vault, career, onlyKeys, overwrite) {
+  if (!vault || !vault.car || !career) return 0;
+  let n = 0;
+  (onlyKeys || Object.keys(vault.car)).forEach(pk => {
+    const byId = vault.car[pk], arr = career[pk];
+    if (!byId || !Array.isArray(arr)) return;
+    arr.forEach(st => {
+      const e = st && st.id && byId[st.id];
+      if (!e) return;
+      if (e.s && (overwrite || !_hasKeys(st.salarios))) { st.salarios = _cloneJson(e.s); n++; }
+      if (e.o && (overwrite || !st.salario)) { st.salario = e.o; n++; }
+    });
+  });
+  return n;
+}
+// Recompone los salarios en TODO lo que hay en memoria / en este navegador
+function salaryVaultAttachAll(overwrite) {
+  if (!_salaryVault) return 0;
+  let n = salaryVaultAttachMovements(_salaryVault, movements, overwrite) + salaryVaultAttachRosters(_salaryVault, ROSTERS, overwrite);
+  const career = getCareerData();
+  const c = salaryVaultAttachCareer(_salaryVault, career, null, overwrite);
+  if (c) saveCareerData(career);
+  n += c;
+  if (n) { try { persistLocalState(); } catch (e) { /* la copia local se refrescará sola */ } }
+  return n;
+}
+// Quita todo salario de la memoria y del navegador (usuarios sin acceso premium). Devuelve cuántos valores quitó.
+function salaryVaultPurgeLocal() {
+  _salaryVault = null;
+  try { localStorage.removeItem(VAULT_LOCAL_KEY); } catch (e) { /* nada */ }
+  let n = 0;
+  (movements || []).forEach(m => { if (m && m.salario) { delete m.salario; n++; } });
+  Object.keys(ROSTERS || {}).forEach(t => (ROSTERS[t] || []).forEach(p => { if (p && p.salario) { delete p.salario; n++; } }));
+  const career = getCareerData();
+  let c = 0;
+  Object.keys(career).forEach(k => (career[k] || []).forEach(st => {
+    if (!st) return;
+    if (_hasKeys(st.salarios)) { st.salarios = {}; c++; }
+    if (st.salario) { delete st.salario; c++; }
+  }));
+  if (c) saveCareerData(career);
+  n += c;
+  if (n) { try { persistLocalState(); } catch (e) { /* nada */ } }
+  return n;
+}
+// Descarga la caja fuerte (solo se llama para premium/admin; las reglas la niegan al resto)
+async function loadSalaryVault() {
+  if (!firebaseApp) return;
+  try {
+    const { getFirestore, doc, getDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+    const snap = await getDoc(doc(getFirestore(firebaseApp), VAULT_COLLECTION, VAULT_DOC));
+    const admin = isAdmin();
+    if (!snap.exists()) { if (admin) _vaultState = 'empty'; return; }
+    if (admin) { _vaultState = 'present'; try { localStorage.setItem(VAULT_MIGRATED_KEY, '1'); } catch (e) { /* nada */ } }
+    // Con cambios locales sin subir manda lo local (el admin los reintentará al guardar)
+    if (!(admin && localStorage.getItem(VAULT_DIRTY_KEY) === '1' && _salaryVault)) _salaryVault = snap.data();
+    try { localStorage.setItem(VAULT_LOCAL_KEY, JSON.stringify(_salaryVault)); } catch (e) { /* cuota llena: se volverá a bajar */ }
+    if (salaryVaultAttachAll(!admin)) refreshSalaryViews();
+  } catch (e) {
+    console.error('No se pudo cargar la caja fuerte de salarios:', e);
+  }
+}
+// Botón del Admin: crea la caja fuerte de salarios y deja los documentos públicos sin salarios (la migración, una sola vez)
+async function adminProtectSalaries() {
+  const st = document.getElementById('vault-status');
+  if (!st) return;
+  if (!isAdmin()) { st.textContent = 'Solo para administradores.'; return; }
+  if (!allShardsSeen()) { st.textContent = '⏳ Espera a que termine la sincronización inicial y vuelve a pulsar.'; return; }
+  st.textContent = '⏳ Comprobando la caja fuerte…';
+  if (_vaultState === 'unknown') await loadSalaryVault();
+  if (_vaultState === 'unknown') { st.textContent = '❌ No se puede leer premium_salarios. Publica primero las reglas nuevas de Firestore (archivo firestore.rules), recarga la página y vuelve a pulsar.'; return; }
+  const wasPresent = _vaultState === 'present';
+  st.textContent = '⏳ Guardando…';
+  await saveData();   // el guardado crea/actualiza la caja fuerte y sube los documentos públicos sin salarios
+  st.textContent = _vaultState === 'present'
+    ? `✅ ${wasPresent ? 'Caja fuerte actualizada' : 'Salarios protegidos'}: ya no están en los documentos públicos de «mercado» (${new Date().toLocaleTimeString('es-ES')}).`
+    : '❌ No se pudo crear la caja fuerte: mira el aviso que ha salido y revisa las reglas de Firestore.';
+}
+
+// Cada etapa necesita un id estable para poder separar sus salarios (148 etapas antiguas no lo tenían)
+function ensureAllStintIds() {
+  let career;
+  try { career = JSON.parse(localStorage.getItem('em_player_career') || '{}'); } catch (e) { return 0; }
+  let n = 0;
+  Object.keys(career).forEach(k => (career[k] || []).forEach(st => { if (st && !st.id) { ensureStintId(st); n++; } }));
+  if (n) saveCareerData(career);
+  return n;
+}
+// Prepara qué se sube en un guardado del admin: devuelve { shards, warn }. Regla de oro: un salario nunca se quita de
+// los documentos públicos si no hay constancia de que ya está a salvo en la caja fuerte.
+async function planSalaryVaultWrite(full, doc, setDoc) {
+  const stripped = _cloneJson(full);
+  const vault = salaryVaultExtract(stripped);
+  const migrated = localStorage.getItem(VAULT_MIGRATED_KEY) === '1';
+  const code = e => (e && (e.code || e.message)) || 'error';
+  const writeVault = async () => {
+    await setDoc(doc(db, VAULT_COLLECTION, VAULT_DOC), Object.assign({}, vault, { updated: Date.now() }));
+    _salaryVault = vault;
+    _vaultState = 'present';
+    try { localStorage.setItem(VAULT_LOCAL_KEY, JSON.stringify(vault)); localStorage.setItem(VAULT_MIGRATED_KEY, '1'); localStorage.removeItem(VAULT_DIRTY_KEY); } catch (e) { /* nada */ }
+  };
+  if (_vaultState === 'present') {
+    // La caja fuerte ya existe en el servidor: los documentos públicos van SIEMPRE sin salarios; si la subida falla, queda pendiente
+    try { await writeVault(); return { shards: stripped }; }
+    catch (e) {
+      try { localStorage.setItem(VAULT_DIRTY_KEY, '1'); } catch (e2) { /* nada */ }
+      return { shards: stripped, warn: `No se han podido subir los salarios premium (${code(e)}). Quedan en este navegador y se reintentarán al guardar.` };
+    }
+  }
+  if (_vaultState === 'empty') {
+    // Primera migración: se crea la caja fuerte PRIMERO; solo si sale bien se quitan los salarios de los documentos públicos
+    try { await writeVault(); return { shards: stripped }; }
+    catch (e) { return { shards: full, warn: `Los salarios siguen siendo públicos: no se pudo crear premium_salarios (${code(e)}). Revisa que las reglas de Firestore incluyan esa colección.` }; }
+  }
+  // 'unknown': no se pudo leer la caja fuerte. Si este navegador ya la vio creada, se sube sin salarios (no se toca la caja fuerte);
+  // si no, se sube como siempre (con salarios) para no perder nada.
+  if (migrated) return { shards: stripped, warn: 'No se pudo leer la caja fuerte de salarios: este guardado no ha tocado los salarios premium.' };
+  return { shards: full };
+}
+
 function buildFirestoreShards() {
   const shards = {
     shard_core: {
@@ -714,8 +896,8 @@ function applyFirestoreShardData(data) {
   if (!data) return;
   if (data.rumors) rumors = data.rumors;
   if (data.rumorsResolved) rumorsResolved = data.rumorsResolved;
-  if (data.movements) movements = data.movements;
-  if (data.ROSTERS) ROSTERS = data.ROSTERS;
+  if (data.movements) { movements = data.movements; if (_salaryVault) salaryVaultAttachMovements(_salaryVault, movements); }
+  if (data.ROSTERS) { ROSTERS = data.ROSTERS; if (_salaryVault) salaryVaultAttachRosters(_salaryVault, ROSTERS); }
   if (data.CUSTOM_TEAMS) CUSTOM_TEAMS = data.CUSTOM_TEAMS;
   if (data.HIDDEN_DEFAULT_TEAMS) HIDDEN_DEFAULT_TEAMS = data.HIDDEN_DEFAULT_TEAMS;
   if (data.TEAM_ALIASES) TEAM_ALIASES = data.TEAM_ALIASES;
@@ -740,6 +922,7 @@ function applyFirestoreShardData(data) {
     try { cur = JSON.parse(localStorage.getItem('em_player_career') || '{}'); } catch (e) { cur = {}; }
     Object.keys(cur).forEach(k => { if (careerShardOf(k) === data.careerShard) delete cur[k]; });
     Object.assign(cur, data.PLAYER_CAREER_PART);
+    if (_salaryVault) salaryVaultAttachCareer(_salaryVault, cur, Object.keys(data.PLAYER_CAREER_PART));
     localStorage.setItem('em_player_career', JSON.stringify(cur));
   }
   // Formato antiguo (carrera completa dentro de shard_players): solo se acepta mientras no existan los documentos nuevos
@@ -923,7 +1106,7 @@ let premiumCheckDone = false;
 // este mismo archivo, público para cualquiera que abriera "Ver código
 // fuente". Ahora el admin se identifica con su cuenta de Google real,
 // con el MISMO botón de "Iniciar sesión" que ya usabas para el acceso
-// premium: si el email con el que entra está en ADMIN_EMAILS, es admin.
+// premium: si las reglas de Firestore lo reconocen como administrador, es admin.
 //
 // ⚠️ MUY IMPORTANTE — esto por sí solo NO es suficiente:
 // Cualquier comprobación hecha aquí, en el navegador, se puede saltar
@@ -936,14 +1119,10 @@ let premiumCheckDone = false;
 // esté bien puesta, cualquiera podría seguir escribiendo directamente
 // desde la consola del navegador saltándose la interfaz por completo.
 // ═══════════════════════════════════════════════════════════════
-const ADMIN_EMAILS = [
-  "victoryebra2006@gmail.com",
-  "basketeur000@gmail.com"
-];
-
-function isAdminEmail(email) {
-  return !!email && ADMIN_EMAILS.map(e => e.toLowerCase()).includes(email.toLowerCase());
-}
+// Ya NO hay correos escritos aquí (este archivo es público). Quién es administrador lo deciden únicamente las REGLAS de
+// Firestore (función esAdmin): para saber si la sesión actual es de admin se intenta leer apremiumUsers/__admin_probe__, un
+// documento que solo los admins pueden leer. Si la lectura se permite → admin; si da "permission-denied" → no lo es.
+// Esto solo decide qué ve la interfaz; escribir en la base de datos lo impiden las reglas aunque alguien manipule esta página.
 
 function isAdmin() {
   return document.body.classList.contains('admin-mode');
@@ -970,26 +1149,31 @@ async function initPremiumAuth() {
     onAuthStateChanged(firebaseAuth, async (user) => {
       currentAuthUser = user || null;
       isPremiumFlag = false;
+      _vaultState = 'unknown';
 
-      // Admin: se decide por el email real de la cuenta de Google con la
-      // que se ha iniciado sesión, no por una URL. Guardamos si ya estaba
-      // en modo admin para saber si hay que refrescar la interfaz entera
-      // (aparecen/desaparecen botones de editar, pestaña Admin, etc.).
+      // Admin: lo deciden las reglas de Firestore, no una lista escrita aquí. Se hacen dos lecturas en paralelo: la sonda de
+      // admin (solo permitida a admins) y el documento premium propio. "permission-denied" = respuesta definitiva de que NO;
+      // cualquier otro error (red, etc.) es "indeterminado": no se cambia el estado ni se borra nada local por si acaso.
       const wasAdmin = isAdmin();
-      const nowAdmin = isAdminEmail(user && user.email);
-      document.body.classList.toggle('admin-mode', nowAdmin);
-
+      let nowAdmin = false, indeterminate = false;
       if (user && user.email) {
-        try {
-          const snap = await getDoc(doc(getFirestore(firebaseApp), 'apremiumUsers', user.email.toLowerCase()));
-          isPremiumFlag = !!(snap.exists() && snap.data().activo);
-        } catch (e) {
-          console.error('No se pudo comprobar el acceso premium:', e);
-        }
+        const fsDb = getFirestore(firebaseApp);
+        const [adm, prem] = await Promise.allSettled([
+          getDoc(doc(fsDb, 'apremiumUsers', '__admin_probe__')),
+          getDoc(doc(fsDb, 'apremiumUsers', user.email.toLowerCase()))
+        ]);
+        nowAdmin = adm.status === 'fulfilled';
+        if (adm.status === 'rejected' && !(adm.reason && adm.reason.code === 'permission-denied')) { indeterminate = true; nowAdmin = wasAdmin; console.error('No se pudo comprobar el acceso de admin:', adm.reason); }
+        if (prem.status === 'fulfilled') isPremiumFlag = !!(prem.value.exists() && prem.value.data().activo);
+        else if (!(prem.reason && prem.reason.code === 'permission-denied')) { indeterminate = true; console.error('No se pudo comprobar el acceso premium:', prem.reason); }
       }
+      document.body.classList.toggle('admin-mode', nowAdmin);
       premiumCheckDone = true;
       updatePremiumButton();
       refreshSalaryViews();
+      // Salarios: admin y premium descargan la caja fuerte (colección protegida); el resto no debe conservar copias locales.
+      if (isPremiumUser()) loadSalaryVault();
+      else if (!indeterminate && !_dirtyShards.size && localStorage.getItem(VAULT_DIRTY_KEY) !== '1' && salaryVaultPurgeLocal()) refreshSalaryViews();
 
       // Si el estado de admin acaba de cambiar (se ha identificado como
       // admin, o ha cerrado sesión), repintamos las vistas principales para
@@ -1051,6 +1235,13 @@ function updatePremiumButton() {
   }
 }
 
+// Cabeceras con el token de sesión de Firebase para las funciones de /api que solo puede usar el admin
+async function adminAuthHeaders(extra) {
+  const h = Object.assign({}, extra || {});
+  if (currentAuthUser) { try { h['Authorization'] = 'Bearer ' + await currentAuthUser.getIdToken(); } catch (e) { /* sin token: el servidor responderá 401 */ } }
+  return h;
+}
+
 async function handlePremiumButtonClick() {
   if (!firebaseAuth) { showToast('Cargando el acceso premium, prueba en un segundo…'); return; }
   if (currentAuthUser) {
@@ -1076,38 +1267,13 @@ async function handlePremiumButtonClick() {
   }
 }
 
-// Registra una solicitud de acceso premium cuando alguien inicia sesión sin
-// tenerlo todavía, y avisa al admin por email (a través de la colección
-// "mail" que usa la extensión de Firebase "Trigger Email"; ver notas de
-// configuración más abajo). Evita mandar varias solicitudes seguidas del
-// mismo email el mismo día.
+// Cuando alguien inicia sesión sin acceso premium, se le indica cómo pedirlo. (Antes intentaba registrar la solicitud en
+// Firestore y mandar un correo desde la app, pero las reglas de seguridad lo deniegan —y es lo correcto: si se permitiera,
+// cualquiera podría enviar correos desde tu extensión—, así que solo queda el aviso.) El admin activa el acceso creando
+// el documento apremiumUsers/<email> con { activo: true } desde la consola de Firebase.
 async function requestPremiumAccess() {
   if (!currentAuthUser || !currentAuthUser.email) return;
-  const email = currentAuthUser.email.toLowerCase();
-  try {
-    const { getFirestore, doc, getDoc, setDoc, collection, addDoc, Timestamp } =
-      await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
-    const fs = getFirestore(firebaseApp);
-    const todayKey = new Date().toISOString().slice(0, 10);
-    const reqRef = doc(fs, 'premiumRequests', `${email}_${todayKey}`);
-    const existing = await getDoc(reqRef);
-    if (existing.exists()) {
-      alert(`Ya has solicitado acceso premium hoy con ${email}.\n\nEn cuanto el admin lo active podrás ver los salarios.`);
-      return;
-    }
-    await setDoc(reqRef, { email, fecha: todayKey, creado: Timestamp.now() });
-    await addDoc(collection(fs, 'mail'), {
-      to: ['basketeur000@gmail.com'],
-      message: {
-        subject: 'Basket Radar — Nueva solicitud de acceso premium',
-        text: `El usuario ${email} ha solicitado acceso premium a los salarios en Basket Radar.\n\nActívalo creando/editando el documento "${email}" en la colección "apremiumUsers" con el campo activo: true.`
-      }
-    });
-    alert(`Solicitud enviada. Te avisaremos en cuanto tengas acceso premium a los salarios (${email}).`);
-  } catch (e) {
-    console.error('No se pudo registrar la solicitud de premium:', e);
-    alert(`Has iniciado sesión como ${email}, pero esa cuenta todavía no tiene acceso premium.\n\nEscríbenos a basketeur000@gmail.com para activarlo.`);
-  }
+  alert(`Has iniciado sesión como ${currentAuthUser.email}, pero esa cuenta todavía no tiene acceso premium.\n\nEscríbenos a basketeur000@gmail.com para activarlo.`);
 }
 
 // Vuelve a pintar las vistas que puedan tener salarios visibles ahora mismo,
@@ -1571,7 +1737,14 @@ async function saveData() {
     try {
       const { doc, setDoc, getDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
       await protectPhotosFromLoss(doc, getDoc);
-      const shards = buildFirestoreShards();
+      // Solo el admin sube datos. Se separan los salarios a la caja fuerte (ver más arriba) y los documentos públicos van sin ellos.
+      let shards, vaultWarn = '';
+      if (isAdmin()) {
+        ensureAllStintIds();
+        const plan = await planSalaryVaultWrite(buildFirestoreShards(), doc, setDoc);
+        shards = plan.shards; vaultWarn = plan.warn || '';
+      } else shards = buildFirestoreShards();
+      if (vaultWarn) setTimeout(() => showToast('⚠️ ' + vaultWarn, null, 10000), 600);
       const shardNames = Object.keys(shards);
       saveProgressStart(shardNames.length);
       const writeShard = (name, payload) => setDoc(doc(db, "mercado", name), payload || shards[name])
@@ -1589,7 +1762,9 @@ async function saveData() {
         const careerRes = await Promise.allSettled(careerNames.map(n => writeShard(n)));
         const careerOk = careerRes.every(r => r.status === 'fulfilled');
         if (careerOk) _careerShardsPresent = true;
-        const legacy = Object.assign({}, shards.shard_players, { PLAYER_CAREER: JSON.parse(localStorage.getItem('em_player_career') || '{}') });
+        const careerNow = {};
+        careerNames.forEach(n => Object.assign(careerNow, (shards[n] && shards[n].PLAYER_CAREER_PART) || {}));   // sin salarios si se han separado
+        const legacy = Object.assign({}, shards.shard_players, { PLAYER_CAREER: careerNow });
         const restRes = await Promise.allSettled(restNames.map(n => writeShard(n, (!careerOk && n === 'shard_players') ? legacy : undefined)));
         const byName = new Map();
         careerNames.forEach((n, i) => byName.set(n, careerRes[i]));
@@ -1871,7 +2046,7 @@ const debouncedRenderAdminCompetitions = debounce(() => renderAdminCompetitions(
 async function init(){
   // El admin ya NO se activa por URL (era inseguro: la "contraseña" estaba
   // escrita en el código público). Ahora se activa solo al iniciar sesión
-  // con una cuenta de Google incluida en ADMIN_EMAILS (ver más arriba,
+  // con una cuenta de Google reconocida como admin por las reglas (ver más arriba,
   // junto a initPremiumAuth), con el botón de "Iniciar sesión" de arriba.
   // RENDIMIENTO: arrancamos YA la descarga/inicialización de Firebase
   // (sin esperarla). El trabajo local de abajo es síncrono y termina antes
@@ -11059,63 +11234,12 @@ function initAdminCollapsibles() {
   document.querySelectorAll('#view-admin .adm-collapsible > h4').forEach(h => {
     h.addEventListener('click', () => h.parentElement.classList.toggle('adm-collapsed'));
   });
-  loadAdminFallos();
 }
 function admGoTo(id) {
   const el = document.getElementById(id);
   if (!el) return;
   el.classList.remove('adm-collapsed');
   el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-}
-
-const ADMIN_FALLOS_KEY = 'em_admin_fallos';
-
-function loadAdminFallos() {
-  const el = document.getElementById('admin-fallos-input');
-  if (!el) return;
-  try {
-    el.value = localStorage.getItem(ADMIN_FALLOS_KEY) || '';
-  } catch (e) {}
-}
-
-function saveAdminFallos() {
-  const el = document.getElementById('admin-fallos-input');
-  const status = document.getElementById('admin-fallos-status');
-  if (!el) return;
-  try {
-    localStorage.setItem(ADMIN_FALLOS_KEY, el.value);
-    if (status) {
-      status.textContent = 'Guardado ✓';
-      clearTimeout(window._fallosStatusTimer);
-      window._fallosStatusTimer = setTimeout(() => { status.textContent = ''; }, 2000);
-    }
-  } catch (e) {
-    if (status) status.textContent = 'Error al guardar';
-  }
-}
-
-function copyAdminFallos() {
-  const el = document.getElementById('admin-fallos-input');
-  if (!el || !el.value.trim()) {
-    showToast('No hay texto para copiar');
-    return;
-  }
-  navigator.clipboard.writeText(el.value).then(() => {
-    showToast('📋 Fallos copiados al portapapeles');
-  }).catch(() => {
-    el.select();
-    document.execCommand('copy');
-    showToast('📋 Fallos copiados');
-  });
-}
-
-function clearAdminFallos() {
-  const el = document.getElementById('admin-fallos-input');
-  if (!el || !el.value) return;
-  if (!confirm('¿Seguro que quieres borrar todo el texto de fallos?')) return;
-  el.value = '';
-  saveAdminFallos();
-  showToast('🗑️ Registro de fallos limpiado');
 }
 
 function qaDeleteEntry(playerKey, stintId) {
@@ -14158,7 +14282,7 @@ async function importBoxscoreFromPhoto(file) {
   // Llamada al backend que acabamos de crear
   const response = await fetch('/api/extract-boxscore', {
     method: 'POST', 
-    headers: { 'content-type': 'application/json' },
+    headers: await adminAuthHeaders({ 'content-type': 'application/json' }),
     body: JSON.stringify({ base64, mediaType: file.type, knownPlayers: getKnownPlayerNames() })
   });
   
@@ -14367,7 +14491,7 @@ async function regenerateBoxscoreAnalysis() {
   try {
     const response = await fetch('/api/extract-boxscore', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: await adminAuthHeaders({ 'content-type': 'application/json' }),
       body: JSON.stringify({ base64: s._base64, mediaType: s._mediaType, knownPlayers: getKnownPlayerNames() })
     });
     const extracted = await response.json();

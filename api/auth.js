@@ -3,7 +3,7 @@
 //
 // No hay correos ni claves escritos en el código: se le pregunta a Firestore, con el token de sesión del propio usuario,
 // si puede leer un documento que las reglas de seguridad reservan SOLO a los administradores
-// (apremiumUsers/__admin_probe__). Así la única fuente de verdad de quién es admin son las reglas de Firestore.
+// (apremiumUsers/admin_probe). Así la única fuente de verdad de quién es admin son las reglas de Firestore.
 //   · 200 / 404  → las reglas dejan leer (404 = el documento no existe, pero el acceso está permitido) → es admin
 //   · 403        → las reglas lo deniegan → no es admin
 //   · 401        → token no válido o caducado
@@ -17,7 +17,7 @@ export async function verifyAdmin(req) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 8000);
   try {
-    const r = await fetch(`https://firestore.googleapis.com/v1/projects/${encodeURIComponent(PROJECT_ID)}/databases/(default)/documents/apremiumUsers/__admin_probe__`, {
+    const r = await fetch(`https://firestore.googleapis.com/v1/projects/${encodeURIComponent(PROJECT_ID)}/databases/(default)/documents/apremiumUsers/admin_probe`, {
       headers: { Authorization: `Bearer ${idToken}` }, signal: ctrl.signal
     });
     if (r.status === 200 || r.status === 404) return { ok: true };

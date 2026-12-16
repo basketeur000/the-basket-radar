@@ -21,12 +21,10 @@
 // IMPORTANTE: raw.githubusercontent.com solo sirve repositorios PÚBLICOS (en uno privado da 404 hasta a tu propia web), y
 // GitHub no permite hacer pública solo una carpeta. Lo recomendable es un repositorio APARTE y público solo para las
 // fotos (p. ej. tuusuario/tracker-fichajes-fotos) y dejar privado el del código: GITHUB_REPO apunta al de las fotos.
-//   ADMIN_EMAILS     (opcional, separados por comas) quién puede guardar; por defecto, los mismos de la app
-//   FIREBASE_API_KEY (opcional) clave web de Firebase; por defecto la de la app
+// Quién es administrador lo deciden las reglas de Firestore (ver _auth.js): aquí no hay correos ni claves.
 import { createHash } from 'crypto';
+import { verifyAdmin } from './_auth.js';
 
-const DEFAULT_ADMINS = ['victoryebra2006@gmail.com', 'basketeur000@gmail.com'];
-const DEFAULT_FIREBASE_KEY = 'AIzaSyDjox28BBwj96-9C8ibzdiGdFBYXvnKIx0';   // clave web pública (la misma que usa la app)
 const MAX_ITEMS = 20;
 const MAX_IMAGE_BYTES = 2.5 * 1024 * 1024;
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
@@ -43,25 +41,6 @@ function config() {
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) missing.push('GITHUB_REPO');
   const base = baseOverride || (repo ? `https://raw.githubusercontent.com/${repo}/${branch}/${dir}` : '');
   return { token, repo, branch, dir, baseOverride, base, missing };
-}
-
-// Comprueba el ID token de Firebase (sin librerías: con la API REST de Identity Toolkit) y que el correo sea de admin
-async function verifyAdmin(req) {
-  const h = (req.headers && (req.headers.authorization || req.headers.Authorization)) || '';
-  const idToken = String(h).replace(/^Bearer\s+/i, '').trim();
-  if (!idToken) return { ok: false, error: 'Falta iniciar sesión como admin' };
-  try {
-    const r = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${process.env.FIREBASE_API_KEY || DEFAULT_FIREBASE_KEY}`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken })
-    });
-    if (!r.ok) return { ok: false, error: 'Sesión no válida o caducada: vuelve a iniciar sesión' };
-    const j = await r.json();
-    const u = j.users && j.users[0];
-    const email = ((u && u.email) || '').toLowerCase();
-    const admins = (process.env.ADMIN_EMAILS ? process.env.ADMIN_EMAILS.split(',') : DEFAULT_ADMINS).map(e => e.trim().toLowerCase()).filter(Boolean);
-    if (!email || (u && u.emailVerified === false) || !admins.includes(email)) return { ok: false, error: 'Esta cuenta no es de administrador' };
-    return { ok: true, email };
-  } catch (e) { return { ok: false, error: 'No se pudo comprobar la sesión: ' + e.message }; }
 }
 
 // ── imágenes ──────────────────────────────────────────────────────────────

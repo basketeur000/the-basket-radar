@@ -2335,3 +2335,79 @@ img.comp-logo, img.comp-logo-sm, img.comp-logo-lg, img.comp-logo-xl, img.comp-ba
 .wc-team-row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:10px; padding:10px; background:var(--bg-app); border:1px solid var(--border); border-radius:10px; }
 .wc-team-row input[type="text"] { flex:1; min-width:220px; height:36px; padding:0 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg-card); color:var(--text-main); font-size:13px; }
 .wc-team-row select { height:36px; border-radius:8px; border:1px solid var(--border); background:var(--bg-card); color:var(--text-main); font-size:12.5px; padding:0 8px; }
+
+/* ═══════════════════════════════════════════════════════════════════
+   MODO CLARO CON COLOR
+   Antes todo era blanco sobre gris casi blanco. Esta capa (solo para el modo claro: no afecta a body.dark-theme)
+   da calidez con la paleta del naranja de marca: fondo crema, barra lateral melocotón, tarjetas blancas con detalle
+   naranja, cabeceras de tabla y tarjetas de estadísticas con tinte de color. Para ajustar la intensidad basta con
+   tocar las variables de la primera regla. Los colores "con significado" (verde/rojo/ámbar) no cambian.
+   ═══════════════════════════════════════════════════════════════════ */
+body:not(.dark-theme) {
+  --bg-app: #fdf1e6;               /* crema cálida (antes #f4f5f7) */
+  --bg-card: #ffffff;              /* las tarjetas siguen blancas para destacar sobre el fondo */
+  --bg-tint: #fff6ee;              /* tinte suave para zonas secundarias */
+  --bg-tint-strong: #ffe9d8;       /* cabeceras de tabla, chips activos */
+  --bg-side: linear-gradient(180deg, #ffe9d6 0%, #ffdcc0 100%);
+  --border: #f1d9c6;
+  --border-hover: #e5bd9c;
+  --text-sub: #7a6554;
+  --brand-ink: #b83c00;            /* naranja oscuro para TEXTO sobre fondos melocotón (contraste 4,7:1) */
+  --brand-orange-bg: #ffe4d0;
+  --c-blue-bg: #ffe4d0;
+  --shadow-md: 0 8px 18px -8px rgba(184, 80, 20, 0.28);
+}
+
+/* Barra lateral (escritorio) y cabecera (móvil) */
+@media (min-width: 1024px) {
+  body:not(.dark-theme) .nav { background: var(--bg-side); border-right: 1px solid #f0c9a8; }
+  body:not(.dark-theme) .nav-footer { border-top-color: #f0c9a8; }
+}
+body:not(.dark-theme) .tab:hover { background: rgba(250, 85, 0, 0.09); color: var(--text-main); }
+body:not(.dark-theme) .tab.on { background: #ffffff; color: var(--brand-ink); box-shadow: 0 1px 3px rgba(184, 80, 20, 0.18), inset 3px 0 0 var(--brand-orange); }
+body:not(.dark-theme) .tab.on svg { color: var(--brand-orange); }
+@media (max-width: 768px) {
+  body:not(.dark-theme) .tabs { background: #ffe9d6; border-top: 1px solid #f0c9a8; }
+}
+body:not(.dark-theme) .nav-title::before { box-shadow: 0 0 0 4px rgba(250, 85, 0, 0.18); }
+
+/* Tarjetas: detalle de color arriba y bordes cálidos */
+body:not(.dark-theme) .chart-card { border-top: 3px solid var(--brand-orange); }
+body:not(.dark-theme) .chart-card h4 { color: var(--brand-ink); }
+body:not(.dark-theme) .section-head { color: var(--text-main); border-bottom-color: #efcfb6; }
+body:not(.dark-theme) .eq-section,
+body:not(.dark-theme) .rumor-card,
+body:not(.dark-theme) .dash-widget { border-color: var(--border); }
+body:not(.dark-theme) .rumor-card { border-left: 3px solid #ffb98a; }
+body:not(.dark-theme) .estrella-card { background: linear-gradient(135deg, #ffffff 0%, #fff1e4 100%); }
+
+/* Tarjetas de estadística: tinte del color de cada una */
+body:not(.dark-theme) .sc { background-image: linear-gradient(180deg, var(--sc-accent-bg, #fff1e6) 0%, #ffffff 78%); }
+body:not(.dark-theme) .sc-accent-blue { --sc-accent-bg: #ffe4d0; }
+
+/* Cabecera de ficha de jugador/equipo/competición */
+body:not(.dark-theme) .pj-hero { background-image: linear-gradient(135deg, #ffffff 0%, #ffeedf 100%); }
+body:not(.dark-theme) .pj-hero-photo.pj-hero-logo { background: #ffffff; border: 1px solid var(--border); }
+
+/* Tablas: cabecera con color, filas alternas muy suaves y resaltado al pasar */
+body:not(.dark-theme) thead tr { background: var(--bg-tint-strong); }
+body:not(.dark-theme) th { color: #8a3000; border-bottom-color: #f0c9a8; }
+body:not(.dark-theme) tbody tr:nth-child(even) td { background: var(--bg-tint); }
+body:not(.dark-theme) tr:hover td { background: #ffeadb; }
+body:not(.dark-theme) th.sortable:hover { background: #ffdcc3; color: #8a3000; }
+
+/* Filtros, formularios y chips */
+body:not(.dark-theme) .filters { background: var(--bg-tint); border-color: var(--border); }
+body:not(.dark-theme) .form-input, body:not(.dark-theme) .filters input, body:not(.dark-theme) .filters select { background: #ffffff; border-color: #ecd0b8; }
+body:not(.dark-theme) .link-btn { background: var(--brand-orange-bg); color: var(--brand-ink); }
+body:not(.dark-theme) .link-btn:hover { background: var(--brand-orange); color: #fff; }
+body:not(.dark-theme) .adm-index button:hover { background: var(--bg-tint-strong); color: var(--brand-ink); }
+body:not(.dark-theme) .adm-quick-btn { background: linear-gradient(135deg, #ffffff 0%, #fff4ea 100%); }
+body:not(.dark-theme) .adm-quick-btn:hover { background: #ffeadb; }
+
+/* Botones de la cabecera */
+body:not(.dark-theme) .theme-toggle, body:not(.dark-theme) .premium-toggle { background: #ffffff; border-color: #efcfb6; }
+body:not(.dark-theme) .theme-toggle:hover, body:not(.dark-theme) .premium-toggle:hover { background: #fff1e4; border-color: var(--brand-orange); }
+
+/* Scroll y selección acordes */
+body:not(.dark-theme) *::-webkit-scrollbar-thumb { background: #e9c3a3; }

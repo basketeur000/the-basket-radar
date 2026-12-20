@@ -12448,7 +12448,12 @@ async function mirrorConfig(force) {
   if (m.cfg && !force) return m.cfg;
   try {
     const r = await fetch(MIRROR_API);
-    if (!r.ok) throw new Error('HTTP ' + r.status);
+    if (!r.ok) {
+      // Se añade el texto de la respuesta: así se distingue "la función se rompe al arrancar" (Vercel: FUNCTION_INVOCATION_FAILED)
+      // de un error propio de la función, y no hace falta abrir los registros de Vercel para saber por dónde ir.
+      const body = (await r.text().catch(() => '')).replace(/\s+/g, ' ').trim().slice(0, 140);
+      throw new Error('HTTP ' + r.status + (body ? ': ' + body : ''));
+    }
     m.cfg = await r.json();
   } catch (e) {
     m.cfg = { configured: false, missing: ['el servidor no responde (' + e.message + ')'], base: '' };

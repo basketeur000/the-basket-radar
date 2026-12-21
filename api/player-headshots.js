@@ -220,27 +220,107 @@ async function fetchPeoplePaged(compCode, seasonCode) {
   return all;
 }
 
+// La web oficial se mudó a www.euroleaguebasketball.com (antes .net) con otra estructura de direcciones y ahora pinta las
+// fichas con JavaScript, así que NO se lee de la web: se sigue usando esta API (api-live.euroleague.net/v2, la misma que usa
+// la web), pero con un lector tolerante a cambios en la forma de la respuesta y varias redes de seguridad:
+//   1) la foto se busca por contenido (campos headshot/photo/portrait/… en cualquier nivel), no solo en "images.headshot";
+//   2) si /people no devuelve fotos suficientes, se pide plantilla club a club (/clubs/<código>/people);
+//   3) las "fotos" que se repiten en 3 o más personas son la silueta genérica de la liga y se descartan;
+//   4) si hay datos pero ninguna foto, el error enseña los campos reales para localizar el cambio.
+const EL_API = 'https://api-live.euroleague.net/v2/competitions';
+const EL_IMG_BAD = /default|placeholder|silhouette|no[-_]?photo|nophoto|generic|crest|logo|badge/i;
+const EL_SKIP_KEYS = /club|team|crest|logo|sponsor|venue|country|flag/i;
+
+function elPhotoScore(key) {
+  if (/headshot/i.test(key)) return 5;
+  if (/portrait|photo|picture|avatar/i.test(key)) return 4;
+  if (/profile/i.test(key)) return 3;
+  if (/image|img/i.test(key)) return 2;
+  return 0;
+}
+// Busca la mejor URL de foto de una persona en cualquier nivel del objeto
+function elFindPhoto(node, depth = 0, parentScore = 0) {
+  let best = { score: 0, url: '' };
+  if (!node || typeof node !== 'object' || depth > 4) return best;
+  for (const [k, v] of Object.entries(node)) {
+    if (Array.isArray(v)) { v.slice(0, 8).forEach(x => { const r = elFindPhoto(x, depth + 1, Math.max(parentScore, elPhotoScore(k))); if (r.score > best.score) best = r; }); continue; }
+    if (v && typeof v === 'object') {
+      if (EL_SKIP_KEYS.test(k)) continue;
+      const r = elFindPhoto(v, depth + 1, Math.max(parentScore, elPhotoScore(k)));
+      if (r.score > best.score) best = r;
+    } else if (typeof v === 'string' && /^https?:\/\//i.test(v) && !EL_IMG_BAD.test(v)) {
+      // El campo propio debe parecer una foto (headshot/photo/portrait/…); solo hereda del padre si el padre es claramente
+      // una foto (headshot, photo, profile…), no el genérico "images": así una imagen "action" o "vertical" no pasa por foto
+      const own = elPhotoScore(k);
+      const sc = own || (parentScore >= 3 ? parentScore : 0);
+      const isImg = /\.(png|jpe?g|webp|avif)(\?|$)/i.test(v) || /cortextech|incrowdsports|euroleague|ctfassets/i.test(v);
+      if (sc > best.score && isImg) best = { score: sc, url: v };
+    }
+  }
+  return best;
+}
+function elExtract(items, label) {
+  const out = [];
+  items.forEach(item => {
+    if (!item || typeof item !== 'object') return;
+    const p = item.person || item;
+    const photo = elFindPhoto(item).url;
+    const club = item.club || p.club || {};
+    const name = flipLastFirst(p.name || p.alias || p.displayName || `${p.passportName || p.firstName || ''} ${p.passportSurname || p.lastName || ''}`);
+    if (name && photo) out.push({ name, team: club.name || club.editorialName || club.tvCode || '', photo, source: label });
+  });
+  return out;
+}
+const elItems = json => Array.isArray(json) ? json : (json.data || json.people || json.items || json.results || []);
+
+// Plantillas club a club (red de seguridad si /people cambia de forma o pagina distinto)
+async function fetchPeopleByClub(compCode, seasonCode) {
+  const base = `${EL_API}/${compCode}/seasons/${seasonCode}`;
+  const clubs = elItems(JSON.parse(await fetchText(`${base}/clubs?limit=100`)));
+  const codes = clubs.map(c => c.code || (c.club && c.club.code)).filter(Boolean);
+  const res = await Promise.allSettled(codes.map(async code => {
+    const club = clubs.find(c => (c.code || (c.club && c.club.code)) === code) || {};
+    return elItems(JSON.parse(await fetchText(`${base}/clubs/${encodeURIComponent(code)}/people?limit=500`)))
+      .map(it => (it && typeof it === 'object' && !it.club && !(it.person && it.person.club)) ? { ...it, club: { name: club.name || club.editorialName || '', tvCode: club.tvCode || '' } } : it);
+  }));
+  return res.filter(r => r.status === 'fulfilled').flatMap(r => r.value);
+}
+
+async function elSeasonPlayers(compCode, seasonCode, label, diag) {
+  let items = [], players = [];
+  try { items = await fetchPeoplePaged(compCode, seasonCode); players = elExtract(items, label); }
+  catch (e) { diag.push(`${seasonCode} /people: ${e.message}`); }
+  if (players.length < 40) {                       // pocas fotos: probamos la vía alternativa club a club
+    try {
+      const byClub = elExtract(await fetchPeopleByClub(compCode, seasonCode), label);
+      if (byClub.length > players.length) { diag.push(`${seasonCode}: /people daba ${players.length} fotos; se usó plantilla por club (${byClub.length})`); players = byClub; }
+    } catch (e) { diag.push(`${seasonCode} por club: ${e.message}`); }
+  }
+  if (!players.length && items.length) {           // hay datos pero ninguna foto: enseñar la forma real para localizar el cambio
+    const first = items[0], per = (first && first.person) || first || {};
+    diag.push(`${seasonCode}: ${items.length} registros sin foto reconocible · campos: ${Object.keys(first || {}).join(',')} · persona: ${Object.keys(per).join(',')} · muestra: ${JSON.stringify(first).slice(0, 260)}`);
+  }
+  return players;
+}
+
 async function fetchEuroleagueFamily(compCode, startYear) {
   const label = compCode === 'E' ? 'EuroLeague' : 'EuroCup';
   const seasons = [`${compCode}${startYear}`, `${compCode}${startYear - 1}`];
-  const settled = await Promise.allSettled(seasons.map(sc => fetchPeoplePaged(compCode, sc)));
-  const players = [];
-  let lastError = '';
-  settled.forEach(r => {
-    if (r.status === 'rejected') { lastError = r.reason?.message || String(r.reason); return; }
-    r.value.forEach(item => {
-      const p = item.person || item;
-      const imgs = item.images || p.images || {};
-      const photo = imgs.headshot || p.headshot || imgs.profile || '';
-      const club = item.club || p.club || {};
-      const name = flipLastFirst(p.name || `${p.firstName || ''} ${p.lastName || ''}`);
-      if (name && photo && !/default|placeholder/i.test(photo)) {
-        players.push({ name, team: club.name || club.tvCode || '', photo, source: label });
-      }
-    });
-  });
-  if (!players.length && lastError) throw new Error(lastError);
-  return dedupe(players);
+  const diag = [];
+  const settled = await Promise.allSettled(seasons.map(sc => elSeasonPlayers(compCode, sc, label, diag)));
+  const all = [];
+  settled.forEach(r => { if (r.status === 'fulfilled') all.push(...r.value); else diag.push(r.reason && r.reason.message); });
+  let merged = dedupe(all);
+  // La silueta genérica de la liga se sirve con la MISMA URL para muchos jugadores: no es una foto de nadie
+  const uses = new Map();
+  merged.forEach(p => uses.set(p.photo, (uses.get(p.photo) || 0) + 1));
+  const before = merged.length;
+  merged = merged.filter(p => uses.get(p.photo) < 3);
+  const dropped = before - merged.length;
+  if (!merged.length) throw new Error(`${label}: sin fotos · ${diag.filter(Boolean).join(' | ') || 'la API no devolvió datos'}`);
+  merged.stats = { players: before, withPhoto: merged.length, placeholdersDropped: dropped };
+  if (dropped || diag.length) merged.note = [dropped ? `${dropped} jugadores con la silueta genérica de la liga (sin foto real) descartados` : '', ...diag].filter(Boolean).join(' · ');
+  return merged;
 }
 
 // ── 2. ACB (acb.com) ──────────────────────────────────────────────────────
@@ -1178,16 +1258,19 @@ async function bclCloudinaryHeadshots(ok, opts = {}) {
   const cids = [...new Set([...Object.entries(cur).sort((a, b) => b[1] - a[1]).slice(0, 2).map(x => x[0]),
     ...Object.entries(comps).sort((a, b) => b[1] - a[1]).slice(0, 2).map(x => x[0])])];
   info.comps = cids.join(',');
-  const rest = [...wanted].filter(id => !map.has(id));
   const deadline = t0 + budget;
-  for (let k = 0; k < rest.length && Date.now() < deadline; k += 40) {
-    await Promise.all(rest.slice(k, k + 40).map(async id => {
-      for (const cid of cids) {
-        const url = bclHeadshotUrl(variant, { id, cid });
+  // Una PASADA por competición (la más probable primero y para TODOS los jugadores): antes cada jugador probaba todas las
+  // competiciones en serie y, al agotarse el tiempo, los últimos jugadores ni se probaban.
+  for (const cid of cids) {
+    const pending = [...wanted].filter(id => !map.has(id));
+    for (let k = 0; k < pending.length && Date.now() < deadline; k += 80) {
+      await Promise.all(pending.slice(k, k + 80).map(async id => {
         if (Date.now() > deadline) return;
-        if (await bclHead(url, 4000)) { map.set(id, url); return; }
-      }
-    }));
+        const url = bclHeadshotUrl(variant, { id, cid });
+        if (await bclHead(url, 3500)) map.set(id, url);
+      }));
+    }
+    if (Date.now() >= deadline) break;
   }
   info.fromDirect = map.size - info.fromList;
   info.summary = `listado=${info.listed} retratos · del listado=${info.fromList} · por URL directa=${info.fromDirect} (competiciones ${info.comps || '-'}) · variante=${info.variant}` + (info.error ? ' · ' + info.error : '');
@@ -1195,11 +1278,11 @@ async function bclCloudinaryHeadshots(ok, opts = {}) {
 }
 
 // Nombres de algunos jugadores sin foto (para la nota corta)
-function bclUnmatchedNames(ok, n) {
+function bclUnmatchedNames(ok, n, have) {
   const out = [];
   for (const t of ok) for (const [, name] of t.playersMap) {
     if (out.length >= n) return out.join(', ');
-    if (!t.out.some(p => p.name === name)) out.push(`${name} (${t.team})`);
+    if (!t.out.some(p => p.name === name) && !(have && have.has(name))) out.push(`${name} (${t.team})`);
   }
   return out.join(', ') || '(ninguno)';
 }
@@ -1552,7 +1635,7 @@ async function fecTeamSlugs(cfg) {
   return [...slugs];
 }
 async function fetchFibaEuropeCup(season, opts = {}) {
-  const t0 = Date.now(), total0 = Number(process.env.PH_BUDGET_MS) || 22000;
+  const t0 = Date.now(), total0 = Number(process.env.PH_BUDGET_MS) || 25000;
   const left = () => total0 - (Date.now() - t0);
   const cfg = fecConfig(season);
   let slugs;
@@ -1560,11 +1643,8 @@ async function fetchFibaEuropeCup(season, opts = {}) {
   catch (e) { throw new Error(`FIBA Europe Cup: no se pudo abrir ${cfg.base}${cfg.teamsPath} (${e.message})`); }
   if (!slugs.length) throw new Error(`FIBA Europe Cup: ${cfg.base}${cfg.teamsPath} no trae enlaces a equipos (¿cambió el nombre del evento? usa FIBA_EUROPE_CUP_SLUG)`);
 
-  // ~50 clubes: en tandas de 25 para no saturar la web, mientras quede tiempo
-  const settled = [];
-  for (let i = 0; i < slugs.length && left() > 9000; i += 25) {
-    settled.push(...await Promise.allSettled(slugs.slice(i, i + 25).map(sl => fetchBclTeam(sl, cfg))));
-  }
+  // ~50 clubes de golpe (en dos tandas se perdían ~4 s que hacen falta después para los retratos)
+  const settled = await Promise.allSettled(slugs.slice(0, 60).map(sl => fetchBclTeam(sl, cfg)));
   const ok = settled.filter(r => r.status === 'fulfilled').map(r => r.value);
   if (!ok.length) throw new Error('FIBA Europe Cup: ninguna página de equipo responde (' + ((settled.find(r => r.status === 'rejected') || {}).reason || {}).message + ')');
 
@@ -1573,7 +1653,7 @@ async function fetchFibaEuropeCup(season, opts = {}) {
   let clSummary = '';
   if (res.length < totalPlayers * 0.8) {
     if (left() > 5000) {
-      const cl = await bclCloudinaryHeadshots(ok, { budgetMs: Math.min(9000, left() - 3500), assetCids: true });
+      const cl = await bclCloudinaryHeadshots(ok, { budgetMs: Math.min(14000, left() - 3000), assetCids: true });
       clSummary = cl.info.summary;
       if (cl.map.size) {
         const extra = [];
@@ -1584,7 +1664,7 @@ async function fetchFibaEuropeCup(season, opts = {}) {
   }
   res.stats = { players: totalPlayers, withPhoto: res.length, teams: ok.length, ms: Date.now() - t0 };
   if (!res.length || res.length < totalPlayers * 0.8) {
-    const short = `RETRATOS FIBA: ${clSummary || '-'} · sin foto p. ej.: ${bclUnmatchedNames(ok, 5)}`;
+    const short = `RETRATOS FIBA: ${clSummary || '-'} · sin foto p. ej.: ${bclUnmatchedNames(ok, 5, new Set(res.map(p => p.name)))}`;
     const base = `[${cfg.source}] evento=${cfg.slug} equipos=${ok.length}/${slugs.length} jugadores de plantilla=${totalPlayers} con foto=${res.length} · ${short}`;
     if (res.length) res.note = `solo ${res.length} fotos de ${totalPlayers} jugadores de plantilla en ${ok.length} equipos · ${short}`;
     res.debugHtml = base;
@@ -1596,7 +1676,7 @@ async function fetchFibaEuropeCup(season, opts = {}) {
 // Web de ASP clásico con el HTML completo (sin JavaScript): la cabecera de cualquier página lista los clubes
 // (team.asp?TeamId=NNNN), la ficha de cada club enlaza a su plantilla (player.asp?PlayerId=NNNNN) y la ficha de cada jugador
 // trae su foto oficial (/pics/<temporada>/<día de medios>/<apellido>.jpg, también en og:image) con el nombre en la
-// versión inglesa (&lang=en). Hay que abrir una ficha por jugador (~190): se hace en tandas de 24 con presupuesto de tiempo.
+// versión inglesa (&lang=en). Hay que abrir una ficha por jugador (~190): se hace en tandas de 48 con presupuesto de tiempo.
 // Los TeamId cambian cada temporada: se leen de la web; se pueden forzar con la variable de entorno WL_TEAM_IDS (coma).
 const WL_BASE = 'https://basket.co.il';
 const wlMeta = (html, prop) => {
@@ -1624,24 +1704,37 @@ async function wlTeam(id) {
   const og = wlMeta(html, 'og:title');
   const team = og.split('|')[0].trim() || `TeamId ${id}`;
   // Solo el bloque de la plantilla (la cabecera y las tablas de líderes enlazan a jugadores de otros clubes)
-  const a = html.search(/id=["']team-roster["']/i), b = html.search(/id=["']team-results["']/i);
-  const chunk = a >= 0 && b > a ? html.slice(a, b) : html;
-  const pids = [...new Set([...chunk.matchAll(/player\.asp\?PlayerId=(\d+)/gi)].map(m => m[1]))];
-  // Nombre que enseña la propia plantilla: "Malik Hall 7 Malik Hall Forward" (nombre, dorsal, nombre, posición)
-  const names = new Map();
+  const a = html.search(/(?:id|name)=["']team-roster["']/i), b = html.search(/(?:id|name)=["']team-results["']/i);
+  const scoped = a >= 0 && b > a;
+  const chunk = scoped ? html.slice(a, b) : html;
+  // Tarjetas de plantilla: "Malik Hall 7 Malik Hall Forward" (nombre, dorsal, nombre repetido, posición). Las tablas de
+  // líderes y la cabecera enlazan al jugador solo con su nombre, sin repetirlo: así se distingue la plantilla aunque no se
+  // encuentre el bloque por su id.
+  const names = new Map(), cardPids = [];
   for (const m of chunk.matchAll(/<a\b[^>]*href=["'][^"']*player\.asp\?PlayerId=(\d+)[^"']*["'][^>]*>([\s\S]*?)<\/a>/gi)) {
-    if (names.has(m[1])) continue;
     const t = stripTags(m[2]);
     const nm = (t.match(/^(.+?)\s+\d{1,3}\s+\1\b/) || t.match(/^(.+?)\s+\1\b/) || [])[1];
-    if (nm && /[A-Za-z]/.test(nm) && looksLikePersonName(nm)) names.set(m[1], nm.trim());
+    if (!nm) continue;
+    if (!cardPids.includes(m[1])) cardPids.push(m[1]);
+    if (!names.has(m[1]) && /[A-Za-z]/.test(nm) && looksLikePersonName(nm)) names.set(m[1], nm.trim());
   }
-  return { id, team, teamImg: wlUrl(wlMeta(html, 'og:image')), pids, names, scoped: a >= 0 && b > a };
+  const allPids = [...new Set([...chunk.matchAll(/player\.asp\?PlayerId=(\d+)/gi)].map(m => m[1]))];
+  const pids = scoped ? allPids : (cardPids.length >= 3 ? cardPids : allPids);
+  // Imágenes de la cabecera que enlazan a un club = escudos (nunca son fotos de jugadores)
+  const logos = [...html.matchAll(/<a\b[^>]*team\.asp\?TeamId=\d+[^>]*>\s*<img\b[^>]*src=["']([^"']+)["']/gi)].map(m => wlUrl(m[1])).filter(Boolean);
+  return { id, team, teamImg: wlUrl(wlMeta(html, 'og:image')), logos, pids, names, scoped: scoped || cardPids.length >= 3 };
 }
 
 // Ficha de un jugador → { name, photo }
-function wlParsePlayer(html, teamImg) {
+// Escudos y logos: carpeta "לוגואים" (logos), nombres con logo/ChatGPT, o una imagen que ya sabemos que es de un club
+const wlIsLogo = (u, skip) => {
+  let d = u; try { d = decodeURIComponent(u); } catch (_) { /* se deja tal cual */ }
+  return /לוגו|logo|chatgpt|badge|emblem|crest/i.test(d) || (skip && skip.has(u));
+};
+const wlTokens = name => norm(name).split(' ').filter(x => x.length >= 3);
+function wlParsePlayer(html, skip, hintName) {
   const og = wlMeta(html, 'og:image'), title = wlMeta(html, 'og:title');
-  let name = wlTitleName(title), photo = '';
+  let name = hintName || wlTitleName(title), photo = '';
   // 1) <img> de la foto: bajo /pics/, y con el nombre del jugador en el alt
   for (const m of html.matchAll(/<img\b[^>]*>/gi)) {
     const a = parseAttrs(m[0]);
@@ -1649,10 +1742,17 @@ function wlParsePlayer(html, teamImg) {
     const alt = flipLastFirst(stripTags(a.alt || ''));
     if (!/\/pics\//i.test(src) || !/\.(jpe?g|png|webp)(\?|$)/i.test(src) || !looksLikePersonName(alt) || !/[A-Za-z]/.test(alt)) continue;
     const u = wlUrl(src);
-    if (u && !BAD_PHOTO_RE.test(u) && u !== teamImg) { photo = u; if (!name) name = alt; break; }
+    if (u && !BAD_PHOTO_RE.test(u) && !wlIsLogo(u, skip)) { photo = u; if (!name) name = alt; break; }
   }
-  // 2) respaldo: la imagen de la ficha (og:image), si no es la del club ni un recurso del sitio
-  if (!photo && og && /\/pics\//i.test(og)) { const u = wlUrl(og); if (u && u !== teamImg && !BAD_PHOTO_RE.test(u) && /\.(jpe?g|png|webp)(\?|$)/i.test(u)) photo = u; }
+  // 2) respaldo: og:image, solo si NO es un escudo y hay evidencia de que es del jugador: carpeta del "día de medios"
+  //    (מדיה דיי) o el nombre del archivo contiene su apellido/nombre
+  if (!photo && og && /\/pics\//i.test(og)) {
+    const u = wlUrl(og);
+    let d = u; try { d = decodeURIComponent(u); } catch (_) { /* tal cual */ }
+    const file = norm(d.split('/').pop().replace(/\.[a-z]+$/i, ''));
+    const mine = /מדיה|media[ _-]?day/i.test(d) || wlTokens(name).some(t => file.includes(t));
+    if (u && mine && !BAD_PHOTO_RE.test(u) && !wlIsLogo(u, skip) && /\.(jpe?g|png|webp)(\?|$)/i.test(u)) photo = u;
+  }
   return { name, photo };
 }
 
@@ -1665,16 +1765,17 @@ async function fetchWinnerLeague(season, opts = {}) {
   const teams = teamRes.filter(r => r.status === 'fulfilled').map(r => r.value);
   if (!teams.length) throw new Error('Winner League: ninguna página de equipo responde (' + ((teamRes[0].reason || {}).message || '?') + ')');
 
-  const jobs = teams.flatMap(t => t.pids.map(pid => ({ pid, team: t.team, teamImg: t.teamImg, hint: t.names.get(pid) || '' })));
+  const skip = new Set(teams.flatMap(t => [t.teamImg, ...t.logos]).filter(Boolean));
+  const jobs = teams.flatMap(t => t.pids.map(pid => ({ pid, team: t.team, hint: t.names.get(pid) || '' })));
   const seen = new Set(), uniq = jobs.filter(j => !seen.has(j.pid) && seen.add(j.pid));
   const out = [], failed = [];
   let noPhoto = 0, done = 0;
-  for (let i = 0; i < uniq.length && left() > 3500; i += 24) {
-    await Promise.all(uniq.slice(i, i + 24).map(async j => {
+  for (let i = 0; i < uniq.length && left() > 3500; i += 48) {
+    await Promise.all(uniq.slice(i, i + 48).map(async j => {
       try {
         const html = await fetchText(`${WL_BASE}/player.asp?PlayerId=${j.pid}&lang=en`, 8000);
-        const parsed = wlParsePlayer(html, j.teamImg);
-        const photo = parsed.photo, name = j.hint || parsed.name;   // el nombre de la plantilla (en inglés) manda sobre el de la ficha
+        const parsed = wlParsePlayer(html, skip, j.hint);   // el nombre de la plantilla (en inglés) manda sobre el de la ficha
+        const photo = parsed.photo, name = parsed.name;
         done++;
         if (name && photo) out.push({ name, team: j.team, photo, source: 'Winner League' });
         else if (name) noPhoto++;
@@ -1685,7 +1786,8 @@ async function fetchWinnerLeague(season, opts = {}) {
   const res = dedupe(out);
   res.stats = { players: uniq.length, withPhoto: res.length, teams: teams.length, ms: Date.now() - t0 };
   const notes = [];
-  if (done < uniq.length) notes.push(`se leyeron ${done} de ${uniq.length} fichas (tiempo)`);
+  if (done + failed.length < uniq.length) notes.push(`se leyeron ${done} de ${uniq.length} fichas (se agotó el tiempo)`);
+  if (failed.length) notes.push(`${failed.length} fichas con error`);
   if (teams.length < ids.length) notes.push(`${ids.length - teams.length} equipos sin respuesta`);
   if (!teams.some(t => t.scoped)) notes.push('no se localizó el bloque de plantilla (puede haber jugadores de otros clubes)');
   if (notes.length) res.note = 'Winner League parcial: ' + notes.join(' · ');

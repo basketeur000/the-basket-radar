@@ -2443,7 +2443,7 @@ function updateStats(){
   const active=activeMovements();
   const altas=active.filter(m=>m.tipo==='Alta').length;
   const bajas=active.filter(m=>m.tipo==='Baja').length;
-  const renov=active.filter(m=>m.tipo==='Renovación'||m.tipo==='Traspaso'||m.tipo==='Cesión').length;
+  const renov=active.filter(m=>m.tipo==='Renovación'||m.tipo==='Traspaso'||m.tipo==='Cesión'||m.tipo==='Retorno cesión').length;
   s.innerHTML=`
     <div class="sc sc-accent-green"><div class="sc-n" style="color:var(--c-green)">${altas}</div><div class="sc-l">Altas Oficiales</div></div>
     <div class="sc sc-accent-red"><div class="sc-n" style="color:var(--c-red)">${bajas}</div><div class="sc-l">Bajas Oficiales</div></div>
@@ -2756,7 +2756,7 @@ function renderMovImpl(){
     groups.forEach(list => { groupStartIds.add(list[0].id); sorted.push(...list); });
   }
   const toShow = sorted.slice(0, window.movLimit); // Paginación
-  const bc={Alta:'b-alta',Baja:'b-baja',Renovación:'b-renovacion',Traspaso:'b-traspaso',Cesión:'b-cesion'};
+  const bc={Alta:'b-alta',Baja:'b-baja',Renovación:'b-renovacion',Traspaso:'b-traspaso',Cesión:'b-cesion','Retorno cesión':'b-cesion'};
   const ini=s=>s.split(' ').slice(0,2).map(w=>w[0]||'').join('').toUpperCase();
   
   let html = toShow.map(m=>`<tr class="${groupStartIds.has(m.id) ? 'mov-group-start' : ''}" style="${m.compensada ? 'opacity:0.7;' : ''}">
@@ -2769,6 +2769,7 @@ function renderMovImpl(){
     <td data-label="Fecha" style="color:var(--text-sub); font-size:12px;">${formatDisplayDate(m.fecha)}</td>
     <td data-label="Acciones">
       <div class="td-actions">
+        ${m.tipo === 'Cesión' && (getActiveLoan(m.jugador) || {}).id === m.id ? `<button class="action-btn" onclick="openLoanReturn(${m.id})" title="Registrar retorno de la cesión" aria-label="Registrar retorno de la cesión">↩</button>` : ''}
         <button class="action-btn" onclick="editMov(${m.id})" title="Editar"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg></button>
         <button class="action-btn del" onclick="delMov(${m.id})" title="Eliminar"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 6h18M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"></path></svg></button>
       </div>
@@ -3745,7 +3746,7 @@ function updateRosterFromMovement(jugador, tipo, origen, destino, contrato, isDt
   }
 
   // Si el jugador estaba en FA/RET y ahora ficha, sacarlo de ahí
-  if (tipo === 'Alta' || tipo === 'Traspaso' || tipo === 'Renovación') {
+  if (tipo === 'Alta' || tipo === 'Traspaso' || tipo === 'Renovación' || tipo === 'Retorno cesión') {
     ['AGENTES LIBRES', 'RETIRADOS'].forEach(faTeam => {
       if (ROSTERS[faTeam]) {
         ROSTERS[faTeam] = ROSTERS[faTeam].filter(p => p.n.toLowerCase() !== jugador.toLowerCase());
@@ -3768,7 +3769,7 @@ function updateRosterFromMovement(jugador, tipo, origen, destino, contrato, isDt
   // 1c. ALTA / TRASPASO: a diferencia de la Cesión, aquí el jugador deja
   // definitivamente su equipo de origen, así que lo quitamos de allí
   // (antes se quedaba duplicado en el equipo viejo y en el nuevo).
-  if ((tipo === 'Alta' || tipo === 'Traspaso') && origen && origen !== '—') {
+  if ((tipo === 'Alta' || tipo === 'Traspaso' || tipo === 'Retorno cesión') && origen && origen !== '—') {
     const origens = origen.split(',').map(x=>x.trim());
     origens.forEach(o => {
       if (ROSTERS[o]) {
@@ -3778,7 +3779,7 @@ function updateRosterFromMovement(jugador, tipo, origen, destino, contrato, isDt
   }
 
   // 2. AÑADIR/ACTUALIZAR EN DESTINO
-  if ((tipo === 'Alta' || tipo === 'Traspaso' || tipo === 'Cesión') && destino && destino !== '—') {
+  if ((tipo === 'Alta' || tipo === 'Traspaso' || tipo === 'Cesión' || tipo === 'Retorno cesión') && destino && destino !== '—') {
     const destinos = destino.split(',').map(x=>x.trim());
     destinos.forEach(d => {
       if (!ROSTERS[d]) ROSTERS[d] = [];
@@ -3867,6 +3868,20 @@ function recomputePlayerRoster(jugador) {
   });
 }
 
+// Botón "↩" de una cesión vigente en el Mercado: abre el formulario de retorno ya relleno
+function openLoanReturn(id) {
+  const m = movements.find(x => x.id === id);
+  if (!m) return;
+  openModal('modal-m');
+  clearMForm();
+  mEl('m-jugador').value = m.jugador;
+  mEl('m-is-dt').checked = !!m.isDt;
+  mSetTipo('Retorno cesión');
+  mUpdatePlayerCard();
+  mRefreshPreview();
+  snapshotModalInputs('modal-m');
+}
+
 function editMov(id) {
   const m = movements.find(x => x.id === id);
   if(!m) return;
@@ -3893,6 +3908,7 @@ function editMov(id) {
   document.getElementById('btn-save-m').textContent = 'Guardar Cambios';
   document.getElementById('btn-save-m-another').style.display = 'none';
   document.getElementById('m-origen').dataset.auto = '';
+  document.getElementById('m-destino').dataset.auto = '';
   mApplyTipoUI();
   mUpdatePlayerCard();
   mRefreshPreview();
@@ -4448,6 +4464,7 @@ function clearMForm(){
   document.getElementById('baja-options').style.display = 'none';
   ['m-jugador','m-contrato','m-salario', 'm-origen', 'm-destino'].forEach(id=>document.getElementById(id).value='');
   document.getElementById('m-origen').dataset.auto = '';
+  document.getElementById('m-destino').dataset.auto = '';
   document.getElementById('m-tipo').value='Alta';
   document.getElementById('m-fecha').value = getTodayYMD(); // Fecha actual por defecto
   mApplyTipoUI();
@@ -4463,7 +4480,8 @@ const M_TIPO_RULES = {
   'Baja':       { origen:'req', destino:'opt', lo:'Equipo del que sale', ld:'Destino ya conocido', hint:'Sale de su equipo y pasa a Agentes Libres (o Retirados). El destino solo si ya se sabe a dónde va.' },
   'Renovación': { origen:'opt', destino:'opt', oneOf:true, lo:'Equipo actual', ld:'Equipo con el que renueva', hint:'Sigue en el mismo equipo con nuevo contrato. Basta con rellenar un equipo.' },
   'Traspaso':   { origen:'req', destino:'req', lo:'Equipo Origen', ld:'Equipo Destino', hint:'Cambia de equipo de forma definitiva: sale de la plantilla de origen y entra en la de destino.' },
-  'Cesión':     { origen:'req', destino:'req', lo:'Cedido por (origen)', ld:'Cedido a (destino)', hint:'Sigue perteneciendo al equipo de origen y juega cedido en el destino.' }
+  'Cesión':     { origen:'req', destino:'req', lo:'Cedido por (origen)', ld:'Cedido a (destino)', hint:'Sigue perteneciendo al equipo de origen y juega cedido en el destino.' },
+  'Retorno cesión': { origen:'req', destino:'req', lo:'Estaba cedido en', ld:'Vuelve a', hint:'Termina la cesión: sale del equipo donde estaba cedido y vuelve a su club.' }
 };
 const M_SPECIAL_TEAMS = NON_TEAM_ROSTERS;
 let _mNamesCache = null;
@@ -4594,6 +4612,18 @@ function mApplyAutoOrigin() {
   if (editingMovId) return;
   const name = mEl('m-jugador').value.trim();
   const og = mEl('m-origen');
+  const dg = mEl('m-destino');
+  if (mEl('m-tipo').value === 'Retorno cesión') {
+    // Con una cesión vigente se rellenan solos los dos equipos (al revés que en la cesión)
+    const loan = name ? getActiveLoan(name) : null;
+    if (!og.value.trim() || og.dataset.auto === '1') { og.value = loan ? loan.destino : ''; og.dataset.auto = loan ? '1' : ''; }
+    if (!dg.value.trim() || dg.dataset.auto === '1') { dg.value = loan ? loan.origen : ''; dg.dataset.auto = loan ? '1' : ''; }
+    const own = loan && (ROSTERS[loan.origen] || []).find(p => p.n.toLowerCase() === name.toLowerCase());
+    const ct = mEl('m-contrato');
+    if (own && own.c && own.c !== '—' && !ct.value.trim()) ct.value = own.c.replace(/^DT\s*/, '');
+    return;
+  }
+  if (dg.dataset.auto === '1') { dg.value = ''; dg.dataset.auto = ''; }
   const isAlta = mEl('m-tipo').value === 'Alta';
   const team = name ? (mRealTeam(getPlayerCurrentTeam(name)) || (isAlta ? mFreeAgentExTeam(name) : null)) : null;
   const canAuto = !og.value.trim() || og.dataset.auto === '1';
@@ -4670,7 +4700,7 @@ function mValidate() {
     if (r.origen === 'req' && !o) errs.push(['origen', 'm-origen', tipo === 'Baja' ? 'Indica el equipo del que sale.' : 'Indica el equipo de origen.']);
     if (r.destino === 'req' && !d) errs.push(['destino', 'm-destino', tipo === 'Alta' ? 'Indica el equipo por el que ficha.' : 'Indica el equipo de destino.']);
   }
-  if ((tipo === 'Traspaso' || tipo === 'Cesión') && o && d && normText(o) === normText(d)) {
+  if ((tipo === 'Traspaso' || tipo === 'Cesión' || tipo === 'Retorno cesión') && o && d && normText(o) === normText(d)) {
     errs.push(['destino', 'm-destino', 'El destino no puede ser el mismo equipo que el origen.']);
   }
   errs.forEach(([k, id, msg]) => {
@@ -4717,6 +4747,7 @@ function mRefreshPreview() {
   else if (tipo === 'Baja') msg = nm + (o ? ' sale de ' + O : ' sale de su equipo (falta indicarlo)') + (retiro ? ' y pasa a <b>Retirados</b>.' : ' y pasa a <b>Agentes Libres</b>.');
   else if (tipo === 'Traspaso') msg = nm + ' pasa de ' + O + ' a ' + D + ' (sale de la plantilla de origen).';
   else if (tipo === 'Cesión') msg = nm + ' sigue en ' + O + ' pero juega cedido en ' + D + '.';
+  else if (tipo === 'Retorno cesión') msg = nm + ' termina su cesión en ' + O + ' y vuelve a ' + D + '.';
   else msg = nm + ' renueva con ' + (d ? D : O) + '.';
   if (ctr && tipo !== 'Baja') msg += ' Contrato: <b>' + mEsc(ctr) + '</b>.';
 
@@ -4725,6 +4756,7 @@ function mRefreshPreview() {
   else if (f > getTodayYMD()) warns.push('La fecha es futura.');
   if (['Traspaso', 'Cesión'].includes(tipo) && o && d && normText(o) === normText(d)) warns.push('Origen y destino son el mismo equipo.');
   if (tipo === 'Baja' && j && getPlayerCurrentTeam(j).team === 'AGENTES LIBRES' && !editingMovId) warns.push(mEsc(j) + ' ya figura como agente libre.');
+  if (tipo === 'Retorno cesión' && !editingMovId && !getActiveLoan(j)) warns.push(mEsc(j) + ' no tiene ninguna cesión activa registrada.');
   if (mFindDuplicate()) warns.push('Ya existe un movimiento idéntico (mismo jugador, tipo, equipos y fecha).');
 
   box.innerHTML = '🧾 ' + msg + warns.map(w => '<span class="mv-warn">⚠️ ' + w + '</span>').join('');
@@ -5659,6 +5691,7 @@ function saveTeamEdit() {
 
   editingTeamName = null;
   closeModal('modal-eq');
+  setTimeout(() => mirrorTeamLogos(newName), 1500);   // después del guardado de abajo
   updateTeamLists();
   renderPlantillas();
   if (typeof renderLigas === 'function') renderLigas();
@@ -5712,7 +5745,7 @@ function renderGlobalSearch() {
   const panel = document.getElementById('global-results');
   if (!q || q.length < 2) { panel.style.display = 'none'; panel.innerHTML = ''; return; }
 
-  const bc = { Alta:'b-alta', Baja:'b-baja', Renovación:'b-renovacion', Traspaso:'b-traspaso', Cesión:'b-cesion', Rumor:'b-rumor' };
+  const bc = { Alta:'b-alta', Baja:'b-baja', Renovación:'b-renovacion', Traspaso:'b-traspaso', Cesión:'b-cesion', 'Retorno cesión':'b-cesion', Rumor:'b-rumor' };
   const E = mEsc; // escapa texto para HTML y para atributos data-*
 
   // Clubes: al pinchar abre la ficha del club
@@ -6397,6 +6430,7 @@ function renderWidgetDonut() {
     { key:'Renovación',color:'var(--c-blue)', label:'Renovaciones' },
     { key:'Traspaso',  color:'var(--brand-purple)', label:'Traspasos' },
     { key:'Cesión',    color:'var(--c-amber)', label:'Cesiones' },
+    { key:'Retorno cesión', color:'var(--c-gray)', label:'Retornos de cesión' },
   ];
   const counts = TIPOS.map(t => ({
     ...t,
@@ -9491,8 +9525,8 @@ function renderEqpMovements() {
   const isRenov = m => m.tipo === 'Renovación' || (m.origen === team && m.destino === team);
   const dirOf = m => isRenov(m) ? 'renov' : (m.destino === team ? 'in' : 'out');
   const counts = { all: inSeason.length, Alta: 0, Baja: 0, Traspaso: 0, 'Cesión': 0, 'Renovación': 0 };
-  inSeason.forEach(m => { const t = isRenov(m) ? 'Renovación' : m.tipo; if (counts[t] !== undefined) counts[t]++; });
-  const shown = inSeason.filter(m => st.filter === 'all' || (st.filter === 'Renovación' ? isRenov(m) : (!isRenov(m) && m.tipo === st.filter)));
+  inSeason.forEach(m => { const t = isRenov(m) ? 'Renovación' : (m.tipo === 'Retorno cesión' ? 'Cesión' : m.tipo); if (counts[t] !== undefined) counts[t]++; });
+  const shown = inSeason.filter(m => st.filter === 'all' || (st.filter === 'Renovación' ? isRenov(m) : (!isRenov(m) && (m.tipo === st.filter || (st.filter === 'Cesión' && m.tipo === 'Retorno cesión')))));
 
   const ins = shown.filter(m => dirOf(m) === 'in');
   const outs = shown.filter(m => dirOf(m) === 'out');
@@ -9518,7 +9552,7 @@ function renderEqpMovements() {
       ? { text: 'Fichado', color: 'var(--text-sub)', bg: 'var(--c-gray-bg)' }
       : (dir === 'in' && m.tipo === 'Alta')
         ? { text: 'Fichaje', color: col.Alta, bg: bg.Alta }
-        : { text: m.tipo, color: col[m.tipo] || 'var(--text-sub)', bg: bg[m.tipo] || 'var(--c-gray-bg)' };
+        : { text: m.tipo, color: col[m.tipo] || (m.tipo === 'Retorno cesión' ? col['Cesión'] : 'var(--text-sub)'), bg: bg[m.tipo] || (m.tipo === 'Retorno cesión' ? bg['Cesión'] : 'var(--c-gray-bg)') };
     const otherHtml = hasOther
       ? `${teamLogosMultiHtml(other, 'sm')}<span>${E(teamNameDisplay(other))}</span>`
       : `<span style="font-style:italic;">${dir === 'in' ? 'Sin equipo / agente libre' : 'Sin destino'}</span>`;
@@ -10538,7 +10572,7 @@ function upsertCareerFromMovement(mov) {
   if (!destinoTeam || destinoTeam === '—' || isNonTeam(destinoTeam)) return; // sin equipo destino (o "agentes libres", que no es un equipo) no hay etapa que crear
 
   // Si es traspaso/cesión, cerramos cualquier etapa abierta en otro equipo
-  if ((mov.tipo === 'Traspaso' || mov.tipo === 'Cesión' || mov.tipo === 'Alta') && origenTeam && origenTeam !== '—' && origenTeam !== destinoTeam) {
+  if ((mov.tipo === 'Traspaso' || mov.tipo === 'Cesión' || mov.tipo === 'Alta' || mov.tipo === 'Retorno cesión') && origenTeam && origenTeam !== '—' && origenTeam !== destinoTeam) {
     const openElsewhere = [...stints].reverse().find(s => s.team === origenTeam && !s.to);
     if (openElsewhere) openElsewhere.to = year;
   }
@@ -12600,6 +12634,7 @@ async function mirrorAll() {
 function mirrorRefreshStatus() {
   const el = document.getElementById('ph-mirror-status');
   const m = window._mirror;
+  logoRefreshStatus();
   if (!el || m.running) return;
   if (!m.cfg) {
     if (!m.loading) { m.loading = true; mirrorConfig().then(() => { m.loading = false; mirrorRefreshStatus(); }); }
@@ -12613,6 +12648,122 @@ function mirrorRefreshStatus() {
     + (pending ? ' · <b>' + pending + '</b> aún dependen de una web externa' : '')
     + (old ? ' · <b>' + old + '</b> apuntan a otro repositorio (pulsa 🔁 Arreglar enlaces antiguos)' : '')
     + (!pending && !old ? ' · todas a salvo ✅' : '');
+}
+
+// ── COPIA DE LOS ESCUDOS EN GITHUB (actuales y antiguos) ──────────────────
+// Igual que las fotos, pero un escudo puede estar en varios sitios: el actual (TEAM_LOGOS), "Escudos anteriores"
+// (TEAM_LOGO_HISTORY), nombres anteriores, temporadas y las etapas de las trayectorias (aliasLogo).
+function logoRefs(team, career) {
+  const refs = [];
+  const add = (name, obj, prop) => { if (obj && typeof obj[prop] === 'string' && /^(https?:\/\/|data:image\/)/i.test(obj[prop])) refs.push({ team: name, obj, prop }); };
+  Object.keys(TEAM_LOGOS).forEach(t => add(t, TEAM_LOGOS, t));
+  [TEAM_LOGO_HISTORY, TEAM_ALIASES, TEAM_COMP_HISTORY].forEach(map => Object.keys(map).forEach(t => (map[t] || []).forEach(e => add(t, e, 'logo'))));
+  Object.values(career).forEach(list => (Array.isArray(list) ? list : []).forEach(st => add(st && st.team, st, 'aliasLogo')));
+  return team ? refs.filter(r => r.team === team) : refs;
+}
+function logoIsCopy(url, cfg) {
+  return mirrorIsCopy(url, cfg.logosBase) || (!!cfg.repo && url.startsWith('https://cdn.jsdelivr.net/gh/' + cfg.repo + '@'));
+}
+// Enlaces distintos que aún no tienen copia -> equipo al que pertenecen
+function logoPending(cfg, team) {
+  const pending = new Map();
+  logoRefs(team, getCareerData()).forEach(r => { const u = r.obj[r.prop]; if (!logoIsCopy(u, cfg) && !pending.has(u)) pending.set(u, r.team || 'equipo'); });
+  return pending;
+}
+
+// Copia los escudos pendientes (de un equipo o de todos) y cambia TODOS los sitios que usaban cada enlace
+async function mirrorLogos(team, progress) {
+  const m = window._mirror;
+  if (m.running) return { ok: 0, failed: [], error: 'Ya hay una copia en curso', total: 0 };
+  const cfg = await mirrorConfig();
+  if (!cfg.configured) return { ok: 0, failed: [], error: 'Falta configurar en Vercel: ' + cfg.missing.join(', '), total: 0 };
+  if (!cfg.logosBase) return { ok: 0, failed: [], error: 'Falta desplegar la versión nueva de api/save-photo.js', total: 0 };
+  const user = firebaseAuth && firebaseAuth.currentUser;
+  if (!user) return { ok: 0, failed: [], error: 'Inicia sesión con tu cuenta de administrador para guardar copias', total: 0 };
+
+  const todo = [...logoPending(cfg, team)];
+  const batches = []; let cur = [], size = 0;
+  todo.forEach(([url, name], i) => {
+    if (cur.length >= 12 || (cur.length && size + url.length > 2e6)) { batches.push(cur); cur = []; size = 0; }
+    cur.push({ key: 'logo' + i, name, url }); size += url.length;
+  });
+  if (cur.length) batches.push(cur);
+
+  m.running = true; m.stop = false;
+  let ok = 0, done = 0, fatal = '';
+  const failed = [];
+  try {
+    for (let i = 0; i < batches.length && !m.stop; i++) {
+      const batch = batches[i];
+      let d;
+      try {
+        const token = await user.getIdToken();
+        const r = await fetch(MIRROR_API, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token }, body: JSON.stringify({ kind: 'logo', items: batch }) });
+        d = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+      } catch (e) { fatal = e.message; break; }
+      const results = d.results || [];
+      if (results.length && results.every(x => !x.ok) && /^GitHub/.test(results[0].error || '')) { fatal = results[0].error; break; }
+      const copies = new Map();
+      results.forEach(res => {
+        const orig = batch.find(b => b.key === res.key);
+        if (!orig) return;
+        if (res.ok) copies.set(orig.url, res.url); else failed.push({ key: orig.name, error: res.error });
+      });
+      if (copies.size) {
+        // Se leen los datos de nuevo: han podido cambiar mientras se subía la tanda
+        const career = getCareerData();
+        logoRefs('', career).forEach(ref => { const u = copies.get(ref.obj[ref.prop]); if (u) ref.obj[ref.prop] = u; });
+        saveCareerData(career);
+        ok += copies.size;
+        await saveData();
+      }
+      done += batch.length;
+      if (progress) progress({ done, total: todo.length, ok, failed: failed.length });
+    }
+  } finally { m.running = false; }
+  if (ok && typeof runSnapshotRepaint === 'function') runSnapshotRepaint();
+  return { ok, failed, error: fatal, stopped: m.stop, total: todo.length };
+}
+
+// Tras crear o editar un equipo: copia sus escudos nuevos sin tener que pulsar nada
+async function mirrorTeamLogos(team) {
+  if (!isAdmin() || window._mirror.running) return;
+  const cfg = await mirrorConfig();
+  if (!cfg.configured || !cfg.logosBase || !logoPending(cfg, team).size) return;
+  const r = await mirrorLogos(team);
+  if (r.error) showToast('⚠️ Escudos sin copiar: ' + r.error, null, 12000);
+  else showToast('💾 ' + r.ok + ' escudos copiados a GitHub' + (r.failed.length ? ' · ' + r.failed.length + ' no se pudieron copiar (se conserva su enlace)' : ''), null, 8000);
+  logoRefreshStatus();
+}
+
+async function mirrorAllLogos() {
+  if (window._mirror.running) return;
+  const st = document.getElementById('logo-mirror-status');
+  const btn = document.getElementById('logo-mirror-btn'), stop = document.getElementById('logo-mirror-stop');
+  const cfg = await mirrorConfig(true);
+  if (!cfg.configured) { st.textContent = '⚠️ Falta configurar en Vercel: ' + cfg.missing.join(', '); return; }
+  const total = logoPending(cfg).size;
+  if (!total) { st.textContent = '✅ Todos los escudos ya tienen copia en GitHub.'; return; }
+  if (!confirm('Se van a copiar ' + total + ' escudos (actuales y antiguos) a tu repositorio de GitHub. Los que no se puedan descargar conservan su enlace actual.\n\n¿Continuar?')) return;
+  btn.disabled = true; stop.style.display = '';
+  const r = await mirrorLogos('', p => { st.textContent = '💾 Copiando… ' + p.done + ' de ' + p.total + ' · copiados ' + p.ok + ' · fallos ' + p.failed; });
+  btn.disabled = false; stop.style.display = 'none';
+  const fails = document.getElementById('logo-mirror-fails');
+  fails.style.display = r.failed.length ? '' : 'none';
+  fails.innerHTML = '<summary>' + r.failed.length + ' escudos no se pudieron copiar (conservan su enlace)</summary><div style="font-size:11px; max-height:160px; overflow:auto; margin-top:6px;">'
+    + r.failed.map(f => '<div><b>' + String(f.key).replace(/[<>&]/g, '') + '</b> — ' + String(f.error).replace(/[<>&]/g, '') + '</div>').join('') + '</div>';
+  if (r.error) st.textContent = '⚠️ ' + r.error + (r.ok ? ' · antes de parar se copiaron ' + r.ok : '');
+  else st.textContent = (r.stopped ? '⏹ Detenido · ' : '✅ ') + r.ok + ' escudos copiados a GitHub' + (r.failed.length ? ' · ' + r.failed.length + ' con fallo' : '');
+}
+
+function logoRefreshStatus() {
+  const el = document.getElementById('logo-mirror-status');
+  const cfg = window._mirror.cfg;
+  if (!el || !cfg || window._mirror.running) return;
+  if (!cfg.configured) { el.textContent = '⚠️ Copias de escudos sin configurar'; return; }
+  const pending = logoPending(cfg).size;
+  el.textContent = pending ? '🛡️ ' + pending + ' escudos (actuales o antiguos) aún dependen de una web externa' : '🛡️ Todos los escudos a salvo ✅';
 }
 
 // ── PERFIL DEL JUGADOR (posición, altura, nacionalidad, foto) ──
@@ -13600,6 +13751,7 @@ function saveNewTeam() {
   if (comps.length) TEAM_COMP_HISTORY[name] = ensureCurrentSeasonInCompHistory([], comps);
   if (logo) TEAM_LOGOS[name] = logo;
   closeModal('modal-neweq');
+  if (logo) setTimeout(() => mirrorTeamLogos(name), 1500);
   updateTeamLists();
   renderPlantillas();
   saveData();

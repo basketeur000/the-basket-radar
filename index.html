@@ -261,6 +261,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
       <option value="Renovación">Renovaciones</option>
       <option value="Traspaso">Traspasos</option>
       <option value="Cesión">Cesiones</option>
+      <option value="Retorno cesión">Retornos de cesión</option>
     </select>
     <input type="text" id="fm-equipo" list="team-list" placeholder="🔍 Buscar equipo..." oninput="window.movLimit=20; debouncedRenderMov()">
     <select id="fm-liga" onchange="window.movLimit=20; renderMov()"><option value="">Todas las ligas</option></select>
@@ -902,6 +903,12 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
       <button class="btn-cancel" id="ph-mirror-stop" onclick="mirrorStop()" style="display:none;">Detener</button>
     </div>
     <details id="ph-mirror-fails" style="display:none; margin-bottom:8px;"></details>
+    <div class="ph-mirror" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:8px 0;">
+      <span id="logo-mirror-status" style="font-size:12px; color:var(--text-sub); flex:1; min-width:220px;">🛡️ Escudos de equipos (actuales y antiguos)</span>
+      <button class="btn-secondary" id="logo-mirror-btn" onclick="mirrorAllLogos()" title="Guarda en tu repositorio de GitHub una copia de cada escudo, incluidos los antiguos">💾 Copiar escudos a GitHub</button>
+      <button class="btn-cancel" id="logo-mirror-stop" onclick="mirrorStop()" style="display:none;">Detener</button>
+    </div>
+    <details id="logo-mirror-fails" style="display:none; margin-bottom:8px;"></details>
     <details class="ph-list-box">
       <summary>📋 Cargar fotos desde una lista (muchas de golpe)</summary>
       <div class="mv-hint" style="margin:8px 0;">Una línea por jugador, con el nombre y el enlace de la foto separados por coma, tabulador o <code>|</code> (vale pegar desde una hoja de cálculo). Ej.: <code>Pau Gasol, https://…/pau.jpg</code>. Usa solo fotos que tengas permiso para usar.</div>
@@ -1586,10 +1593,11 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
       <button type="button" data-tipo="Baja" onclick="mSetTipo('Baja')">🔴 Baja</button>
       <button type="button" data-tipo="Traspaso" onclick="mSetTipo('Traspaso')">🔀 Traspaso</button>
       <button type="button" data-tipo="Cesión" onclick="mSetTipo('Cesión')">📤 Cesión</button>
+      <button type="button" data-tipo="Retorno cesión" onclick="mSetTipo('Retorno cesión')">↩️ Retorno cesión</button>
       <button type="button" data-tipo="Renovación" onclick="mSetTipo('Renovación')">🔁 Renovación</button>
     </div>
     <select class="form-input" id="m-tipo" onchange="onTipoChange()" style="display:none;">
-      <option>Alta</option><option>Baja</option><option>Renovación</option><option>Traspaso</option><option>Cesión</option>
+      <option>Alta</option><option>Baja</option><option>Renovación</option><option>Traspaso</option><option>Cesión</option><option>Retorno cesión</option>
     </select>
     <div class="mv-type-hint" id="m-tipo-hint"></div>
     <div id="baja-options" style="display:none; margin-top:8px; padding:8px 10px; border-radius:8px; background:var(--c-red-bg); border:1px solid var(--c-red);">

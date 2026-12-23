@@ -16,6 +16,8 @@
 //   GITHUB_REPO      (obligatoria) "usuario/repositorio"
 //   GITHUB_BRANCH    (opcional, "main")
 //   PHOTOS_DIR       (opcional, "fotos")
+//   LOGOS_DIR        (opcional, "logos") carpeta de los escudos (POST con kind: "logo", items: [ { key, name, url } ])
+//   LOGOS_BASE_URL   (opcional) como PHOTOS_BASE_URL, pero para los escudos
 //   PHOTOS_BASE_URL  (opcional) si el repositorio es privado: dónde se sirven las fotos (p. ej. https://tu-web.vercel.app/fotos)
 //
 // IMPORTANTE: raw.githubusercontent.com solo sirve repositorios PÚBLICOS (en uno privado da 404 hasta a tu propia web), y
@@ -66,7 +68,10 @@ function config() {
   if (!token) missing.push('GITHUB_TOKEN');
   if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) missing.push('GITHUB_REPO');
   const base = baseOverride || (repo ? `https://raw.githubusercontent.com/${repo}/${branch}/${dir}` : '');
-  return { token, repo, branch, dir, baseOverride, base, missing };
+  const logosDir = (process.env.LOGOS_DIR || 'logos').replace(/^\/+|\/+$/g, '');
+  const logosOverride = (process.env.LOGOS_BASE_URL || (baseOverride ? baseOverride.replace(/\/[^/]*$/, '/' + logosDir) : '')).trim().replace(/\/+$/, '');
+  const logosBase = logosOverride || (repo ? `https://raw.githubusercontent.com/${repo}/${branch}/${logosDir}` : '');
+  return { token, repo, branch, dir, baseOverride, base, logosDir, logosOverride, logosBase, missing };
 }
 
 // ── imágenes ──────────────────────────────────────────────────────────────
@@ -78,6 +83,11 @@ function sniffExt(b) {
   if (b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') return 'webp';
   if (b.toString('latin1', 4, 8) === 'ftyp' && /^avi[fs]$/.test(b.toString('latin1', 8, 12))) return 'avif';
   return '';   // HTML de error, SVG, etc.: no se guarda
+}
+// Muchos escudos son SVG. Solo se admiten sin código dentro (sin <script> ni atributos on...=)
+function isSafeSvg(b) {
+  const t = b.toString('utf8').replace(/^\uFEFF/, '').trimStart();
+  return /^(<\?xml|<!--|<!DOCTYPE svg|<svg)/i.test(t) && /<svg[\s>]/i.test(t) && !/<script|<foreignObject|\son[a-z]+\s*=|javascript:/i.test(t);
 }
 const isPrivateHost = h => /^(localhost|.*\.local|.*\.internal)$/i.test(h) || /^(127\.|10\.|192\.168\.|169\.254\.|0\.)/.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h) || /^\[?(::1|fc|fd|fe80)/i.test(h);
 
@@ -185,7 +195,7 @@ async function commitFiles(cfg, files, message) {
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   const cfg = config();
-  if (req.method === 'GET') return res.status(200).json({ configured: cfg.missing.length === 0, missing: cfg.missing, base: cfg.base });
+  if (req.method === 'GET') return res.status(200).json({ configured: cfg.missing.length === 0, missing: cfg.missing, base: cfg.base, logosBase: cfg.logosBase, repo: cfg.repo });
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método no permitido' });
 
   const auth = await verifyAdmin(req);
@@ -198,32 +208,42 @@ export default async function handler(req, res) {
   if (!raw || !raw.length) return res.status(400).json({ error: 'Faltan fotos que guardar' });
   if (raw.length > MAX_ITEMS) return res.status(400).json({ error: `Máximo ${MAX_ITEMS} fotos por petición` });
 
+  const isLogo = body.kind === 'logo';
+
   // Un jugador solo una vez por tanda (si se repite, gana la última)
   const byKey = new Map();
   raw.forEach(it => { if (it && typeof it.key === 'string' && it.key.trim() && typeof it.url === 'string') byKey.set(it.key.trim().slice(0, 120), it.url); });
+  const names = new Map(raw.filter(it => it && typeof it.key === 'string').map(it => [it.key.trim().slice(0, 120), String(it.name || '')]));
 
   const prepared = await Promise.all([...byKey].map(async ([key, url]) => {
     try {
       const buf = await downloadImage(url);
-      const ext = sniffExt(buf);
+      const ext = sniffExt(buf) || (isLogo && isSafeSvg(buf) ? 'svg' : '');
       if (!ext) throw new Error('el archivo descargado no es una imagen (jpg, png, webp, gif o avif)');
-      const file = fileOf(key, ext);
       const v = createHash('sha1').update(buf).digest('hex').slice(0, 7);
+      if (isLogo) {
+        // El nombre lleva la huella del CONTENIDO: un escudo nuevo nunca pisa el antiguo del mismo equipo
+        const file = `${slugOf(names.get(key) || 'equipo')}-${v}.${ext}`;
+        return { key, buf, ext, path: `${cfg.logosDir}/${file}`, url: `${cfg.logosBase}/${file}` };
+      }
+      const file = fileOf(key, ext);
       return { key, buf, path: `${cfg.dir}/${file}`, url: `${cfg.base}/${file}?v=${v}` };
     } catch (e) { return { key, error: e.message }; }
   }));
 
-  const files = prepared.filter(p => p.buf);
+  const files = [...new Map(prepared.filter(p => p.buf).map(p => [p.path, p])).values()];   // sin rutas repetidas en el commit
   let commit = null, commitError = '';
   if (files.length) {
     try {
-      commit = await commitFiles(cfg, files, `Fotos de jugadores: ${files.length}${cfg.baseOverride ? '' : ' [skip ci]'}`);
+      commit = await commitFiles(cfg, files, `${isLogo ? 'Escudos de equipos' : 'Fotos de jugadores'}: ${files.length}${cfg.baseOverride ? '' : ' [skip ci]'}`);
     } catch (e) { commitError = e.message; }
   }
   const results = prepared.map(p => {
     if (p.error) return { key: p.key, ok: false, error: p.error };
     if (commitError) return { key: p.key, ok: false, error: commitError };
-    return { key: p.key, ok: true, url: p.url };
+    // raw.githubusercontent.com sirve los SVG como texto y el navegador no los pinta: van por jsDelivr, fijados al commit
+    const url = p.ext === 'svg' && !cfg.logosOverride ? `https://cdn.jsdelivr.net/gh/${cfg.repo}@${commit}/${p.path}` : p.url;
+    return { key: p.key, ok: true, url };
   });
   return res.status(200).json({ results, commit });
 }

@@ -11697,7 +11697,7 @@ async function wcWikidataProfile(page) {
   };
   const ent = await wd({ action: 'wbgetentities', ids: qid.wikibase_item, props: 'claims' });
   const claims = ((ent.entities || {})[qid.wikibase_item] || {}).claims || {};
-  const ids = p => (claims[p] || []).filter(c => !(c.rank === 'deprecated') && c.mainsnak && c.mainsnak.datavalue && c.mainsnak.datavalue.value && c.mainsnak.datavalue.value.id).map(c => c.mainsnak.datavalue.value.id);
+  const ids = p => (claims[p] || []).filter(c => !(c.rank === 'deprecated') && !(p === 'P27' && c.qualifiers && c.qualifiers.P582) && c.mainsnak && c.mainsnak.datavalue && c.mainsnak.datavalue.value && c.mainsnak.datavalue.value.id).map(c => c.mainsnak.datavalue.value.id);
   const cit = ids('P27'), pos = ids('P413');
   const all = [...new Set([...cit, ...pos])].slice(0, 20);
   if (!all.length) return out;
@@ -11710,16 +11710,22 @@ async function wcWikidataProfile(page) {
 }
 async function wcEnrichProfile(page, profile, html) {
   if (!profile) return;
-  const need = () => !(profile.nats && profile.nats.length) || !profile.posicion;
-  if (!need()) return;
-  if (html) {
+  const natCount = () => (profile.nats || []).length;
+  // Se sigue buscando mientras falte la posición o haya menos de 2 nacionalidades (puede tener doble nacionalidad)
+  const need = () => natCount() < 2 || !profile.posicion;
+  const mergeNats = extra => {
+    const cur = (profile.nats || []).slice();
+    (extra || []).forEach(n => { if (cur.length < 2 && !cur.includes(n)) cur.push(n); });
+    if (cur.length) profile.nats = cur;
+  };
+  if (html && need()) {
     const lead = wcParseLead(html);
-    if (!(profile.nats && profile.nats.length) && lead.nats) profile.nats = lead.nats;
+    mergeNats(lead.nats);
     if (!profile.posicion && lead.posicion) profile.posicion = lead.posicion;
   }
   if (!need()) return;
   const wd = await wcWikidataProfile(page);
-  if (!(profile.nats && profile.nats.length) && wd.nats) profile.nats = wd.nats;
+  mergeNats(wd.nats);
   if (!profile.posicion && wd.posicion) profile.posicion = wd.posicion;
 }
 

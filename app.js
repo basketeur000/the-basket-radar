@@ -11534,12 +11534,17 @@ function wcSectionOf(text, current) {
 }
 
 function wcMapPosition(txt) {
-  const first = String(txt || '').toLowerCase().split(/[\/,;&\n]| and | y /)[0].trim();
-  if (/point guard|^base$|armador|^pg$/.test(first)) return 'Base';
-  if (/shooting guard|escolta|^sg$/.test(first)) return 'Escolta';
-  if (/small forward|alero|^sf$/.test(first)) return 'Alero';
-  if (/power forward|ala[- ]?p[ií]vot|^pf$/.test(first)) return 'Ala-Pívot';
-  if (/center|centre|p[ií]vot|^c$/.test(first)) return 'Pívot';
+  const first = String(txt || '').toLowerCase().replace(/\[[^\]]*\]/g, '').split(/[\/,;&\n]| and | y /)[0].replace(/\(.*?\)/g, '').trim();
+  if (/forward[- ]cent(?:er|re)/.test(first)) return 'Ala-Pívot';
+  if (/point guard|^base$|armador|^pg$|^1$/.test(first)) return 'Base';
+  if (/shooting guard|escolta|^sg$|^2$/.test(first)) return 'Escolta';
+  if (/small forward|alero|swingman|wing\b|^sf$|^3$/.test(first)) return 'Alero';
+  if (/power forward|ala[- ]?p[ií]vot|^pf$|^4$/.test(first)) return 'Ala-Pívot';
+  if (/center|centre|p[ií]vot|big man|^c$|^5$/.test(first)) return 'Pívot';
+  // Genéricas ("Guard", "Forward", "Guard-forward", "Forward-center")
+  if (/forward[- ]cent(?:er|re)|ala[- ]p[ií]vot/.test(first)) return 'Ala-Pívot';
+  if (/guard[- ]forward|combo guard|^guard$|guard\b/.test(first)) return 'Escolta';
+  if (/^forward$|forward\b/.test(first)) return 'Alero';
   return '';
 }
 function wcParseHeight(txt) {
@@ -11573,9 +11578,9 @@ function wcParseInfobox(html, opts) {
       const valueText = valueLines.join(' ');
 
       // Perfil
-      if (/^(position|posici[oó]n|posiciones)\b/i.test(label) && !out.profile.posicion) { const p = wcMapPosition(valueText); if (p) out.profile.posicion = p; continue; }
+      if (/^(position|positions|playing position|posici[oó]n|posiciones|puesto|demarcaci[oó]n)\b/i.test(label) && !out.profile.posicion) { const p = wcMapPosition(valueText); if (p) out.profile.posicion = p; continue; }
       if (/^(listed height|height|altura|estatura)\b/i.test(label) && !out.profile.altura) { const h = wcParseHeight(valueText); if (h) out.profile.altura = h; continue; }
-      if (/^(nationality|nationalities|nacionalidad|nacionalidades|citizenship|ciudadan[ií]a)\b/i.test(label) && !(out.profile.nats && out.profile.nats.length)) { const n = wcMapNationalities(valueLines); if (n.length) out.profile.nats = n; continue; }
+      if (/^(nationality|nationalities|citizenship|nacionalidad|nacionalidades|ciudadan[ií]a)\b/i.test(label) && !(out.profile.nats && out.profile.nats.length)) { const n = wcMapNationalities(valueLines); if (n.length) out.profile.nats = n; continue; }
 
       // Universidad: "Missouri State (2016–2018)"
       if (/^(college|colleges|universidad|universidades|ncaa)$/i.test(label)) {
@@ -11656,6 +11661,68 @@ function wcMatchTeam(raw) {
   return { team: name, aliasNombre: '', status: 'new' };
 }
 
+// ── Respaldo para nacionalidad y posición ───────────────────────
+// 1) Frase inicial del artículo: "X is a Spanish professional basketball player … plays as a point guard"
+function wcParseLead(html) {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const out = {};
+  const ps = [...doc.querySelectorAll('.mw-parser-output > p')].filter(p => p.textContent.trim().length > 40);
+  const p = ps.find(x => PH_BASKET_RE.test(x.textContent)) || ps[0];
+  if (!p) return out;
+  const c = p.cloneNode(true);
+  c.querySelectorAll('sup, .reference, style, script, .noprint').forEach(n => n.remove());
+  const t = c.textContent.replace(/\u00a0/g, ' ').replace(/\s+/g, ' ');
+  let m = t.match(/\b(?:is|was)\s+an?\s+(.{0,90}?)\s+(?:(?:professional|retired|former|semi-professional|amateur)\s+)*basketball\b/i);
+  if (m) { const n = wcMapNationalities([m[1]]); if (n.length) out.nats = n; }
+  if (!out.nats) {
+    m = t.match(/\bes\s+(?:un|una)\s+(?:ex)?(?:jugador|jugadora|baloncestista)\s+(?:profesional\s+)?(?:de\s+baloncesto\s+)?([a-záéíóúñü]+)/i);
+    if (m) { const n = wcMapNationalities([m[1]]); if (n.length) out.nats = n; }
+  }
+  m = t.match(/\b(point guard|shooting guard|small forward|power forward|center|centre)\b/i)
+    || t.match(/\b(?:juega|jugaba|act[uú]a)\s+(?:de|como)\s+(base|escolta|alero|ala[- ]p[ií]vot|p[ií]vot)\b/i);
+  if (m) { const pos = wcMapPosition(m[1]); if (pos) out.posicion = pos; }
+  return out;
+}
+// 2) Wikidata (P27 = ciudadanía, P413 = posición en el equipo): admite CORS igual que Wikipedia
+async function wcWikidataProfile(page) {
+  const out = {};
+  const pp = await wcApi(page.lang, { action: 'query', prop: 'pageprops', ppprop: 'wikibase_item', titles: page.title, redirects: '1' });
+  const qid = (((pp.query && pp.query.pages) || [])[0] || {}).pageprops;
+  if (!qid || !qid.wikibase_item) return out;
+  const wd = async params => {
+    const qs = new URLSearchParams(Object.assign({ format: 'json', origin: '*' }, params));
+    const r = await fetch('https://www.wikidata.org/w/api.php?' + qs);
+    if (!r.ok) throw new Error('Wikidata HTTP ' + r.status);
+    return r.json();
+  };
+  const ent = await wd({ action: 'wbgetentities', ids: qid.wikibase_item, props: 'claims' });
+  const claims = ((ent.entities || {})[qid.wikibase_item] || {}).claims || {};
+  const ids = p => (claims[p] || []).filter(c => !(c.rank === 'deprecated') && c.mainsnak && c.mainsnak.datavalue && c.mainsnak.datavalue.value && c.mainsnak.datavalue.value.id).map(c => c.mainsnak.datavalue.value.id);
+  const cit = ids('P27'), pos = ids('P413');
+  const all = [...new Set([...cit, ...pos])].slice(0, 20);
+  if (!all.length) return out;
+  const lab = await wd({ action: 'wbgetentities', ids: all.join('|'), props: 'labels', languages: 'en|es' });
+  const label = id => { const l = ((lab.entities || {})[id] || {}).labels || {}; return (l.en || l.es || {}).value || ''; };
+  const nats = wcMapNationalities(cit.map(label));
+  if (nats.length) out.nats = nats;
+  for (const id of pos) { const p = wcMapPosition(label(id)); if (p) { out.posicion = p; break; } }
+  return out;
+}
+async function wcEnrichProfile(page, profile, html) {
+  if (!profile) return;
+  const need = () => !(profile.nats && profile.nats.length) || !profile.posicion;
+  if (!need()) return;
+  if (html) {
+    const lead = wcParseLead(html);
+    if (!(profile.nats && profile.nats.length) && lead.nats) profile.nats = lead.nats;
+    if (!profile.posicion && lead.posicion) profile.posicion = lead.posicion;
+  }
+  if (!need()) return;
+  const wd = await wcWikidataProfile(page);
+  if (!(profile.nats && profile.nats.length) && wd.nats) profile.nats = wd.nats;
+  if (!profile.posicion && wd.posicion) profile.posicion = wd.posicion;
+}
+
 // ── Scrape de un jugador → datos para la tabla de revisión ──────
 async function wcScrape(name, manualUrl, opts) {
   let cands = [];
@@ -11670,10 +11737,12 @@ async function wcScrape(name, manualUrl, opts) {
     try { html = await wcFetchHtml(c.lang, c.title); } catch (e) { continue; }
     const parsed = wcParseInfobox(html, opts);
     const page = { lang: c.lang, title: c.title, url: `https://${c.lang}.wikipedia.org/wiki/${encodeURIComponent(c.title.replace(/ /g, '_'))}` };
-    if (!best) best = { page, parsed };
-    if (parsed.rows.length) { best = { page, parsed }; break; }
+    if (!best) best = { page, parsed, html };
+    if (parsed.rows.length) { best = { page, parsed, html }; break; }
   }
   if (!best) return { error: 'No se pudo leer la página de Wikipedia' };
+  // Si la ficha no trae nacionalidad o posición, se buscan en la frase inicial del artículo y en Wikidata
+  try { await wcEnrichProfile(best.page, best.parsed.profile, best.html); } catch (e) { /* el perfil se queda como estaba */ }
   if (!best.parsed.rows.length) {
     if (Object.keys(best.parsed.profile).length) return { page: best.page, parsed: best.parsed, noCareer: true };   // solo perfil
     return { error: 'Su ficha de Wikipedia no tiene historial de equipos ni datos de perfil', page: best.page, profile: best.parsed.profile };

@@ -29,11 +29,27 @@ export default async function handler(req,res) {
   res.setHeader('Cache-Control','private, no-store');
   if(req.method!=='GET')return res.status(405).end();
   const {year,game,comp='E',mode}=req.query;
-  if(typeof year!=='string'||!/^20\d\d$/.test(year)||!['E','U'].includes(comp)||(mode!=='calendar'&&(typeof game!=='string'||! /^[1-9]\d{0,3}$/.test(game))))
+  if(typeof year!=='string'||!/^20\d\d$/.test(year)||!['E','U','ACB','FEB','LBA','GBL'].includes(comp)||(mode!=='calendar'&&(typeof game!=='string'||! (['E','U'].includes(comp)?/^[1-9]\d{0,3}$/:/^[1-9]\d{0,9}$/).test(game))))
     return res.status(400).json({error:'Revisa el año y el código de partido.'});
   const auth=await verifyAdmin(req);
   if(!auth.ok)return res.status(auth.status).json({error:auth.error});
   try {
+    if(comp==='ACB'){
+      const acb=(await import('../scripts/actas-acb.cjs')).default;
+      if(mode==='calendar')return res.status(200).json({games:await acb.fetchCalendar(+year)});
+      return res.status(200).json(await acb.fetchBox(+game));
+    }
+    if(!['E','U'].includes(comp)){
+      const domestic=(await import('../scripts/actas-domesticas.cjs')).default;
+      try{
+        return res.status(200).json(mode==='calendar'?{games:await domestic.fetchSeason(comp,+year)}:await domestic.fetchActa(comp,+year,+game));
+      }catch(e){
+        // No se devuelven URLs, excepciones de red ni posibles credenciales.
+        const msg=String(e.message||'');
+        const safe=/^(Configura BASKETBALL_API_KEY|El proveedor|No se ha podido identificar|Partido no finalizado|Acta incompleta|Acta individual todavía incompleta|Calendario vacío)/.test(msg)?msg:'No se pudo obtener un acta completa de esta liga.';
+        return res.status(502).json({error:safe});
+      }
+    }
     if(mode==='calendar')return res.status(200).json({games:await feed.fetchSeason(comp,+year)});
     const r=await fetch('https://live.euroleague.net/api/Boxscore?gamecode='+game+'&seasoncode='+comp+year,
       {signal:AbortSignal.timeout(9000),redirect:'error',headers:{Accept:'application/json'}});

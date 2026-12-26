@@ -2401,3 +2401,40 @@ body:not(.dark-theme) .theme-toggle:hover, body:not(.dark-theme) .premium-toggle
 .radar-actions .btn-secondary,.radar-actions .pp-career-save{font-size:12px;padding:8px 10px}
 .radar-context{padding:10px 12px;border:1px solid var(--c-amber);background:var(--c-amber-bg);color:var(--text-main);border-radius:8px;margin-bottom:12px;font-size:12px}
 .radar-context p{margin:5px 0;line-height:1.5;overflow-wrap:anywhere}
+
+/* Radar: páginas de contenido y directorio */
+.pj-page { position: static; inset: auto; z-index: auto; overflow: visible; animation: none; background: transparent; }
+.app-content:has(.pj-page.open) > .view-section { display:none !important; }
+.pj-page-inner { max-width: 1200px; padding: 0 0 3rem; }
+.radar-directory-toolbar { display:flex; align-items:center; gap:12px; margin: 16px 0; color:var(--text-sub); }
+.radar-team-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr)); gap:12px; margin:12px 0 20px; }
+.radar-team-card { display:flex; align-items:center; gap:14px; padding:18px; border:1px solid var(--border); border-radius:12px; background:var(--bg-card); color:var(--text-main); text-decoration:none; min-width:0; }
+.radar-team-card:hover,.radar-team-card:focus-visible { border-color:var(--text-sub); }
+.radar-team-card strong,.radar-team-card small { display:block; overflow-wrap:anywhere; }
+.radar-team-card small,.radar-directory-count { color:var(--text-sub); font-size:12px; margin-top:5px; }
+#pj-stats-summary { margin:16px 0; }
+#pj-stats-season-filter { max-width:100%; margin:8px; }
+.radar-head,.radar-directory-toolbar,#vs-box form{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 20px}
+.radar-head h2{font-size:clamp(21px,3vw,30px);letter-spacing:-.04em;line-height:1.15}
+.radar-head h2:before{content:'';display:inline-block;width:5px;height:.8em;margin-right:10px;background:var(--brand-orange);border-radius:8px}
+.radar-team-card,.pj-hero,.pj-qs-card,.pj-related-card,.eqp-player-card,.chart-card,.podio-row.match-row{border:1px solid var(--border);border-radius:16px;background:var(--bg-card);box-shadow:0 3px 12px #11182706}
+.radar-team-card>span:last-child{margin-left:auto;font-size:23px;color:var(--brand-orange)}
+.radar-team-card:hover,.eqp-player-card:hover,.pj-related-card:hover,.match-row:hover{border-color:var(--brand-orange)}
+.radar-team-card>div:first-child{flex:none}
+.radar-directory-toolbar label{margin-left:auto}
+.radar-directory-toolbar select,#pj-stats-section :is(input,select){border-radius:10px;padding:10px;background:var(--bg-card);color:var(--text-main);border:1px solid var(--border);max-width:100%;min-width:0}
+#pj-stats-season-filter{display:block;margin:8px 0;width:100%}
+#pj-stats-section,.pj-page-inner,.pj-hero-info,.app-content{min-width:0;overflow-wrap:anywhere}
+.stage-grid{overflow:auto;max-width:100%;font-variant-numeric:tabular-nums}
+.stage-grid table{width:100%;border-collapse:collapse;min-width:0}
+.stage-grid :is(th,td){text-align:right;padding:12px 9px;border-bottom:1px solid var(--border);font-size:13px}
+.stage-grid th:first-child{text-align:left;white-space:normal;min-width:158px;max-width:240px}
+.stage-grid tr:first-child th{color:var(--text-sub);font-size:11px}
+#pj-stats-section summary{padding:14px 0;cursor:pointer;font-weight:700;font-size:14px}
+#vs-box{margin-top:16px;padding:0 16px;border:1px solid var(--border);border-left:4px solid var(--brand-orange);border-radius:12px}
+#vs-name{flex:1}
+.sample-note{color:var(--text-sub);font-size:12px;margin:12px 0}
+#more-matches[hidden],#vs-season[hidden],#vs-box[hidden]{display:none!important}
+#more-matches{margin:16px auto}
+@media(max-width:650px){.radar-directory-toolbar label{display:none}.radar-directory-toolbar{gap:6px}.radar-team-grid{grid-template-columns:1fr}.pj-hero-actions{flex-wrap:wrap}.pj-hero-name{font-size:24px}.pj-page-inner{width:100%}.radar-head h2{font-size:21px}}
+.eqp-player-card[href] { text-decoration:none;color:var(--text-main) }

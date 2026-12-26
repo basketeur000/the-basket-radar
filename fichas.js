@@ -749,7 +749,7 @@ function renderPlayerStatsFiltered() {
         <tbody>
           ${jugados.map(p => `
             <tr style="border-bottom:1px solid var(--border);">
-              <td style="padding:6px 8px; white-space:nowrap;">${p.fecha && p.fecha !== 'Desconocida' ? formatDisplayDate(p.fecha) : '—'}</td>
+              <td style="padding:6px 8px; white-space:nowrap;">${p.elSource && /^[a-z0-9_-]+$/.test(p.matchId||'') ? '<a href="/#partido-'+p.matchId+'" title="Abrir acta">'+radarEsc(formatDisplayDate(p.fecha))+' ↗</a>' : p.fecha && p.fecha !== 'Desconocida' ? radarEsc(formatDisplayDate(p.fecha)) : '—'}</td>
               <td style="padding:6px 8px;">${radarEsc(p.competicion)}${p.ronda ? ' · ' + radarEsc(p.ronda) : ''}</td>
               <td style="padding:6px 8px;">${radarEsc(p.equipo)}</td><td style="padding:6px 8px;">${radarEsc(p.rival||'—')}</td>
               ${activeFields.map(f => `<td style="padding:6px 8px; text-align:right; font-weight:600;">${p[f.key] != null ? radarEsc(p[f.key]) : '—'}</td>`).join('')}

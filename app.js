@@ -4,7 +4,7 @@ function loadFeature(name){
   if(featureTasks.has(name))return featureTasks.get(name);
   const task=new Promise((resolve,reject)=>{
     const el=document.createElement('script');
-    el.src='/'+name+'.js?v='+(['estadisticas','fichas','actas','edicion'].includes(name)?'20261226s2':'20261226r5');
+    el.src='/'+name+'.js?v='+(name==='actas'?'20261226s3':['estadisticas','fichas','edicion'].includes(name)?'20261226s2':'20261226r5');
     el.onload=()=>{
       if(!readyFeatures.has(name)){reject(Error('Módulo incompleto: '+name));return;}
       resolve();
@@ -5061,8 +5061,6 @@ const MMS_VIEW_COLS = [
 
 const MMS_EDIT_COLS = [
   { key: 'min', label: 'MIN' },
-  { key: 'rebO', label: 'RO' }, { key: 'rebD', label: 'RD' },
-  { key: 'per', label: 'PÉR' }, { key: 'pf', label: 'FC' }, { key: 'fr', label: 'FR' },
   { key: 'pts', label: 'PTS' },
   { key: 't2c', label: 'T2 C' }, { key: 't2i', label: 'T2 I' },
   { key: 't3c', label: 'T3 C' }, { key: 't3i', label: 'T3 I' },

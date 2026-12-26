@@ -293,160 +293,236 @@ function renderPartidosView() {
   el.innerHTML = html;
 }
 
+let mmsSortState = {};
+const mmsNum = value => value == null || (typeof value === 'string' && !value.trim()) || (typeof value !== 'number' && typeof value !== 'string') ? null : Number.isFinite(Number(value)) ? Number(value) : null;
+const mmsFmt = value => value == null ? '—' : Number.isInteger(value) ? String(value) : value.toFixed(1).replace('.', ',');
+const mmsShot = (c,i) => c == null || i == null || c < 0 || i < c ? null : {c,i,pct:i ? c/i*100 : null};
+const mmsPlayed = players => (players || []).filter(p=>p && !p.dnp);
+function mmsSum(players,fn){
+  const values=players.map(fn);
+  return values.length && values.every(v=>v!=null && Number.isFinite(v)) ? values.reduce((a,b)=>a+b,0) : null;
+}
+function mmsReb(p){
+  const total=mmsNum(p.reb),o=mmsNum(p.rebO),d=mmsNum(p.rebD);
+  return total!=null?total:o!=null&&d!=null?o+d:null;
+}
+function mmsTeamShot(players,keys){
+  const pairs=players.map(p=>mmsShot(mmsSum(keys,k=>mmsNum(p[k+'c'])),mmsSum(keys,k=>mmsNum(p[k+'i']))));
+  if(!pairs.length||pairs.some(p=>!p))return null;
+  return mmsShot(mmsSum(pairs,p=>p.c),mmsSum(pairs,p=>p.i));
+}
+function mmsPlayerPhoto(name,large=false){
+  const info=getPlayerInfo(name);
+  const initials=String(name||'?').trim().split(/\s+/).slice(0,2).map(w=>w.charAt(0)).join('').toUpperCase();
+  const photo=typeof info.foto==='string'&&info.foto.trim()?info.foto:null;
+  return `<span class="mms-avatar${large?' mms-avatar-large':''}" aria-hidden="true"><span class="mms-avatar-fallback">${mEsc(initials)}</span>${photo?`<img ${photoSrc(photo,128)} loading="lazy" decoding="async" alt="" onerror="this.remove()">`:''}</span>`;
+}
+function mmsPlayerLink(name,large=false){
+  return `<a class="mms-player-link" href="/jugador/${encodeURIComponent(name||'')}" data-name="${mEsc(name)}" onclick="return mmsFollowPlayer(event,this)">${mmsPlayerPhoto(name,large)}<span class="mms-player-name">${mEsc(name||'Jugador')}</span></a>`;
+}
+function mmsFollowPlayer(event,link){
+  if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||event.button!==0)return true;
+  event.preventDefault();
+  if(!link.dataset.name)return false;
+  closeModal('modal-match-stats',true);
+  showPlayerPage(link.dataset.name);
+  return false;
+}
+async function mmsCopyLink(){
+  if(!_mmsCurrentMatchId)return;
+  const url=location.origin+navPageUrl({type:'partido',id:_mmsCurrentMatchId});
+  try{await navigator.clipboard.writeText(url);showToast('Enlace del partido copiado');}
+  catch{window.prompt('Copia el enlace del partido',url)}
+}
 function viewMatchStats(matchId) {
   const m = _partidosCacheById[matchId];
   if (!m) return;
   _mmsCurrentMatchId = matchId;
   _mmsEditMode = false;
   _mmsCurrentTab = 'ambos';
+  mmsSortState={};
   renderMatchStatsHeader(m);
   renderMatchStatsBody();
   openModal('modal-match-stats');
-  // Asocia esta vista a un hash en la URL para que el botón "Atrás" del
-  // móvil o del navegador la cierre de forma natural, como una pantalla más.
+  const scroller=document.getElementById('mms-scroll');
+  if(scroller)scroller.scrollTop=0;
   navPush({ type: 'partido', id: matchId });
 }
-
 function renderMatchStatsHeader(m) {
-  const titleEl = document.getElementById('mms-title');
-  const subEl = document.getElementById('mms-sub');
-  if (!titleEl || !subEl) return;
-  // Escudos junto a cada nombre en el marcador de cabecera.
-  titleEl.innerHTML = `
-    <span class="mms-title-team">${teamLogoHtml(m.homeTeam, 'sm')}<span>${m.homeTeam}</span></span>
-    <span class="mms-title-score">${m.homeScore ?? '-'}&nbsp;-&nbsp;${m.awayScore ?? '-'}</span>
-    <span class="mms-title-team">${teamLogoHtml(m.awayTeam, 'sm')}<span>${m.awayTeam}</span></span>
-  `;
-  const venue = getMatchVenue(m);
-  subEl.textContent = `${formatDisplayDate(m.date)}${m.hora ? ' · ' + m.hora : ''} · ${m.matchType === 'oficial' ? (m.competition || 'Competición oficial') : 'Amistoso / Pretemporada'}${venue ? ' · 🏟 ' + venue : ''}`;
+  const titleEl=document.getElementById('mms-title'),subEl=document.getElementById('mms-sub'),context=document.getElementById('mms-context');
+  if(!titleEl||!subEl||!context)return;
+  const year=parseSeasonEndYear(m.season);
+  const h=mmsNum(m.homeScore),a=mmsNum(m.awayScore);
+  const hasResult=h!=null&&a!=null;
+  const side=(team,score,rival,role)=>`<span class="mms-score-team ${hasResult&&score>rival?'mms-winner':''}">
+    <span class="mms-crest">${teamLogoHtml(team||'Equipo','xl',year)}</span><span class="mms-team-title">${mEsc(team||'Equipo')}</span>
+    <span class="mms-side-label">${role}</span></span>`;
+  context.innerHTML=`<span class="mms-competition">${m.matchType==='oficial'&&m.competition?compBadgeHtml(m.competition,year):'Amistoso / Pretemporada'}</span>${m.season?`<span>${mEsc(m.season)}</span>`:''}${m.round?`<span>${mEsc(m.round)}</span>`:''}`;
+  titleEl.innerHTML=`${side(m.homeTeam,h,a,'Local')}<span class="mms-central-score"><span class="mms-status">${hasResult?'Resultado final':'Sin resultado'}</span><span class="mms-score-line"><span class="${hasResult&&h>a?'mms-winning-score':''}">${mmsFmt(h)}</span><span class="mms-score-separator">:</span><span class="${hasResult&&a>h?'mms-winning-score':''}">${mmsFmt(a)}</span></span></span>${side(m.awayTeam,a,h,'Visitante')}`;
+  const venue=getMatchVenue(m);
+  subEl.textContent=[formatDisplayDate(m.date),m.hora,venue].filter(v=>v&&v!=='—').join(' · ');
 }
-
-function formatShotCell(c, i) {
-  c = c || 0; i = i || 0;
-  if (i === 0) return `${c}/${i} <span class="stat-pct muted">(0.0%)</span>`;
-  return `${c}/${i} <span class="stat-pct">(${((c / i) * 100).toFixed(1)}%)</span>`;
+function formatShotCell(c,i){
+  const s=mmsShot(mmsNum(c),mmsNum(i));
+  if(!s)return '—';
+  return `<span class="mms-shot-count">${s.c}/${s.i}</span><span class="stat-pct ${s.pct==null?'muted':''}">${s.pct==null?'—':s.pct.toFixed(0)+'%'}</span>`;
 }
-
 function calcularValoracionAprox(p) {
-  const pts = p.pts || 0;
-  const reb = p.reb != null ? p.reb : ((p.rebO || 0) + (p.rebD || 0));
-  const ast = p.ast || 0;
-  const rob = p.rob || 0;
-  const tap = p.tap || 0;
-  const fr = p.fr || 0;
-  const fallosT2 = Math.max(0, (p.t2i || 0) - (p.t2c || 0));
-  const fallosT3 = Math.max(0, (p.t3i || 0) - (p.t3c || 0));
-  const fallosTL = Math.max(0, (p.tli || 0) - (p.tlc || 0));
-  const per = p.per || 0;
-  const pf = p.pf || 0;
-  return (pts + reb + ast + rob + tap + fr) - (fallosT2 + fallosT3 + fallosTL + per + pf);
+  const fields=['pts','ast','rob','tap','fr','t2i','t2c','t3i','t3c','tli','tlc','per','pf'];
+  if(fields.some(k=>mmsNum(p[k])==null)||mmsReb(p)==null)return null;
+  return mmsNum(p.pts)+mmsReb(p)+mmsNum(p.ast)+mmsNum(p.rob)+mmsNum(p.tap)+mmsNum(p.fr)
+    -Math.max(0,mmsNum(p.t2i)-mmsNum(p.t2c))-Math.max(0,mmsNum(p.t3i)-mmsNum(p.t3c))
+    -Math.max(0,mmsNum(p.tli)-mmsNum(p.tlc))-mmsNum(p.per)-mmsNum(p.pf);
 }
-
-function renderMatchStatsBody() {
-  const m = _partidosCacheById[_mmsCurrentMatchId];
-  const bodyEl = document.getElementById('mms-body');
-  if (!m || !bodyEl) return;
-
-  const editBtn = document.getElementById('mms-edit-btn');
-  const saveBtn = document.getElementById('mms-save-edit-btn');
-  const cancelBtn = document.getElementById('mms-cancel-edit-btn');
-  const showEdit = isAdmin() && !_mmsEditMode;
-  if (editBtn) editBtn.style.display = isAdmin() ? (showEdit ? '' : 'none') : 'none';
-  if (saveBtn) saveBtn.style.display = _mmsEditMode ? '' : 'none';
-  if (cancelBtn) cancelBtn.style.display = _mmsEditMode ? '' : 'none';
-
-  const table = (side) => {
-    const teamName = side === 'home' ? m.homeTeam : m.awayTeam;
-    const players = side === 'home' ? m.homePlayers : m.awayPlayers;
-    return _mmsEditMode ? editableTeamTable(teamName, players, side) : readonlyTeamTable(teamName, players);
-  };
-  bodyEl.innerHTML = `<div id="mms-side-home">${table('home')}</div><div id="mms-side-away">${table('away')}</div>`;
-
-  // Pestañas Local / Visitante / Ambos: nombres de los botones y estado
-  // actual (por defecto "ambos", igual que se veía antes de tener pestañas).
-  const tabHome = document.getElementById('mms-tab-home');
-  const tabAway = document.getElementById('mms-tab-away');
-  if (tabHome) tabHome.innerHTML = `${teamLogoHtml(m.homeTeam, 'sm')}<span>${m.homeTeam || 'Local'}</span>`;
-  if (tabAway) tabAway.innerHTML = `${teamLogoHtml(m.awayTeam, 'sm')}<span>${m.awayTeam || 'Visitante'}</span>`;
-  setMmsTab(_mmsCurrentTab || 'ambos');
+function mmsLeader(players){
+  const played=mmsPlayed(players);
+  const val=played.filter(p=>mmsNum(p.val)!=null);
+  const eligible=val.length?val:played.filter(p=>mmsNum(p.pts)!=null);
+  const key=val.length?'val':'pts';
+  if(!eligible.length)return null;
+  return {player:eligible.reduce((best,p)=>mmsNum(p[key])>mmsNum(best[key])?p:best),key};
 }
-
-function setMmsTab(side) {
-  _mmsCurrentTab = side;
-  document.querySelectorAll('#mms-tabs .mms-tab-btn').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.side === side);
-  });
-  const home = document.getElementById('mms-side-home');
-  const away = document.getElementById('mms-side-away');
-  if (home) home.style.display = (side === 'home' || side === 'ambos') ? '' : 'none';
-  if (away) away.style.display = (side === 'away' || side === 'ambos') ? '' : 'none';
+function mmsLeaderCard(team,players,year){
+  const leader=mmsLeader(players);
+  if(!leader)return '';
+  const p=leader.player;
+  const metrics=[['PTS',mmsNum(p.pts)],['REB',mmsReb(p)],['AST',mmsNum(p.ast)],['VAL',mmsNum(p.val)]];
+  return `<div class="mms-leader-card">
+    <div class="mms-leader-team">${teamLogoHtml(team||'Equipo','sm',year)}<span>${mEsc(team)}</span><span class="mms-leader-reason">${leader.key==='val'?'Mayor valoración':'Máximo anotador'}</span></div>
+    ${mmsPlayerLink(p.name,true)}
+    <div class="mms-leader-stats">${metrics.map(([label,value])=>`<div><strong>${mmsFmt(value)}</strong><small>${label}</small></div>`).join('')}</div>
+  </div>`;
 }
-
-function readonlyTeamTable(teamName, players) {
-  const allPlayers = players || [];
-  const activeCols = MMS_VIEW_COLS.filter(c => {
-    const hasAny = (pred) => allPlayers.some(p => !p.dnp && pred(p));
-    if (c.tipo === 'tc') return hasAny(p => p.t2c != null || p.t2i != null || p.t3c != null || p.t3i != null);
-    if (c.tipo === 'shot') return hasAny(p => p[c.c] != null || p[c.i] != null);
-    if (c.tipo === 'reb') return hasAny(p => p.reb != null || p.rebO != null || p.rebD != null);
-    if (c.tipo === 'val') return true; // si falta en el acta, se calcula solo
-    return hasAny(p => p[c.key] != null);
-  });
-  if (!activeCols.length) {
-    return `<div class="empty" style="padding:0.75rem; margin-bottom:14px;">Sin estadísticas detalladas para ${teamName}</div>`;
-  }
-  const cell = (col, p) => {
-    if (p.dnp) return '';
-    if (col.tipo === 'tc') {
-      if (p.t2c == null && p.t2i == null && p.t3c == null && p.t3i == null) return '—';
-      return formatShotCell((p.t2c || 0) + (p.t3c || 0), (p.t2i || 0) + (p.t3i || 0));
-    }
-    if (col.tipo === 'shot') {
-      const c = p[col.c], i = p[col.i];
-      if (c == null && i == null) return '—';
-      return formatShotCell(c, i);
-    }
-    if (col.tipo === 'reb') {
-      if (p.rebO == null && p.rebD == null) return p.reb ?? '—';
-      return `${p.reb ?? ((p.rebO || 0) + (p.rebD || 0))} <span class="bxt-sub">(${p.rebO ?? '-'}+${p.rebD ?? '-'})</span>`;
-    }
-    if (col.tipo === 'val') {
-      if (p.val != null) return p.val;
-      return `<span class="val-auto" title="Valoración calculada automáticamente: no venía en el acta">${calcularValoracionAprox(p)}&nbsp;*</span>`;
-    }
-    const v = p[col.key];
-    return v == null ? '—' : v;
-  };
-  return `
-    <div class="team-header-table">
-      ${teamLogoHtml(teamName, 'sm')}
-      <h4 style="margin:0; font-size:14px; color:var(--text-main);">${teamName}</h4>
-    </div>
-    <div class="table-responsive">
-      <table class="boxscore-table">
-        <thead>
-          <tr>
-            <th class="col-name">Jugador</th>
-            ${activeCols.map(c => `<th>${c.label}</th>`).join('')}
-          </tr>
-        </thead>
-        <tbody>
-          ${allPlayers.map(p => {
-            const safeName = (p.name || '').replace(/'/g, "\\'");
-            const nameHtml = `<span class="mms-player-link" onclick="closeModal('modal-match-stats', true); showPlayerPage('${safeName}')" title="Ver ficha del jugador">${p.name}</span>`;
-            return p.dnp ? `
-              <tr class="player-row dnp-row">
-                <td class="col-name">${nameHtml} <span class="dnp-tag">(DNP)</span></td>
-                <td colspan="${activeCols.length}" class="dnp-text">No jugó</td>
-              </tr>` : `
-              <tr class="player-row">
-                <td class="col-name">${nameHtml}</td>
-                ${activeCols.map(c => `<td class="${c.destacar ? 'highlight-stat' : ''}">${cell(c, p)}</td>`).join('')}
-              </tr>`;
-          }).join('')}
-        </tbody>
-      </table>
+function mmsComparison(m){
+  const home=mmsPlayed(m.homePlayers),away=mmsPlayed(m.awayPlayers);
+  const shot=(players,key)=>mmsTeamShot(players,[key])?.pct??null;
+  const rows=[
+    ['Tiros de 2',shot(home,'t2'),shot(away,'t2'),true],
+    ['Triples',shot(home,'t3'),shot(away,'t3'),true],
+    ['Tiros libres',shot(home,'tl'),shot(away,'tl'),true],
+    ['Rebotes',mmsSum(home,mmsReb),mmsSum(away,mmsReb)],
+    ['Asistencias',mmsSum(home,p=>mmsNum(p.ast)),mmsSum(away,p=>mmsNum(p.ast))],
+    ['Pérdidas',mmsSum(home,p=>mmsNum(p.per)),mmsSum(away,p=>mmsNum(p.per))]
+  ].filter(([,h,a])=>h!=null&&a!=null);
+  if(!rows.length)return '';
+  const rowsHtml=rows.map(([label,h,a,pct])=>{
+    const total=pct?100:Math.max(h,a,1);
+    const fmt=v=>pct?v.toFixed(1).replace('.',',')+'%':mmsFmt(v);
+    return `<div class="mms-compare-row">
+      <div class="mms-compare-values"><strong>${fmt(h)}</strong><span>${label}</span><strong>${fmt(a)}</strong></div>
+      <div class="mms-compare-track" aria-hidden="true"><span><i style="width:${Math.max(0,Math.min(100,h/total*100))}%"></i></span><span><i style="width:${Math.max(0,Math.min(100,a/total*100))}%"></i></span></div>
     </div>`;
+  }).join('');
+  return `<section class="mms-panel mms-comparison"><h2>Comparativa de equipos</h2>
+    <div class="mms-compare-legend"><span>${teamLogoHtml(m.homeTeam||'Local','sm')} ${mEsc(m.homeTeam)}</span><span>${mEsc(m.awayTeam)} ${teamLogoHtml(m.awayTeam||'Visitante','sm')}</span></div>
+    ${rowsHtml}<p class="mms-note">Suma de los registros individuales del acta.</p></section>`;
 }
-
+function renderMmsOverview(m){
+  const el=document.getElementById('mms-overview');if(!el)return;
+  if(_mmsEditMode){el.innerHTML='';return}
+  const year=parseSeasonEndYear(m.season);
+  const leaders=mmsLeaderCard(m.homeTeam,m.homePlayers,year)+mmsLeaderCard(m.awayTeam,m.awayPlayers,year);
+  const comparison=mmsComparison(m);
+  el.innerHTML=leaders||comparison?`<div class="mms-overview-grid">${leaders?`<section class="mms-panel mms-leaders"><h2>Jugadores destacados</h2><div class="mms-leader-grid">${leaders}</div></section>`:''}${comparison}</div>`:'';
+}
+function renderMatchStatsBody() {
+  const m=_partidosCacheById[_mmsCurrentMatchId],body=document.getElementById('mms-body');
+  if(!m||!body)return;
+  const editBtn=document.getElementById('mms-edit-btn'),saveBtn=document.getElementById('mms-save-edit-btn'),cancelBtn=document.getElementById('mms-cancel-edit-btn');
+  if(editBtn)editBtn.style.display=isAdmin()&&!_mmsEditMode&&!m.elSource?'':'none';
+  if(saveBtn)saveBtn.style.display=_mmsEditMode?'':'none';
+  if(cancelBtn)cancelBtn.style.display=_mmsEditMode?'':'none';
+  const actions=document.getElementById('mms-edit-actions');if(actions)actions.hidden=!_mmsEditMode;
+  renderMmsOverview(m);
+  const table=side=>{
+    const team=m[side+'Team'],players=m[side+'Players'];
+    return _mmsEditMode?editableTeamTable(team,players,side):readonlyTeamTable(team,players,side,parseSeasonEndYear(m.season));
+  };
+  body.innerHTML=`<div class="mms-team-panel" id="mms-side-home">${table('home')}</div><div class="mms-team-panel" id="mms-side-away">${table('away')}</div>`;
+  for(const side of ['home','away']){
+    const tab=document.getElementById('mms-tab-'+side),team=m[side+'Team']|| (side==='home'?'Local':'Visitante');
+    if(tab)tab.innerHTML=`${teamLogoHtml(team,'sm')}<span>${mEsc(team)}</span>`;
+  }
+  setMmsTab(_mmsCurrentTab||'ambos');
+}
+function setMmsTab(side){
+  if(!['home','away','ambos'].includes(side))return;
+  _mmsCurrentTab=side;
+  document.querySelectorAll('#mms-tabs .mms-tab-btn').forEach(btn=>{
+    const active=btn.dataset.side===side;
+    btn.classList.toggle('active',active);btn.setAttribute('aria-pressed',String(active));
+  });
+  const home=document.getElementById('mms-side-home'),away=document.getElementById('mms-side-away');
+  if(home)home.style.display=side==='away'?'none':'';
+  if(away)away.style.display=side==='home'?'none':'';
+}
+function mmsCellValue(c,p){
+  if(c.tipo==='tc')return mmsTeamShot([p],['t2','t3']);
+  if(c.tipo==='shot')return mmsShot(mmsNum(p[c.c]),mmsNum(p[c.i]));
+  if(c.tipo==='reb')return mmsReb(p);
+  if(c.tipo==='val')return mmsNum(p.val)??calcularValoracionAprox(p);
+  if(c.key==='min')return minToDecimal(p.min);
+  return mmsNum(p[c.key]);
+}
+function mmsCell(c,p){
+  const v=mmsCellValue(c,p);
+  if(c.tipo==='tc'||c.tipo==='shot')return v?formatShotCell(v.c,v.i):'—';
+  if(c.key==='min')return v!=null?mEsc(p.min):'—';
+  if(c.tipo==='reb'){
+    const o=mmsNum(p.rebO),d=mmsNum(p.rebD);
+    return v==null?'—':mmsFmt(v)+(o!=null&&d!=null?`<span class="bxt-sub"> ${o}+${d}</span>`:'');
+  }
+  if(c.tipo==='val'&&v!=null&&mmsNum(p.val)==null)return `<span class="val-auto" title="Valoración calculada con los datos del acta">${mmsFmt(v)}*</span>`;
+  return mmsFmt(v);
+}
+function mmsSorted(players,side){
+  const sort=mmsSortState[side],c=MMS_VIEW_COLS.find(c=>c.label===sort?.label);
+  if(!c)return [...players].sort((a,b)=>Number(!!a.dnp)-Number(!!b.dnp));
+  const get=p=>{const v=mmsCellValue(c,p);return typeof v==='object'?v?.pct??null:v};
+  return [...players].sort((a,b)=>{
+    if(!!a.dnp!==!!b.dnp)return a.dnp?1:-1;
+    const x=get(a),y=get(b);
+    if(x==null||y==null)return x==null?(y==null?0:1):-1;
+    return (x-y)*sort.dir;
+  });
+}
+function mmsRows(players,cols,side){
+  return mmsSorted(players,side).map(p=>p.dnp?`<tr class="player-row dnp-row"><td class="col-name">${mmsPlayerLink(p.name)}</td><td colspan="${cols.length}" class="dnp-text">No jugó</td></tr>`:
+    `<tr class="player-row"><td class="col-name">${mmsPlayerLink(p.name)}</td>${cols.map(c=>`<td class="${c.destacar?'highlight-stat':''} ${c.label==='PTS'?'mms-points':''}">${mmsCell(c,p)}</td>`).join('')}</tr>`).join('');
+}
+function mmsTotal(c,players){
+  if(c.tipo==='tc'||c.tipo==='shot'){
+    const v=mmsTeamShot(players,c.tipo==='tc'?['t2','t3']:[c.c.slice(0,-1)]);
+    return v?formatShotCell(v.c,v.i):'—';
+  }
+  const total=mmsSum(players,p=>mmsCellValue(c,p));
+  if(total!=null&&c.key==='min'){const sec=Math.round(total*60);return Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')}
+  return mmsFmt(total);
+}
+function readonlyTeamTable(teamName,players,side,year){
+  const all=players||[],played=mmsPlayed(all);
+  const activeCols=MMS_VIEW_COLS.filter(c=>played.some(p=>mmsCellValue(c,p)!=null));
+  const header=`<div class="mms-team-table-head">${teamLogoHtml(teamName||'Equipo','lg',year)}<div><h3>${mEsc(teamName||'Equipo')}</h3><span>${played.length} jugadores con participación</span></div><span class="mms-table-score">${mmsFmt(mmsNum(_partidosCacheById[_mmsCurrentMatchId]?.[side+'Score']))} <small>PTS</small></span></div>`;
+  if(!activeCols.length)return header+`<p class="mms-empty">Sin estadísticas detalladas registradas.</p>`+(all.length?`<div class="mms-no-stats-players">${all.map(p=>`<div>${mmsPlayerLink(p.name)}<span>${p.dnp?'No jugó':'Sin datos'}</span></div>`).join('')}</div>`:'');
+  const sort=mmsSortState[side];
+  return `${header}<div class="mms-table-scroll" tabindex="0" role="region" aria-label="Tabla de ${mEsc(teamName)}"><table class="boxscore-table mms-table">
+      <thead><tr><th class="col-name" scope="col">Jugador</th>${activeCols.map(c=>`<th scope="col" data-col="${c.label}" aria-sort="${sort?.label===c.label?(sort.dir===1?'ascending':'descending'):'none'}"><button type="button" onclick="mmsSortTable('${side}','${c.label}')" title="Ordenar por ${c.label}">${c.label}<span aria-hidden="true">${sort?.label===c.label?(sort.dir===1?' ↑':' ↓'):' ↕'}</span></button></th>`).join('')}</tr></thead>
+      <tbody>${mmsRows(all,activeCols,side)}</tbody>
+      <tfoot><tr><th class="col-name" scope="row">Total jugadores</th>${activeCols.map(c=>`<td>${mmsTotal(c,played)}</td>`).join('')}</tr></tfoot>
+    </table></div><p class="mms-note mms-table-note">— dato sin registrar · * valoración calculada, si procede.</p>`;
+}
+function mmsSortTable(side,label){
+  if(_mmsEditMode||!['home','away'].includes(side)||!MMS_VIEW_COLS.some(c=>c.label===label))return;
+  const m=_partidosCacheById[_mmsCurrentMatchId],root=document.getElementById('mms-side-'+side);
+  if(!m||!root)return;
+  const prev=mmsSortState[side];mmsSortState[side]={label,dir:prev?.label===label?-prev.dir:-1};
+  const table=root.querySelector('.mms-table');if(!table)return;
+  const cols=[...table.querySelectorAll('th[data-col]')].map(th=>MMS_VIEW_COLS.find(c=>c.label===th.dataset.col));
+  table.tBodies[0].innerHTML=mmsRows(m[side+'Players']||[],cols,side);
+  table.querySelectorAll('th[data-col]').forEach(th=>{
+    const active=th.dataset.col===label,dir=mmsSortState[side].dir;
+    th.setAttribute('aria-sort',active?(dir===1?'ascending':'descending'):'none');
+    th.querySelector('button span').textContent=active?(dir===1?' ↑':' ↓'):' ↕';
+  });
+}
 readyFeatures.add('actas');

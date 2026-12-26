@@ -25,7 +25,7 @@
      fuente del sistema y se cambia cuando llega). -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"></noscript>
-<link rel="stylesheet" href="style.css?v=20261226s2">
+<link rel="stylesheet" href="style.css?v=20261226s3">
 <!-- RENDIMIENTO: Leaflet (mapa) y su CSS solo hacen falta en la pestaña
      "Mapa". Antes se cargaban en el <head> de forma síncrona y
      bloqueaban el primer pintado de TODA la web (incluida la pestaña de
@@ -41,7 +41,7 @@
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" defer></script></template>
 <script defer src="radar.js?v=20261226r5"></script>
 <script defer src="rendimiento.js?v=4"></script>
-<script defer src="app.js?v=20261226s2"></script>
+<script defer src="app.js?v=20261226s3"></script>
 </head>
 <body>
 <script>
@@ -1539,32 +1539,43 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
 </div>
 
 <div class="modal-bg match-fullscreen-bg" id="modal-match-stats" onclick="if(event.target===this)closeModal('modal-match-stats')">
-<div class="modal match-fullscreen-modal">
-  <div class="match-fullscreen-header">
-    <button class="btn-volver-partido" onclick="closeModal('modal-match-stats')">← Volver</button>
-    <div style="min-width:0; text-align:center; flex:1;">
-      <h3 id="mms-title" style="margin:0; font-size:19px;"></h3>
-      <div id="mms-sub" style="font-size:12px; color:var(--text-sub); margin-top:2px;"></div>
+<div class="modal match-fullscreen-modal" role="dialog" aria-modal="true" aria-label="Acta del partido">
+  <header class="match-fullscreen-header">
+    <div class="mms-toolbar">
+      <button type="button" class="btn-volver-partido" onclick="closeModal('modal-match-stats')">
+        <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6M9 12h12"/></svg><span>Volver</span>
+      </button>
+      <span class="mms-toolbar-title">Acta del partido</span>
+      <button type="button" class="mms-toolbar-btn" onclick="mmsCopyLink()" title="Copiar enlace al partido" aria-label="Copiar enlace al partido">
+        <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.1 0l3-3a5 5 0 0 0-7.1-7.1l-1.7 1.7M14 11a5 5 0 0 0-7.1 0l-3 3a5 5 0 1 0 7.1 7.1l1.7-1.7"/></svg><span>Compartir</span>
+      </button>
+      <button type="button" class="mms-toolbar-btn" id="mms-edit-btn" onclick="toggleBoxscoreEditMode()" title="Editar estadísticas del partido" aria-label="Editar estadísticas" style="display:none">
+        <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg><span>Editar</span>
+      </button>
     </div>
-    <button class="action-btn" id="mms-edit-btn" onclick="toggleBoxscoreEditMode()" title="Editar estadísticas del partido" style="flex-shrink:0;">
-      <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
-    </button>
+  </header>
+  <div class="mms-scroll" id="mms-scroll">
+    <div class="mms-content">
+      <section class="mms-scorecard" aria-label="Marcador">
+        <div id="mms-context" class="mms-context"></div>
+        <h3 id="mms-title" class="mms-scoreboard"></h3>
+        <div id="mms-sub" class="mms-match-meta"></div>
+      </section>
+      <div id="mms-overview"></div>
+      <section class="mms-stat-section" aria-label="Estadísticas individuales">
+        <div class="mms-section-bar"><h2>Estadísticas individuales</h2><span class="mms-section-note">Pulsa una columna para ordenar</span></div>
+        <div class="mms-tabs" id="mms-tabs" role="group" aria-label="Filtrar por equipo">
+          <button type="button" class="mms-tab-btn active" data-side="ambos" aria-pressed="true" onclick="setMmsTab('ambos')">Ambos equipos</button>
+          <button type="button" class="mms-tab-btn" data-side="home" aria-pressed="false" onclick="setMmsTab('home')" id="mms-tab-home"></button>
+          <button type="button" class="mms-tab-btn" data-side="away" aria-pressed="false" onclick="setMmsTab('away')" id="mms-tab-away"></button>
+        </div>
+        <div id="mms-body" class="mms-fullscreen-body"></div>
+      </section>
+    </div>
   </div>
-
-  <!-- Pestañas Local / Visitante / Ambos (solo alternan la visibilidad de las
-       tablas ya renderizadas por readonlyTeamTable/editableTeamTable en
-       mms-body; por defecto se ven ambas, como hasta ahora). -->
-  <div class="mms-tabs" id="mms-tabs">
-    <button class="mms-tab-btn" data-side="home" onclick="setMmsTab('home')" id="mms-tab-home"></button>
-    <button class="mms-tab-btn" data-side="away" onclick="setMmsTab('away')" id="mms-tab-away"></button>
-    <button class="mms-tab-btn active" data-side="ambos" onclick="setMmsTab('ambos')">Ambos equipos</button>
-  </div>
-
-  <div id="mms-body" class="mms-fullscreen-body"></div>
-
-  <div class="modal-actions">
+  <div class="mms-edit-actions" id="mms-edit-actions" hidden>
     <button class="btn-cancel" id="mms-cancel-edit-btn" style="display:none;" onclick="toggleBoxscoreEditMode(false)">Cancelar</button>
-    <button class="btn-save" id="mms-save-edit-btn" style="display:none;" onclick="saveBoxscoreEdit()">Guardar Estadísticas</button>
+    <button class="btn-save" id="mms-save-edit-btn" style="display:none;" onclick="saveBoxscoreEdit()">Guardar estadísticas</button>
   </div>
 </div>
 </div>

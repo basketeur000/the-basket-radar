@@ -1,0 +1,155 @@
+// Configura un buzón público independiente antes de publicar.
+const contactEmail = '';
+function radarContact(){
+  if(!contactEmail) return false;
+  location.href='mailto:'+contactEmail+'?subject=Basket%20Radar%20Premium';
+  return true;
+}
+const byRadarId=id=>document.getElementById(id);
+let mapBundle;
+function radarMap(draw,id){
+  const status=byRadarId(id);
+  if(status) status.textContent='Cargando mapa…';
+  if(!mapBundle) mapBundle=(async()=>{
+    for(const node of byRadarId('map-assets').content.children){
+      if(node.tagName==='LINK') document.head.append(node.cloneNode(true));
+      else if(node.tagName==='SCRIPT') await new Promise((ok,fail)=>{
+        const script=document.createElement('script');
+        for(const a of node.attributes) script.setAttribute(a.name,a.value);
+        script.onload=ok;script.onerror=fail;document.head.append(script);
+      });
+    }
+    if(!window.L?.markerClusterGroup) throw Error('Mapa incompleto');
+  })();
+  return mapBundle.then(draw,()=>{mapBundle=null;if(status) status.textContent='Mapa no disponible. Vuelve a abrir la sección para reintentar.'});
+}
+let moreMatches=false,matchCursor;
+async function olderMatches(button){
+  if(button.disabled || !moreMatches) return;
+  button.disabled=true;
+  const cursor=matchCursor;
+  try {
+    const {collection,getDocs,query,orderBy,startAfter,limit}=await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js');
+    const page=await getDocs(query(collection(db,'partidos_recientes'),orderBy('date','desc'),startAfter(cursor),limit(30)));
+    if(cursor!==matchCursor) return;
+    for(const d of page.docs){
+      if(_allPartidosCache.some(m=>m.id===d.id)) continue;
+      const m={...d.data(),id:d.id};
+      _partidosCacheById[d.id]=m;_allPartidosCache.push(m);
+    }
+    matchCursor=page.docs.at(-1);moreMatches=page.docs.length===30;
+    window.partidosLimit=_allPartidosCache.length;renderPartidosView();
+  } catch(e){showToast('No se pudieron cargar más actas. Vuelve a intentarlo.')}
+  finally{button.disabled=false}
+}
+const radarStatCache=new Map();
+async function readSeasons(name,collection,getDocs){
+  const hit=radarStatCache.get(name);
+  if(hit && Date.now()-hit.time<120000) return hit.value;
+  const names=new Set([name,...(PLAYER_INFO[name.toLowerCase()]?.prevNames||[])]);
+  const pages=await Promise.all([...names].map(n=>getDocs(collection(db,'jugadores_stats',n.replaceAll('/','_'),'stats_temporadas'))));
+  const groups=new Map();
+  for(const page of pages) page.forEach(d=>{
+    const data=d.data();
+    for(const p of data.partidos||[]){
+      const equipo=p.equipo||data.equipo||'';
+      const key=JSON.stringify([data.temporada,data.competicion,equipo]);
+      if(!groups.has(key)) groups.set(key,{...data,equipo,partidos:[]});
+      const rows=groups.get(key).partidos;
+      if(/^\d{4}-\d\d-\d\d$/.test(p.fecha) && rows.some(r=>r.fecha===p.fecha && r.rival===p.rival)) continue;
+      rows.push(p);
+    }
+  });
+  const value=[...groups.values()].sort((a,b)=>String(b.temporada).localeCompare(String(a.temporada)));
+  if(radarStatCache.size>=24) radarStatCache.delete(radarStatCache.keys().next().value);
+  radarStatCache.set(name,{time:Date.now(),value});return value;
+}
+function radarMetrics(rows){
+  const played=rows.filter(p=>!p.dnp);
+  const show=n=>Number.isFinite(n)?n.toFixed(1).replace('.',','):'—';
+  const stats={PJ:played.length};
+  for(const {key,label} of PLAYER_STAT_FIELDS){
+    const nums=played.map(p=>key==='min'?minToDecimal(p.min):p[key]).filter(Number.isFinite);
+    stats[label]=show(nums.reduce((a,b)=>a+b,0)/nums.length);
+  }
+  for(const key of ['t2','t3','tl']){
+    const pairs=played.filter(p=>Number.isFinite(p[key+'c']) && Number.isFinite(p[key+'i']) && p[key+'i']>0);
+    const sum=k=>pairs.reduce((a,p)=>a+p[key+k],0);
+    stats[key.toUpperCase()+' %']=show(100*sum('c')/sum('i'));
+  }
+  return stats;
+}
+function radarTable(root,entries){
+  root.replaceChildren();
+  if(!entries.length)return;
+  const table=document.createElement('table');
+  const cols=Object.keys(entries[0][1]).filter(k=>entries.some(([,v])=>v[k]!=='—'));
+  for(const [i,row] of [['Etapa',...cols],...entries.map(([name,v])=>[name,...cols.map(k=>v[k])])].entries()){
+    const tr=table.insertRow();
+    for(const [j,value] of row.entries()){
+      const cell=document.createElement(!i||!j?'th':'td');cell.textContent=value;tr.append(cell);
+    }
+  }
+  root.append(table);
+}
+let compareRows=[],compareSeq=0,compareName='';
+function resetCompare(){
+  compareSeq++;compareRows=[];compareName='';
+  byRadarId('vs-name').value='';byRadarId('vs-season').hidden=true;
+  for(const id of ['stage-rows','vs-result','vs-options']) byRadarId(id).replaceChildren();
+  byRadarId('vs-box').hidden=true;
+}
+function suggestPlayers(){
+  const q=normText(byRadarId('vs-name').value.trim());
+  compareSeq++;compareRows=[];byRadarId('vs-result').replaceChildren();byRadarId('vs-season').hidden=true;
+  byRadarId('vs-options').replaceChildren(...(q.length<2?[]:getAllPlayerNamesGlobal().filter(n=>n!==currentPanelPlayer && normText(n).includes(q)).slice(0,12).map(n=>new Option(n,n))));
+}
+const stageLabel=s=>[s.temporada,s.competicion,s.equipo].filter(Boolean).join(' · ');
+async function comparePlayer(){
+  const seq=++compareSeq;
+  const name=byRadarId('vs-name').value.trim(),out=byRadarId('vs-result');
+  const canonical=getAllPlayerNamesGlobal().find(n=>normText(n)===normText(name));
+  if(!canonical || canonical===currentPanelPlayer){out.textContent='Selecciona otro jugador de las sugerencias.';return}
+  out.textContent='Consultando actas…';
+  try{
+    const {collection,getDocs}=await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js');
+    const rows=await readSeasons(canonical,collection,getDocs);
+    if(seq!==compareSeq)return;
+    if(!rows.length){out.textContent='Sin actas registradas para este jugador.';return}
+    compareName=canonical;compareRows=rows;
+    const sel=byRadarId('vs-season');
+    sel.replaceChildren(new Option('Toda la carrera',''),...rows.map((s,i)=>new Option(stageLabel(s),i)));
+    const ref=_currentPlayerStatsSeasons[byRadarId('pj-stats-season-filter').value];
+    const idx=ref?rows.findIndex(s=>s.temporada===ref.temporada && s.competicion===ref.competicion):-1;
+    sel.value=idx<0?'':String(idx);sel.hidden=false;drawComparison();
+  }catch(e){if(seq===compareSeq)out.textContent='No se pudieron consultar las actas.'}
+}
+function drawComparison(){
+  const a=byRadarId('pj-stats-season-filter').value;
+  const first=a===''?_currentPlayerStatsSeasons:[_currentPlayerStatsSeasons[a]];
+  radarTable(byRadarId('stage-rows'),first.map(s=>[stageLabel(s),radarMetrics(s.partidos)]));
+  byRadarId('vs-box').hidden=false;
+  if(!compareRows.length)return;
+  const b=byRadarId('vs-season').value;
+  const entry=(n,rows,idx)=>[n+' · '+(idx===''?'Toda la carrera':stageLabel(rows[idx])),radarMetrics(idx===''?rows.flatMap(s=>s.partidos):rows[idx].partidos)];
+  radarTable(byRadarId('vs-result'),[entry(currentPanelPlayer,_currentPlayerStatsSeasons,a),entry(compareName,compareRows,b)]);
+}
+function radarEsc(value){
+  const node=document.createElement('span');node.textContent=value??'';return node.innerHTML;
+}
+function followPlayer(event,link){
+  if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||event.button!==0)return true;
+  event.preventDefault();
+  showPlayerPage(decodeURIComponent(link.pathname.slice('/jugador/'.length)));return false;
+}
+async function fetchMatchPage(id){
+  if(!db)return;
+  try{
+    const {getDoc,doc}=await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js');
+    const snap=await getDoc(doc(db,'partidos_recientes',id));
+    if(location.hash!=='#partido-'+id)return;
+    if(!snap.exists())throw Error('Acta ausente');
+    _partidosCacheById[id]={...snap.data(),id};
+    viewMatchStats(id);
+  }catch{showToast('No se pudo consultar el acta seleccionada.')}
+}

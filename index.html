@@ -25,7 +25,7 @@
      fuente del sistema y se cambia cuando llega). -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"></noscript>
-<link rel="stylesheet" href="style.css?v=20261226radar3">
+<link rel="stylesheet" href="style.css?v=20261226r5">
 <!-- RENDIMIENTO: Leaflet (mapa) y su CSS solo hacen falta en la pestaña
      "Mapa". Antes se cargaban en el <head> de forma síncrona y
      bloqueaban el primer pintado de TODA la web (incluida la pestaña de
@@ -39,6 +39,9 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" media="print" onload="this.media='all'">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="" defer></script>
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" defer></script></template>
+<script defer src="radar.js?v=20261226r5"></script>
+<script defer src="rendimiento.js?v=3"></script>
+<script defer src="app.js?v=20261226r5"></script>
 </head>
 <body>
 <script>
@@ -152,7 +155,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
 </div>
 <div id="global-results" style="margin-bottom:1.5rem; display:none;"></div>
 
-<div id="view-inicio" class="view-section"><header class="radar-head"><h2>Explora el baloncesto europeo</h2><button class="btn-secondary" onclick="document.getElementById('global-search').focus()">Buscar jugador</button></header>
+<div id="view-inicio" class="view-section"><header class="radar-head"><h2>Explora el baloncesto europeo</h2><button class="load-more-btn" onclick="document.getElementById('global-search').focus()">Buscar jugador</button></header>
   <!-- Cuadrados de resumen (Altas, Bajas, Renov./Traspasos, Rumores): ahora solo en Inicio -->
   <div class="stats-row" id="stats-row"></div>
 
@@ -222,7 +225,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
       </div>
       <div class="site-footer-col">
         <h4>Contacto</h4>
-        <button class="btn-secondary" onclick="if(!radarContact())handlePremiumButtonClick()">Consultar acceso Premium</button>
+        <button class="load-more-btn" onclick="if(!radarContact())handlePremiumButtonClick()">Consultar acceso Premium</button>
       </div>
     </div>
     <div class="site-footer-bottom">Basket Radar - 2026</div>
@@ -342,7 +345,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
       <input type="file" id="import-file" accept=".json" style="display:none" onchange="importData(event)">
     </div>
   </div>
-  <div class="radar-directory-toolbar"><button class="btn-secondary" onclick="for(const id of ['sp','sp-equipo','fp-comp','fp-temporada'])document.getElementById(id).value='';window.plantillasLimit=20;renderPlantillas();onCompFilterChange('')">Limpiar filtros</button><label for="radar-team-mode">Vista de equipos</label> <select id="radar-team-mode" onchange="window.plantillasLimit=20;renderPlantillas()"><option value="directory">Directorio</option><option value="rosters">Plantillas completas</option></select></div><div id="plantillas-list"></div>
+  <div class="radar-directory-toolbar"><button class="load-more-btn" onclick="for(const id of ['sp','sp-equipo','fp-comp','fp-temporada'])document.getElementById(id).value='';window.plantillasLimit=20;renderPlantillas();onCompFilterChange('')">Limpiar filtros</button><label for="radar-team-mode">Vista de equipos</label> <select id="radar-team-mode" onchange="window.plantillasLimit=20;renderPlantillas()"><option value="directory">Directorio</option><option value="rosters">Plantillas completas</option></select></div><div id="plantillas-list"></div>
 </div>
 
 <!-- ── LIGAS ── -->
@@ -368,12 +371,12 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
     </select>
     <select id="fpt-comp" onchange="renderPartidosView()"><option value="">Todas las competiciones</option></select>
     <input type="date" id="fpt-dia" onchange="renderPartidosView()">
-    <button class="btn-secondary" style="height:38px;" onclick="document.getElementById('spt-equipo').value=''; document.getElementById('fpt-rol').value=''; document.getElementById('fpt-comp').value=''; document.getElementById('fpt-dia').value=''; window.partidosLimit=20; renderPartidosView();">✕ Limpiar</button>
+    <button class="load-more-btn" style="height:38px;" onclick="document.getElementById('spt-equipo').value=''; document.getElementById('fpt-rol').value=''; document.getElementById('fpt-comp').value=''; document.getElementById('fpt-dia').value=''; window.partidosLimit=20; renderPartidosView();">✕ Limpiar</button>
   </div>
   <div class="section-head">
     <span>Partidos <span id="partidos-count" style="font-size:14px; font-weight:400; color:var(--text-sub); margin-left:8px;"></span></span>
   </div>
-  <div id="partidos-list"></div><button hidden id="more-matches" class="btn-secondary" onclick="olderMatches(this)">Buscar en 30 actas anteriores</button>
+  <div id="partidos-list"></div><button hidden id="more-matches" class="load-more-btn" onclick="olderMatches(this)">Buscar en 30 actas anteriores</button>
 </div>
 
 <!-- ── AGENTES LIBRES ── -->
@@ -980,7 +983,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
 <details id="vs-box" hidden><summary>Comparar con otro jugador</summary>
 <form onsubmit="event.preventDefault();comparePlayer()">
 <input id="vs-name" aria-label="Segundo jugador" list="vs-options" placeholder="Nombre del jugador" required autocomplete="off" oninput="suggestPlayers()"><datalist id="vs-options"></datalist>
-<button type="submit" class="btn-secondary">Comparar</button>
+<button type="submit" class="load-more-btn">Comparar</button>
 <select hidden id="vs-season" aria-label="Etapa del segundo jugador" onchange="drawComparison()"></select></form>
 <div id="vs-result" aria-live="polite" class="stage-grid"></div></details>
 <p class="sample-note">Medias por partido jugado con datos disponibles. Los porcentajes se calculan sobre los tiros intentados. Un guion indica que falta el dato.</p>
@@ -1942,8 +1945,8 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
   </div>
 </div>
 
-<script src="radar.js?v=20261226radar3"></script>
-<script src="rendimiento.js?v=3"></script>
-<script src="app.js?v=20261226radar3"></script>
+
+
+
 </body>
 </html>

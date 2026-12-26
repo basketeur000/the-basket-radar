@@ -2,19 +2,145 @@
   "headers": [
     {
       "source": "/app.js",
+      "has": [
+        {
+          "type": "query",
+          "key": "v",
+          "value": "20261226r5"
+        }
+      ],
       "headers": [
         {
           "key": "Cache-Control",
-          "value": "public, max-age=60, stale-while-revalidate=300"
+          "value": "public, max-age=604800, immutable"
         }
       ]
     },
     {
       "source": "/style.css",
+      "has": [
+        {
+          "type": "query",
+          "key": "v",
+          "value": "20261226r5"
+        }
+      ],
       "headers": [
         {
           "key": "Cache-Control",
-          "value": "public, max-age=60, stale-while-revalidate=300"
+          "value": "public, max-age=604800, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/edicion.js",
+      "has": [
+        {
+          "type": "query",
+          "key": "v",
+          "value": "20261226r5"
+        }
+      ],
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=604800, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/mapas.js",
+      "has": [
+        {
+          "type": "query",
+          "key": "v",
+          "value": "20261226r5"
+        }
+      ],
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=604800, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/graficos.js",
+      "has": [
+        {
+          "type": "query",
+          "key": "v",
+          "value": "20261226r5"
+        }
+      ],
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=604800, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/actas.js",
+      "has": [
+        {
+          "type": "query",
+          "key": "v",
+          "value": "20261226r5"
+        }
+      ],
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=604800, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/clasificaciones.js",
+      "has": [
+        {
+          "type": "query",
+          "key": "v",
+          "value": "20261226r5"
+        }
+      ],
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=604800, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/fichas.js",
+      "has": [
+        {
+          "type": "query",
+          "key": "v",
+          "value": "20261226r5"
+        }
+      ],
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=604800, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/radar.js",
+      "has": [
+        {
+          "type": "query",
+          "key": "v",
+          "value": "20261226r5"
+        }
+      ],
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=604800, immutable"
         }
       ]
     }
@@ -26,5 +152,40 @@
     "api/save-photo.js": {
       "maxDuration": 30
     }
+  },
+  "rewrites": [
+    {
+      "source": "/equipo/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/jugador/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/liga/:path*",
+      "destination": "/index.html"
+    }
+  ],
+  "images": {
+    "sizes": [
+      128,
+      384
+    ],
+    "qualities": [
+      75
+    ],
+    "formats": [
+      "image/webp"
+    ],
+    "minimumCacheTTL": 86400,
+    "remotePatterns": [
+      {
+        "protocol": "https",
+        "hostname": "raw.githubusercontent.com",
+        "port": "",
+        "pathname": "^/basketeur000/tracker-fichajes-fotos/main/fotos/[^/]+$"
+      }
+    ]
   }
 }

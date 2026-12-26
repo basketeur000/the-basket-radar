@@ -1212,6 +1212,7 @@ async function initPremiumAuth() {
         else if (!(prem.reason && prem.reason.code === 'permission-denied')) { indeterminate = true; console.error('No se pudo comprobar el acceso premium:', prem.reason); }
       }
       document.body.classList.toggle('admin-mode', nowAdmin);
+      radarRender();
       premiumCheckDone = true;
       updatePremiumButton();
       refreshSalaryViews();
@@ -2601,7 +2602,7 @@ function renderInicio() {
 function setTab(t,el){
   // Apartado "Partidos" en desarrollo: solo accesible para admin, aunque
   // se intente entrar directamente por URL/enlace con el botón oculto.
-  if (t === 'partidos' && !isAdmin()) t = 'inicio';
+  if ((t === 'partidos' || t === 'admin') && !isAdmin()) t = 'inicio';
   currentTab=t;
   // Si había una ficha abierta (jugador/equipo/liga), la cerramos al
   // cambiar de apartado por el menú: antes solo se cerraban con el botón
@@ -2628,7 +2629,7 @@ function setTab(t,el){
   if(t==='stats') { populateStatsLigaSelect(); renderStatsDashboard(); }
   if(t==='movimientos') { populateStatsLigaSelect(); renderMovImpl(); _movDirty = false; }
   if(t==='mapa') { renderMapaView(); }
-  if(t==='admin') { initAdminCollapsibles(); populateAllPlayerList(true); setTimeout(phRefreshStats, 300); renderAdminRecentEntries(); renderQaExistingCareer(); renderAdminTrophyReview(); renderAdminCompetitions(); renderBackupsList(); }
+  if(t==='admin') { radarRender(); initAdminCollapsibles(); populateAllPlayerList(true); setTimeout(phRefreshStats, 300); renderAdminRecentEntries(); renderQaExistingCareer(); renderAdminTrophyReview(); renderAdminCompetitions(); renderBackupsList(); }
   // Cada cambio de pestaña es un paso del historial: el atrás vuelve a la
   // pestaña anterior (no se sale de la web ni se salta a otro sitio).
   navPush(null);
@@ -2766,7 +2767,7 @@ function renderMovImpl(){
     <td data-label="A" style="color:var(--text-sub); font-weight:500;"><div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">${teamLogosMultiHtml(m.destino, 'sm')}<span>${teamNameDisplay(m.destino)}</span></div></td>
     <td data-label="Contrato"><span style="background:var(--c-gray-bg); padding:4px 8px; border-radius:6px; font-size:12px; font-weight:500;">${m.contrato||'—'}</span></td>
     <td data-label="Salario" style="font-size:12px; font-weight:600; color:var(--c-green);">${m.salario ? maskSalary(m.salario) : '<span style="color:var(--text-sub);font-weight:400">—</span>'}</td>
-    <td data-label="Fecha" style="color:var(--text-sub); font-size:12px;">${formatDisplayDate(m.fecha)}</td>
+    <td data-label="Fecha" style="color:var(--text-sub); font-size:12px;">${formatDisplayDate(m.fecha)}${radarPublicSource(m)}</td>
     <td data-label="Acciones">
       <div class="td-actions">
         ${m.tipo === 'Cesión' && (getActiveLoan(m.jugador) || {}).id === m.id ? `<button class="action-btn" onclick="openLoanReturn(${m.id})" title="Registrar retorno de la cesión" aria-label="Registrar retorno de la cesión">↩</button>` : ''}
@@ -3631,6 +3632,9 @@ function rRefreshPreview() {
   box.style.display = 'block';
 }
 function rMergeIntoExisting(id) {
+  if (!isAdmin()) return;
+  const review = radarCapture('r', true);
+  if (review === false) return;
   const r = rumors.find(x => x.id === id);
   if (!r) return;
   const have = (r.fuente || '').split(',').map(x => x.trim()).filter(Boolean);
@@ -3640,9 +3644,10 @@ function rMergeIntoExisting(id) {
   const f = mEl('r-fecha').value; if (f && (!r.fecha || f > r.fecha)) r.fecha = f;
   const rank = { Baja: 0, Media: 1, Alta: 2 };
   const nf = mEl('r-fiab').value; if ((rank[nf] ?? 1) > (rank[r.fiabilidad] ?? 1)) r.fiabilidad = nf;
+  radarAttach(r, review);
   sortDataByDate();
   closeModal('modal-r');
-  renderRumores(); renderPlantillas(); saveData();
+  renderRumores(); renderPlantillas(); const saved = saveData(); radarFinish(review, saved);
   showToast('➕ Fuente sumada al rumor existente de ' + r.jugador);
 }
 function rValidate() {
@@ -3660,6 +3665,10 @@ function rOnKeydown(e) {
 }
 
 function saveRumor(addAnother){
+  if (!isAdmin()) return;
+  const review = radarCapture('r');
+  if (review === false) return;
+  if (review) addAnother = false;
   const editing = !!editingRumorId;
   if (!rValidate()) return;
   const j = mEl('r-jugador').value.trim();
@@ -3685,7 +3694,9 @@ function saveRumor(addAnother){
       rumors.unshift(r); 
     }
   } else {
-    rumors.unshift({ id: Date.now(), jugador: j, isDt: isDt, fiabilidad: fiab, origen: origenVal, destino: destinoVal, desc: d, fuente: fuente, url: url, fecha: fecha });
+    const newRumor = { id: Date.now(), jugador: j, isDt: isDt, fiabilidad: fiab, origen: origenVal, destino: destinoVal, desc: d, fuente: fuente, url: url, fecha: fecha };
+    radarAttach(newRumor, review);
+    rumors.unshift(newRumor);
   }
   
   sortDataByDate();
@@ -3705,7 +3716,8 @@ function saveRumor(addAnother){
   updateStats(); 
   renderRumores(); 
   renderPlantillas();
-  saveData();
+  const saved = saveData();
+  radarFinish(review, saved);
 }
 
 function updateRosterFromMovement(jugador, tipo, origen, destino, contrato, isDt, retiro) {
@@ -3916,6 +3928,10 @@ function editMov(id) {
 }
 
 function saveMov(addAnother){
+  if (!isAdmin()) return;
+  const review = radarCapture('m');
+  if (review === false) return;
+  if (review) addAnother = false;
   const editing = !!editingMovId;
   if (!mValidate()) return;
 
@@ -3964,6 +3980,7 @@ function saveMov(addAnother){
       id: Date.now(), jugador: j, isDt: isDt, tipo: tipoVal, retiro: retiroVal, estrella: estrellaVal,
       origen: origenVal, destino: destinoVal, contrato: contratoVal, salario: salarioVal, fecha: fechaVal
     };
+    radarAttach(newMov, review);
     movements.unshift(newMov);
     recomputePlayerRoster(j);
     upsertCareerFromMovement(newMov);
@@ -3990,7 +4007,8 @@ function saveMov(addAnother){
   updateStats();
   renderMov();
   renderPlantillas();
-  saveData();
+  const saved = saveData();
+  radarFinish(review, saved);
 
   // Refrescar panel lateral si está abierto
   if (document.getElementById('player-panel').classList.contains('open')) {
@@ -4424,6 +4442,7 @@ function renderRumorSourcesPanel() {
 }
 
 function clearRForm(){
+  radarResetReview('r');
   editingRumorId = null;
   window._rFiabTouched = false;
   document.getElementById('modal-r-title').textContent = 'Añadir Rumor';
@@ -4453,6 +4472,7 @@ function onTipoChange() {
 }
 
 function clearMForm(){
+  radarResetReview('m');
   editingMovId = null;
   document.getElementById('modal-m-title').textContent = 'Añadir Movimiento';
   document.getElementById('btn-save-m').textContent = 'Confirmar Oficial';

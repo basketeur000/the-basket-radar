@@ -10,7 +10,7 @@ async function main(){
   let previous={games:[]};
   try{previous=JSON.parse(await fs.readFile(path,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e}
   if(!Array.isArray(previous.games))throw Error('Índice local inválido.');
-  const comps=process.env.BASKETBALL_API_KEY?['E','U',...domestic.comps]:['E','U','ACB'];
+  const comps=process.env.BASKETBALL_API_KEY?['E','U','ACB',...domestic.comps]:['E','U','ACB'];
   const settled=await Promise.allSettled(comps.map(c=>c==='ACB'?acb.fetchCalendar(year):domestic.validComp(c)?domestic.fetchSeason(c,year):fetchSeason(c,year))); 
   const successful=settled.flatMap((r,i)=>r.status==='fulfilled'?[comps[i]]:[]);
   settled.forEach((r,i)=>{if(r.status==='rejected')console.error(comps[i]+': '+r.reason.message)});

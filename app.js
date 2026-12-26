@@ -2503,23 +2503,30 @@ function renderPlantillas(){
   _plantillasDirty = false;
   renderPlantillasImpl();
 }
+// La lista histórica fija de clubes no determina su competición actual.
+function hasEuroLeague(comps){
+  return (comps || []).some(c=>normText(c).replace(/\s/g,'')==='euroleague');
+}
+function teamNameOrder(a,b){
+  return a.localeCompare(b,'es',{sensitivity:'base'}) || a.localeCompare(b,'es');
+}
 function renderPlantillasImpl(){
   const mode = document.getElementById('radar-team-mode');
   if (mode && mode.value === 'directory' && !document.getElementById('sp').value.trim()) {
     const q = normText(document.getElementById('sp-equipo').value).trim();
     const comp = document.getElementById('fp-comp').value;
     const year = Number(document.getElementById('fp-temporada').value) || null;
-    const euro = new Set(), leagues = new Map();
+    const leagues = new Map();
     const teams = getAllTeams().filter(t => {
       if ((isTeamDisolved(t) && !isAdmin()) || (q && !teamMatchesSearchQuery(t,q))) return false;
       const comps=year ? getTeamCompsForYear(t,year) : TEAM_COMPETITIONS[t] || [];
       if (comp && !comps.includes(comp)) return false;
       leagues.set(t,comps);
-      if (comps.some(c=>normText(c).replace(/\s/g,'')==='euroleague') || (!year && isEuroleagueTeam(t))) euro.add(t);
       return true;
     });
     const label=t=>year ? getTeamNameForYear(t,year) : t;
-    teams.sort((a,b)=>Number(euro.has(b))-Number(euro.has(a)) || label(a).localeCompare(label(b),'es'));
+    const euro=new Set(teams.filter(t=>hasEuroLeague(leagues.get(t))));
+    teams.sort((a,b)=>Number(euro.has(b))-Number(euro.has(a)) || teamNameOrder(label(a),label(b)));
     const limit=Math.max(window.plantillasLimit||20,euro.size);
     const root = document.getElementById('plantillas-list');
     root.replaceChildren();
@@ -2554,12 +2561,11 @@ function renderPlantillasImpl(){
 
   const el = document.getElementById('plantillas-list');
   const allTeams = getAllTeams();
-  const isEuroLeague = t => (TEAM_COMPETITIONS[t] || []).includes('EuroLeague');
-  const teams = [...allTeams].sort((a, b) => {
-    const aEl = isEuroLeague(a) ? 0 : 1;
-    const bEl = isEuroLeague(b) ? 0 : 1;
-    return aEl - bEl;
-  }); 
+  const compsFor=t=>isHistorical ? getTeamCompsForYear(t,seasonYear) : TEAM_COMPETITIONS[t] || [];
+  const displayName=t=>isHistorical ? getTeamNameForYear(t,seasonYear) : t;
+  const teams=[...allTeams].sort((a,b)=>
+    Number(hasEuroLeague(compsFor(b)))-Number(hasEuroLeague(compsFor(a))) ||
+    teamNameOrder(displayName(a),displayName(b)));
   let html = '';
   let shownTeamsCount = 0;
   let hiddenTeamsCount = 0;

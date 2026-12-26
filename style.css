@@ -2375,3 +2375,29 @@ body:not(.dark-theme) th.sortable:hover { background: #ffeadb; color: #8a3000; }
 body:not(.dark-theme) .link-btn { color: var(--brand-ink); }
 body:not(.dark-theme) .link-btn:hover { color: #fff; }
 body:not(.dark-theme) .theme-toggle:hover, body:not(.dark-theme) .premium-toggle:hover { border-color: var(--brand-orange); }
+
+/* Bandeja privada de propuestas de fichajes */
+#admin-sec-radar[hidden], .radar-context[hidden] { display:none !important; }
+.radar-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap;margin-bottom:12px}
+.radar-heading h4{margin:0 0 7px;border:0;padding:0}
+.radar-heading p,.radar-muted{color:var(--text-sub);font-size:12px;line-height:1.55;margin:5px 0}
+#radar-count{background:var(--c-amber-bg);color:var(--c-amber);border-radius:8px;padding:8px 12px;font-size:13px}
+.radar-controls,.radar-toolbar,.radar-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:10px 0}
+.radar-file-btn{cursor:pointer;display:inline-flex!important;align-items:center;padding:9px 13px}
+.radar-paste{flex:1;min-width:170px;color:var(--text-sub);font-size:13px}
+.radar-paste summary{cursor:pointer;margin-bottom:7px}.radar-paste textarea{width:100%;margin-bottom:5px;resize:vertical}
+.radar-toolbar input{flex:1;min-width:180px}.radar-toolbar select{width:auto;min-width:160px}
+.radar-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:12px;margin:12px 0}
+.radar-card{min-width:0;border:1px solid var(--border);border-radius:10px;padding:14px;background:var(--c-gray-bg);overflow-wrap:anywhere}
+.radar-card h3{margin:10px 0 5px;font-size:16px;color:var(--text-main)}
+.radar-card-top{display:flex;flex-wrap:wrap;gap:6px;justify-content:space-between;align-items:center}
+.radar-tag{font-size:10px;letter-spacing:.04em;font-weight:800;padding:4px 7px;border-radius:6px}
+.radar-tag.official{background:var(--c-green-bg);color:var(--c-green)}
+.radar-tag.rumor{background:var(--c-amber-bg);color:var(--c-amber)}
+.radar-route{font-weight:600;font-size:13px;line-height:1.5;color:var(--text-main)}
+.radar-note{font-size:12px;line-height:1.5;color:var(--text-sub)}
+.radar-warning{font-size:12px;padding:7px;border:1px solid var(--c-amber);background:var(--c-amber-bg);color:var(--c-amber);border-radius:6px;margin:8px 0}
+.radar-links{margin:8px 0;font-size:12px}.radar-source,.radar-published-link{color:var(--c-blue);font-weight:600;text-decoration:underline;text-underline-offset:2px}
+.radar-actions .btn-secondary,.radar-actions .pp-career-save{font-size:12px;padding:8px 10px}
+.radar-context{padding:10px 12px;border:1px solid var(--c-amber);background:var(--c-amber-bg);color:var(--text-main);border-radius:8px;margin-bottom:12px;font-size:12px}
+.radar-context p{margin:5px 0;line-height:1.5;overflow-wrap:anywhere}

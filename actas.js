@@ -43,6 +43,7 @@ function openEditMatchModal(matchId) {
   if (!isAdmin()) return;
   const m = _partidosCacheById[matchId];
   if (!m) return;
+  if(m.elSource)return showToast('Para corregir este partido, elimínalo y vuelve a importar el acta de Euroliga.');
   _editingMatchId = matchId;
 
   document.getElementById('em-home').value = m.homeTeam || '';
@@ -116,10 +117,13 @@ async function deleteMatch(matchId) {
   if (!isAdmin() || !isFirebaseInitialized || !db) return;
   const m = _partidosCacheById[matchId];
   const label = m ? `${m.homeTeam} ${m.homeScore ?? '-'} - ${m.awayScore ?? '-'} ${m.awayTeam} (${formatDisplayDate(m.date)})` : matchId;
-  if (!confirm(`¿Eliminar el partido "${label}"?\n\nEsto solo borra su ficha del listado de Partidos (el acta con las estadísticas detalladas, si se importó, no se toca). Esta acción no se puede deshacer.`)) return;
+  if (!confirm(m?.elSource ? `¿Eliminar el partido ${label} y sus estadísticas individuales de Euroliga?` : `¿Eliminar el partido "${label}"?\n\nEsto solo borra su ficha del listado de Partidos (el acta con las estadísticas detalladas, si se importó, no se toca). Esta acción no se puede deshacer.`)) return;
   try {
     const { doc, deleteDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
-    await deleteDoc(doc(db, 'partidos_recientes', matchId));
+    if(m?.elSource){
+      await loadFeature('estadisticas');
+      await elImport.remove(matchId,m);
+    }else await deleteDoc(doc(db, 'partidos_recientes', matchId));
     delete _partidosCacheById[matchId];
     if (_allPartidosCache) _allPartidosCache = _allPartidosCache.filter(x => x.id !== matchId);
     renderPartidosView();

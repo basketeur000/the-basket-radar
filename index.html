@@ -41,7 +41,7 @@
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" defer></script></template>
 <script defer src="radar.js?v=20261226r5"></script>
 <script defer src="rendimiento.js?v=3"></script>
-<script defer src="app.js?v=20261226r5"></script>
+<script defer src="app.js?v=20261226s1"></script>
 </head>
 <body>
 <script>
@@ -607,7 +607,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
         <span class="adm-quick-ico">🧑‍🦱</span><span><b>Añadir jugador sin equipo</b><small>Agente libre o retirado</small></span>
       </button>
       <button type="button" class="adm-quick-btn" onclick="document.getElementById('boxscoreInput').click()">
-        <span class="adm-quick-ico">📸</span><span><b>Importar acta</b><small>PDF o imagen de un partido</small></span>
+        <span class="adm-quick-ico">📸</span><span><b>Importar acta</b><small>Euroliga, JSON, PDF o imagen</small></span>
       </button>
     </div>
     <div class="adm-index" id="adm-index">
@@ -843,7 +843,10 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
   </div>
      
      <div class="chart-card adm-collapsible" id="admin-sec-acta">
-    <h4 style="border-bottom:none; padding-bottom:0; margin-bottom:1rem;">📸 Importar Acta (PDF/PNG)</h4>
+    <h4 style="border-bottom:none; padding-bottom:0; margin-bottom:1rem;">Importar acta</h4>
+    <button class="btn-primary" type="button" onclick="whenReady('estadisticas',()=>elImport.open())">Euroliga · Buscar partido o abrir JSON</button>
+    <div id="el-import" style="margin:14px 0 24px"></div>
+    <h5>PDF o imagen</h5>
     <p style="font-size:12px; color:var(--text-sub); margin-top:-10px; margin-bottom:12px;">
       Sube una imagen o PDF de la hoja de estadísticas. La IA extraerá los datos y te pedirá confirmación antes de emparejarlos con tus jugadores.
     </p>

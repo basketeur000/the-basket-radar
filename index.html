@@ -25,7 +25,7 @@
      fuente del sistema y se cambia cuando llega). -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"></noscript>
-<link rel="stylesheet" href="style.css?v=20261226s3">
+<link rel="stylesheet" href="style.css?v=20261226s4">
 <!-- RENDIMIENTO: Leaflet (mapa) y su CSS solo hacen falta en la pestaña
      "Mapa". Antes se cargaban en el <head> de forma síncrona y
      bloqueaban el primer pintado de TODA la web (incluida la pestaña de
@@ -41,7 +41,7 @@
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" defer></script></template>
 <script defer src="radar.js?v=20261226r5"></script>
 <script defer src="rendimiento.js?v=4"></script>
-<script defer src="app.js?v=20261226s3"></script>
+<script defer src="app.js?v=20261226s4"></script>
 </head>
 <body>
 <script>
@@ -842,19 +842,19 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
     <div id="admin-trophy-review-list"></div>
   </div>
      
-     <div class="chart-card adm-collapsible" id="admin-sec-acta">
-    <h4 style="border-bottom:none; padding-bottom:0; margin-bottom:1rem;">Importar acta</h4>
-    <button class="btn-primary" type="button" onclick="whenReady('estadisticas',()=>elImport.open())">Euroliga y EuroCup · Revisar partidos finalizados</button>
-    <div id="el-import" style="margin:14px 0 24px"></div>
-    <h5>PDF o imagen</h5>
-    <p style="font-size:12px; color:var(--text-sub); margin-top:-10px; margin-bottom:12px;">
-      Sube una imagen o PDF de la hoja de estadísticas. La IA extraerá los datos y te pedirá confirmación antes de emparejarlos con tus jugadores.
-    </p>
-    <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:10px; align-items:center;">
-      <button class="btn-secondary" onclick="document.getElementById('boxscoreInput').click()">📁 Seleccionar archivo y analizar</button>
-      <input type="file" id="boxscoreInput" accept="image/png, image/jpeg, application/pdf" style="display:none" onchange="handleBoxscoreUpload()">
+  <div class="chart-card adm-collapsible" id="admin-sec-acta">
+    <h4>Importar actas de partidos</h4>
+    <div class="acta-import-intro"><div><strong>Centro de actas</strong><p>Revisa partidos finalizados, vincula jugadores y publica sus estadísticas.</p></div>
+      <button class="acta-primary" type="button" onclick="whenReady('estadisticas',()=>elImport.open())">Abrir actas pendientes <span aria-hidden="true">→</span></button>
     </div>
-    <div id="boxscore-review" style="display:none; margin-top:12px; padding-top:12px; border-top:1px solid var(--border);"></div>
+    <div id="el-import"></div>
+    <details class="acta-manual-panel" id="acta-pdf-panel">
+      <summary>Importar PDF o imagen</summary>
+      <p>Extrae los datos de un acta y revisa los jugadores antes de publicarla.</p>
+      <button type="button" class="acta-primary" onclick="document.getElementById('boxscoreInput').click()">Seleccionar PDF o imagen</button>
+      <input type="file" id="boxscoreInput" accept="image/png,image/jpeg,application/pdf" hidden onchange="handleBoxscoreUpload()">
+      <div id="boxscore-review" style="display:none"></div>
+    </details>
   </div>
 
   <div class="chart-card adm-collapsible adm-collapsed" id="admin-sec-historicos">
@@ -1037,6 +1037,11 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
       <h2 class="pj-section-title">Equipo en cifras</h2>
       <div class="pj-quickstats" id="eqp-quickstats"></div>
     </div>
+    <section class="pj-section club-form-section">
+      <div class="club-section-head"><h2 class="pj-section-title">Últimos partidos</h2><span class="club-season-tag">Todas las competiciones</span></div>
+      <div id="eqp-form"></div>
+    </section>
+
 
     <div class="pj-section">
       <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
@@ -1046,6 +1051,14 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
       <div class="eqp-roster-grid" id="eqp-roster"></div>
       <div id="eqp-coach"></div>
     </div>
+    <section class="pj-section club-performance-section">
+      <div class="club-section-head">
+        <h2 class="pj-section-title">Estadísticas deportivas <span class="club-season-tag" id="eqp-performance-season"></span></h2>
+        <select class="form-input" id="eqp-performance-comp" aria-label="Competición de estadísticas" onchange="if(typeof renderClubStats==='function'){clubStatsView.limit=10;renderClubStats()}"><option value="">Todas las competiciones</option></select>
+      </div>
+      <div id="eqp-performance-content"></div>
+    </section>
+
 
     <div class="pj-section">
       <h2 class="pj-section-title">Movimientos</h2>
@@ -1068,7 +1081,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
     </div>
 
     <div class="pj-section">
-      <h2 class="pj-section-title">Estadísticas</h2>
+      <h2 class="pj-section-title">Composición de la plantilla</h2>
       <div class="pj-quickstats" id="eqp-stats"></div>
     </div>
 

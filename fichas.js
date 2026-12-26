@@ -217,6 +217,10 @@ function renderTeamPage(team) {
 
   // ── EQUIPOS RELACIONADOS ──
   renderRelatedTeams(team, comps);
+  const statsYear=eqpSeasonYear||getCurrentSeasonEndYear();
+  whenReady('equipo-stats',()=>{
+    if(currentEqpTeam===team&&(eqpSeasonYear||getCurrentSeasonEndYear())===statsYear)loadClubStats(team,statsYear);
+  });
 }
 
 function renderTeamSalaryTracker(players, team, totalSalary, salaries, seasonEndYear,playerPay) {

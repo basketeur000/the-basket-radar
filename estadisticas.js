@@ -100,6 +100,7 @@ const elImport=(()=>{
       }
     });
     radarStatCache.clear();
+    if(typeof clearClubStatsCache==='function')clearClubStatsCache();
   }
   const sdk=()=>import('https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js');
   const remove=async(id,m)=>{await commit(await sdk(),id,m,true);published.delete(m.elSource);if(by('filter'))drawQueue()};
@@ -107,54 +108,65 @@ const elImport=(()=>{
   const inputStyle='style="max-width:100%;padding:9px;background:var(--bg-main,#101115);border:1px solid var(--border);border-radius:8px;color:var(--text-main)"';
   let queue=[],published=new Set(),queueLimit=25,selected=null,knownAliases=new Map();
   const compName=c=>c==='U'?'EuroCup':'Euroliga';
-  function open(){
+  async function open(){
     if(!isAdmin()||by('year'))return;
+    by('import').textContent='Preparando el centro de actas…';
+    try{await loadFeature('alta-acta')}catch(e){by('import').textContent=e.message;return}
+    if(by('year'))return;
     by('import').innerHTML=`
-      <div class="acta-queue-head"><h4>Partidos finalizados pendientes de revisión</h4>
-        <button type="button" class="btn-secondary" id="el-refresh">Actualizar calendario</button>
-        <label>Competición <select id="el-filter" ${inputStyle}><option value="">Todas</option><option value="E">Euroliga</option><option value="U">EuroCup</option></select></label>
-        <p id="el-queue-status" role="status"></p></div>
-      <div id="el-queue" class="acta-queue"></div>
-      <button type="button" id="el-more" class="load-more-btn" hidden>Ver más partidos</button>
-      <h4 style="margin-top:20px">Buscar por código o abrir JSON</h4>
-      <p>El código identifica el partido, no la jornada.</p>
-      <fieldset id="el-form" style="border:0;padding:0;min-width:0;display:flex;align-items:end;gap:12px;flex-wrap:wrap">
-        <label>Competición<br><select id="el-comp" ${inputStyle}><option value="E">Euroliga</option><option value="U">EuroCup</option></select></label>
-        <label>Año inicial<br><input ${inputStyle} type="number" id="el-year" min="2000" max="2099" value="${getCurrentSeasonEndYear()-1}"></label>
-        <label>Código<br><input ${inputStyle} type="number" id="el-game" min="1" max="9999" placeholder="Ej. 25"></label>
-        <button type="button" class="btn-secondary" id="el-search">Buscar acta</button>
-        <label style="max-width:100%">O abrir JSON Boxscore<br><input style="max-width:100%" type="file" accept=".json,application/json" id="el-file"></label>
-      </fieldset>
-      <p id="el-status" role="status"></p><div id="el-review"></div>`;
+      <details class="acta-pending-panel" id="el-pending" open><summary><span>Partidos pendientes</span><span class="acta-count-badge" id="el-queue-count">…</span></summary>
+        <div class="acta-queue-toolbar">
+          <label>Competición<select id="el-filter" class="form-input"><option value="">Todas</option><option value="E">Euroliga</option><option value="U">EuroCup</option></select></label>
+          <label>Buscar equipo<input id="el-query" class="form-input" type="search" placeholder="Nombre del equipo"></label>
+          <button type="button" class="btn-secondary" id="el-refresh">Actualizar resultados</button>
+        </div><p id="el-queue-status" class="acta-status" role="status"></p>
+        <div id="el-queue" class="acta-queue"></div>
+        <button type="button" id="el-more" class="load-more-btn" hidden>Ver más partidos</button>
+      </details>
+      <details class="acta-manual-panel" id="el-manual"><summary>Buscar por código o abrir JSON</summary>
+        <fieldset id="el-form" class="acta-lookup">
+          <label>Competición<select id="el-comp" class="form-input"><option value="E">Euroliga</option><option value="U">EuroCup</option></select></label>
+          <label>Año inicial<input class="form-input" type="number" id="el-year" min="2000" max="2099" value="${getCurrentSeasonEndYear()-1}"></label>
+          <label>Código<input class="form-input" type="number" id="el-game" min="1" max="9999" placeholder="Ej. 25"></label>
+          <button type="button" class="acta-primary" id="el-search">Buscar acta</button>
+          <label class="acta-file-label">Archivo JSON<input type="file" accept=".json,application/json" id="el-file"></label>
+        </fieldset>
+      </details>
+      <p id="el-status" role="status" class="acta-status"></p><div id="el-review"></div>`;
     by('search').onclick=()=>read();
     by('file').onchange=e=>{const file=e.target.files[0];e.target.value='';if(file)read(file)};
     for(const key of ['year','game','comp'])by(key).oninput=()=>{selected=null;by('review').replaceChildren();by('status').textContent=''};
     by('refresh').onclick=()=>loadQueue(true);
-    by('filter').onchange=()=>{queueLimit=25;drawQueue()};
-    by('more').onclick=()=>{queueLimit+=25;drawQueue()};
-    loadQueue(false);
+    by('filter').onchange=()=>{queueLimit=12;drawQueue()};
+    by('query').oninput=()=>{queueLimit=12;drawQueue()};
+    by('more').onclick=()=>{queueLimit+=12;drawQueue()};
+    queueLimit=12;loadQueue(false);
   }
   function drawQueue(){
-    const filter=by('filter').value;
-    const pending=queue.filter(g=>!published.has(g.id)&&(!filter||g.comp===filter));
+    const filter=by('filter').value,q=normText(by('query').value).trim();
+    const available=queue.filter(g=>!published.has(g.id));
+    const pending=available.filter(g=>(!filter||g.comp===filter)&&(!q||normText(g.home+' '+g.away).includes(q)));
     const root=by('queue');root.replaceChildren();
+    by('queue-count').textContent=available.length;
     for(const g of pending.slice(0,queueLimit)){
       const row=document.createElement('div');row.className='acta-queue-row';
-      const text=document.createElement('div');
-      const name=document.createElement('strong');name.textContent=g.home+' '+g.homeScore+' – '+g.awayScore+' '+g.away;
+      const text=document.createElement('div');text.className='acta-queue-info';
       const meta=document.createElement('small');meta.textContent=compName(g.comp)+' · '+g.date+' · '+g.round;
-      text.append(name,meta);
-      const button=document.createElement('button');button.type='button';button.className='btn-secondary';button.textContent='Revisar acta';
+      const name=document.createElement('div');name.className='acta-queue-score';
+      const team=(n)=>{const span=document.createElement('span');span.textContent=n;return span};
+      const score=document.createElement('strong');score.textContent=g.homeScore+'–'+g.awayScore;
+      name.append(team(g.home),score,team(g.away));text.append(meta,name);
+      const button=document.createElement('button');button.type='button';button.className='acta-primary acta-review-button';button.textContent='Revisar';
       button.onclick=()=>{
         if(by('form').disabled)return;
         if(by('sheet')&&!confirm('¿Descartar la revisión abierta y abrir este partido?'))return;
         selected=g;by('comp').value=g.comp;by('year').value=g.year;by('game').value=g.game;
-        read();by('status').scrollIntoView({block:'center',behavior:'smooth'});
+        by('pending').open=false;read();by('status').scrollIntoView({block:'center',behavior:'smooth'});
       };
       row.append(text,button);root.append(row);
     }
     by('more').hidden=pending.length<=queueLimit;
-    if(!pending.length)root.textContent='No hay partidos pendientes en este índice.';
+    if(!pending.length)root.textContent='No hay partidos pendientes con estos filtros.';
     by('queue-status').textContent=pending.length+' pendientes · '+queue.filter(g=>published.has(g.id)).length+' publicados';
   }
   async function loadQueue(live){
@@ -163,18 +175,14 @@ const elImport=(()=>{
     by('queue-status').textContent='Buscando resultados finales…';
     try{
       const {collection,getDocs}=await sdk();
-      const [markers,aliases]=await Promise.all([
+      const [markers,aliases,manifest]=await Promise.all([
         getDocs(collection(db,'resultados_historicos','el_imports','games')),
-        getDocs(collection(db,'resultados_historicos','el_imports','aliases'))
+        getDocs(collection(db,'resultados_historicos','el_imports','aliases')),
+        !queue.length?fetch('/datos/actas-finalizadas.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null):Promise.resolve(null)
       ]);
       published=new Set(markers.docs.map(d=>d.id));
       knownAliases=new Map(aliases.docs.map(d=>[d.id,d.data().name]));
-      if(!queue.length){
-        try{
-          const r=await fetch('/datos/actas-finalizadas.json',{cache:'no-store'});
-          if(r.ok){const data=await r.json();if(Array.isArray(data.games))queue=data.games;}
-        }catch{}
-      }
+      if(!queue.length&&Array.isArray(manifest?.games))queue=manifest.games;
       const errors=[];
       if(live||!queue.length){
         const year=getCurrentSeasonEndYear()-1;
@@ -202,7 +210,7 @@ const elImport=(()=>{
     const year=+by('year').value,game=+by('game').value,comp=by('comp').value;
     const candidate=selected?.id===comp+year+'_'+game?selected:null;
     by('review').replaceChildren();
-    by('form').disabled=true;
+    by('form').disabled=true;by('manual').open=false;
     by('status').textContent='Comprobando el acta…';
     try{
       check(Number.isInteger(year)&&year>=2000&&year<=2099&&Number.isInteger(game)&&game>0&&game<=9999,'Introduce un año y un código válidos.');
@@ -226,7 +234,7 @@ const elImport=(()=>{
     finally{by('form').disabled=false}
   }
   function review(sides,year,game,comp,candidate){
-    const teams=new Set(getAllTeams()),names=new Set([...getAllPlayerNamesGlobal(),...getKnownPlayerNames()]);
+    const teams=new Set(getAllTeams()),names=actaRefreshCatalog();
     const season=seasonEndYearToLabel(year+1),nameIndex=new Map();
     for(const n of names){const key=normalizeForMatch(n);if(!nameIndex.has(key))nameIndex.set(key,[]);nameIndex.get(key).push(n)}
     const list=(id,values)=>'<datalist id="el-'+id+'">'+[...values].map(v=>'<option value="'+esc(v)+'"></option>').join('')+'</datalist>';
@@ -238,33 +246,74 @@ const elImport=(()=>{
         const remembered=p.sourcePlayerId&&knownAliases.get('p_'+p.sourcePlayerId);
         const exact=nameIndex.get(normalizeForMatch(raw))||[];
         const match=names.has(remembered)?{name:remembered,confidence:1}:exact.length===1?{name:exact[0],confidence:1}:normalizeForMatch(raw)?matchPlayerName(raw,club.name):{name:raw,confidence:0};
-        return `<tr><td>${esc(p.name)} ${match.confidence===1?'':'?'}</td>
-          <td><input ${inputStyle} aria-label="Ficha de ${esc(p.name)}" id="el-p${i}-${j}" list="el-names" value="${esc(match.name)}"></td>
-          <td>${p.dnp?'DNP':p.min}</td>${['pts','reb','ast','per','rob','tap','val'].map(k=>'<td>'+(p.dnp?'—':p[k]??'—')+'</td>').join('')}</tr>`;
+        const verified=match.confidence===1&&names.has(match.name);
+        return `<div class="acta-player-review ${verified?'':'needs-review'}" data-side="${i}" data-index="${j}" data-create="">
+          <div class="acta-player-source"><strong>${esc(p.name)}</strong><small class="acta-player-state">${verified?'Ficha encontrada':'Revisar coincidencia'}</small></div>
+          <div class="acta-player-controls"><input class="form-input acta-player-input" aria-label="Ficha de ${esc(p.name)}" id="el-p${i}-${j}" list="el-names" value="${esc(match.name)}">
+            <button type="button" class="btn-secondary acta-create-player">+ Crear ficha</button></div>
+          <label class="acta-add-roster" hidden><input type="checkbox"> Añadir también a plantilla actual</label>
+          <div class="acta-player-metrics">${p.dnp?'<span>No jugó</span>':[['MIN',p.min],['PTS',p.pts],['REB',p.reb],['AST',p.ast],['VAL',p.val],['PER',p.per],['ROB',p.rob],['TAP',p.tap]].map(([k,v])=>`<span><b>${esc(v??'—')}</b> ${k}</span>`).join('')}</div>
+        </div>`;
       }).join('');
-      return `<h4>${i?'Visitante':'Local'} · ${esc(team)} ${club.confidence===1?'':'?'}</h4>
-        <input ${inputStyle} aria-label="Equipo ${i?'visitante':'local'}" id="el-team${i}" value="${esc(club.name)}" list="el-teams">
-        <label>Marcador <input ${inputStyle} type="number" id="el-score${i}" min="0" max="999" value="${score}"></label>
-        <div class="table-responsive" style="overflow:auto;margin:12px 0 20px"><table class="boxscore-table">
-        <thead><tr><th>Acta</th><th>Ficha de Basket Radar</th><th>MIN</th><th>PTS</th><th>REB</th><th>AST</th><th>PÉR</th><th>ROB</th><th>TAP</th><th>VAL</th></tr></thead>
-        <tbody>${rows}</tbody></table></div>`;
+      return `<section class="acta-team-review"><div class="acta-team-review-head">
+        <div><small>${i?'Visitante':'Local'} · ${esc(team)}</small><input class="form-input" aria-label="Equipo ${i?'visitante':'local'}" id="el-team${i}" value="${esc(club.name)}" list="el-teams"></div>
+        <label>Marcador<input class="form-input acta-score-input" type="number" id="el-score${i}" min="0" max="999" value="${score}"></label></div>${rows}</section>`;
     }).join('');
-    by('review').innerHTML=`<fieldset id="el-sheet" style="min-width:0;border:0;padding:0">
-      <h3>${compName(comp)} · ${season} · Partido ${game}</h3>
-      <label>Fecha <input ${inputStyle} id="el-date" type="date" min="${year}-07-01" max="${year+1}-06-30"></label>
-      <label>Jornada o fase <input ${inputStyle} id="el-round" maxlength="60" placeholder="Ej. Jornada 4"></label>
-      ${list('teams',teams)}${list('names',names)}${html}
-      <label><input type="checkbox" id="el-final"> He comprobado que el partido ha terminado, el marcador y las fichas asignadas.</label>
-      <p id="el-error" role="alert"></p><button class="btn-primary" type="button" id="el-save">Publicar partido y estadísticas</button>
+    by('review').innerHTML=`<fieldset id="el-sheet" class="acta-review-sheet">
+      <div class="acta-review-title"><div><small>${compName(comp)} · ${season} · Partido ${game}</small><h3>${esc(sides[0].team)} ${sides[0].score}–${sides[1].score} ${esc(sides[1].team)}</h3></div><button type="button" class="btn-secondary" id="el-cancel-review">Volver a pendientes</button></div>
+      <div class="acta-review-fields"><label>Fecha<input class="form-input" id="el-date" type="date" min="${year}-07-01" max="${year+1}-06-30"></label>
+      <label>Jornada o fase<input class="form-input" id="el-round" maxlength="60" placeholder="Ej. Jornada 4"></label></div>
+      ${list('teams',teams)}${list('names',names)}
+      <div class="acta-review-toolbar"><button type="button" class="btn-secondary" id="el-only-pending">Mostrar solo por revisar</button><button type="button" class="btn-secondary" id="el-prepare-all">Preparar fichas de jugadores nuevos</button><button type="button" class="btn-secondary" id="el-save-new">Guardar fichas nuevas</button><span id="el-progress" class="acta-count-badge"></span></div>
+      ${html}
+      <div class="acta-publish-bar"><label><input type="checkbox" id="el-final"> He comprobado que el partido ha terminado, el resultado y los jugadores.</label>
+      <p id="el-error" role="alert"></p><button class="acta-primary" type="button" id="el-save">Publicar partido y estadísticas</button></div>
       </fieldset>`;
     if(candidate){by('date').value=candidate.date;by('round').value=candidate.round;}
-    by('sheet').oninput=e=>{if(e.target!==by('final'))by('final').checked=false};
+    const sheet=by('sheet'),competition=comp==='U'?'EuroCup':'EuroLeague';
+    const describe=row=>({team:by('team'+row.dataset.side).value.trim(),year:year+1,comp:competition});
+    const rows=[...sheet.querySelectorAll('.acta-player-review')];
+    const progress=()=>{
+      const missed=rows.filter(r=>r.classList.contains('needs-review')).length,prepared=rows.filter(r=>r.dataset.create).length;
+      by('progress').textContent=missed+' por revisar · '+prepared+' nuevas';
+      by('save-new').disabled=!prepared;
+    };
+    const prepare=row=>{const d=describe(row);actaDraftRow(row.querySelector('.acta-create-player'),row.querySelector('.acta-player-input'),d.team,d.year,d.comp);by('final').checked=false;progress()};
+    rows.forEach(row=>{
+      row.querySelector('.acta-create-player').onclick=()=>prepare(row);
+      row.querySelector('.acta-player-input').oninput=()=>{actaResetDraft(row);progress()};
+    });
+    for(const side of [0,1])by('team'+side).oninput=()=>{rows.filter(r=>+r.dataset.side===side&&r.dataset.create).forEach(actaResetDraft);progress()};
+    by('only-pending').onclick=()=>{const on=sheet.classList.toggle('acta-filter-pending');by('only-pending').textContent=on?'Mostrar todos':'Mostrar solo por revisar'};
+    by('prepare-all').onclick=()=>{
+      const existing=new Set([...actaNewNames()].map(actaNameKey));
+      const eligible=rows.filter(r=>{const raw=r.querySelector('.acta-player-input').value.trim();return raw&&!r.dataset.create&&!existing.has(actaNameKey(raw))});
+      if(!eligible.length)return;
+      if(confirm('¿Preparar '+eligible.length+' fichas nuevas? Revisa los nombres y los equipos antes de guardar.'))eligible.forEach(prepare);
+    };
+    by('cancel-review').onclick=()=>{if(confirm('¿Cerrar la revisión? Las fichas ya guardadas se conservarán.')){by('review').replaceChildren();by('pending').open=true;by('status').textContent=''}};
+    sheet.oninput=e=>{if(e.target!==by('final'))by('final').checked=false};
+    const saveDrafts=async()=>{
+      const entries=actaDraftEntries(sheet,describe);
+      if(!entries.length)return [];
+      const created=await saveActaNewPlayers(entries);
+      actaDraftSaved(sheet,created);
+      const catalog=actaRefreshCatalog();by('names').innerHTML=[...catalog].map(v=>'<option value="'+esc(v)+'"></option>').join('');
+      progress();return created;
+    };
+    const busy=value=>{sheet.disabled=by('form').disabled=value};
+    by('save-new').onclick=async()=>{
+      busy(true);by('error').textContent='Guardando las fichas nuevas…';
+      try{const saved=await saveDrafts();by('error').textContent=saved.length+' fichas guardadas. Puedes publicar sin recargar.'}
+      catch(e){by('error').textContent=e.message}finally{busy(false)}
+    };
     by('save').onclick=async()=>{
       const date=by('date').value,round=by('round').value.trim();
-      const m={date,round,season,competition:comp==='U'?'EuroCup':'EuroLeague',matchType:'oficial',elSource:comp+year+'_'+game,updatedAt:new Date().toISOString()};
+      const m={date,round,season,competition,matchType:'oficial',elSource:comp+year+'_'+game,updatedAt:new Date().toISOString()};
       try{
         check(date&&by('date').validity.valid&&date<=getTodayYMD()&&round,'Revisa la fecha y la jornada o fase.');
         check(by('final').checked,'Confirma el resultado final y las fichas.');
+        const existing=actaNewNames(),drafts=actaDraftEntries(sheet,describe),allowed=new Set([...existing,...drafts.map(e=>e.name)]);
         sides.forEach(({players,score,code},i)=>{
           const side=i?'away':'home',club=by('team'+i).value.trim();
           check(teams.has(club),'Selecciona un equipo registrado para '+sides[i].team);
@@ -272,28 +321,34 @@ const elImport=(()=>{
           m[side+'Team']=club;m[side+'Score']=score;if(code)m[side+'Code']=code;
           m[side+'Players']=players.map((p,j)=>{
             const name=by('p'+i+'-'+j).value.trim();
-            check(names.has(name),'Selecciona la ficha de '+p.name+' o crea el jugador antes de importar.');
+            check(allowed.has(name),'Asocia o prepara la ficha de '+p.name+'.');
             return {...p,name};
           });
         });
         check(m.homeTeam!==m.awayTeam,'Selecciona dos equipos distintos.');
-        by('sheet').disabled=by('form').disabled=true;
-        by('error').textContent='Guardando acta y fichas…';
+        const all=[...m.homePlayers,...m.awayPlayers].map(p=>actaNameKey(p.name));
+        check(new Set(all).size===all.length,'Hay un jugador repetido en el acta.');
+        busy(true);by('error').textContent='Guardando fichas y partido…';
         const id=buildMatchDocId(m.homeTeam,m.awayTeam,date,season);
-        await commit(await sdk(),id,m);
+        const fs=await sdk();
+        if(drafts.length){
+          const [old,marker]=await Promise.all([fs.getDoc(fs.doc(db,'partidos_recientes',id)),fs.getDoc(fs.doc(db,'resultados_historicos','el_imports','games',m.elSource))]);
+          check(!old.exists()&&!marker.exists(),'El partido ya está registrado.');
+        }
+        await saveDrafts();
+        await commit(fs,id,m);
         published.add(m.elSource);
         for(const side of ['home','away']){
           if(m[side+'Code'])knownAliases.set('t_'+m[side+'Code'],m[side+'Team']);
           for(const p of m[side+'Players'])if(p.sourcePlayerId)knownAliases.set('p_'+p.sourcePlayerId,p.name);
         }
-        drawQueue();
-        by('review').replaceChildren();
+        drawQueue();by('review').replaceChildren();by('pending').open=true;
         by('status').textContent='Publicado · '+m.homeTeam+' '+m.homeScore+' – '+m.awayScore+' '+m.awayTeam;
-        loadLatestMatches();
-        if(_allPartidosCache)loadAllPartidosIfNeeded(true);
+        loadLatestMatches();if(_allPartidosCache)loadAllPartidosIfNeeded(true);
       }catch(e){(by('error')||by('status')).textContent=e.message}
       finally{by('form').disabled=false;if(by('sheet'))by('sheet').disabled=false}
     };
+    progress();
   }
   return {open,remove,parse,commit};
 })();

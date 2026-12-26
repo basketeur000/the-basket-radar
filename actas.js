@@ -96,6 +96,7 @@ async function saveMatchEdit() {
     // si se importó), que este formulario no toca.
     await setDoc(doc(db, 'partidos_recientes', _editingMatchId), data, { merge: true });
 
+    if(typeof clearClubStatsCache==='function')clearClubStatsCache();
     _partidosCacheById[_editingMatchId] = { ..._partidosCacheById[_editingMatchId], ...data };
     if (_allPartidosCache) {
       const idx = _allPartidosCache.findIndex(x => x.id === _editingMatchId);
@@ -124,6 +125,7 @@ async function deleteMatch(matchId) {
       await loadFeature('estadisticas');
       await elImport.remove(matchId,m);
     }else await deleteDoc(doc(db, 'partidos_recientes', matchId));
+    if(typeof clearClubStatsCache==='function')clearClubStatsCache();
     delete _partidosCacheById[matchId];
     if (_allPartidosCache) _allPartidosCache = _allPartidosCache.filter(x => x.id !== matchId);
     renderPartidosView();

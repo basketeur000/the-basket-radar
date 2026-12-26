@@ -3350,6 +3350,7 @@ function admGoTo(id) {
   const el = document.getElementById(id);
   if (!el) return;
   el.classList.remove('adm-collapsed');
+  if(id==='admin-sec-acta')whenReady('estadisticas',()=>elImport.open());
   el.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -5562,7 +5563,7 @@ async function importBoxscoreFromPhoto(file) {
   
   const extracted = await response.json();
   if (extracted.error) {
-    if (wrap) wrap.innerHTML = `<p style="color:var(--c-red); font-size:12px;">Error leyendo la imagen: ${extracted.error}</p>`;
+    if(wrap)wrap.textContent='Error leyendo la imagen: '+extracted.error;
     return;
   }
 
@@ -5592,27 +5593,38 @@ async function importBoxscoreFromPhoto(file) {
   renderBoxscoreReview({ extracted, home, away, homePlayers, awayPlayers, flagged, _base64: base64, _mediaType: file.type });
 }
 
-function handleBoxscoreUpload() {
-  const input = document.getElementById('boxscoreInput');
-  const file = input && input.files[0];
-  if (file) importBoxscoreFromPhoto(file);
-  if (input) input.value = '';
+async function handleBoxscoreUpload() {
+  const input=document.getElementById('boxscoreInput'),file=input?.files[0];
+  if(input)input.value='';
+  if(!file||!isAdmin())return;
+  const wrap=document.getElementById('boxscore-review');
+  try{await loadFeature('alta-acta');await importBoxscoreFromPhoto(file)}
+  catch(e){if(wrap){wrap.style.display='';wrap.textContent='No se pudo analizar el archivo: '+e.message}}
 }
-
-function _bxrOnTeamChange(side) {
-  const sel = document.getElementById(`bxr-${side}-team`);
-  const teamName = sel.value;
-  const players = side === 'home' ? _boxscoreReviewState.homePlayers : _boxscoreReviewState.awayPlayers;
-  players.forEach(p => {
-    const m = matchPlayerName(p._raw || p.name, teamName);
-    p.name = m.name; p.unmatched = m.unmatched; p.confidence = m.confidence;
+function captureBxrDraft(){
+  const s=_boxscoreReviewState;if(!s)return;
+  for(const key of ['date','hora','sede','home-score','away-score']){
+    const el=document.getElementById('bxr-'+key);
+    if(el)s.extracted[key==='home-score'?'homeScore':key==='away-score'?'awayScore':key]=el.value;
+  }
+  for(const key of ['season','competition']){const el=document.getElementById('bxr-'+key);if(el)s[key]=el.value}
+  const kind=document.getElementById('bxr-match-kind');if(kind)s.matchKind=kind.value;
+  document.querySelectorAll('#boxscore-review .acta-player-review').forEach(row=>{
+    const p=s[row.dataset.side+'Players']?.[+row.dataset.i];
+    if(!p)return;
+    const input=row.querySelector('.bxr-name-input');
+    p.name=input.value.trim();p._draftName=row.dataset.create||'';p._draftRoster=row.querySelector('.acta-add-roster input')?.checked===true;
   });
-  if (side === 'home') _boxscoreReviewState.home = { name: teamName };
-  else _boxscoreReviewState.away = { name: teamName };
-  _boxscoreReviewState.flagged = [..._boxscoreReviewState.homePlayers, ..._boxscoreReviewState.awayPlayers].filter(p => p.unmatched);
-  renderBoxscoreReview(_boxscoreReviewState);
 }
-
+function _bxrOnTeamChange(side){
+  const s=_boxscoreReviewState;if(!s)return;
+  captureBxrDraft();
+  const sel=document.getElementById('bxr-'+side+'-team');
+  s[side]={name:sel.value};
+  // Keep the names already reviewed; only invalidate a prepared new roster entry.
+  document.querySelectorAll('#boxscore-review .acta-player-review[data-side="'+side+'"]').forEach(row=>{if(row.dataset.create)actaResetDraft(row)});
+  captureBxrDraft();updateBxrProgress();
+}
 function defaultSeasonLabel() {
   const now = new Date();
   const endYear = now.getMonth() >= 6 ? now.getFullYear() + 1 : now.getFullYear();
@@ -5627,73 +5639,77 @@ function _bxrOnKindChange() {
   if (_boxscoreReviewState) _boxscoreReviewState.matchKind = kind;
 }
 
-function renderBoxscoreReview(state) {
-  // Conserva la selección de tipo/competición/temporada si ya se había
-  // elegido en un render anterior de este mismo acta (p.ej. al corregir el
-  // equipo local/visitante, que vuelve a llamar a esta función).
-  state.matchKind = state.matchKind || 'amistoso';
-  state.season = state.season || defaultSeasonLabel();
-  _boxscoreReviewState = state;
-  const wrap = document.getElementById('boxscore-review');
-  if (!wrap) { console.error('Falta <div id="boxscore-review"> en index.html'); return; }
-  wrap.style.display = '';
-
-  const allTeams = getAllTeams();
-  const compOptions = getAllCompetitions().map(c =>
-    `<option value="${c.key}" ${c.key === state.competition ? 'selected' : ''}>${c.label}</option>`
-  ).join('');
-  const matchKindHtml = `
-    <div style="display:flex; gap:16px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
-      <label>Tipo de partido
-        <select id="bxr-match-kind" onchange="_bxrOnKindChange()">
-          <option value="amistoso" ${state.matchKind === 'amistoso' ? 'selected' : ''}>Amistoso / Pretemporada</option>
-          <option value="oficial" ${state.matchKind === 'oficial' ? 'selected' : ''}>Competición Oficial</option>
-        </select>
-      </label>
-      <label id="bxr-competition-wrap" style="${state.matchKind === 'oficial' ? '' : 'display:none;'}">Competición
-        <select id="bxr-competition">${compOptions}</select>
-      </label>
-      <label>Temporada <input type="text" id="bxr-season" value="${state.season}" style="width:90px;" placeholder="2025-26"></label>
+function renderBoxscoreReview(state){
+  state.matchKind=state.matchKind||'amistoso';state.season=state.season||defaultSeasonLabel();
+  _boxscoreReviewState=state;
+  const wrap=document.getElementById('boxscore-review');if(!wrap)return;
+  wrap.style.display='';
+  const names=actaRefreshCatalog(),teams=getAllTeams();
+  const opt=(value,label,selected)=>`<option value="${mEsc(value)}" ${selected?'selected':''}>${mEsc(label)}</option>`;
+  const teamSelect=(side,team)=>`<select class="form-input" id="bxr-${side}-team" onchange="_bxrOnTeamChange('${side}')">${teams.includes(team.name)?'':opt(team.name,team.name+' (sin confirmar)',true)}${teams.map(t=>opt(t,t,t===team.name)).join('')}</select>`;
+  const playerRow=(p,side,i)=>{
+    const prepared=p._draftName&&p.name===p._draftName;
+    const known=names.has(p.name),verify=known&&!p.unmatched;
+    return `<div class="acta-player-review ${prepared?'draft-new':verify?'':'needs-review'}" data-side="${side}" data-i="${i}" data-create="${mEsc(prepared?p._draftName:'')}">
+      <div class="acta-player-source"><strong>${mEsc(p._raw||p.name||'Jugador')}</strong><small class="acta-player-state">${prepared?'Nueva ficha al publicar':verify?'Ficha encontrada':'Revisar coincidencia'}</small></div>
+      <div class="acta-player-controls"><input class="form-input bxr-name-input acta-player-input" value="${mEsc(p.name||'')}" data-side="${side}" data-i="${i}" list="bxr-names" aria-label="Ficha de ${mEsc(p._raw||p.name)}">
+      <button type="button" class="btn-secondary acta-create-player">${prepared?'✓ Preparada':'+ Crear ficha'}</button></div>
+      <label class="acta-add-roster" ${prepared&&parseSeasonEndYear(state.season)===getCurrentSeasonEndYear()?'':'hidden'}><input type="checkbox" ${p._draftRoster?'checked':''}> Añadir también a plantilla actual</label>
+      <div class="acta-player-metrics">${p.dnp?'<span>No jugó</span>':[['MIN',p.min],['PTS',p.pts],['REB',p.reb],['AST',p.ast],['VAL',p.val],['PER',p.per],['ROB',p.rob],['TAP',p.tap],['FC',p.pf],['FR',p.fr]].map(([k,v])=>`<span><b>${mEsc(v??'—')}</b> ${k}</span>`).join('')}</div>
     </div>`;
-  const teamSelect = (side, team) => {
-    const opts = allTeams.map(t => `<option value="${t.replace(/"/g,'&quot;')}" ${t === team.name ? 'selected' : ''}>${t}</option>`).join('');
-    const extra = allTeams.includes(team.name) ? '' : `<option value="${team.name.replace(/"/g,'&quot;')}" selected>${team.name} (sin confirmar)</option>`;
-    return `<select id="bxr-${side}-team" onchange="_bxrOnTeamChange('${side}')" style="max-width:220px;">${extra}${opts}</select>`;
   };
-
-  const playerRow = (p, side, i) => `
-    <div style="display:flex; gap:8px; align-items:center; padding:4px 6px; border-radius:6px; ${p.unmatched ? 'background:var(--c-amber-bg);' : ''}">
-      <input type="text" value="${(p.name || '').replace(/"/g,'&quot;')}" data-side="${side}" data-i="${i}" class="bxr-name-input" style="flex:1; min-width:140px;">
-      <span style="font-size:11px; color:var(--text-sub); width:100px; white-space:nowrap;">${p.unmatched ? '⚠️ sin match' : `✓ ${Math.round((p.confidence||0)*100)}%`}${p.dnp ? ' · DNP' : ''}</span>
-      <span style="font-size:11px; color:var(--text-sub); width:170px; white-space:nowrap;">PTS ${p.pts ?? '-'} · REB ${p.reb ?? '-'} · AST ${p.ast ?? '-'} · VAL ${p.val ?? '-'}</span>
-      <span style="font-size:11px; color:var(--text-sub); width:70px; white-space:nowrap;">FC ${p.pf ?? '-'} · FR ${p.fr ?? '-'}</span>
-    </div>`;
-
-  wrap.innerHTML = `
-    ${matchKindHtml}
-    <div style="display:flex; gap:16px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
-      <label>Local ${teamSelect('home', state.home)}</label>
-      <input type="number" id="bxr-home-score" value="${state.extracted.homeScore ?? ''}" style="width:60px;" title="Marcador local">
-      <span>—</span>
-      <input type="number" id="bxr-away-score" value="${state.extracted.awayScore ?? ''}" style="width:60px;" title="Marcador visitante">
-      <label>Visitante ${teamSelect('away', state.away)}</label>
-      <label>Fecha <input type="date" id="bxr-date" value="${state.extracted.date || ''}"></label>
-      <label>Hora <input type="time" id="bxr-hora" value="${state.extracted.hora || ''}" style="width:100px;" title="Hora del partido (opcional)"></label>
-      <label>Pabellón <input type="text" id="bxr-sede" value="${state.extracted.sede || ''}" placeholder="(vacío = el del local)" style="width:180px;" title="Solo si es distinto al del equipo local (p.ej. sede neutral)"></label>
-    </div>
-    ${state.flagged.length ? `<p style="color:var(--c-amber); font-size:12px; margin:0 0 8px;">⚠️ ${state.flagged.length} jugador(es) sin coincidencia clara en la plantilla — corrige el nombre a mano (fila en ámbar) antes de importar, o el jugador se creará como ficha nueva sin vincular.</p>` : ''}
-    <div style="font-weight:600; margin-bottom:4px;">${state.home.name}</div>
-    <div style="display:flex; flex-direction:column; gap:2px; margin-bottom:10px;">${state.homePlayers.map((p,i)=>playerRow(p,'home',i)).join('')}</div>
-    <div style="font-weight:600; margin-bottom:4px;">${state.away.name}</div>
-    <div style="display:flex; flex-direction:column; gap:2px;">${state.awayPlayers.map((p,i)=>playerRow(p,'away',i)).join('')}</div>
-    <div style="margin-top:14px; display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
-      <button class="pp-career-save" onclick="confirmBoxscoreImport()">✅ Confirmar e importar</button>
-      <button id="bxr-regenerate-btn" class="btn-secondary" onclick="regenerateBoxscoreAnalysis()" title="Vuelve a analizar la misma imagen con la IA y actualiza minutos, puntos, tiros, rebotes, asistencias, pérdidas, robos, tapones, faltas y valoración de cada jugador. Los nombres que ves aquí (ya revisados/corregidos) NO se tocan.">
-        🔄 Regenerar análisis IA (mantiene nombres)
-      </button>
-      <button class="btn-secondary" onclick="document.getElementById('boxscore-review').style.display='none'; _boxscoreReviewState=null;">Cancelar</button>
-      <span id="boxscore-review-status" style="font-size:12px;"></span>
-    </div>`;
+  const block=(side,team,players)=>`<section class="acta-team-review"><div class="acta-team-review-head"><div><small>${side==='home'?'Local':'Visitante'}</small>${teamSelect(side,team)}</div><label>Marcador<input class="form-input acta-score-input" type="number" id="bxr-${side}-score" value="${mEsc(state.extracted[side+'Score']??'')}"></label></div>${players.map((p,i)=>playerRow(p,side,i)).join('')}</section>`;
+  wrap.innerHTML=`<fieldset class="acta-review-sheet" id="bxr-sheet">
+    <div class="acta-review-title"><div><small>Revisión de PDF o imagen</small><h3>${mEsc(state.home.name)} – ${mEsc(state.away.name)}</h3></div><button type="button" class="btn-secondary" id="bxr-close">Cerrar revisión</button></div>
+    <div class="acta-review-fields bxr-fields"><label>Tipo de partido<select class="form-input" id="bxr-match-kind" onchange="_bxrOnKindChange()">
+    ${opt('amistoso','Amistoso / Pretemporada',state.matchKind==='amistoso')}${opt('oficial','Competición oficial',state.matchKind==='oficial')}</select></label>
+    <label id="bxr-competition-wrap" style="${state.matchKind==='oficial'?'':'display:none'}">Competición<select class="form-input" id="bxr-competition">${getAllCompetitions().map(c=>opt(c.key,c.label,c.key===state.competition)).join('')}</select></label>
+    <label>Temporada<input class="form-input" id="bxr-season" value="${mEsc(state.season)}" placeholder="2026-27"></label>
+    <label>Fecha<input class="form-input" type="date" id="bxr-date" value="${mEsc(state.extracted.date||'')}"></label>
+    <label>Hora<input class="form-input" type="time" id="bxr-hora" value="${mEsc(state.extracted.hora||'')}"></label>
+    <label>Pabellón<input class="form-input" id="bxr-sede" value="${mEsc(state.extracted.sede||'')}" placeholder="Opcional"></label></div>
+    <datalist id="bxr-names">${[...names].map(n=>opt(n,'',false)).join('')}</datalist>
+    <div class="acta-review-toolbar"><button type="button" class="btn-secondary" id="bxr-only-pending">Mostrar solo por revisar</button><button type="button" class="btn-secondary" id="bxr-prepare-all">Preparar fichas de jugadores nuevos</button><button type="button" class="btn-secondary" id="bxr-save-new">Guardar fichas nuevas</button><span class="acta-count-badge" id="bxr-progress"></span></div>
+    ${block('home',state.home,state.homePlayers)}${block('away',state.away,state.awayPlayers)}
+    <div class="acta-publish-bar"><p id="boxscore-review-status" role="status"></p><button type="button" id="bxr-confirm" class="acta-primary" onclick="confirmBoxscoreImport()">Confirmar e importar</button><button type="button" id="bxr-regenerate-btn" class="btn-secondary" onclick="regenerateBoxscoreAnalysis()">Regenerar análisis IA</button></div>
+    </fieldset>`;
+  const root=document.getElementById('bxr-sheet');
+  const prepare=row=>{const d=describeBxrRow(row);actaDraftRow(row.querySelector('.acta-create-player'),row.querySelector('.acta-player-input'),d.team,d.year,d.comp);updateBxrProgress()};
+  root.querySelectorAll('.acta-player-review').forEach(row=>{
+    row.querySelector('.acta-create-player').onclick=()=>prepare(row);
+    row.querySelector('.acta-player-input').oninput=()=>{actaResetDraft(row);updateBxrProgress()};
+  });
+  document.getElementById('bxr-only-pending').onclick=e=>{const on=root.classList.toggle('acta-filter-pending');e.target.textContent=on?'Mostrar todos':'Mostrar solo por revisar'};
+  document.getElementById('bxr-prepare-all').onclick=()=>{
+    const known=new Set([...actaNewNames()].map(actaNameKey));
+    const eligible=[...root.querySelectorAll('.acta-player-review')].filter(row=>{const raw=row.querySelector('.acta-player-input').value.trim();return raw&&!row.dataset.create&&!known.has(actaNameKey(raw))});
+    if(eligible.length&&confirm('¿Preparar '+eligible.length+' fichas nuevas? Comprueba los nombres antes de guardar.'))eligible.forEach(prepare);
+  };
+  document.getElementById('bxr-close').onclick=()=>{if(confirm('¿Cerrar la revisión? Las fichas ya guardadas se conservarán.')){wrap.style.display='none';_boxscoreReviewState=null}};
+  document.getElementById('bxr-save-new').onclick=async()=>{
+    root.disabled=true;const status=document.getElementById('boxscore-review-status');status.textContent='Guardando las fichas nuevas…';
+    try{const saved=await saveBxrDrafts();status.textContent=saved.length+' fichas guardadas. Puedes publicar sin recargar.'}catch(e){status.textContent=e.message}finally{root.disabled=false}
+  };
+  document.getElementById('bxr-season').oninput=()=>{root.querySelectorAll('.draft-new').forEach(actaResetDraft);updateBxrProgress()};
+  updateBxrProgress();
+}
+function describeBxrRow(row){
+  const kind=document.getElementById('bxr-match-kind').value;
+  return {team:document.getElementById('bxr-'+row.dataset.side+'-team').value,year:parseSeasonEndYear(document.getElementById('bxr-season').value),comp:kind==='oficial'?document.getElementById('bxr-competition').value:'Amistosos'};
+}
+function updateBxrProgress(){
+  const rows=[...document.querySelectorAll('#bxr-sheet .acta-player-review')],el=document.getElementById('bxr-progress');
+  if(!el)return;
+  const count=rows.filter(r=>r.dataset.create).length;
+  el.textContent=rows.filter(r=>r.classList.contains('needs-review')).length+' por revisar · '+count+' nuevas';
+  document.getElementById('bxr-save-new').disabled=!count;
+}
+async function saveBxrDrafts(){
+  const root=document.getElementById('bxr-sheet'),entries=actaDraftEntries(root,describeBxrRow);
+  if(!entries.length)return [];
+  const saved=await saveActaNewPlayers(entries);
+  actaDraftSaved(root,saved);document.getElementById('bxr-names').innerHTML=[...actaRefreshCatalog()].map(n=>`<option value="${mEsc(n)}"></option>`).join('');
+  captureBxrDraft();updateBxrProgress();return saved;
 }
 
 function _bxrMergeStatsKeepingNames(screenPlayers, freshPlayers) {
@@ -5720,6 +5736,7 @@ function _bxrMergeStatsKeepingNames(screenPlayers, freshPlayers) {
 async function regenerateBoxscoreAnalysis() {
   const s = _boxscoreReviewState;
   if (!s || !s._base64 || !s._mediaType) return;
+  captureBxrDraft();
 
   const btn = document.getElementById('bxr-regenerate-btn');
   const statusEl = document.getElementById('boxscore-review-status');
@@ -5741,6 +5758,8 @@ async function regenerateBoxscoreAnalysis() {
     extracted.homePlayers = (extracted.homePlayers || []).map(sanitizePlayerStatFields);
     extracted.awayPlayers = (extracted.awayPlayers || []).map(sanitizePlayerStatFields);
 
+    if(_boxscoreReviewState!==s)return;
+    captureBxrDraft();
     const homeMatched = _bxrMergeStatsKeepingNames(s.homePlayers, extracted.homePlayers);
     const awayMatched = _bxrMergeStatsKeepingNames(s.awayPlayers, extracted.awayPlayers);
 
@@ -5791,9 +5810,20 @@ async function confirmBoxscoreImport() {
   if (statusEl) statusEl.textContent = 'Subiendo...';
 
   try {
+    const root=document.getElementById('bxr-sheet');
+    if(root.disabled)return;
+    const teams=new Set(getAllTeams()),known=actaNewNames(),drafts=actaDraftEntries(root,describeBxrRow);
+    const allowed=new Set([...known,...drafts.map(e=>e.name)]);
+    if(!teams.has(homeName)||!teams.has(awayName)||homeName===awayName)throw Error('Selecciona dos equipos registrados.');
+    if(!date||!Number.isInteger(homeScore)||!Number.isInteger(awayScore)||homeScore<0||awayScore<0)throw Error('Revisa la fecha y el marcador.');
+    const names=[...s.homePlayers,...s.awayPlayers].map(p=>p.name);
+    if(names.some(n=>!allowed.has(n)))throw Error('Asocia las fichas o utiliza Crear ficha para los jugadores nuevos.');
+    if(new Set(names.map(actaNameKey)).size!==names.length)throw Error('Hay un jugador repetido en el acta.');
+    root.disabled=true;
     const { doc, getDoc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
     const prior=await getDoc(doc(db,'partidos_recientes',buildMatchDocId(homeName,awayName,date,season)));
     if(prior.data()?.elSource)throw Error('Este partido ya tiene un acta de Euroliga o EuroCup.');
+    await saveBxrDrafts();
     const snap = await getDoc(doc(db, "resultados_historicos", docId));
     const existing = snap.exists() ? snap.data() : { season, competition: comp, rounds: [{ round: matchKind === 'oficial' ? 'Jornada' : 'Pretemporada', matches: [] }] };
     if (!Array.isArray(existing.rounds) || !existing.rounds.length) existing.rounds = [{ round: matchKind === 'oficial' ? 'Jornada' : 'Pretemporada', matches: [] }];
@@ -5812,6 +5842,7 @@ async function confirmBoxscoreImport() {
     await setDoc(doc(db, "resultados_historicos", docId), { ...existing, importedAt: new Date().toISOString() });
     await extractAndUploadPlayerStats(existing);
     radarStatCache.clear();
+    if(typeof clearClubStatsCache==='function')clearClubStatsCache();
     delete _resultadosHistCache[docId];
     const teamsTouched = applyResultadosDataToTeamCompHistory(existing);
     if (teamsTouched > 0) saveDataDebounced();
@@ -5832,8 +5863,8 @@ async function confirmBoxscoreImport() {
     _boxscoreReviewState = null;
   } catch (e) {
     console.error(e);
-    if (statusEl) statusEl.innerHTML = `<span style="color:var(--c-red);">Error: ${e.message}</span>`;
-  }
+    if(statusEl)statusEl.textContent="Error: "+e.message;
+  }finally{const root=document.getElementById('bxr-sheet');if(root)root.disabled=false;}
 }
 
 function _slugifyForMatchId(s) {
@@ -5944,6 +5975,7 @@ async function saveBoxscoreEdit() {
       homePlayers, awayPlayers, updatedAt: new Date().toISOString()
     }, { merge: true });
 
+    if(typeof clearClubStatsCache==='function')clearClubStatsCache();
     _partidosCacheById[_mmsCurrentMatchId] = { ..._partidosCacheById[_mmsCurrentMatchId], homePlayers, awayPlayers };
     if (_allPartidosCache) {
       const idx = _allPartidosCache.findIndex(x => x.id === _mmsCurrentMatchId);

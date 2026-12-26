@@ -6,7 +6,7 @@
         {
           "type": "query",
           "key": "v",
-          "value": "20261226s3"
+          "value": "20261226s4"
         }
       ],
       "headers": [
@@ -22,7 +22,7 @@
         {
           "type": "query",
           "key": "v",
-          "value": "20261226s3"
+          "value": "20261226s4"
         }
       ],
       "headers": [
@@ -38,7 +38,7 @@
         {
           "type": "query",
           "key": "v",
-          "value": "20261226s2"
+          "value": "20261226s4"
         }
       ],
       "headers": [
@@ -86,7 +86,7 @@
         {
           "type": "query",
           "key": "v",
-          "value": "20261226s3"
+          "value": "20261226s4"
         }
       ],
       "headers": [
@@ -118,7 +118,7 @@
         {
           "type": "query",
           "key": "v",
-          "value": "20261226s2"
+          "value": "20261226s4"
         }
       ],
       "headers": [
@@ -150,7 +150,7 @@
         {
           "type": "query",
           "key": "v",
-          "value": "20261226s2"
+          "value": "20261226s4"
         }
       ],
       "headers": [
@@ -182,6 +182,38 @@
         {
           "key": "Cache-Control",
           "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/alta-acta.js",
+      "has": [
+        {
+          "type": "query",
+          "key": "v",
+          "value": "20261226s4"
+        }
+      ],
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=604800, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/equipo-stats.js",
+      "has": [
+        {
+          "type": "query",
+          "key": "v",
+          "value": "20261226s4"
+        }
+      ],
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=604800, immutable"
         }
       ]
     }

@@ -14,13 +14,27 @@ function calendar(d,year){
  return out;
 }
 async function fetchCalendar(year){
- const r=await fetch('https://api2.acb.com/api/seasondata/Calendar/season-calendar?competitionId=1&editionId='+(year+1-1936),{signal:AbortSignal.timeout(9000),redirect:'error'});
- if(!r.ok)throw Error('Calendario ACB no disponible');
- return calendar(await r.json(),year);
+ try{
+  const r=await fetch('https://api2.acb.com/api/seasondata/Calendar/season-calendar?competitionId=1&editionId='+(year+1-1936),{signal:AbortSignal.timeout(7000),redirect:'error'});
+  if(!r.ok)throw Error('HTTP '+r.status);
+  const d=await r.json();
+  if(d.selectedFilters?.season!==year+1-1936)throw Error('Temporada incorrecta');
+  return calendar(d,year);
+ }catch(e){
+  if(year===2026){
+   const d=JSON.parse(await fs.readFile(path.join(__dirname,'../datos/acb-calendario-2026.json'),'utf8'));
+   return calendar(d,year);
+  }
+  throw Error('ACB no permite consultar el calendario de esta temporada desde el servidor.');
+ }
 }
 async function fetchBox(game){
- const r=await fetch('https://api2.acb.com/api/matchdata/Result/boxscores?matchId='+game,{signal:AbortSignal.timeout(9000),redirect:'error'});
- if(!r.ok)throw Error('Acta ACB no disponible');
- const d=await r.json();if(!Array.isArray(d.teamBoxscores)||d.matchFinished!==true)throw Error('Acta ACB inválida');return d;
+ let r;
+ try{r=await fetch('https://api2.acb.com/api/matchdata/Result/boxscores?matchId='+game,{signal:AbortSignal.timeout(9000),redirect:'error'});}
+ catch{throw Error('No hay conexión con ACB. Puedes abrir el JSON del acta desde el importador.');}
+ if(!r.ok)throw Error('ACB respondió HTTP '+r.status+'. Abre el JSON del acta desde el importador.');
+ let d;try{d=await r.json()}catch{throw Error('ACB no devolvió JSON. Abre el JSON del acta desde el importador.')}
+ if(!Array.isArray(d.teamBoxscores)||d.matchFinished!==true)throw Error('El acta ACB todavía no está finalizada o cambió de formato.');
+ return d;
 }
 module.exports={calendar,fetchCalendar,fetchBox};

@@ -5298,6 +5298,7 @@ async function syncTeamRenameInMatches(oldName, newName) {
     const snap = await getDocs(collection(db, 'partidos_recientes'));
     for (const d of snap.docs) {
       const data = d.data();
+      if(data.elSource) continue;
       let changed = false;
       if (data.homeTeam === oldName) { data.homeTeam = newName; changed = true; }
       if (data.awayTeam === oldName) { data.awayTeam = newName; changed = true; }
@@ -5318,6 +5319,7 @@ async function syncPlayerRenameInMatches(oldName, newName) {
     const snap = await getDocs(collection(db, 'partidos_recientes'));
     for (const d of snap.docs) {
       const data = d.data();
+      if(data.elSource) continue;
       let changed = false;
       ['homePlayers', 'awayPlayers'].forEach(key => {
         (data[key] || []).forEach(p => { if (p.name === oldName) { p.name = newName; changed = true; } });
@@ -5346,6 +5348,7 @@ async function resyncMatchNamesWithDatabase() {
     const rhSnap = await getDocs(collection(db, 'resultados_historicos'));
     for (const d of rhSnap.docs) {
       const data = d.data();
+      if(data.elSource) continue;
       if (!Array.isArray(data.rounds)) continue;
       let docChanged = false;
       data.rounds.forEach(r => {
@@ -5378,6 +5381,7 @@ async function resyncMatchNamesWithDatabase() {
     const prSnap = await getDocs(collection(db, 'partidos_recientes'));
     for (const d of prSnap.docs) {
       const data = d.data();
+      if(data.elSource) continue;
       let changed = false;
       const homeMatch = matchTeamName(data.homeTeam);
       const awayMatch = matchTeamName(data.awayTeam);
@@ -5435,6 +5439,7 @@ async function fixMatchPointsInDatabase() {
     const rhSnap = await getDocs(collection(db, 'resultados_historicos'));
     for (const d of rhSnap.docs) {
       const data = d.data();
+      if(data.elSource) continue;
       if (!Array.isArray(data.rounds)) continue;
       let docChanged = false;
       data.rounds.forEach(r => {
@@ -5456,6 +5461,7 @@ async function fixMatchPointsInDatabase() {
     const prSnap = await getDocs(collection(db, 'partidos_recientes'));
     for (const d of prSnap.docs) {
       const data = d.data();
+      if(data.elSource) continue;
       let changed = false;
       (data.homePlayers || []).forEach(p => { if (recomputePlayerPoints(p)) { changed = true; fixedPlayers++; } });
       (data.awayPlayers || []).forEach(p => { if (recomputePlayerPoints(p)) { changed = true; fixedPlayers++; } });
@@ -5786,6 +5792,8 @@ async function confirmBoxscoreImport() {
 
   try {
     const { doc, getDoc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+    const prior=await getDoc(doc(db,'partidos_recientes',buildMatchDocId(homeName,awayName,date,season)));
+    if(prior.data()?.elSource)throw Error('Este partido ya tiene un acta de Euroliga.');
     const snap = await getDoc(doc(db, "resultados_historicos", docId));
     const existing = snap.exists() ? snap.data() : { season, competition: comp, rounds: [{ round: matchKind === 'oficial' ? 'Jornada' : 'Pretemporada', matches: [] }] };
     if (!Array.isArray(existing.rounds) || !existing.rounds.length) existing.rounds = [{ round: matchKind === 'oficial' ? 'Jornada' : 'Pretemporada', matches: [] }];
@@ -5902,6 +5910,7 @@ function addBoxscoreRow(side) {
 }
 
 function toggleBoxscoreEditMode(forceOn) {
+  if(forceOn!==false && _partidosCacheById[_mmsCurrentMatchId]?.elSource)return showToast('Corrige el acta eliminando el partido y volviendo a importarlo.');
   if (!isAdmin()) return;
   _mmsEditMode = typeof forceOn === 'boolean' ? forceOn : !_mmsEditMode;
   renderMatchStatsBody();
@@ -5909,6 +5918,7 @@ function toggleBoxscoreEditMode(forceOn) {
 
 async function saveBoxscoreEdit() {
   if (!isAdmin() || !_mmsCurrentMatchId) return;
+  if(_partidosCacheById[_mmsCurrentMatchId]?.elSource)return;
   const readSide = (side) => {
     const rows = Array.from(document.querySelectorAll(`.bxe-row[data-side="${side}"]`));
     return rows.map(row => {

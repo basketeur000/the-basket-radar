@@ -1,0 +1,30 @@
+name: Detectar partidos finalizados
+on:
+  schedule:
+    - cron: '35 5 * * *'
+    - cron: '35 23 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: actas-finalizadas
+  cancel-in-progress: false
+jobs:
+  calendario:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node scripts/actualizar-actas.cjs
+      - name: Guardar índice de resultados finales
+        run: |
+          git add datos/actas-finalizadas.json
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Actualizar partidos finalizados"
+          git pull --rebase
+          git push

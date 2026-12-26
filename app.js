@@ -483,12 +483,12 @@ const ROSTERS_INITIAL = {
 };
 
 const MOVEMENTS_INITIAL = [
-  {id: 201, jugador: "Jean Montero", tipo: "Traspaso", origen: "Valencia Basket", destino: "Olympiacos", contrato: "Mejora salarial", fecha: "Reciente", salario: "2M €"},
+  {id: 201, jugador: "Jean Montero", tipo: "Traspaso", origen: "Valencia Basket", destino: "Olympiacos", contrato: "Mejora salarial", fecha: "Reciente", salario: ""},
   {id: 202, jugador: "Codi Miller-McIntyre", tipo: "Traspaso", origen: "Crvena Zvezda", destino: "Olympiacos", contrato: "Varias temporadas", fecha: "Reciente", salario: ""},
   {id: 203, jugador: "Davion Mintz", tipo: "Alta", origen: "Otros - NBA", destino: "Dubai Basketball", contrato: "1+1 años", fecha: "Reciente", salario: ""},
   {id: 204, jugador: "Rasheed Bello", tipo: "Alta", origen: "Otros - NBA", destino: "Virtus Bologna", contrato: "—", fecha: "Reciente", salario: ""},
   {id: 205, jugador: "Xavi Pascual", isDt: true, tipo: "Baja", origen: "FC Barcelona", destino: "—", contrato: "Rescisión", fecha: "Reciente", salario: ""},
-  {id: 206, jugador: "Azuolas Tubelis", tipo: "Renovación", origen: "Zalgiris Kaunas", destino: "Zalgiris Kaunas", contrato: "Hasta 2028", fecha: "Reciente", salario: "~1M €"}
+  {id: 206, jugador: "Azuolas Tubelis", tipo: "Renovación", origen: "Zalgiris Kaunas", destino: "Zalgiris Kaunas", contrato: "Hasta 2028", fecha: "Reciente", salario: ""}
 ];
 
 const RUMORS_INITIAL = [
@@ -694,7 +694,7 @@ const VAULT_LOCAL_KEY = 'em_salary_vault';        // copia local de la caja fuer
 const VAULT_DIRTY_KEY = 'em_vault_dirty';         // '1' = hay cambios de salarios sin subir: manda lo local
 const VAULT_MIGRATED_KEY = 'em_vault_migrated';   // '1' = este navegador ya vio la caja fuerte creada en el servidor
 let _salaryVault = null;
-try { _salaryVault = JSON.parse(localStorage.getItem(VAULT_LOCAL_KEY) || 'null'); } catch (e) { _salaryVault = null; }
+if (localStorage.getItem(VAULT_DIRTY_KEY)!=='1') localStorage.removeItem(VAULT_LOCAL_KEY);
 // Estado de la caja fuerte EN EL SERVIDOR, solo tras leerla bien: 'unknown' | 'empty' (aún no migrado) | 'present'
 let _vaultState = 'unknown';
 let _vaultLoadError = '';   // motivo de que no se pudiera leer la caja fuerte (para el botón del Admin)
@@ -791,16 +791,19 @@ function salaryVaultPurgeLocal() {
 async function loadSalaryVault() {
   if (!firebaseApp) return;
   try {
-    const { getFirestore, doc, getDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+    const { getFirestore, doc, getDocFromServer: getDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+    const owner=currentAuthUser;
     const snap = await getDoc(doc(getFirestore(firebaseApp), VAULT_COLLECTION, VAULT_DOC));
+    if(owner!==currentAuthUser || !isPremiumUser()) return;
     _vaultLoadError = '';
     const admin = isAdmin();
-    if (!snap.exists()) { if (admin) _vaultState = 'empty'; return; }
-    if (admin) { _vaultState = 'present'; try { localStorage.setItem(VAULT_MIGRATED_KEY, '1'); } catch (e) { /* nada */ } }
+    if (!snap.exists()) { if (admin && localStorage.getItem(VAULT_MIGRATED_KEY)!=='1') _vaultState = 'empty'; return; }
     // Con cambios locales sin subir manda lo local (el admin los reintentará al guardar)
     if (!(admin && localStorage.getItem(VAULT_DIRTY_KEY) === '1' && _salaryVault)) _salaryVault = snap.data();
-    try { localStorage.setItem(VAULT_LOCAL_KEY, JSON.stringify(_salaryVault)); } catch (e) { /* cuota llena: se volverá a bajar */ }
-    if (salaryVaultAttachAll(!admin)) refreshSalaryViews();
+    
+    const attached=salaryVaultAttachAll(!admin);
+    if(admin){ _vaultState='present';localStorage.setItem(VAULT_MIGRATED_KEY,'1'); }
+    if(attached)refreshSalaryViews();
   } catch (e) {
     _vaultLoadError = (e && (e.code || e.message)) || 'error desconocido';
     console.error('No se pudo cargar la caja fuerte de salarios:', e);
@@ -808,9 +811,9 @@ async function loadSalaryVault() {
 }
 // Cuenta los salarios que quedan en los documentos PÚBLICOS de "mercado" leyéndolos del servidor (comprobación real, no supuesta)
 async function countPublicSalaries() {
-  const { getFirestore, doc, getDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+  const { getFirestore, doc, getDocFromServer: getDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
   const fsDb = getFirestore(firebaseApp);
-  const names = ['shard_core', 'shard_rosters'];
+  const names = ['shard_core', 'shard_rosters','datos_globales','shard_players'];
   for (let i = 0; i < CAREER_SHARDS; i++) names.push('shard_career_' + i);
   const snaps = await Promise.all(names.map(n => getDoc(doc(fsDb, 'mercado', n))));
   let mov = 0, ros = 0, car = 0;
@@ -843,7 +846,7 @@ async function adminProtectSalaries() {
     return;
   }
   say('⏳ 2/3 Guardando (crea la caja fuerte y sube los documentos públicos sin salarios)…');
-  try { await saveData(); } catch (e) { say('❌ Falló el guardado: ' + ((e && (e.code || e.message)) || e)); return; }
+  try { if(!await saveData()) throw Error('Guardado incompleto. Revisa el aviso y vuelve a intentarlo.'); } catch (e) { say('❌ Falló el guardado: ' + ((e && (e.code || e.message)) || e)); return; }
   if (_vaultState !== 'present') {
     say(`❌ No se pudo crear la caja fuerte.\nMotivo: ${_vaultLastWarn || 'revisa el aviso que ha salido en pantalla'}\n→ Si dice permission-denied, publica las reglas nuevas (firestore.rules) y repite.`);
     return;
@@ -852,10 +855,10 @@ async function adminProtectSalaries() {
   try {
     const left = await countPublicSalaries();
     say(left.total === 0
-      ? `✅ Salarios protegidos: ya no hay ningún salario en los documentos públicos de «mercado» (comprobado en el servidor a las ${new Date().toLocaleTimeString('es-ES')}).`
+      ? `✅ Salarios protegidos: sin salarios detectados en los campos revisados de «mercado» (comprobado en el servidor a las ${new Date().toLocaleTimeString('es-ES')}).`
       : `⚠️ La caja fuerte está creada, pero en los documentos públicos aún quedan salarios (${left.mov} en fichajes, ${left.car} en carreras, ${left.ros} en plantillas). Espera unos segundos a que termine de subirse y pulsa otra vez.`);
   } catch (e) {
-    say(`✅ Caja fuerte creada y documentos públicos subidos sin salarios. (No se pudo hacer la comprobación final: ${(e && (e.code || e.message)) || e})`);
+    say(`⚠️ Protección pendiente de verificar. (No se pudo hacer la comprobación final: ${(e && (e.code || e.message)) || e})`);
   }
 }
 
@@ -868,38 +871,34 @@ function ensureAllStintIds() {
   if (n) saveCareerData(career);
   return n;
 }
-// Prepara qué se sube en un guardado del admin: devuelve { shards, warn }. Regla de oro: un salario nunca se quita de
-// los documentos públicos si no hay constancia de que ya está a salvo en la caja fuerte.
+// No publicar si hay salarios sin identificar o no se confirma la escritura privada.
+function checkPublicFields(data) {
+  if (!data || typeof data !== 'object') return;
+  for (const [k,v] of Object.entries(data)) {
+    if (/^(salario|salarios|salary|salaries)$/i.test(k) && v != null && v !== '' &&
+        (typeof v !== 'object' || Object.keys(v).length)) throw Error('Hay salarios sin separar. Revisa los identificadores antes de guardar.');
+    checkPublicFields(v);
+  }
+}
 async function planSalaryVaultWrite(full, doc, setDoc) {
-  const stripped = _cloneJson(full);
-  const vault = salaryVaultExtract(stripped);
-  const migrated = localStorage.getItem(VAULT_MIGRATED_KEY) === '1';
-  const code = e => (e && (e.code || e.message)) || 'error';
-  const writeVault = async () => {
-    await setDoc(doc(db, VAULT_COLLECTION, VAULT_DOC), Object.assign({}, vault, { updated: Date.now() }));
-    _salaryVault = vault;
-    _vaultState = 'present';
-    try { localStorage.setItem(VAULT_LOCAL_KEY, JSON.stringify(vault)); localStorage.setItem(VAULT_MIGRATED_KEY, '1'); localStorage.removeItem(VAULT_DIRTY_KEY); } catch (e) { /* nada */ }
-  };
-  _vaultLastWarn = '';
-  if (_vaultState === 'present') {
-    // La caja fuerte ya existe en el servidor: los documentos públicos van SIEMPRE sin salarios; si la subida falla, queda pendiente
-    try { await writeVault(); return { shards: stripped }; }
-    catch (e) {
-      try { localStorage.setItem(VAULT_DIRTY_KEY, '1'); } catch (e2) { /* nada */ }
-      _vaultLastWarn = `No se han podido subir los salarios premium (${code(e)}). Quedan en este navegador y se reintentarán al guardar.`;
-      return { shards: stripped, warn: _vaultLastWarn };
-    }
+  if (!isAdmin() || !['present','empty'].includes(_vaultState) || !allShardsSeen())
+    throw Error('Espera a que se confirmen la sesión, los datos y el acceso a salarios.');
+  const shards = _cloneJson(full);
+  const vault = salaryVaultExtract(shards);
+  checkPublicFields(shards);
+  const owner = currentAuthUser;
+  try {
+    await setDoc(doc(db, VAULT_COLLECTION, VAULT_DOC), {...vault,updated:Date.now()});
+  } catch(e) {
+    localStorage.setItem(VAULT_DIRTY_KEY,'1');
+    throw e;
   }
-  if (_vaultState === 'empty') {
-    // Primera migración: se crea la caja fuerte PRIMERO; solo si sale bien se quitan los salarios de los documentos públicos
-    try { await writeVault(); return { shards: stripped }; }
-    catch (e) { _vaultLastWarn = `no se pudo crear premium_salarios (${code(e)}). Revisa que las reglas de Firestore incluyan esa colección.`; return { shards: full, warn: 'Los salarios siguen siendo públicos: ' + _vaultLastWarn }; }
-  }
-  // 'unknown': no se pudo leer la caja fuerte. Si este navegador ya la vio creada, se sube sin salarios (no se toca la caja fuerte);
-  // si no, se sube como siempre (con salarios) para no perder nada.
-  if (migrated) { _vaultLastWarn = 'no se pudo leer la caja fuerte de salarios; este guardado no ha tocado los salarios premium.'; return { shards: stripped, warn: 'No se pudo leer la caja fuerte de salarios: este guardado no ha tocado los salarios premium.' }; }
-  return { shards: full };
+  if (owner !== currentAuthUser || !isAdmin()) throw Error('La sesión ha cambiado');
+  _salaryVault=vault;
+  _vaultState='present';
+  localStorage.setItem(VAULT_MIGRATED_KEY,'1');
+  localStorage.removeItem(VAULT_DIRTY_KEY);
+  return {shards};
 }
 
 function buildFirestoreShards() {
@@ -988,12 +987,17 @@ let _initialShardsLoaded = new Set();
 let _paintedFromCache = false;
 let _firstFullSyncDone = false;
 let _firstSyncSafetyTimer = null;
+function retryPendingRadar(){
+  if(isAdmin() && _dirtyShards.size && allShardsSeen() && !_pendingSaves && _vaultState==='present') saveData();
+}
 function maybeFirstFullRepaint(force) {
+  if(allShardsSeen()) retryPendingRadar();
   if (_firstFullSyncDone) return;
   const allLoaded = _initialShardsLoaded.size >= Object.keys(SHARD_LABELS).length;
   if (allLoaded || force) {
     _firstFullSyncDone = true;
     clearTimeout(_firstSyncSafetyTimer);
+    repairEuroleagueRenamePositions(); repairGhostDefaultTeams();
     if (allLoaded) schedulePersistCache();
     // Primer pintado REAL de la web: hasta ahora la pantalla de carga tapaba
     // todo, así que nunca se ve la copia antigua guardada en local. Pintamos
@@ -1002,6 +1006,7 @@ function maybeFirstFullRepaint(force) {
     try {
       runSnapshotRepaint();
       if (!_paintedFromCache) router();
+      else if (document.querySelector(".pj-page.open") || history.state?.page?.type==='partido') navApply(history.state);
     } catch (e) {
       console.error('Error en el primer pintado:', e);
     }
@@ -1027,7 +1032,8 @@ function runSnapshotRepaint() {
   updateTeamLists();
   updatePlantillasCompSelect();
   updateStats();
-  renderInicio();
+  if(document.querySelector('.pj-page.open')) return;
+  if(currentTab==='inicio' && (history.state?.page == null || _firstFullSyncDone && _paintedFromCache)) renderInicio();
   renderRumores();
   renderMov();
   renderPlantillas();
@@ -1077,21 +1083,13 @@ const firebaseConfig = {
   // antes de que ya haya datos "de verdad" de los shards.
   if (_dirtyShards.size === 0) {
     getDoc(doc(db, "mercado", "datos_globales")).then(legacySnap => {
-      if (legacySnap.exists()) applyFirestoreShardData(legacySnap.data());
+      if (!_initialShardsLoaded.size && legacySnap.exists()) applyFirestoreShardData(legacySnap.data());
     }).catch(e => {
       console.error('No se pudo leer el documento antiguo de Firebase:', e);
     });
   }
 
-  // Si al cargar la página ya había cambios pendientes de subir (de la
-  // sesión anterior, p.ej. porque se cerró la pestaña o falló la subida),
-  // los reintentamos ahora mismo en cuanto nos conectamos, en vez de
-  // esperar a que el usuario vuelva a tocar algo.
-  if (_dirtyShards.size > 0) {
-    showToast('🔄 Se han encontrado cambios de tu última sesión sin subir al servidor. Reintentando ahora...', null, 6000);
-    saveData();
-  }
-
+  // Reintentar únicamente tras verificar la sesión y la lectura privada.
   // Escuchar cada documento ("shard") en tiempo real
   Object.keys(SHARD_LABELS).forEach(shardName => {
     onSnapshot(doc(db, "mercado", shardName), (snapshot) => {
@@ -1103,8 +1101,7 @@ const firebaseConfig = {
       // y volverá a aceptar snapshots con normalidad.
       if (isShardDirty(shardName)) { maybeFirstFullRepaint(); return; }
       applyFirestoreShardData(snapshot.data());
-      repairEuroleagueRenamePositions();
-      repairGhostDefaultTeams();
+      if (_firstFullSyncDone) { repairEuroleagueRenamePositions(); repairGhostDefaultTeams(); }
       if (allShardsSeen()) schedulePersistCache(); // copia local al día para la próxima visita
       // Si este cambio viene de un guardado nuestro (eco), ya tenemos la
       // interfaz actualizada localmente: nos ahorramos repintar TODO otra
@@ -1180,7 +1177,7 @@ async function initPremiumAuth() {
   try {
     const { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } =
       await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js");
-    const { getFirestore, doc, getDoc } =
+    const { getFirestore, doc, getDocFromServer: getDoc } =
       await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
 
     firebaseAuth = getAuth(firebaseApp);
@@ -1191,6 +1188,9 @@ async function initPremiumAuth() {
     window._premiumSignOut = () => signOut(firebaseAuth);
 
     onAuthStateChanged(firebaseAuth, async (user) => {
+      const wasAdmin = isAdmin();
+      if(currentAuthUser && currentAuthUser.uid!==user?.uid && !_dirtyShards.size && localStorage.getItem(VAULT_DIRTY_KEY)!=='1') salaryVaultPurgeLocal();
+      document.body.classList.remove('admin-mode');
       currentAuthUser = user || null;
       isPremiumFlag = false;
       _vaultState = 'unknown';
@@ -1198,17 +1198,17 @@ async function initPremiumAuth() {
       // Admin: lo deciden las reglas de Firestore, no una lista escrita aquí. Se hacen dos lecturas en paralelo: la sonda de
       // admin (solo permitida a admins) y el documento premium propio. "permission-denied" = respuesta definitiva de que NO;
       // cualquier otro error (red, etc.) es "indeterminado": no se cambia el estado ni se borra nada local por si acaso.
-      const wasAdmin = isAdmin();
       let nowAdmin = false, indeterminate = false;
-      if (user && user.email) {
+      if (user && user.email && user.emailVerified) {
         const fsDb = getFirestore(firebaseApp);
         const [adm, prem] = await Promise.allSettled([
           getDoc(doc(fsDb, 'apremiumUsers', 'admin_probe')),
           getDoc(doc(fsDb, 'apremiumUsers', user.email.toLowerCase()))
         ]);
+        if (user!==currentAuthUser) return;
         nowAdmin = adm.status === 'fulfilled';
-        if (adm.status === 'rejected' && !(adm.reason && adm.reason.code === 'permission-denied')) { indeterminate = true; nowAdmin = wasAdmin; console.error('No se pudo comprobar el acceso de admin:', adm.reason); }
-        if (prem.status === 'fulfilled') isPremiumFlag = !!(prem.value.exists() && prem.value.data().activo);
+        if (adm.status === 'rejected' && !(adm.reason && adm.reason.code === 'permission-denied')) { indeterminate = true; nowAdmin = false; console.error('No se pudo comprobar el acceso de admin:', adm.reason); }
+        if (prem.status === 'fulfilled') isPremiumFlag = !!(prem.value.exists() && prem.value.data().activo === true);
         else if (!(prem.reason && prem.reason.code === 'permission-denied')) { indeterminate = true; console.error('No se pudo comprobar el acceso premium:', prem.reason); }
       }
       document.body.classList.toggle('admin-mode', nowAdmin);
@@ -1217,7 +1217,11 @@ async function initPremiumAuth() {
       updatePremiumButton();
       refreshSalaryViews();
       // Salarios: admin y premium descargan la caja fuerte (colección protegida); el resto no debe conservar copias locales.
-      if (isPremiumUser()) loadSalaryVault();
+      if (isPremiumUser()) {
+        await loadSalaryVault();
+        if (currentAuthUser !== user) return;
+        retryPendingRadar();
+      }
       else if (!indeterminate && !_dirtyShards.size && localStorage.getItem(VAULT_DIRTY_KEY) !== '1' && salaryVaultPurgeLocal()) refreshSalaryViews();
 
       // Si el estado de admin acaba de cambiar (se ha identificado como
@@ -1324,18 +1328,20 @@ async function handlePremiumButtonClick() {
 // el documento apremiumUsers/<email> con { activo: true } desde la consola de Firebase.
 async function requestPremiumAccess() {
   if (!currentAuthUser || !currentAuthUser.email) return;
-  alert(`Has iniciado sesión como ${currentAuthUser.email}, pero esa cuenta todavía no tiene acceso premium.\n\nEscríbenos a basketeur000@gmail.com para activarlo.`);
+  if (radarContact()) return;
+  alert(`Has iniciado sesión como ${currentAuthUser.email}, pero esa cuenta todavía no tiene acceso premium.\n\nLa activación se gestiona manualmente.`);
 }
 
 // Vuelve a pintar las vistas que puedan tener salarios visibles ahora mismo,
 // para que el desbloqueo/bloqueo se note al instante sin recargar la página.
 function refreshSalaryViews() {
-  renderInicio();
+  if(currentTab==='inicio' && !document.querySelector('.pj-page.open') && !history.state?.page) renderInicio();
+  if(currentEqpTeam && document.querySelector('#eq-page.open')) renderTeamPage(currentEqpTeam);
   renderMov();
   if (currentTab === 'plantillas') renderPlantillas();
   if (currentTab === 'stats' && typeof renderChart === 'function') renderChart();
   if (currentPanelPlayer && document.getElementById('pj-page')?.classList.contains('open')) {
-    renderPlayerPage(currentPanelPlayer);
+    renderPlayerPage(currentPanelPlayer,true);
   }
 }
 
@@ -1353,8 +1359,8 @@ function salaryGateHtml(mensaje) {
   return `<div class="salary-gate">
     <div class="salary-gate-icon">🔒</div>
     <div class="salary-gate-title">${mensaje || 'Esta sección es solo para usuarios premium'}</div>
-    <div style="font-size:12px;">Los datos de salarios son de pago. Inicia sesión para comprobar tu acceso.</div>
-    <button class="salary-gate-btn" onclick="handlePremiumButtonClick()">🔓 Desbloquear salarios</button>
+    <div style="font-size:13px;line-height:1.55">Consulta la evolución salarial de cada jugador, el gasto de los clubes y los rankings de inversión donde haya datos.</div>
+    <button class="salary-gate-btn" onclick="currentAuthUser ? requestPremiumAccess() : handlePremiumButtonClick()">${currentAuthUser?'Consultar acceso Premium':'Iniciar sesión para ver mi acceso'}</button>
   </div>`;
 }
 
@@ -1794,7 +1800,7 @@ async function saveData() {
         ensureAllStintIds();
         const plan = await planSalaryVaultWrite(buildFirestoreShards(), doc, setDoc);
         shards = plan.shards; vaultWarn = plan.warn || '';
-      } else shards = buildFirestoreShards();
+      } else throw Error('Se requiere sesión de administrador');
       if (vaultWarn) setTimeout(() => showToast('⚠️ ' + vaultWarn, null, 10000), 600);
       const shardNames = Object.keys(shards);
       saveProgressStart(shardNames.length);
@@ -2118,10 +2124,11 @@ async function init(){
   // Con un enlace directo a una ficha (#/jugador/...) o sin copia fiable se
   // mantiene lo de siempre: pantalla de carga hasta tener los datos reales,
   // para no enseñar datos antiguos ni abrir una ficha con ellos.
-  const _hasDeepLink = (location.hash || '').length > 1;
-  if (!_hasDeepLink && isLocalCacheFresh()) {
+  const _hasDeepLink = !!parseRoute() || location.hash.startsWith('#partido-');
+  if (isLocalCacheFresh()) {
     try {
       runSnapshotRepaint();
+      if (_hasDeepLink) router();
       _paintedFromCache = true;
       hideBootLoader();
     } catch (e) { console.error('Error pintando desde la copia local:', e); _paintedFromCache = false; }
@@ -2600,9 +2607,9 @@ function renderInicio() {
 }
 
 function setTab(t,el){
-  // Apartado "Partidos" en desarrollo: solo accesible para admin, aunque
-  // se intente entrar directamente por URL/enlace con el botón oculto.
-  if ((t === 'partidos' || t === 'admin') && !isAdmin()) t = 'inicio';
+  // Partidos públicos, edición solo para administradores.
+  if (t === 'admin' && !isAdmin()) return;
+  document.title=el.textContent.trim()+' · Basket Radar';
   currentTab=t;
   // Si había una ficha abierta (jugador/equipo/liga), la cerramos al
   // cambiar de apartado por el menú: antes solo se cerraban con el botón
@@ -2936,11 +2943,33 @@ function savePlayer() {
 // abra (ver setTab), que es la única vez que hace falta.
 let _plantillasDirty = true;
 function renderPlantillas(){
-  if (currentTab !== 'plantillas') { _plantillasDirty = true; return; }
+  if (currentTab !== 'plantillas' || document.querySelector('.pj-page.open')) { _plantillasDirty = true; return; }
   _plantillasDirty = false;
   renderPlantillasImpl();
 }
 function renderPlantillasImpl(){
+  const mode = document.getElementById('radar-team-mode');
+  if (mode && mode.value === 'directory' && !document.getElementById('sp').value.trim()) {
+    const q = normText(document.getElementById('sp-equipo').value).trim();
+    const comp = document.getElementById('fp-comp').value;
+    const year = Number(document.getElementById('fp-temporada').value) || null;
+    const teams = getAllTeams().filter(t => (!isTeamDisolved(t) || isAdmin()) && (!q || teamMatchesSearchQuery(t,q)) && (!comp || (year ? getTeamCompsForYear(t,year) : (TEAM_COMPETITIONS[t] || [])).includes(comp))).sort((a,b)=>a.localeCompare(b,'es'));
+    const root = document.getElementById('plantillas-list');
+    root.replaceChildren();
+    const count = document.createElement('p'); count.className='radar-directory-count'; count.textContent=teams.length ? teams.length+' equipos' : 'Sin coincidencias. Prueba otra competición o limpia los filtros.'; root.append(count);
+    const grid=document.createElement('div'); grid.className='radar-team-grid'; root.append(grid);
+    for (const t of teams.slice(0, window.plantillasLimit || 20)) {
+      const a=document.createElement('a'); a.className='radar-team-card'; a.href=navPageUrl({type:'equipo',id:t,season:year});
+      const logo=document.createElement('div'); logo.innerHTML=teamLogoHtml(t,'lg',year); a.append(logo);
+      const body=document.createElement('div'); const title=document.createElement('strong'); title.textContent=year ? getTeamNameForYear(t,year) : t; body.append(title);
+      const sub=document.createElement('small'); sub.textContent=(year ? getTeamCompsForYear(t,year) : (TEAM_COMPETITIONS[t] || [])).join(' · ') || 'Equipo'; body.append(sub); a.append(body);
+      const arrow=document.createElement('span');arrow.textContent='›';a.append(arrow);
+      a.addEventListener('click',e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button!==0)return;e.preventDefault();showTeamPage(t,year);}); grid.append(a);
+    }
+    if(teams.length>(window.plantillasLimit||20)){const b=document.createElement('button');b.className='btn-secondary';b.textContent='Ver más equipos';b.onclick=()=>{window.plantillasLimit=(window.plantillasLimit||20)+20;renderPlantillasImpl();};root.append(b);}
+    return;
+  }
+
   const qPlayer = normText(document.getElementById('sp').value).trim();
   const qTeam = normText(document.getElementById('sp-equipo').value).trim();
   const qComp = document.getElementById('fp-comp').value;
@@ -3329,7 +3358,7 @@ function closeModal(id, silent){
   // verdad, salvo que se cierre "en silencio" porque se va a abrir otra
   // pantalla justo después, o que el cierre venga del propio botón atrás.)
   if (id === 'modal-match-stats' && !silent && !_navApplying && window.location.hash.startsWith('#partido-')) {
-    history.back();
+    navBack();
   }
 }
 
@@ -4814,7 +4843,7 @@ function goToPlantilla(team, e) {
 }
 
 function copyTeamLink(team) {
-  const url = location.origin + location.pathname + '#/equipo/' + encodeURIComponent(team);
+  const url = location.origin + '/equipo/' + encodeURIComponent(team) + (currentEqpTeam===team && eqpSeasonYear ? '/'+eqpSeasonYear : '');
   navigator.clipboard.writeText(url).then(() => showToast('🔗 Enlace del equipo copiado'))
     .catch(() => showToast('No se pudo copiar el enlace'));
 }
@@ -6957,7 +6986,7 @@ function openPlayerEditPanel(playerName) {
 }
 
 function copyPlayerLink(playerName) {
-  const url = location.origin + location.pathname + '#/jugador/' + encodeURIComponent(playerName || currentPanelPlayer || '');
+  const url = location.origin + '/jugador/' + encodeURIComponent(playerName || currentPanelPlayer || '');
   navigator.clipboard.writeText(url).then(() => showToast('🔗 Enlace copiado al portapapeles'))
     .catch(() => showToast('No se pudo copiar el enlace'));
 }
@@ -7203,6 +7232,7 @@ function addTeamMapMarker(team, lat, lng, tinfo, comps) {
 }
 
 function renderMapaView() {
+  if (!window.L?.markerClusterGroup) return radarMap(renderMapaView,'mapa-status');
   if (typeof L === 'undefined') {
     document.getElementById('mapa-status').textContent = 'No se ha podido cargar el mapa (sin conexión a internet).';
     return;
@@ -8280,7 +8310,8 @@ async function extractAndUploadPlayerStats(data) {
   
   const season = data.season;
   const comp = data.competition;
-  const statsByPlayer = {}; 
+  radarStatCache.clear();
+  const statsByPlayer = Object.create(null); 
 
   // Recolectar todos los partidos y puntos de los boxscores
   data.rounds.forEach(r => {
@@ -8296,7 +8327,7 @@ async function extractAndUploadPlayerStats(data) {
             if (!statsByPlayer[p.name]) statsByPlayer[p.name] = [];
             statsByPlayer[p.name].push({
               fecha: date,
-              ronda: roundName,
+              ronda: roundName || '',
               equipo: equipo,
               rival: rival,
               puntos: p.pts ?? null,
@@ -8503,9 +8534,12 @@ function openLigaPage(compKey, seasonYear) {
   if (!overlay) return;
   currentLgpComp = compKey;
   lgpSeasonYear = (typeof seasonYear === 'number') ? seasonYear : null;
+  document.title=compKey+' · Basket Radar';
   renderLigaPage(compKey);
+  document.querySelectorAll('.pj-page.open').forEach(p => { if (p !== overlay) p.classList.remove('open'); });
   overlay.classList.add('open');
-  document.body.style.overflow = 'hidden';
+  document.body.style.overflow = '';
+  window.scrollTo(0, 0);
   navPush({ type: 'liga', id: compKey, season: lgpSeasonYear });
 }
 
@@ -8855,6 +8889,7 @@ function updateLgpStatus(located, geocoding, total) {
 }
 
 function renderLigaMap(teams, seasonYear) {
+  if (!window.L?.markerClusterGroup) return radarMap(()=>renderLigaMap(teams,seasonYear),'lgp-status');
   if (typeof L === 'undefined') {
     const el = document.getElementById('lgp-status');
     if (el) el.textContent = 'No se ha podido cargar el mapa (sin conexión a internet).';
@@ -8933,9 +8968,12 @@ function showTeamPage(teamName, seasonEndYear, origin) {
   // pasa "origin" (p.ej. se entra desde Plantillas, un jugador, etc.) se
   // limpia, para no arrastrar un origen de una visita anterior.
   teamPageOrigin = origin || null;
+  document.title=teamName+' · Basket Radar';
   renderTeamPage(teamName);
+  document.querySelectorAll('.pj-page.open').forEach(p => { if (p !== overlay) p.classList.remove('open'); });
   overlay.classList.add('open');
-  document.body.style.overflow = 'hidden';
+  document.body.style.overflow = '';
+  window.scrollTo(0, 0);
   navPush({ type: 'equipo', id: teamName, season: eqpSeasonYear, origin: teamPageOrigin });
 }
 
@@ -9052,12 +9090,13 @@ function populateEqpSeasonSelect(team) {
 function onEqpSeasonChange() {
   const sel = document.getElementById('eqp-season-select');
   eqpSeasonYear = sel.value ? parseInt(sel.value, 10) : null;
+  navUpdatePage({season:eqpSeasonYear});
   renderTeamPage(currentEqpTeam);
 }
 
 function renderTeamPage(team) {
   const tinfo = TEAM_INFO[team.toLowerCase()] || {};
-  const comps = TEAM_COMPETITIONS[team] || [];
+  const comps = eqpSeasonYear ? getTeamCompsForYear(team,eqpSeasonYear) : TEAM_COMPETITIONS[team] || [];
   const isHistorical = !!eqpSeasonYear;
   const rosterRaw = isHistorical ? getHistoricalRoster(team, eqpSeasonYear) : (ROSTERS[team] || []);
   const players = sortPlayersByPosition(rosterRaw.filter(p => !(p.c && p.c.startsWith('DT')) && !p.isCoach));
@@ -9076,7 +9115,7 @@ function renderTeamPage(team) {
       <div class="pj-hero-photo pj-hero-logo">${teamLogoHtml(team, 'xl', eqpSeasonYear || undefined)}</div>
       <div class="pj-hero-info">
         <div class="pj-hero-flags">${tinfo.pais ? `<span class="pj-flag">${flagEmoji(tinfo.pais)} ${tinfo.pais}</span>` : ''}${tinfo.ciudad ? `<span class="pj-flag">📍 ${tinfo.ciudad}</span>` : ''}</div>
-        <h1 class="pj-hero-name">${team}</h1>
+        <h1 class="pj-hero-name">${getTeamNameForYear(team,eqpSeasonYear)}</h1>
         <div class="pj-hero-sub">
           ${tinfo.pabellon ? `<span>🏟 ${tinfo.pabellon}</span>` : ''}
           ${tinfo.capacidad ? `<span>👥 ${Number(tinfo.capacidad).toLocaleString('es-ES')} asientos</span>` : ''}
@@ -9103,7 +9142,8 @@ function renderTeamPage(team) {
   const heights = players.map(p => parseFloat((getPlayerInfo(p.n) || {}).altura)).filter(v => !isNaN(v));
   const salaries = players.map(p => _parseSalary(getPlayerSalaryAtTeam(p.n, team, eqpSeasonYear || undefined))).filter(v => v > 0);
   const totalSalary = salaries.reduce((a, b) => a + b, 0);
-  const expiring = players.filter(p => p.c && p.c.includes('2026')).length;
+  const expiryYear=eqpSeasonYear || getCurrentSeasonEndYear();
+  const expiring = players.filter(p => p.c && p.c.includes(String(expiryYear))).length;
   const teamRumorsCount = rumors.filter(r => r.origen === team || r.destino === team).length;
   const teamMovsCount = eqpTeamMovements(team).length;
 
@@ -9112,7 +9152,7 @@ function renderTeamPage(team) {
     <div class="pj-qs-card"><div class="pj-qs-n">${ages.length ? (ages.reduce((a,b)=>a+b,0)/ages.length).toFixed(1) : '—'}</div><div class="pj-qs-l">Edad media</div></div>
     <div class="pj-qs-card"><div class="pj-qs-n">${heights.length ? Math.round(heights.reduce((a,b)=>a+b,0)/heights.length) : '—'}</div><div class="pj-qs-l">Altura media (cm)</div></div>
     <div class="pj-qs-card"><div class="pj-qs-n" style="color:var(--brand-orange)">${totalSalary ? maskSalary(_formatSalary(totalSalary)) : '—'}</div><div class="pj-qs-l">Salario total</div></div>
-    <div class="pj-qs-card"><div class="pj-qs-n" style="color:var(--brand-purple)">${expiring}</div><div class="pj-qs-l">Contratos expiran 2026</div></div>
+    <div class="pj-qs-card"><div class="pj-qs-n" style="color:var(--brand-purple)">${expiring}</div><div class="pj-qs-l">Contratos que vencen en ${expiryYear}</div></div>
     <div class="pj-qs-card"><div class="pj-qs-n" style="color:var(--brand-purple)">${teamRumorsCount}</div><div class="pj-qs-l">Rumores activos</div></div>
     <div class="pj-qs-card"><div class="pj-qs-n">${teamMovsCount}</div><div class="pj-qs-l">Movimientos</div></div>
   `;
@@ -9132,14 +9172,14 @@ function renderTeamPage(team) {
     const avatarHtml = pinfo.foto
       ? `<img loading="lazy" decoding="async" src="${pinfo.foto}" alt="${p.n}" onerror="this.parentElement.textContent='${ini(p.n)}';" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;">`
       : ini(p.n);
-    return `<div class="eqp-player-card" onclick="closeTeamPage(); showPlayerPage('${p.n.replace(/'/g,"\\'")}')">
+    return `<a class="eqp-player-card" href="${navPageUrl({type:'jugador',id:p.n})}" onclick="return followPlayer(event,this)">
       <div class="eqp-player-photo">${avatarHtml}</div>
       <div class="eqp-player-name">${p.n}</div>
       <div class="eqp-player-meta">${pinfo.posicion || '—'}${age ? ' · ' + age + ' años' : ''}</div>
       <div class="eqp-player-meta">${pinfo.nacionalidad ? flagEmoji(pinfo.nacionalidad) + ' ' + pinfo.nacionalidad : ''}</div>
       <div class="eqp-player-contract">${p.c && p.c !== '—' ? p.c : ''}</div>
       ${sal ? `<div class="eqp-player-salary">${maskSalary(sal)}</div>` : ''}
-    </div>`;
+    </a>`;
   }).join('') : '<div class="pp-empty">Sin jugadores registrados en esta temporada.</div>';
 
   // ── MOVIMIENTOS (vista de club: entradas | salidas, con filtros) ──
@@ -9396,9 +9436,12 @@ function showPlayerPage(playerName) {
   const overlay = document.getElementById('pj-page');
   if (!overlay) return;
   currentPanelPlayer = playerName;
+  document.title=playerName+' · Basket Radar';
   renderPlayerPage(playerName);
+  document.querySelectorAll('.pj-page.open').forEach(p => { if (p !== overlay) p.classList.remove('open'); });
   overlay.classList.add('open');
-  document.body.style.overflow = 'hidden';
+  document.body.style.overflow = '';
+  window.scrollTo(0, 0);
   navPush({ type: 'jugador', id: playerName });
 }
 
@@ -9613,7 +9656,7 @@ function renderEqpMovements() {
 }
 
 
-function renderPlayerPage(playerName) {
+function renderPlayerPage(playerName,keepStats=false) {
   const pinfo = getPlayerInfo(playerName);
   const _cur = getPlayerCurrentTeam(playerName);
   const { isCoach } = _cur;
@@ -9784,7 +9827,7 @@ function renderPlayerPage(playerName) {
     </div>`).join('') : '<div class="pp-empty">No se han encontrado jugadores relacionados.</div>';
 
   // ── ESTADÍSTICAS PARTIDO A PARTIDO ── (async: no bloquea el resto de la ficha)
-  loadAndRenderPlayerStats(playerName);
+  if(!keepStats) loadAndRenderPlayerStats(playerName);
 }
 
 // ── ESTADÍSTICAS DE JUGADOR (jugadores_stats, subido por el pipeline de
@@ -9792,6 +9835,7 @@ function renderPlayerPage(playerName) {
 // PlayerStats). Todo lo que se muestra aquí (medias, máximos) se calcula EN
 // EL MOMENTO a partir de los partidos guardados; no se guarda ninguna media
 // "a mano" que se pudiera desincronizar al importar más temporadas.
+let radarStatsRequest = 0;
 let _currentPlayerStatsSeasons = []; // [{temporada, competicion, equipo, partidos:[...]}] del jugador abierto ahora mismo
 
 // Etiquetas y orden de las estadísticas que sabemos mostrar. Solo se
@@ -9813,47 +9857,41 @@ const PLAYER_STAT_FIELDS = [
 async function loadAndRenderPlayerStats(playerName) {
   const section = document.getElementById('pj-stats-section');
   if (!section) return;
+  const request = ++radarStatsRequest;
+  resetCompare();
   _currentPlayerStatsSeasons = [];
-  if (!isFirebaseInitialized || !db) { section.style.display = 'none'; return; }
+  section.style.display = "";
+  document.getElementById("pj-stats-summary").textContent = "Cargando estadísticas…";
+  document.getElementById("pj-stats-gamelog").textContent = "";
+  document.getElementById("pj-stats-season-filter").innerHTML = '<option value="">Toda la carrera</option>';
+  if (!isFirebaseInitialized || !db) { document.getElementById("pj-stats-summary").textContent = "Estadísticas no disponibles en este momento."; return; }
 
   try {
     const { collection, getDocs } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
-    // Las estadísticas cuelgan del nombre EXACTO con el que se importaron los partidos. Si el jugador se renombró,
-    // se buscan también con sus nombres anteriores para que no se "desenganchen" (ver renameCurrentPlayer).
-    const namesToTry = [playerName, ...((PLAYER_INFO[playerName.toLowerCase()] || {}).prevNames || [])];
-    const seasons = [], seenSeasons = new Set();
-    for (const nm of [...new Set(namesToTry)]) {
-      const snap = await getDocs(collection(db, "jugadores_stats", nm.replace(/\//g, '_'), "stats_temporadas"));
-      snap.forEach(d => {
-        const data = d.data();
-        const sig = [data.temporada, data.competicion, data.equipo].join('|');
-        if (seenSeasons.has(sig)) return;
-        seenSeasons.add(sig);
-        seasons.push(data);
-      });
-    }
-    // Más reciente primero (parseSeasonYear ya existe en la app para esto).
-    seasons.sort((a, b) => (parseSeasonYear(b.temporada) || 0) - (parseSeasonYear(a.temporada) || 0));
+    const seasons = await readSeasons(playerName, collection, getDocs);
+    if (request !== radarStatsRequest) return;
     _currentPlayerStatsSeasons = seasons;
   } catch (e) {
     console.error('No se pudieron cargar las estadísticas del jugador:', e);
-    section.style.display = 'none';
+    if (request === radarStatsRequest) document.getElementById('pj-stats-summary').textContent = 'No se pudieron cargar las estadísticas.';
     return;
   }
 
-  if (!_currentPlayerStatsSeasons.length) { section.style.display = 'none'; return; }
+  if (!_currentPlayerStatsSeasons.length) { document.getElementById('pj-stats-summary').textContent = 'Todavía no hay estadísticas registradas para este jugador.'; return; }
   section.style.display = '';
 
   const filterSel = document.getElementById('pj-stats-season-filter');
   filterSel.innerHTML = '<option value="">Toda la carrera</option>' + _currentPlayerStatsSeasons.map((s, i) =>
-    `<option value="${i}">${s.temporada} · ${s.competicion}${s.equipo ? ' · ' + s.equipo : ''}</option>`
+    `<option value="${i}"></option>`
   ).join('');
+  _currentPlayerStatsSeasons.forEach((s,i)=>{filterSel.options[i+1].textContent=[s.temporada,s.competicion,s.equipo].filter(Boolean).join(' · ');});
   filterSel.value = '';
 
   renderPlayerStatsFiltered();
 }
 
 function renderPlayerStatsFiltered() {
+  if(!_currentPlayerStatsSeasons.length) return;
   const filterSel = document.getElementById('pj-stats-season-filter');
   const idx = filterSel ? filterSel.value : '';
   const seasons = idx === '' ? _currentPlayerStatsSeasons : [_currentPlayerStatsSeasons[parseInt(idx, 10)]].filter(Boolean);
@@ -9862,13 +9900,14 @@ function renderPlayerStatsFiltered() {
   // seleccionadas, ordenados del más reciente al más antiguo.
   const partidos = [];
   seasons.forEach(s => {
-    (s.partidos || []).forEach(p => partidos.push({ ...p, temporada: s.temporada, competicion: s.competicion }));
+    (s.partidos || []).forEach(p => partidos.push({ ...p, equipo:s.equipo, temporada: s.temporada, competicion: s.competicion }));
   });
   const jugados = partidos.filter(p => !p.dnp);
   jugados.sort((a, b) => (b.fecha || '').localeCompare(a.fecha || ''));
 
   // ── Tarjetas de resumen: partidos jugados + media/máximo de cada
   // estadística que realmente tenga datos numéricos en este conjunto.
+  drawComparison();
   const summaryEl = document.getElementById('pj-stats-summary');
   const cards = [`<div class="pj-qs-card"><div class="pj-qs-n">${jugados.length}</div><div class="pj-qs-l">Partidos jugados</div></div>`];
   PLAYER_STAT_FIELDS.forEach(({ key, label }) => {
@@ -9902,7 +9941,7 @@ function renderPlayerStatsFiltered() {
           <tr style="text-align:left; color:var(--text-sub); border-bottom:1px solid var(--border);">
             <th style="padding:6px 8px;">Fecha</th>
             <th style="padding:6px 8px;">Competición</th>
-            <th style="padding:6px 8px;">Rival</th>
+            <th style="padding:6px 8px;">Equipo</th><th style="padding:6px 8px;">Rival</th>
             ${activeFields.map(f => `<th style="padding:6px 8px; text-align:right;">${f.label}</th>`).join('')}
           </tr>
         </thead>
@@ -9910,9 +9949,9 @@ function renderPlayerStatsFiltered() {
           ${jugados.map(p => `
             <tr style="border-bottom:1px solid var(--border);">
               <td style="padding:6px 8px; white-space:nowrap;">${p.fecha && p.fecha !== 'Desconocida' ? formatDisplayDate(p.fecha) : '—'}</td>
-              <td style="padding:6px 8px;">${p.competicion || ''}${p.ronda ? ' · ' + p.ronda : ''}</td>
-              <td style="padding:6px 8px;">${p.rival || '—'}</td>
-              ${activeFields.map(f => `<td style="padding:6px 8px; text-align:right; font-weight:600;">${p[f.key] != null ? p[f.key] : '—'}</td>`).join('')}
+              <td style="padding:6px 8px;">${radarEsc(p.competicion)}${p.ronda ? ' · ' + radarEsc(p.ronda) : ''}</td>
+              <td style="padding:6px 8px;">${radarEsc(p.equipo)}</td><td style="padding:6px 8px;">${radarEsc(p.rival||'—')}</td>
+              ${activeFields.map(f => `<td style="padding:6px 8px; text-align:right; font-weight:600;">${p[f.key] != null ? radarEsc(p[f.key]) : '—'}</td>`).join('')}
             </tr>`).join('')}
         </tbody>
       </table>
@@ -14149,13 +14188,13 @@ function onCompFilterChange(value) {
 }
 
 function parseRoute() {
-  const raw = (location.hash || '').replace(/^#\/?/, '');
+  const raw = (location.hash || '').replace(/^#\/?/, '') || location.pathname.replace(/^\/+|\/+$/g, '');
   if (!raw) return null;
   const parts = raw.split('/').filter(Boolean);
   if (parts.length < 2) return null;
   let id;
   try { id = decodeURIComponent(parts[1]); } catch (e) { id = parts[1]; }
-  return { type: parts[0], id };
+  return { type: parts[0], id, season: /^\d{4}$/.test(parts[2] || "") ? Number(parts[2]) : null };
 }
 
 // ── PILA DE NAVEGACIÓN ────────────────────────────────────────────
@@ -14170,11 +14209,11 @@ function parseRoute() {
 let _navIdx = 0;          // posición dentro de la navegación de esta sesión
 let _navApplying = false; // true mientras restauramos una pantalla (no toca historial)
 
-function navBasePath() { return location.pathname + location.search; }
+function navBasePath() { return "/" + location.search; }
 function navPageUrl(page) {
   if (!page) return navBasePath();
   if (page.type === 'partido') return navBasePath() + '#partido-' + page.id;
-  return navBasePath() + '#/' + page.type + '/' + encodeURIComponent(page.id);
+  return ['jugador','equipo','liga'].includes(page.type) ? '/' + page.type + '/' + encodeURIComponent(page.id) + (page.season ? '/' + page.season : '') + location.search : navBasePath() + '#/' + page.type + '/' + encodeURIComponent(page.id);
 }
 // Añade una pantalla nueva al historial (si es distinta de la actual).
 function navPush(page) {
@@ -14190,7 +14229,7 @@ function navPush(page) {
 function navUpdatePage(patch) {
   const cur = history.state;
   if (_navApplying || !cur || !cur.nav || !cur.page) return;
-  history.replaceState({ ...cur, page: { ...cur.page, ...patch } }, '', location.href);
+  history.replaceState({ ...cur, page: { ...cur.page, ...patch } }, '', navPageUrl({ ...cur.page, ...patch }));
 }
 // La ficha se ha cerrado sin volver atrás (p.ej. al abrir el panel de
 // edición): la entrada actual pasa a ser la pestaña "a secas".
@@ -14201,11 +14240,13 @@ function navDetachPage(type) {
 }
 // Estado a partir de la URL (enlaces compartidos, recargas, entradas antiguas).
 function navStateFromHash() {
+  if(/^#partido-[^/]+$/.test(location.hash)) return {nav:true,idx:0,tab:'partidos',page:{type:'partido',id:location.hash.slice(9)}};
   const route = parseRoute();
   const known = route && ['jugador', 'equipo', 'liga', 'competicion'].includes(route.type);
-  const page = known ? { type: route.type, id: route.id } : null;
+  const page = known ? { type: route.type, id: route.id, season: route.season } : null;
   let tab = currentTab;
   if (page && page.type === 'liga') tab = 'ligas';
+  if(page?.type==='partido') tab='partidos';
   if (page && page.type === 'competicion') tab = 'plantillas';
   return { nav: true, idx: 0, tab, page };
 }
@@ -14222,6 +14263,7 @@ function navApply(st) {
       const btn = document.querySelector('.tab[onclick*="setTab(\'' + tab + '\'"]');
       if (btn) setTab(tab, btn);
     }
+    const hadDetail=!!document.querySelector('.pj-page.open');
     if (type !== 'jugador') closePlayerPage();
     if (type !== 'equipo') closeTeamPage();
     if (type !== 'liga') closeLigaPage();
@@ -14230,6 +14272,11 @@ function navApply(st) {
       if (mm && mm.classList.contains('active')) closeModal('modal-match-stats', true);
     }
     const season = (page && typeof page.season === 'number') ? page.season : undefined;
+    if (page && /[<>\u0000-\u001f"]/.test(page.id)) { renderInicio(); return; }
+    if ((!page || type==='competicion') && hadDetail && tab===currentTab) {
+      const btn=Array.from(document.querySelectorAll('.tab')).find(b=>b.getAttribute('onclick')?.includes("'"+tab+"'"));
+      if(btn) setTab(tab,btn);
+    }
     if (type === 'jugador') showPlayerPage(page.id);
     else if (type === 'equipo') showTeamPage(page.id, season, page.origin || undefined);
     else if (type === 'liga') openLigaPage(page.id, season);
@@ -14237,7 +14284,7 @@ function navApply(st) {
       const compSel = document.getElementById('fp-comp');
       if (compSel) { compSel.value = page.id; renderPlantillas(); }
     } else if (type === 'partido') {
-      if (typeof viewMatchStats === 'function') viewMatchStats(page.id);
+      if (_partidosCacheById[page.id]) viewMatchStats(page.id); else fetchMatchPage(page.id);
     }
   } finally {
     _navApplying = false; isRouting = prevRouting;
@@ -14877,6 +14924,7 @@ async function confirmBoxscoreImport() {
 
     await setDoc(doc(db, "resultados_historicos", docId), { ...existing, importedAt: new Date().toISOString() });
     await extractAndUploadPlayerStats(existing);
+    radarStatCache.clear();
     delete _resultadosHistCache[docId];
     const teamsTouched = applyResultadosDataToTeamCompHistory(existing);
     if (teamsTouched > 0) saveDataDebounced();
@@ -14979,10 +15027,10 @@ function renderPartidoRow(m) {
           </div>
         </div>
         <span class="podio-val" style="background:var(--bg-card); color:var(--text-main); border:1px solid var(--border); font-size:13px; flex-shrink:0;">${m.homeScore ?? '-'}&nbsp;-&nbsp;${m.awayScore ?? '-'}</span>
-        <button class="card-action-btn edit" style="flex-shrink:0;" title="Editar partido" onclick="event.stopPropagation(); openEditMatchModal('${m.id}')">
+        <button class="card-action-btn edit admin-only-tab" style="flex-shrink:0;" title="Editar partido" onclick="event.stopPropagation(); openEditMatchModal('${m.id}')">
           <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
         </button>
-        <button class="card-action-btn del" style="flex-shrink:0;" title="Eliminar partido" onclick="event.stopPropagation(); deleteMatch('${m.id}')">
+        <button class="card-action-btn del admin-only-tab" style="flex-shrink:0;" title="Eliminar partido" onclick="event.stopPropagation(); deleteMatch('${m.id}')">
           <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 6h18M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"></path></svg>
         </button>
       </div>`;
@@ -15191,20 +15239,22 @@ async function loadAllPartidosIfNeeded(force) {
   if (_allPartidosCache && !force) { renderPartidosView(); return; }
   const listEl = document.getElementById('partidos-list');
   if (listEl) listEl.innerHTML = '<div class="empty">Cargando partidos…</div>';
-  if (!isFirebaseInitialized || !db) { _allPartidosCache = []; renderPartidosView(); return; }
+  if (!isFirebaseInitialized || !db) { if(listEl) listEl.textContent='Partidos sin conexión.'; return; }
   try {
     const { collection, query, orderBy, limit, getDocs } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
     // orderBy('date','desc') ya nos trae lo más reciente primero desde
     // Firestore; el desempate fino por hora dentro del mismo día se hace
     // luego en renderPartidosView, en memoria.
-    const q = query(collection(db, 'partidos_recientes'), orderBy('date', 'desc'), limit(500));
+    const q = query(collection(db, 'partidos_recientes'), orderBy('date', 'desc'), limit(30));
     const snap = await getDocs(q);
     const arr = [];
     snap.forEach(d => { const m = { id: d.id, ...d.data() }; arr.push(m); _partidosCacheById[m.id] = m; });
     _allPartidosCache = arr;
+    matchCursor=snap.docs.at(-1); moreMatches=snap.docs.length===30;
   } catch (e) {
     console.error('No se pudieron cargar los partidos:', e);
-    _allPartidosCache = [];
+    _allPartidosCache = null;
+    if(listEl) listEl.textContent='Error de conexión. Vuelve a abrir Partidos para reintentar.'; return;
   }
   renderPartidosView();
 }
@@ -15246,7 +15296,8 @@ function renderPartidosView() {
   });
 
   const countEl = document.getElementById('partidos-count');
-  if (countEl) countEl.textContent = `(${list.length})`;
+  if (countEl) countEl.textContent = list.length+' de '+_allPartidosCache.length+' cargados';
+  document.getElementById('more-matches').hidden=!moreMatches;
 
   const el = document.getElementById('partidos-list');
   if (!el) return;

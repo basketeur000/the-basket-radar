@@ -2438,3 +2438,14 @@ body:not(.dark-theme) .theme-toggle:hover, body:not(.dark-theme) .premium-toggle
 #more-matches{margin:16px auto}
 @media(max-width:650px){.radar-directory-toolbar label{display:none}.radar-directory-toolbar{gap:6px}.radar-team-grid{grid-template-columns:1fr}.pj-hero-actions{flex-wrap:wrap}.pj-hero-name{font-size:24px}.pj-page-inner{width:100%}.radar-head h2{font-size:21px}}
 .eqp-player-card[href] { text-decoration:none;color:var(--text-main) }
+
+/* Los bloques largos fuera de pantalla reservan espacio sin calcular todo su diseño. */
+@supports (content-visibility:auto) {
+  .radar-team-grid > .radar-team-card:nth-child(n+13){content-visibility:auto;contain-intrinsic-size:auto 90px}
+  #partidos-list > .match-row:nth-child(n+9){content-visibility:auto;contain-intrinsic-size:auto 84px}
+  #pj-page .pj-section:nth-child(n+5),#eq-page .pj-section:nth-child(n+5){content-visibility:auto;contain-intrinsic-size:auto 280px}
+}
+.pj-page[aria-busy="true"] .pj-page-inner{display:none}
+.pj-page[aria-busy="true"]::before,.view-section[aria-busy="true"]::before{content:'Cargando sección…';display:block;padding:24px;color:var(--text-sub)}
+.radar-team-grid .team-logo-lg{width:52px;height:52px;object-fit:contain}
+@media print{.pj-page .pj-section,.radar-team-grid .radar-team-card,#partidos-list .match-row{content-visibility:visible!important}}

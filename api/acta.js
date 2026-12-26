@@ -37,12 +37,12 @@ export default async function handler(req,res) {
     if(comp==='ACB'){
       const acb=(await import('../scripts/actas-acb.cjs')).default;
       try{
-        if(mode==='calendar')return res.status(200).json({games:await acb.fetchCalendar(+year)});
         const games=await acb.fetchCalendar(+year);
+        if(mode==='calendar')return res.status(200).json({games});
         const meta=games.find(g=>g.game===+game);
-        if(!meta)return res.status(404).json({error:'Este partido no figura como finalizado en el calendario ACB. Actualiza el calendario.'});
-        return res.status(200).json({...await acb.fetchBox(+game),Meta:meta});
-      }catch(e){return res.status(502).json({error:e.message||'ACB no disponible. Abre el JSON del acta.'});}
+        if(!meta)return res.status(404).json({error:'Este partido no figura como finalizado en ACB.'});
+        return res.status(200).json({...await acb.fetchBox(+game,meta),Meta:meta});
+      }catch(e){return res.status(502).json({error:e.message||'ACB no disponible.'});}
     }
     if(!['E','U'].includes(comp)){
       const domestic=(await import('../scripts/actas-domesticas.cjs')).default;

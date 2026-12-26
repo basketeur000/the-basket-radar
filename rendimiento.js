@@ -53,11 +53,14 @@ async function readSeasons(name,collection,getDocs){
     const data=d.data();
     for(const p of data.partidos||[]){
       const equipo=p.equipo||data.equipo||'';
-      const key=JSON.stringify([data.temporada,data.competicion,equipo]);
-      if(!groups.has(key)) groups.set(key,{...data,equipo,partidos:[]});
+      const end=statsSeasonEnd(data.temporada);
+      const temporada=end?(end-1)+'-'+(end%100===0?end:String(end).slice(-2)):data.temporada;
+      const key=JSON.stringify([temporada,data.competicion,equipo]);
+      if(!groups.has(key)) groups.set(key,{...data,temporada,equipo,partidos:[]});
       const rows=groups.get(key).partidos;
-      if(/^\d{4}-\d\d-\d\d$/.test(p.fecha) && rows.some(r=>r.fecha===p.fecha && r.rival===p.rival)) continue;
-      rows.push(p);
+      const duplicate=/^\d{4}-\d\d-\d\d$/.test(p.fecha)?rows.findIndex(r=>r.fecha===p.fecha&&r.rival===p.rival&&(!r.elSource||!p.elSource||r.elSource===p.elSource)):-1;
+      if(duplicate<0)rows.push(p);
+      else if(p.elSource&&!rows[duplicate].elSource)rows[duplicate]=p;
     }
   });
   const value=[...groups.values()].sort((a,b)=>String(b.temporada).localeCompare(String(a.temporada)));
@@ -152,4 +155,39 @@ async function fetchMatchPage(id){
     _partidosCacheById[id]={...snap.data(),id};
     viewMatchStats(id);
   }catch{showToast('No se pudo consultar el acta seleccionada.')}
+}
+
+// Relación por club y curso, con el mismo convenio de años que las fichas de liga.
+function statsSeasonEnd(value){
+  const m=String(value||'').trim().match(/^(\d{4})\s*[-/–]\s*(\d{2}|\d{4})$/);
+  if(!m)return null;
+  const start=+m[1],end=start+1;
+  return +m[2]===(m[2].length===2?end%100:end)?end:null;
+}
+function statsCareerGroups(stints,seasons){
+  const canonical=name=>normText(resolveTeamAlias(String(name||''))?.canonical||name).trim();
+  const timeline=stints.map(s=>{
+    const from=+s.from;
+    // Un fichaje en el mismo año no permite cerrar una etapa abierta por sí solo.
+    const next=stints.map(t=>+t.from).filter(y=>y>from).sort((a,b)=>a-b)[0];
+    return {...s,effectiveFrom:from,effectiveTo:s.to?+s.to:next||9999};
+  });
+  const byStint=new Map(),unassigned=[];
+  for(const [index,season] of seasons.entries()){
+    const year=statsSeasonEnd(season.temporada);
+    const team=canonical(season.equipo);
+    const matches=timeline.filter(s=>{
+      if(!year||!s.from||!s.id||!team||s.rol==='Entrenador'||!([s.team,s.aliasNombre].filter(Boolean).map(canonical).includes(team)))return false;
+      const {start,end}=stintSeasonRange(+s.effectiveFrom,+s.effectiveTo);
+      return year>=start&&year<=end;
+    });
+    // Si dos regresos al mismo club coinciden en un curso entero, no repartimos
+    // artificialmente los partidos sin fechas exactas de alta y baja.
+    const entry={season,index,year};
+    if(matches.length!==1){unassigned.push(entry);continue}
+    const id=matches[0].id;
+    if(!byStint.has(id))byStint.set(id,[]);
+    byStint.get(id).push(entry);
+  }
+  return {byStint,unassigned};
 }

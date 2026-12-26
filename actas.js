@@ -43,7 +43,7 @@ function openEditMatchModal(matchId) {
   if (!isAdmin()) return;
   const m = _partidosCacheById[matchId];
   if (!m) return;
-  if(m.elSource)return showToast('Para corregir este partido, elimínalo y vuelve a importar el acta de Euroliga.');
+  if(m.elSource)return showToast('Para corregir este partido, elimínalo y vuelve a importar el acta original.');
   _editingMatchId = matchId;
 
   document.getElementById('em-home').value = m.homeTeam || '';
@@ -117,7 +117,7 @@ async function deleteMatch(matchId) {
   if (!isAdmin() || !isFirebaseInitialized || !db) return;
   const m = _partidosCacheById[matchId];
   const label = m ? `${m.homeTeam} ${m.homeScore ?? '-'} - ${m.awayScore ?? '-'} ${m.awayTeam} (${formatDisplayDate(m.date)})` : matchId;
-  if (!confirm(m?.elSource ? `¿Eliminar el partido ${label} y sus estadísticas individuales de Euroliga?` : `¿Eliminar el partido "${label}"?\n\nEsto solo borra su ficha del listado de Partidos (el acta con las estadísticas detalladas, si se importó, no se toca). Esta acción no se puede deshacer.`)) return;
+  if (!confirm(m?.elSource ? `¿Eliminar el partido ${label} y sus estadísticas individuales?` : `¿Eliminar el partido "${label}"?\n\nEsto solo borra su ficha del listado de Partidos (el acta con las estadísticas detalladas, si se importó, no se toca). Esta acción no se puede deshacer.`)) return;
   try {
     const { doc, deleteDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
     if(m?.elSource){

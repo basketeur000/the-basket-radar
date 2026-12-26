@@ -4,7 +4,7 @@ function loadFeature(name){
   if(featureTasks.has(name))return featureTasks.get(name);
   const task=new Promise((resolve,reject)=>{
     const el=document.createElement('script');
-    el.src='/'+name+'.js?v='+(['actas','edicion','estadisticas','fichas'].includes(name)?'20261226s1':'20261226r5');
+    el.src='/'+name+'.js?v='+(['estadisticas','fichas','actas','edicion'].includes(name)?'20261226s2':'20261226r5');
     el.onload=()=>{
       if(!readyFeatures.has(name)){reject(Error('Módulo incompleto: '+name));return;}
       resolve();

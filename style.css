@@ -2449,3 +2449,27 @@ body:not(.dark-theme) .theme-toggle:hover, body:not(.dark-theme) .premium-toggle
 .pj-page[aria-busy="true"]::before,.view-section[aria-busy="true"]::before{content:'Cargando sección…';display:block;padding:24px;color:var(--text-sub)}
 .radar-team-grid .team-logo-lg{width:52px;height:52px;object-fit:contain}
 @media print{.pj-page .pj-section,.radar-team-grid .radar-team-card,#partidos-list .match-row{content-visibility:visible!important}}
+
+/* Medias de cada curso dentro de la etapa correspondiente */
+.pj-tl-card,.pj-tl-item{min-width:0}
+.pj-stint-stats:empty{display:none}
+.pj-stint-stats{margin-top:12px;border-top:1px solid var(--border)}
+.pj-course{margin-top:12px;min-width:0}
+.pj-course h5{font-size:13px;font-weight:700;color:var(--text-main);margin:0 0 7px}
+.pj-course-overflow{overflow-x:auto;border:1px solid var(--border);border-radius:8px;max-width:100%}
+.pj-course-table{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pj-course-table th,.pj-course-table td{padding:9px 10px;text-align:right}
+.pj-course-table th{color:var(--text-sub);background:var(--bg-app);font-size:11px}
+.pj-course-table th:first-child,.pj-course-table td:first-child{text-align:left;font-weight:600;white-space:normal;min-width:100px}
+.pj-course-table tbody tr+tr{border-top:1px solid var(--border)}
+.pj-course-detail{font-size:11px;white-space:nowrap;padding:5px 8px;min-height:0}
+.pj-unassigned-stats{margin-top:16px}
+.pj-unassigned-stats p{font-size:12px;color:var(--text-sub)}
+.acta-queue-head{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:12px}
+.acta-queue-head h4{flex:1;min-width:180px;margin:0!important;border:0!important}
+.acta-queue-head p{flex-basis:100%;margin:0;color:var(--text-sub);font-size:12px}
+.acta-queue{display:grid;gap:8px}
+.acta-queue-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px;border-radius:10px;background:var(--bg-card);border:1px solid var(--border)}
+.acta-queue-row strong,.acta-queue-row small{display:block}
+.acta-queue-row small{font-size:12px;color:var(--text-sub);margin-top:5px}
+@media(max-width:600px){.pj-course-table th,.pj-course-table td{padding:7px}.acta-queue-row{align-items:flex-start;flex-direction:column}.pj-tl-item.pj-tl-loan{margin-left:12px}}

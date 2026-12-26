@@ -6,7 +6,7 @@
         {
           "type": "query",
           "key": "v",
-          "value": "20261226r5"
+          "value": "20261226s2"
         }
       ],
       "headers": [
@@ -22,7 +22,7 @@
         {
           "type": "query",
           "key": "v",
-          "value": "20261226r5"
+          "value": "20261226s2"
         }
       ],
       "headers": [
@@ -38,7 +38,7 @@
         {
           "type": "query",
           "key": "v",
-          "value": "20261226r5"
+          "value": "20261226s2"
         }
       ],
       "headers": [
@@ -86,7 +86,7 @@
         {
           "type": "query",
           "key": "v",
-          "value": "20261226r5"
+          "value": "20261226s2"
         }
       ],
       "headers": [
@@ -118,7 +118,7 @@
         {
           "type": "query",
           "key": "v",
-          "value": "20261226r5"
+          "value": "20261226s2"
         }
       ],
       "headers": [
@@ -141,6 +141,47 @@
         {
           "key": "Cache-Control",
           "value": "public, max-age=604800, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/estadisticas.js",
+      "has": [
+        {
+          "type": "query",
+          "key": "v",
+          "value": "20261226s2"
+        }
+      ],
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=604800, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/rendimiento.js",
+      "has": [
+        {
+          "type": "query",
+          "key": "v",
+          "value": "4"
+        }
+      ],
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=604800, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/datos/actas-finalizadas.json",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
         }
       ]
     }

@@ -5793,7 +5793,7 @@ async function confirmBoxscoreImport() {
   try {
     const { doc, getDoc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
     const prior=await getDoc(doc(db,'partidos_recientes',buildMatchDocId(homeName,awayName,date,season)));
-    if(prior.data()?.elSource)throw Error('Este partido ya tiene un acta de Euroliga.');
+    if(prior.data()?.elSource)throw Error('Este partido ya tiene un acta de Euroliga o EuroCup.');
     const snap = await getDoc(doc(db, "resultados_historicos", docId));
     const existing = snap.exists() ? snap.data() : { season, competition: comp, rounds: [{ round: matchKind === 'oficial' ? 'Jornada' : 'Pretemporada', matches: [] }] };
     if (!Array.isArray(existing.rounds) || !existing.rounds.length) existing.rounds = [{ round: matchKind === 'oficial' ? 'Jornada' : 'Pretemporada', matches: [] }];

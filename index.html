@@ -25,7 +25,7 @@
      fuente del sistema y se cambia cuando llega). -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"></noscript>
-<link rel="stylesheet" href="style.css?v=20261226r5">
+<link rel="stylesheet" href="style.css?v=20261226s2">
 <!-- RENDIMIENTO: Leaflet (mapa) y su CSS solo hacen falta en la pestaña
      "Mapa". Antes se cargaban en el <head> de forma síncrona y
      bloqueaban el primer pintado de TODA la web (incluida la pestaña de
@@ -40,8 +40,8 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="" defer></script>
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" defer></script></template>
 <script defer src="radar.js?v=20261226r5"></script>
-<script defer src="rendimiento.js?v=3"></script>
-<script defer src="app.js?v=20261226s1"></script>
+<script defer src="rendimiento.js?v=4"></script>
+<script defer src="app.js?v=20261226s2"></script>
 </head>
 <body>
 <script>
@@ -607,7 +607,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
         <span class="adm-quick-ico">🧑‍🦱</span><span><b>Añadir jugador sin equipo</b><small>Agente libre o retirado</small></span>
       </button>
       <button type="button" class="adm-quick-btn" onclick="document.getElementById('boxscoreInput').click()">
-        <span class="adm-quick-ico">📸</span><span><b>Importar acta</b><small>Euroliga, JSON, PDF o imagen</small></span>
+        <span class="adm-quick-ico">📸</span><span><b>Importar acta</b><small>Euroliga, EuroCup, JSON, PDF o imagen</small></span>
       </button>
     </div>
     <div class="adm-index" id="adm-index">
@@ -844,7 +844,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
      
      <div class="chart-card adm-collapsible" id="admin-sec-acta">
     <h4 style="border-bottom:none; padding-bottom:0; margin-bottom:1rem;">Importar acta</h4>
-    <button class="btn-primary" type="button" onclick="whenReady('estadisticas',()=>elImport.open())">Euroliga · Buscar partido o abrir JSON</button>
+    <button class="btn-primary" type="button" onclick="whenReady('estadisticas',()=>elImport.open())">Euroliga y EuroCup · Revisar partidos finalizados</button>
     <div id="el-import" style="margin:14px 0 24px"></div>
     <h5>PDF o imagen</h5>
     <p style="font-size:12px; color:var(--text-sub); margin-top:-10px; margin-bottom:12px;">
@@ -982,6 +982,18 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
 <div class="pj-page" id="pj-page">
   <div class="pj-page-inner">
     <div id="pj-header"></div>
+
+
+    <div class="pj-section">
+      <h2 class="pj-section-title">Información rápida</h2>
+      <div class="pj-quickstats" id="pj-quickstats"></div>
+    </div>
+
+    <div class="pj-section">
+      <h2 class="pj-section-title">Trayectoria y estadísticas por temporada</h2>
+      <div class="pj-timeline" id="pj-career-timeline"></div>
+    </div>
+
     <section class="pj-section" id="pj-stats-section"><h2 class="pj-section-title">Estadísticas de carrera</h2><label for="pj-stats-season-filter">Temporada, competición y equipo</label><select id="pj-stats-season-filter" onchange="renderPlayerStatsFiltered()"><option value="">Toda la carrera</option></select><div class="pj-quickstats" id="pj-stats-summary"></div><div id="stage-rows" class="stage-grid"></div>
 <details id="vs-box" hidden><summary>Comparar con otro jugador</summary>
 <form onsubmit="event.preventDefault();comparePlayer()">
@@ -991,16 +1003,6 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
 <div id="vs-result" aria-live="polite" class="stage-grid"></div></details>
 <p class="sample-note">Medias por partido jugado con datos disponibles. Los porcentajes se calculan sobre los tiros intentados. Un guion indica que falta el dato.</p>
 <details><summary>Partido a partido</summary><div id="pj-stats-gamelog"></div></details></section>
-
-    <div class="pj-section">
-      <h2 class="pj-section-title">Información rápida</h2>
-      <div class="pj-quickstats" id="pj-quickstats"></div>
-    </div>
-
-    <div class="pj-section">
-      <h2 class="pj-section-title">Historial de carrera</h2>
-      <div class="pj-timeline" id="pj-career-timeline"></div>
-    </div>
 
     <div class="pj-section">
       <h2 class="pj-section-title">Evolución salarial</h2>

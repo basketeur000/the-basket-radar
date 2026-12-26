@@ -608,6 +608,7 @@ function renderPlayerPage(playerName,keepStats=false) {
             ${s.comp ? compBadgeHtml(s.comp, s.to || s.from) : ''}
             ${s.contrato ? `<span>${s.contrato}</span>` : ''}
           </div>
+          <div class="pj-stint-stats" data-stint-id="${radarEsc(s.id).replaceAll('"','&quot;')}"></div>
         </div>
       </div>`;
     }).join('');
@@ -653,12 +654,70 @@ function renderPlayerPage(playerName,keepStats=false) {
 
   // ── ESTADÍSTICAS PARTIDO A PARTIDO ── (async: no bloquea el resto de la ficha)
   if(!keepStats) loadAndRenderPlayerStats(playerName);
+  else if(careerStatsPlayer===playerName)renderCareerSeasonStats(playerName,_currentPlayerStatsSeasons);
 }
 
+let careerStatsPlayer=null;
+function renderCareerSeasonStats(playerName,seasons){
+  if(currentPanelPlayer!==playerName)return;
+  const timeline=document.getElementById('pj-career-timeline');
+  if(!timeline)return;
+  const {byStint,unassigned}=statsCareerGroups(getPlayerCareerWithIds(playerName),seasons);
+  const prior=timeline.querySelector('.pj-unassigned-stats');if(prior)prior.remove();
+  // Una tabla por curso. Cada fila conserva su propia competición y equipo.
+  const tableFor=(root,entries,extraTeam=false)=>{
+    const groups=new Map();
+    for(const entry of entries){
+      const key=entry.year??entry.season.temporada;
+      if(!groups.has(key))groups.set(key,[]);
+      groups.get(key).push(entry);
+    }
+    const columns=['PJ','MIN','PTS','REB','AST','ROB','TAP','PÉR','VAL','T2 %','T3 %','TL %'];
+    for(const group of [...groups.values()].sort((a,b)=>(b[0].year||0)-(a[0].year||0))){
+      const season=document.createElement('div');season.className='pj-course';
+      const title=document.createElement('h5');title.textContent=group[0].year?seasonEndYearToLabel(group[0].year):group[0].season.temporada||'Temporada sin fecha';
+      const wrap=document.createElement('div');wrap.className='pj-course-overflow';
+      const table=document.createElement('table');table.className='pj-course-table';
+      const header=table.createTHead().insertRow();
+      for(const value of ['Competición',...columns,'']){
+        const th=document.createElement('th');th.textContent=value;header.append(th);
+      }
+      const body=table.createTBody();
+      for(const {season:s,index} of group.sort((a,b)=>String(a.season.competicion).localeCompare(String(b.season.competicion),'es'))){
+        const tr=body.insertRow(),metrics=radarMetrics(s.partidos);
+        tr.insertCell().textContent=[s.competicion,extraTeam?s.equipo:null].filter(Boolean).join(' · ');
+        for(const key of columns)tr.insertCell().textContent=metrics[key]??'—';
+        const cell=tr.insertCell(),button=document.createElement('button');
+        button.type='button';button.className='btn-secondary pj-course-detail';button.textContent='Partidos';
+        button.onclick=()=>{
+          if(currentPanelPlayer!==playerName)return;
+          const sel=document.getElementById('pj-stats-season-filter');
+          sel.value=String(index);renderPlayerStatsFiltered();
+          const log=document.getElementById('pj-stats-gamelog');if(log.parentElement.tagName==='DETAILS')log.parentElement.open=true;
+          document.getElementById('pj-stats-section').scrollIntoView({behavior:'smooth',block:'start'});
+        };
+        cell.append(button);
+      }
+      wrap.append(table);season.append(title,wrap);root.append(season);
+    }
+  };
+  timeline.querySelectorAll('[data-stint-id]').forEach(root=>{
+    root.replaceChildren();
+    const entries=byStint.get(root.dataset.stintId);
+    if(entries?.length)tableFor(root,entries);
+  });
+  if(unassigned.length){
+    const box=document.createElement('div');box.className='pj-tl-card pj-unassigned-stats';
+    const title=document.createElement('h4');title.textContent='Estadísticas pendientes de asociar a una etapa';
+    const note=document.createElement('p');note.textContent='Estos partidos se han registrado, pero falta una etapa de ese equipo o hay varias etapas posibles durante el mismo curso.';
+    box.append(title,note);tableFor(box,unassigned,true);timeline.append(box);
+  }
+}
 async function loadAndRenderPlayerStats(playerName) {
   const section = document.getElementById('pj-stats-section');
   if (!section) return;
   const request = ++radarStatsRequest;
+  careerStatsPlayer=null;
   resetCompare();
   _currentPlayerStatsSeasons = [];
   section.style.display = "";
@@ -670,8 +729,10 @@ async function loadAndRenderPlayerStats(playerName) {
   try {
     const { collection, getDocs } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
     const seasons = await readSeasons(playerName, collection, getDocs);
-    if (request !== radarStatsRequest) return;
+    if (request !== radarStatsRequest || currentPanelPlayer!==playerName || !document.getElementById('pj-page')?.classList.contains('open')) return;
     _currentPlayerStatsSeasons = seasons;
+    careerStatsPlayer=playerName;
+    renderCareerSeasonStats(playerName,seasons);
   } catch (e) {
     console.error('No se pudieron cargar las estadísticas del jugador:', e);
     if (request === radarStatsRequest) document.getElementById('pj-stats-summary').textContent = 'No se pudieron cargar las estadísticas.';

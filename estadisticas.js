@@ -278,11 +278,12 @@ const elImport=(()=>{
         data=await r.json();
         check(r.ok,data.error||'Acta no disponible.');
       }
-      if(isDomestic(comp)){
+      if(isDomestic(comp)&&!(comp==='ACB'&&data.teamBoxscores)){
         check(data.SeasonCode===comp+year&&Number(data.GameCode)===game,'El JSON de liga nacional debe identificar competición, curso y partido.');
         if(data.Meta){const m=data.Meta;check(m.id===comp+year+'_'+game&&m.comp===comp&&m.year===year&&m.game===game,'Metadatos de partido incorrectos.');candidate=m;}
       }
       if(comp==='ACB'&&data.teamBoxscores){
+        if(data.Meta){const m=data.Meta;check(m.id===comp+year+'_'+game&&m.comp===comp&&m.year===year&&m.game===game,'Metadatos ACB incorrectos.');candidate=m;}
         if(!candidate){const {games}=await (await fetch('/api/acta?mode=calendar&comp=ACB&year='+year,{headers:await adminAuthHeaders()})).json();candidate=games?.find(g=>g.game===game);}
         data=parseAcb(data,candidate);
       }

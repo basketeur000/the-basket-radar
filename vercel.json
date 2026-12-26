@@ -6,7 +6,7 @@
         {
           "type": "query",
           "key": "v",
-          "value": "20261227a1"
+          "value": "20261227a2"
         }
       ],
       "headers": [
@@ -22,7 +22,7 @@
         {
           "type": "query",
           "key": "v",
-          "value": "20261227a1"
+          "value": "20261227a2"
         }
       ],
       "headers": [
@@ -38,7 +38,7 @@
         {
           "type": "query",
           "key": "v",
-          "value": "20261227a1"
+          "value": "20261227a2"
         }
       ],
       "headers": [
@@ -86,7 +86,7 @@
         {
           "type": "query",
           "key": "v",
-          "value": "20261227a1"
+          "value": "20261227a2"
         }
       ],
       "headers": [
@@ -118,7 +118,7 @@
         {
           "type": "query",
           "key": "v",
-          "value": "20261227a1"
+          "value": "20261227a2"
         }
       ],
       "headers": [
@@ -150,7 +150,7 @@
         {
           "type": "query",
           "key": "v",
-          "value": "20261227a1"
+          "value": "20261227a2"
         }
       ],
       "headers": [
@@ -226,7 +226,8 @@
       "maxDuration": 30
     },
     "api/acta.js": {
-      "maxDuration": 30
+      "maxDuration": 30,
+      "includeFiles": "datos/acb-calendario-2026.json"
     }
   },
   "rewrites": [

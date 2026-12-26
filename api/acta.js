@@ -24,16 +24,18 @@ async function verifyAdmin(req) {
     return { ok: false, status: 502, error: 'No se pudo comprobar la sesión: ' + (e.name === 'AbortError' ? 'tiempo agotado' : e.message) };
   } finally { clearTimeout(timer); }
 }
+import feed from "../scripts/actas-feed.cjs";
 export default async function handler(req,res) {
   res.setHeader('Cache-Control','private, no-store');
   if(req.method!=='GET')return res.status(405).end();
-  const {year,game}=req.query;
-  if(typeof year!=='string'||!/^20\d\d$/.test(year)||typeof game!=='string'||! /^[1-9]\d{0,3}$/.test(game))
+  const {year,game,comp='E',mode}=req.query;
+  if(typeof year!=='string'||!/^20\d\d$/.test(year)||!['E','U'].includes(comp)||(mode!=='calendar'&&(typeof game!=='string'||! /^[1-9]\d{0,3}$/.test(game))))
     return res.status(400).json({error:'Revisa el año y el código de partido.'});
   const auth=await verifyAdmin(req);
   if(!auth.ok)return res.status(auth.status).json({error:auth.error});
   try {
-    const r=await fetch('https://live.euroleague.net/api/Boxscore?gamecode='+game+'&seasoncode=E'+year,
+    if(mode==='calendar')return res.status(200).json({games:await feed.fetchSeason(comp,+year)});
+    const r=await fetch('https://live.euroleague.net/api/Boxscore?gamecode='+game+'&seasoncode='+comp+year,
       {signal:AbortSignal.timeout(9000),redirect:'error',headers:{Accept:'application/json'}});
     if(!r.ok)throw Error();
     const data=await r.json();

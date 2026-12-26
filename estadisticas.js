@@ -186,7 +186,7 @@ const elImport=(()=>{
           <label class="acta-file-label">Archivo JSON<input type="file" accept=".json,application/json" id="el-file"></label>
         </fieldset>
       </details>
-      <p class="acta-status">Ligas nacionales: API-Basketball. Si faltan datos, utiliza PDF o imagen.</p><p id="el-status" role="status" class="acta-status"></p><div id="el-review"></div>`;
+      <p class="acta-status">ACB: calendario oficial y actas automáticas desde la página pública ACB Live. Selecciona un partido finalizado para revisar y publicar.</p><p id="el-status" role="status" class="acta-status"></p><div id="el-review"></div>`;
     by('search').onclick=()=>read();
     by('file').onchange=e=>{const file=e.target.files[0];e.target.value='';if(file)read(file)};
     for(const key of ['year','game','comp'])by(key).oninput=()=>{selected=null;by('review').replaceChildren();by('status').textContent=''};
@@ -241,7 +241,8 @@ const elImport=(()=>{
       if(live||!queue.length){
         const year=getCurrentSeasonEndYear()-1;
         const headers=await adminAuthHeaders();
-        const targets=live&&by('filter').value?[by('filter').value]:comps;
+        const filter=by('filter').value;
+        const targets=live&&filter?[filter]:comps;
         const results=await Promise.allSettled(targets.map(async comp=>{
           const r=await fetch('/api/acta?mode=calendar&comp='+comp+'&year='+year,{headers,cache:'no-store'});
           const d=await r.json();if(!r.ok||!Array.isArray(d.games))throw Error(d.error||'Calendario no disponible');
@@ -250,11 +251,11 @@ const elImport=(()=>{
         results.forEach((result,i)=>{
           if(result.status==='fulfilled'){
             const {comp,games}=result.value;
-            queue=queue.filter(g=>g.year!==year||g.comp!==comp).concat(games);
+            queue=queue.filter(g=>g.year!==year||!(g.comp===comp||(comp==='ACB'&&g.comp==='ACBP'))).concat(games);
           }else errors.push(compName(targets[i])+': '+result.reason.message);
         });
       }
-      queue=queue.filter(g=>g&&comps.includes(g.comp)&&Number.isInteger(g.year)&&gameOK(g.comp,g.game)&&g.id===g.comp+g.year+'_'+g.game&&typeof g.date==='string');
+      queue=queue.filter(g=>g&&Object.hasOwn(competitions,g.comp)&&Number.isInteger(g.year)&&gameOK(g.comp,g.game)&&g.id===g.comp+g.year+'_'+g.game&&typeof g.date==='string');
       queue=[...new Map(queue.map(g=>[g.id,g])).values()].sort((a,b)=>b.date.localeCompare(a.date)||String(b.hora||'').localeCompare(String(a.hora||''))||a.id.localeCompare(b.id));
       drawQueue();
       if(errors.length)by('queue-status').textContent+=' · No se pudo actualizar '+errors.join(' y ')+'. Se conservan los resultados anteriores.';
@@ -268,7 +269,7 @@ const elImport=(()=>{
     by('form').disabled=true;by('manual').open=false;
     by('status').textContent='Comprobando el acta…';
     try{
-      check(Number.isInteger(year)&&year>=2000&&year<=2099&&comps.includes(comp)&&gameOK(comp,game),'Introduce un año y un código válidos.');
+      check(Number.isInteger(year)&&year>=2000&&year<=2099&&Object.hasOwn(competitions,comp)&&gameOK(comp,game),'Introduce un año y un código válidos.');
       let data;
       if(file){
         check(file.size<2000000,'El JSON debe pesar menos de 2 MB.');

@@ -6,7 +6,7 @@
         {
           "type": "query",
           "key": "v",
-          "value": "20261226s4"
+          "value": "20261227a1"
         }
       ],
       "headers": [
@@ -22,7 +22,7 @@
         {
           "type": "query",
           "key": "v",
-          "value": "20261226s4"
+          "value": "20261227a1"
         }
       ],
       "headers": [
@@ -38,7 +38,7 @@
         {
           "type": "query",
           "key": "v",
-          "value": "20261226s4"
+          "value": "20261227a1"
         }
       ],
       "headers": [
@@ -86,7 +86,7 @@
         {
           "type": "query",
           "key": "v",
-          "value": "20261226s4"
+          "value": "20261227a1"
         }
       ],
       "headers": [
@@ -118,7 +118,7 @@
         {
           "type": "query",
           "key": "v",
-          "value": "20261226s4"
+          "value": "20261227a1"
         }
       ],
       "headers": [
@@ -150,7 +150,7 @@
         {
           "type": "query",
           "key": "v",
-          "value": "20261226s4"
+          "value": "20261227a1"
         }
       ],
       "headers": [
@@ -223,6 +223,9 @@
       "maxDuration": 30
     },
     "api/save-photo.js": {
+      "maxDuration": 30
+    },
+    "api/acta.js": {
       "maxDuration": 30
     }
   },

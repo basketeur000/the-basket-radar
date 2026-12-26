@@ -25,7 +25,7 @@
      fuente del sistema y se cambia cuando llega). -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"></noscript>
-<link rel="stylesheet" href="style.css?v=20261226s4">
+<link rel="stylesheet" href="style.css?v=20261227a1">
 <!-- RENDIMIENTO: Leaflet (mapa) y su CSS solo hacen falta en la pestaña
      "Mapa". Antes se cargaban en el <head> de forma síncrona y
      bloqueaban el primer pintado de TODA la web (incluida la pestaña de
@@ -41,7 +41,7 @@
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" defer></script></template>
 <script defer src="radar.js?v=20261226r5"></script>
 <script defer src="rendimiento.js?v=4"></script>
-<script defer src="app.js?v=20261226s4"></script>
+<script defer src="app.js?v=20261227a1"></script>
 </head>
 <body>
 <script>
@@ -607,7 +607,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
         <span class="adm-quick-ico">🧑‍🦱</span><span><b>Añadir jugador sin equipo</b><small>Agente libre o retirado</small></span>
       </button>
       <button type="button" class="adm-quick-btn" onclick="document.getElementById('boxscoreInput').click()">
-        <span class="adm-quick-ico">📸</span><span><b>Importar acta</b><small>Euroliga, EuroCup, JSON, PDF o imagen</small></span>
+        <span class="adm-quick-ico">📸</span><span><b>Importar acta</b><small>Euroliga, EuroCup, ACB, Primera FEB, LBA y GBL</small></span>
       </button>
     </div>
     <div class="adm-index" id="adm-index">
@@ -844,7 +844,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
      
   <div class="chart-card adm-collapsible" id="admin-sec-acta">
     <h4>Importar actas de partidos</h4>
-    <div class="acta-import-intro"><div><strong>Centro de actas</strong><p>Revisa partidos finalizados, vincula jugadores y publica sus estadísticas.</p></div>
+    <div class="acta-import-intro"><div><strong>Centro de actas</strong><p>Revisa partidos finalizados de las seis competiciones, vincula jugadores y publica sus estadísticas.</p></div>
       <button class="acta-primary" type="button" onclick="whenReady('estadisticas',()=>elImport.open())">Abrir actas pendientes <span aria-hidden="true">→</span></button>
     </div>
     <div id="el-import"></div>

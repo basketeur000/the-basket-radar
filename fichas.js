@@ -493,7 +493,7 @@ function renderPlayerPage(playerName,keepStats=false) {
   // etapas con el mismo año (p.ej. una etapa nueva colocada a mano al final)
   // podían salir en un orden distinto al del editor.
   const stints = enforceNestedStintsBelowParent(
-    getPlayerCareerWithIds(playerName).slice().sort((a, b) => (a.order || 0) - (b.order || 0))
+    getPlayerCareerWithIds(playerName).slice().sort((a,b)=>(a.from??9999)-(b.from??9999)||(a.order??0)-(b.order??0))
   );
   const playerMovs = movements.filter(m => m.jugador.toLowerCase() === playerName.toLowerCase() && !m.cancelado && !isBajaSuperseded(m))
     .sort((a, b) => new Date(b.fecha || 0) - new Date(a.fecha || 0));

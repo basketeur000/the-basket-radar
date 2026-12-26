@@ -1,6 +1,12 @@
 // Importación de actas cerradas. Ninguna consulta externa al visitar la web.
 const elImport=(()=>{
   const by=id=>document.getElementById('el-'+id);
+  const competitions={E:{name:'Euroliga',key:'EuroLeague',prefix:'EL_'},U:{name:'EuroCup',key:'EuroCup',prefix:'EC_'},ACB:{name:'ACB · Liga Endesa',key:'ACB',prefix:'ACB_'},FEB:{name:'Primera FEB',key:'Primera FEB',prefix:'FEB_'},LBA:{name:'LBA · Italia',key:'LBA',prefix:'LBA_'},GBL:{name:'GBL · Grecia',key:'GBL',prefix:'GBL_'}};
+  const comps=Object.keys(competitions),isDomestic=c=>c!=='E'&&c!=='U';
+  const aliasKey=(c,t,id)=>t+'_'+(isDomestic(c)?'as_':'')+id;
+  const sourceComp=s=>String(s||'').match(/^([A-Z]+)20\d\d_\d+$/)?.[1];
+  const gameOK=(c,n)=>Number.isInteger(n)&&n>0&&n<=(isDomestic(c)?9999999999:9999);
+  const options=()=>comps.map(c=>`<option value="${c}">${competitions[c].name}</option>`).join('');
   const fields={pts:'Points',t2c:'FieldGoalsMade2',t2i:'FieldGoalsAttempted2',
     t3c:'FieldGoalsMade3',t3i:'FieldGoalsAttempted3',tlc:'FreeThrowsMade',tli:'FreeThrowsAttempted',
     rebO:'OffensiveRebounds',rebD:'DefensiveRebounds',reb:'TotalRebounds',ast:'Assistances',
@@ -18,6 +24,7 @@ const elImport=(()=>{
     const dnp=/^(DNP|Did not play|NP|N\/A - DNP)$/i.test(time)||row.DNP===true;
     check(dnp||/^\d{1,2}:[0-5]\d$/.test(time),'Revisa los minutos de '+raw);
     const p={name:raw,min:dnp?null:time,dnp};
+    if(row.acbExtra)p.acbExtra=row.acbExtra;
     const sourcePlayerId=String(row.Player_ID||'').trim();
     if(/^P[A-Z0-9]{2,20}$/i.test(sourcePlayerId))p.sourcePlayerId=sourcePlayerId.toUpperCase();
     for(const [k,key] of Object.entries(fields))p[k]=number(row[key],k);
@@ -60,6 +67,28 @@ const elImport=(()=>{
     check(sides[0].score!==sides[1].score,'El partido sigue empatado.');
     return sides;
   }
+  // ACB Live: solo el período 0 representa el partido completo.
+  function parseAcb(data,calendar){
+    check(data?.matchFinished===true&&data.teamBoxscores?.length===2,'El acta ACB debe estar finalizada.');
+    check(calendar&&calendar.comp==='ACB'&&Number.isInteger(calendar.game),'Selecciona primero el partido del calendario ACB.');
+    const fields={Points:'points',FieldGoalsMade2:'twoPointersMade',FieldGoalsAttempted2:'twoPointersAttempted',FieldGoalsMade3:'threePointersMade',FieldGoalsAttempted3:'threePointersAttempted',FreeThrowsMade:'freeThrowsMade',FreeThrowsAttempted:'freeThrowsAttempted',OffensiveRebounds:'offRebounds',DefensiveRebounds:'defRebounds',TotalRebounds:'totalRebounds',Assistances:'assists',Turnovers:'turnovers',Steals:'steals',BlocksFavour:'blocks',FoulsCommited:'personalFouls',FoulsReceived:'foulsDrawn',Valuation:'rating'};
+    const boxes=new Map(data.teamBoxscores.map(b=>[b.team?.id,b]));
+    const Stats=[calendar.homeCode,calendar.awayCode].map((code,i)=>{
+      const b=boxes.get(Number(String(code).replace(/^ACB/,'')));
+      check(b,'Los equipos del acta no coinciden con el calendario.');
+      const period=b.statsByPeriods?.find(p=>p.quarter===0);
+      check(Array.isArray(period?.stats?.players),'Faltan estadísticas del partido completo.');
+      const PlayersStats=period.stats.players.map(r=>{
+        const player=r.player||{}, row={Player:player.nickname||[player.firstName,player.lastName].filter(Boolean).join(' '),Player_ID:'P'+player.id,Minutes:r.playTime==='00:00'&&!r.points?'DNP':r.playTime,Team:'ACB'+b.team.id};
+        check(Number.isSafeInteger(player.id),'Jugador ACB sin identificador.');
+        for(const [k,v] of Object.entries(fields))row[k]=r[v]??null;
+        row.acbExtra={plusMinus:r.plusMinus??null,dunks:r.dunks??null,receivedBlocks:r.receivedBlocks??null,photo:player.headshotImageNoBackgroundUrl||player.headshotImageUrl||null};
+        return row;
+      });
+      return {Team:b.team.fullName,PlayersStats,Total:{Points:period.stats.total?.points}};
+    });
+    return {SeasonCode:'ACB'+calendar.year,GameCode:calendar.game,Ended:true,Stats};
+  }
   // Una transacción conserva las demás jornadas y evita publicaciones simultáneas.
   async function commit({doc,runTransaction},id,match,remove=false){
     check(isAdmin()&&db,'Inicia sesión como administrador.');
@@ -71,7 +100,7 @@ const elImport=(()=>{
       else check(!old.exists()&&!source.exists(),'El partido ya está registrado. No se han publicado duplicados.');
       const m=remove?old.data():match;
       const entries=['home','away'].flatMap(side=>m[side+'Players'].map(({name,pts,...stats})=>{
-        const path=doc(db,'jugadores_stats',name.replaceAll('/','_'),'stats_temporadas',(m.elSource.startsWith('U')?'EC_':'EL_')+m.season+'_actas');
+        const path=doc(db,'jugadores_stats',name.replaceAll('/','_'),'stats_temporadas',competitions[sourceComp(m.elSource)].prefix+m.season+'_actas');
         const row={...stats,puntos:pts,fecha:m.date,ronda:m.round,equipo:m[side+'Team'],
           rival:side==='home'?m.awayTeam:m.homeTeam,matchId:id,elSource:m.elSource};
         return {path,row};
@@ -80,9 +109,9 @@ const elImport=(()=>{
       const docs=await Promise.all(entries.map(e=>tx.get(e.path)));
       const aliases=new Map();
       if(!remove)for(const side of ['home','away']){
-        if(m[side+'Code'])aliases.set('t_'+m[side+'Code'],m[side+'Team']);
+        if(m[side+'Code'])aliases.set(aliasKey(sourceComp(m.elSource),'t',m[side+'Code']),m[side+'Team']);
         for(const p of m[side+'Players'])if(p.sourcePlayerId){
-          const key='p_'+p.sourcePlayerId;
+          const key=aliasKey(sourceComp(m.elSource),'p',p.sourcePlayerId);
           check(!aliases.has(key),'El identificador de un jugador aparece dos veces.');
           aliases.set(key,p.name);
         }
@@ -102,12 +131,37 @@ const elImport=(()=>{
     radarStatCache.clear();
     if(typeof clearClubStatsCache==='function')clearClubStatsCache();
   }
+  async function updateImported({doc,runTransaction},id,old,patch){
+    check(isAdmin()&&old.elSource,'Acceso de administración requerido.');
+    const next={...old,...patch},prefix=competitions[sourceComp(old.elSource)].prefix;
+    const refs=new Map();
+    function entries(m){return ['home','away'].flatMap(side=>(m[side+'Players']||[]).map(({name,pts,...stats})=>({
+      path:doc(db,'jugadores_stats',name.replaceAll('/','_'),'stats_temporadas',prefix+m.season+'_actas'),
+      row:{...stats,puntos:pts,fecha:m.date,ronda:m.round,equipo:m[side+'Team'],rival:m[side==='home'?'awayTeam':'homeTeam'],matchId:id,elSource:m.elSource}
+    })))}
+    const before=entries(old),after=entries(next);
+    check(new Set(after.map(e=>e.path.path)).size===after.length,'Hay jugadores repetidos.');
+    for(const e of [...before,...after])refs.set(e.path.path,e.path);
+    await runTransaction(db,async tx=>{
+      const matchRef=doc(db,'partidos_recientes',id),match=await tx.get(matchRef);
+      check(match.exists()&&match.data().updatedAt===old.updatedAt&&match.data().elSource===old.elSource,'El acta cambió. Recarga antes de guardar.');
+      const snapshots=await Promise.all([...refs.values()].map(ref=>tx.get(ref)));
+      [...refs].forEach(([key,ref],i)=>{
+        const rows=(snapshots[i].data()?.partidos||[]).filter(p=>p.elSource!==old.elSource);
+        const replacement=after.find(e=>e.path.path===key);if(replacement)rows.push(replacement.row);
+        if(rows.length)tx.set(ref,{temporada:next.season,competicion:next.competition,partidos:rows});else tx.delete(ref);
+      });
+      tx.set(matchRef,{...next,updatedAt:new Date().toISOString()});
+    });
+    radarStatCache.clear();if(typeof clearClubStatsCache==='function')clearClubStatsCache();
+    return next;
+  }
   const sdk=()=>import('https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js');
   const remove=async(id,m)=>{await commit(await sdk(),id,m,true);published.delete(m.elSource);if(by('filter'))drawQueue()};
   const esc=v=>radarEsc(v).replaceAll('"','&quot;');
   const inputStyle='style="max-width:100%;padding:9px;background:var(--bg-main,#101115);border:1px solid var(--border);border-radius:8px;color:var(--text-main)"';
   let queue=[],published=new Set(),queueLimit=25,selected=null,knownAliases=new Map();
-  const compName=c=>c==='U'?'EuroCup':'Euroliga';
+  const compName=c=>competitions[c]?.name||c;
   async function open(){
     if(!isAdmin()||by('year'))return;
     by('import').textContent='Preparando el centro de actas…';
@@ -116,7 +170,7 @@ const elImport=(()=>{
     by('import').innerHTML=`
       <details class="acta-pending-panel" id="el-pending" open><summary><span>Partidos pendientes</span><span class="acta-count-badge" id="el-queue-count">…</span></summary>
         <div class="acta-queue-toolbar">
-          <label>Competición<select id="el-filter" class="form-input"><option value="">Todas</option><option value="E">Euroliga</option><option value="U">EuroCup</option></select></label>
+          <label>Competición<select id="el-filter" class="form-input"><option value="">Todas</option>${options()}</select></label>
           <label>Buscar equipo<input id="el-query" class="form-input" type="search" placeholder="Nombre del equipo"></label>
           <button type="button" class="btn-secondary" id="el-refresh">Actualizar resultados</button>
         </div><p id="el-queue-status" class="acta-status" role="status"></p>
@@ -125,14 +179,14 @@ const elImport=(()=>{
       </details>
       <details class="acta-manual-panel" id="el-manual"><summary>Buscar por código o abrir JSON</summary>
         <fieldset id="el-form" class="acta-lookup">
-          <label>Competición<select id="el-comp" class="form-input"><option value="E">Euroliga</option><option value="U">EuroCup</option></select></label>
+          <label>Competición<select id="el-comp" class="form-input">${options()}</select></label>
           <label>Año inicial<input class="form-input" type="number" id="el-year" min="2000" max="2099" value="${getCurrentSeasonEndYear()-1}"></label>
-          <label>Código<input class="form-input" type="number" id="el-game" min="1" max="9999" placeholder="Ej. 25"></label>
+          <label>Código<input class="form-input" type="number" id="el-game" min="1" max="9999999999" placeholder="Ej. 25"></label>
           <button type="button" class="acta-primary" id="el-search">Buscar acta</button>
           <label class="acta-file-label">Archivo JSON<input type="file" accept=".json,application/json" id="el-file"></label>
         </fieldset>
       </details>
-      <p id="el-status" role="status" class="acta-status"></p><div id="el-review"></div>`;
+      <p class="acta-status">Ligas nacionales: API-Basketball. Si faltan datos, utiliza PDF o imagen.</p><p id="el-status" role="status" class="acta-status"></p><div id="el-review"></div>`;
     by('search').onclick=()=>read();
     by('file').onchange=e=>{const file=e.target.files[0];e.target.value='';if(file)read(file)};
     for(const key of ['year','game','comp'])by(key).oninput=()=>{selected=null;by('review').replaceChildren();by('status').textContent=''};
@@ -151,7 +205,7 @@ const elImport=(()=>{
     for(const g of pending.slice(0,queueLimit)){
       const row=document.createElement('div');row.className='acta-queue-row';
       const text=document.createElement('div');text.className='acta-queue-info';
-      const meta=document.createElement('small');meta.textContent=compName(g.comp)+' · '+g.date+' · '+g.round;
+      const meta=document.createElement('small');meta.textContent=compName(g.comp)+' · '+g.date+(g.hora?' '+g.hora:'')+' · '+g.round;
       const name=document.createElement('div');name.className='acta-queue-score';
       const team=(n)=>{const span=document.createElement('span');span.textContent=n;return span};
       const score=document.createElement('strong');score.textContent=g.homeScore+'–'+g.awayScore;
@@ -187,7 +241,8 @@ const elImport=(()=>{
       if(live||!queue.length){
         const year=getCurrentSeasonEndYear()-1;
         const headers=await adminAuthHeaders();
-        const results=await Promise.allSettled(['E','U'].map(async comp=>{
+        const targets=live&&by('filter').value?[by('filter').value]:comps;
+        const results=await Promise.allSettled(targets.map(async comp=>{
           const r=await fetch('/api/acta?mode=calendar&comp='+comp+'&year='+year,{headers,cache:'no-store'});
           const d=await r.json();if(!r.ok||!Array.isArray(d.games))throw Error(d.error||'Calendario no disponible');
           return {comp,games:d.games};
@@ -196,11 +251,11 @@ const elImport=(()=>{
           if(result.status==='fulfilled'){
             const {comp,games}=result.value;
             queue=queue.filter(g=>g.year!==year||g.comp!==comp).concat(games);
-          }else errors.push(compName(['E','U'][i]));
+          }else errors.push(compName(targets[i])+': '+result.reason.message);
         });
       }
-      queue=queue.filter(g=>g&&['E','U'].includes(g.comp)&&Number.isInteger(g.year)&&Number.isInteger(g.game)&&g.id===g.comp+g.year+'_'+g.game&&typeof g.date==='string');
-      queue=[...new Map(queue.map(g=>[g.id,g])).values()].sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id));
+      queue=queue.filter(g=>g&&comps.includes(g.comp)&&Number.isInteger(g.year)&&gameOK(g.comp,g.game)&&g.id===g.comp+g.year+'_'+g.game&&typeof g.date==='string');
+      queue=[...new Map(queue.map(g=>[g.id,g])).values()].sort((a,b)=>b.date.localeCompare(a.date)||String(b.hora||'').localeCompare(String(a.hora||''))||a.id.localeCompare(b.id));
       drawQueue();
       if(errors.length)by('queue-status').textContent+=' · No se pudo actualizar '+errors.join(' y ')+'. Se conservan los resultados anteriores.';
     }catch(e){by('queue-status').textContent='No se pudo consultar la lista: '+e.message}
@@ -208,12 +263,12 @@ const elImport=(()=>{
   }
   async function read(file){
     const year=+by('year').value,game=+by('game').value,comp=by('comp').value;
-    const candidate=selected?.id===comp+year+'_'+game?selected:null;
+    let candidate=selected?.id===comp+year+'_'+game?selected:null;
     by('review').replaceChildren();
     by('form').disabled=true;by('manual').open=false;
     by('status').textContent='Comprobando el acta…';
     try{
-      check(Number.isInteger(year)&&year>=2000&&year<=2099&&Number.isInteger(game)&&game>0&&game<=9999,'Introduce un año y un código válidos.');
+      check(Number.isInteger(year)&&year>=2000&&year<=2099&&comps.includes(comp)&&gameOK(comp,game),'Introduce un año y un código válidos.');
       let data;
       if(file){
         check(file.size<2000000,'El JSON debe pesar menos de 2 MB.');
@@ -222,6 +277,14 @@ const elImport=(()=>{
         const r=await fetch('/api/acta?year='+year+'&game='+game+'&comp='+comp,{headers:await adminAuthHeaders(),cache:'no-store'});
         data=await r.json();
         check(r.ok,data.error||'Acta no disponible.');
+      }
+      if(isDomestic(comp)){
+        check(data.SeasonCode===comp+year&&Number(data.GameCode)===game,'El JSON de liga nacional debe identificar competición, curso y partido.');
+        if(data.Meta){const m=data.Meta;check(m.id===comp+year+'_'+game&&m.comp===comp&&m.year===year&&m.game===game,'Metadatos de partido incorrectos.');candidate=m;}
+      }
+      if(comp==='ACB'&&data.teamBoxscores){
+        if(!candidate){const {games}=await (await fetch('/api/acta?mode=calendar&comp=ACB&year='+year,{headers:await adminAuthHeaders()})).json();candidate=games?.find(g=>g.game===game);}
+        data=parseAcb(data,candidate);
       }
       const sides=parse(data,year,game,comp);
       if(candidate){
@@ -239,11 +302,11 @@ const elImport=(()=>{
     for(const n of names){const key=normalizeForMatch(n);if(!nameIndex.has(key))nameIndex.set(key,[]);nameIndex.get(key).push(n)}
     const list=(id,values)=>'<datalist id="el-'+id+'">'+[...values].map(v=>'<option value="'+esc(v)+'"></option>').join('')+'</datalist>';
     const html=sides.map(({team,code,players,score},i)=>{
-      const known=knownAliases.get('t_'+code);const resolved=known&&(resolveTeamAlias(known)?.canonical||known);
+      const known=knownAliases.get(aliasKey(comp,'t',code));const resolved=known&&(resolveTeamAlias(known)?.canonical||known);
       const club=teams.has(resolved)?{name:resolved,confidence:1}:normalizeForMatch(team)?matchTeamName(team):{name:team,confidence:0};
       const rows=players.map((p,j)=>{
         const raw=p.name.split(',').reverse().join(' ').replace(/\s+/g,' ').trim();
-        const remembered=p.sourcePlayerId&&knownAliases.get('p_'+p.sourcePlayerId);
+        const remembered=p.sourcePlayerId&&knownAliases.get(aliasKey(comp,'p',p.sourcePlayerId));
         const exact=nameIndex.get(normalizeForMatch(raw))||[];
         const match=names.has(remembered)?{name:remembered,confidence:1}:exact.length===1?{name:exact[0],confidence:1}:normalizeForMatch(raw)?matchPlayerName(raw,club.name):{name:raw,confidence:0};
         const verified=match.confidence===1&&names.has(match.name);
@@ -262,15 +325,16 @@ const elImport=(()=>{
     by('review').innerHTML=`<fieldset id="el-sheet" class="acta-review-sheet">
       <div class="acta-review-title"><div><small>${compName(comp)} · ${season} · Partido ${game}</small><h3>${esc(sides[0].team)} ${sides[0].score}–${sides[1].score} ${esc(sides[1].team)}</h3></div><button type="button" class="btn-secondary" id="el-cancel-review">Volver a pendientes</button></div>
       <div class="acta-review-fields"><label>Fecha<input class="form-input" id="el-date" type="date" min="${year}-07-01" max="${year+1}-06-30"></label>
+      <label>Hora (Madrid)<input class="form-input" id="el-time" type="time"></label>
       <label>Jornada o fase<input class="form-input" id="el-round" maxlength="60" placeholder="Ej. Jornada 4"></label></div>
-      ${list('teams',teams)}${list('names',names)}
+      ${isDomestic(comp)?'<p class="acta-status">Comprueba los nombres abreviados del proveedor antes de crear fichas. Los datos no suministrados aparecen como —.</p>':''}${list('teams',teams)}${list('names',names)}
       <div class="acta-review-toolbar"><button type="button" class="btn-secondary" id="el-only-pending">Mostrar solo por revisar</button><button type="button" class="btn-secondary" id="el-prepare-all">Preparar fichas de jugadores nuevos</button><button type="button" class="btn-secondary" id="el-save-new">Guardar fichas nuevas</button><span id="el-progress" class="acta-count-badge"></span></div>
       ${html}
       <div class="acta-publish-bar"><label><input type="checkbox" id="el-final"> He comprobado que el partido ha terminado, el resultado y los jugadores.</label>
       <p id="el-error" role="alert"></p><button class="acta-primary" type="button" id="el-save">Publicar partido y estadísticas</button></div>
       </fieldset>`;
-    if(candidate){by('date').value=candidate.date;by('round').value=candidate.round;}
-    const sheet=by('sheet'),competition=comp==='U'?'EuroCup':'EuroLeague';
+    if(candidate){by('date').value=candidate.date;by('round').value=candidate.round;by('time').value=candidate.hora||'';}
+    const sheet=by('sheet'),competition=competitions[comp].key;
     const describe=row=>({team:by('team'+row.dataset.side).value.trim(),year:year+1,comp:competition});
     const rows=[...sheet.querySelectorAll('.acta-player-review')];
     const progress=()=>{
@@ -287,7 +351,7 @@ const elImport=(()=>{
     by('only-pending').onclick=()=>{const on=sheet.classList.toggle('acta-filter-pending');by('only-pending').textContent=on?'Mostrar todos':'Mostrar solo por revisar'};
     by('prepare-all').onclick=()=>{
       const existing=new Set([...actaNewNames()].map(actaNameKey));
-      const eligible=rows.filter(r=>{const raw=r.querySelector('.acta-player-input').value.trim();return raw&&!r.dataset.create&&!existing.has(actaNameKey(raw))});
+      const eligible=rows.filter(r=>{const raw=r.querySelector('.acta-player-input').value.trim();return raw&&!r.dataset.create&&!existing.has(actaNameKey(raw))&&(!isDomestic(comp)||!/(?:^|\s)[A-Za-z]\.(?:\s|$)/.test(raw))});
       if(!eligible.length)return;
       if(confirm('¿Preparar '+eligible.length+' fichas nuevas? Revisa los nombres y los equipos antes de guardar.'))eligible.forEach(prepare);
     };
@@ -309,7 +373,7 @@ const elImport=(()=>{
     };
     by('save').onclick=async()=>{
       const date=by('date').value,round=by('round').value.trim();
-      const m={date,round,season,competition,matchType:'oficial',elSource:comp+year+'_'+game,updatedAt:new Date().toISOString()};
+      const m={date,hora:by('time').value,round,season,competition,matchType:'oficial',elSource:comp+year+'_'+game,updatedAt:new Date().toISOString()};
       try{
         check(date&&by('date').validity.valid&&date<=getTodayYMD()&&round,'Revisa la fecha y la jornada o fase.');
         check(by('final').checked,'Confirma el resultado final y las fichas.');
@@ -339,8 +403,8 @@ const elImport=(()=>{
         await commit(fs,id,m);
         published.add(m.elSource);
         for(const side of ['home','away']){
-          if(m[side+'Code'])knownAliases.set('t_'+m[side+'Code'],m[side+'Team']);
-          for(const p of m[side+'Players'])if(p.sourcePlayerId)knownAliases.set('p_'+p.sourcePlayerId,p.name);
+          if(m[side+'Code'])knownAliases.set(aliasKey(comp,'t',m[side+'Code']),m[side+'Team']);
+          for(const p of m[side+'Players'])if(p.sourcePlayerId)knownAliases.set(aliasKey(comp,'p',p.sourcePlayerId),p.name);
         }
         drawQueue();by('review').replaceChildren();by('pending').open=true;
         by('status').textContent='Publicado · '+m.homeTeam+' '+m.homeScore+' – '+m.awayScore+' '+m.awayTeam;
@@ -350,6 +414,6 @@ const elImport=(()=>{
     };
     progress();
   }
-  return {open,remove,parse,commit};
+  return {open,remove,parse,parseAcb,commit,updateImported};
 })();
 readyFeatures.add('estadisticas');

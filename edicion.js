@@ -5927,7 +5927,7 @@ function bxeRowHtml(side, p) {
   return `<tr class="bxe-row" data-side="${side}">
     <td class="col-name"><input type="text" class="bxe-input bxe-name-input" value="${safeName}" placeholder="Nombre del jugador"></td>
     <td><input type="checkbox" class="bxe-dnp" ${p.dnp ? 'checked' : ''}></td>
-    ${MMS_EDIT_COLS.map(c => `<td><input type="number" class="bxe-input" data-key="${c.key}" value="${p[c.key] ?? ''}"></td>`).join('')}
+    ${MMS_EDIT_COLS.map(c => `<td><input type="${c.key==='min'?'text':'number'}" class="bxe-input" data-key="${c.key}" value="${p[c.key] ?? ''}"></td>`).join('')}
     <td><button class="action-btn del bxe-row-del" title="Quitar jugador" onclick="this.closest('tr').remove()">✕</button></td>
   </tr>`;
 }
@@ -5941,7 +5941,6 @@ function addBoxscoreRow(side) {
 }
 
 function toggleBoxscoreEditMode(forceOn) {
-  if(forceOn!==false && _partidosCacheById[_mmsCurrentMatchId]?.elSource)return showToast('Corrige el acta eliminando el partido y volviendo a importarlo.');
   if (!isAdmin()) return;
   _mmsEditMode = typeof forceOn === 'boolean' ? forceOn : !_mmsEditMode;
   renderMatchStatsBody();
@@ -5949,7 +5948,6 @@ function toggleBoxscoreEditMode(forceOn) {
 
 async function saveBoxscoreEdit() {
   if (!isAdmin() || !_mmsCurrentMatchId) return;
-  if(_partidosCacheById[_mmsCurrentMatchId]?.elSource)return;
   const readSide = (side) => {
     const rows = Array.from(document.querySelectorAll(`.bxe-row[data-side="${side}"]`));
     return rows.map(row => {
@@ -5958,7 +5956,7 @@ async function saveBoxscoreEdit() {
       const p = { name, dnp };
       row.querySelectorAll('.bxe-input[data-key]').forEach(inp => {
         const v = inp.value;
-        p[inp.dataset.key] = v === '' ? null : Number(v);
+        p[inp.dataset.key] = v === '' ? null : inp.dataset.key==='min'?v:Number(v);
       });
       // Total de rebotes derivado de O+D si se rellenó alguno de los dos.
       if (p.rebO != null || p.rebD != null) p.reb = (p.rebO || 0) + (p.rebD || 0);
@@ -5971,7 +5969,11 @@ async function saveBoxscoreEdit() {
 
   try {
     const { doc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
-    await setDoc(doc(db, 'partidos_recientes', _mmsCurrentMatchId), {
+    const old=_partidosCacheById[_mmsCurrentMatchId];
+    if(old?.elSource){
+      await loadFeature('estadisticas');
+      await elImport.updateImported({doc,runTransaction:(await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js')).runTransaction},_mmsCurrentMatchId,old,{homePlayers,awayPlayers});
+    }else await setDoc(doc(db, 'partidos_recientes', _mmsCurrentMatchId), {
       homePlayers, awayPlayers, updatedAt: new Date().toISOString()
     }, { merge: true });
 

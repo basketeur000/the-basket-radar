@@ -431,7 +431,7 @@ function renderMatchStatsBody() {
   const m=_partidosCacheById[_mmsCurrentMatchId],body=document.getElementById('mms-body');
   if(!m||!body)return;
   const editBtn=document.getElementById('mms-edit-btn'),saveBtn=document.getElementById('mms-save-edit-btn'),cancelBtn=document.getElementById('mms-cancel-edit-btn');
-  if(editBtn)editBtn.style.display=isAdmin()&&!_mmsEditMode&&!m.elSource?'':'none';
+  if(editBtn)editBtn.style.display=isAdmin()&&!_mmsEditMode?'':'none';
   if(saveBtn)saveBtn.style.display=_mmsEditMode?'':'none';
   if(cancelBtn)cancelBtn.style.display=_mmsEditMode?'':'none';
   const actions=document.getElementById('mms-edit-actions');if(actions)actions.hidden=!_mmsEditMode;

@@ -24,7 +24,7 @@
      fuente del sistema y se cambia cuando llega). -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"></noscript>
-<link rel="stylesheet" href="style.css?v=20261126a">
+<link rel="stylesheet" href="style.css?v=20261226radar">
 <!-- RENDIMIENTO: Leaflet (mapa) y su CSS solo hacen falta en la pestaña
      "Mapa". Antes se cargaban en el <head> de forma síncrona y
      bloqueaban el primer pintado de TODA la web (incluida la pestaña de
@@ -581,6 +581,9 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
   <div class="chart-card adm-quick">
     <h4 style="border-bottom:none; padding-bottom:0; margin-bottom:10px;">⚡ Acciones rápidas</h4>
     <div class="adm-quick-grid">
+      <button type="button" class="adm-quick-btn" onclick="admGoTo('admin-sec-radar'); radarRender()">
+        <span class="adm-quick-ico">📡</span><span><b>Radar diario de fichajes</b><small>Revisar propuestas antes de publicar</small></span>
+      </button>
       <button type="button" class="adm-quick-btn" onclick="clearMForm(); openModal('modal-m'); setTimeout(()=>document.getElementById('m-jugador').focus(),60)">
         <span class="adm-quick-ico">🔀</span><span><b>Nuevo movimiento</b><small>Alta, baja, traspaso, cesión o renovación</small></span>
       </button>
@@ -605,6 +608,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
     </div>
     <div class="adm-index" id="adm-index">
       <span class="adm-index-label">Ir a:</span>
+      <button type="button" onclick="admGoTo('admin-sec-radar'); radarRender()">Radar diario</button>
       <button type="button" onclick="admGoTo('admin-sec-etapas')">Etapas</button>
       <button type="button" onclick="admGoTo('admin-sec-wikicarrera')">Wikipedia</button>
       <button type="button" onclick="admGoTo('admin-sec-acta')">Acta</button>
@@ -616,6 +620,23 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
       <button type="button" onclick="admGoTo('admin-sec-backups')">Copias de seguridad</button>
     </div>
   </div>
+
+  <section class="chart-card admin-only-tab" id="admin-sec-radar" hidden>
+    <div class="radar-heading"><div><h4>📡 Radar diario de fichajes</h4><p>Solo tú decides qué entra en el mercado. Importar propuestas no modifica jugadores, plantillas ni rumores públicos.</p></div><strong id="radar-count">0 pendientes</strong></div>
+    <div class="radar-controls">
+      <label class="btn-secondary radar-file-btn" for="radar-file">📁 Cargar JSON diario</label>
+      <input id="radar-file" type="file" accept=".json,application/json" hidden onchange="radarImportFile(this)">
+      <details class="radar-paste"><summary>O pegar JSON</summary><textarea id="radar-json" placeholder="Pega el JSON de propuestas enviado por el radar" rows="4" class="form-input"></textarea><button type="button" class="btn-secondary" onclick="radarImportText(document.getElementById('radar-json').value)">Añadir a pendientes</button></details>
+    </div>
+    <p id="radar-message" class="radar-muted" role="status" aria-live="polite"></p>
+    <div class="radar-toolbar">
+      <input id="radar-search" class="form-input" placeholder="Buscar jugador, club, liga o país" oninput="radarPage=1;radarRender()">
+      <select id="radar-filter" class="form-input" onchange="radarPage=1;radarRender()"><option value="pendiente">Pendientes</option><option value="pendiente_sync">Por sincronizar</option><option value="aprobado">Publicados</option><option value="descartado">Descartados</option><option value="duplicado">Ya registrados</option><option value="todo">Todos</option></select>
+    </div>
+    <p id="radar-stats" class="radar-muted"></p>
+    <div id="radar-list" class="radar-grid"></div>
+    <p class="radar-muted">La bandeja de propuestas se conserva en este navegador para tu cuenta de administración. Solo las aprobadas pasan a la base de datos habitual. Conserva los archivos diarios para poder recuperar las propuestas en otro dispositivo.</p>
+  </section>
 
   <div class="section-head" id="admin-sec-etapas">
     <span>Carga Rápida de Etapas <span style="font-size:14px; font-weight:400; color:var(--text-sub); margin-left:8px;">Añade jugador + equipo + salarios por temporada en un único paso</span></span>
@@ -1247,7 +1268,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
 
 <div class="modal-bg" id="modal-r" onclick="if(event.target===this)confirmCloseModal('modal-r')">
 <div class="modal mv-modal" style="max-width:600px;" onkeydown="rOnKeydown(event)">
-  <h3 id="modal-r-title">Añadir Rumor</h3>
+  <h3 id="modal-r-title">Añadir Rumor</h3><div id="radar-context-r" class="radar-context" hidden></div>
 
   <!-- 0 · PEGADO INTELIGENTE: pega el titular / texto / enlace y se rellena el formulario -->
   <div class="rq-paste" id="r-paste-wrap">
@@ -1570,7 +1591,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
 
 <div class="modal-bg" id="modal-m" onclick="if(event.target===this)confirmCloseModal('modal-m')">
 <div class="modal mv-modal" style="max-width:580px;" onkeydown="mOnKeydown(event)">
-  <h3 id="modal-m-title">Añadir Movimiento Oficial</h3>
+  <h3 id="modal-m-title">Añadir Movimiento Oficial</h3><div id="radar-context-m" class="radar-context" hidden></div>
 
   <!-- 1 · JUGADOR (con autocompletado y ficha rápida de su situación actual) -->
   <div class="mv-field">
@@ -1911,6 +1932,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
   </div>
 </div>
 
-<script src="app.js?v=20261126a"></script>
+<script src="radar.js?v=20261226radar"></script>
+<script src="app.js?v=20261226radar"></script>
 </body>
 </html>

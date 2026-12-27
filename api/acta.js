@@ -27,7 +27,7 @@ async function verifyAdmin(req) {
 import feed from "../scripts/actas-feed.cjs";
 export default async function handler(req,res) {
   res.setHeader('Cache-Control','private, no-store');
-  if(req.method!=='GET')return res.status(405).end();
+  if(req.method!=='GET'&&!(req.method==='POST'&&['FEB','LBA','GBL'].includes(req.query.comp)))return res.status(405).end();
   const {year,game,comp='E',mode}=req.query;
   if(typeof year!=='string'||!/^20\d\d$/.test(year)||!['E','U','ACB','FEB','LBA','GBL'].includes(comp)||(mode!=='calendar'&&(typeof game!=='string'||! (['E','U'].includes(comp)?/^[1-9]\d{0,3}$/:/^[1-9]\d{0,9}$/).test(game))))
     return res.status(400).json({error:'Revisa el año y el código de partido.'});
@@ -47,12 +47,28 @@ export default async function handler(req,res) {
     if(!['E','U'].includes(comp)){
       const domestic=(await import('../scripts/actas-domesticas.cjs')).default;
       try{
-        return res.status(200).json(mode==='calendar'?{games:await domestic.fetchSeason(comp,+year)}:await domestic.fetchActa(comp,+year,+game));
+        const {readFile}=await import('node:fs/promises');
+        const index=await readFile(process.cwd()+'/datos/ligas-oficiales.json','utf8').then(JSON.parse).catch(()=>({games:[]}));
+        const saved=index.games.filter(g=>g.year===+year&&g.comp===comp);
+        if(req.method==='POST'){
+          const html=req.body?.html;
+          if(typeof html!=='string'||html.length>2000000)return res.status(400).json({error:'Selecciona un acta HTML oficial de menos de 2 MB.'});
+          return res.status(200).json(({FEB:domestic.febBox,LBA:domestic.italianBox,GBL:domestic.greekBox})[comp](html,+year,+game,saved.find(g=>g.game===+game)));
+        }
+        if(mode==='calendar'){
+          const fresh=await domestic.fetchSeason(comp,+year);
+          return res.status(200).json({games:[...new Map([...saved,...fresh].map(g=>[g.id,g])).values()]});
+        }
+        const fixture=saved.find(g=>g.game===+game);
+        if(fixture&&req.query.fresh!=='1'){
+          const backup=(await import('../scripts/reserva-actas.cjs')).default;
+          const box=(await backup.read().catch(()=>({})))[fixture.id];
+          if(backup.matches(fixture,box))return res.status(200).json({...box,fromCalendar:true});
+        }
+        return res.status(200).json(await domestic.fetchActa(comp,+year,+game,fixture));
       }catch(e){
-        // No se devuelven URLs, excepciones de red ni posibles credenciales.
-        const msg=String(e.message||'');
-        const safe=/^(Configura BASKETBALL_API_KEY|El proveedor|No se ha podido identificar|Partido no finalizado|Acta incompleta|Acta individual todavía incompleta|Calendario vacío)/.test(msg)?msg:'No se pudo obtener un acta completa de esta liga.';
-        return res.status(502).json({error:safe});
+        const message=/^(La web oficial|No se |El |Fecha |Falta |Temporada |Jornada |Formato )/.test(e.message)?e.message:'No se pudo leer la página oficial de '+comp+'.';
+        return res.status(502).json({error:message+' Si persiste, abre el HTML oficial del acta desde el importador.'});
       }
     }
     if(mode==='calendar')return res.status(200).json({games:await feed.fetchSeason(comp,+year)});

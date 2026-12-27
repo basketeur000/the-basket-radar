@@ -10,8 +10,8 @@ async function main(){
   let previous={games:[]};
   try{previous=JSON.parse(await fs.readFile(path,'utf8'))}catch(e){if(e.code!=='ENOENT')throw e}
   if(!Array.isArray(previous.games))throw Error('Índice local inválido.');
-  const comps=process.env.BASKETBALL_API_KEY?['E','U','ACB',...domestic.comps]:['E','U','ACB'];
-  const settled=await Promise.allSettled(comps.map(c=>c==='ACB'?acb.fetchCalendar(year):domestic.validComp(c)?domestic.fetchSeason(c,year):fetchSeason(c,year))); 
+  const comps=['E','U','ACB'];
+  const settled=await Promise.allSettled(comps.map(c=>c==='ACB'?acb.fetchCalendar(year):fetchSeason(c,year))); 
   const successful=settled.flatMap((r,i)=>r.status==='fulfilled'?[comps[i]]:[]);
   settled.forEach((r,i)=>{if(r.status==='rejected')console.error(comps[i]+': '+r.reason.message)});
   const games=previous.games.filter(g=>g.year>=year-1&&g.year<=year&&!(g.year===year&&successful.includes(g.comp)));
@@ -24,4 +24,21 @@ async function main(){
   console.log('Finalizados en índice: '+games.length);
   if(successful.length<comps.length)console.warn('Actualización parcial: se conservaron los datos anteriores de la competición con error.');
 }
-main().catch(e=>{console.error(e.message);process.exitCode=1});
+async function updateLeagues(){
+  const path='datos/ligas-oficiales.json';
+  const year=seasonYear(),index=JSON.parse(await fs.readFile(path,'utf8'));
+  const all=new Map(index.games.filter(g=>g.year>=year-1).map(g=>[g.id,g]));
+  const results=await Promise.allSettled(domestic.comps.map(async comp=>{
+    const full=process.env.GITHUB_EVENT_NAME==='workflow_dispatch'||new Date().getUTCDay()===1||!index.games.some(g=>g.year===year&&g.comp===comp);
+    const games=await domestic.fetchSeason(comp,year,full);
+    for(const g of games)all.set(g.id,g);
+    console.log(comp, games.length,'resultados consultados');
+  }));
+  results.forEach((v,i)=>{if(v.status==='rejected')console.warn('::warning::'+domestic.comps[i]+' · '+v.reason.message)});
+  const games=[...all.values()].sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id));
+  await fs.writeFile(path,JSON.stringify({games},null,1)+'\n');
+}
+Promise.allSettled([main(),updateLeagues()]).then(results=>{
+ for(const r of results)if(r.status==='rejected')console.warn('::warning::'+r.reason.message);
+ if(results.every(r=>r.status==='rejected'))throw Error('No se pudo comprobar ningún índice.');
+}).catch(e=>{console.error(e.message);process.exitCode=1});

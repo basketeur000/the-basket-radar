@@ -25,7 +25,7 @@
      fuente del sistema y se cambia cuando llega). -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"></noscript>
-<link rel="stylesheet" href="style.css?v=20261227a6">
+<link rel="stylesheet" href="style.css?v=20261227b7">
 <!-- RENDIMIENTO: Leaflet (mapa) y su CSS solo hacen falta en la pestaña
      "Mapa". Antes se cargaban en el <head> de forma síncrona y
      bloqueaban el primer pintado de TODA la web (incluida la pestaña de
@@ -40,8 +40,8 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="" defer></script>
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" defer></script></template>
 <script defer src="radar.js?v=20261226r5"></script>
-<script defer src="rendimiento.js?v=4"></script>
-<script defer src="app.js?v=20261227a6"></script>
+<script defer src="rendimiento.js?v=7"></script>
+<script defer src="app.js?v=20261227b7"></script>
 </head>
 <body>
 <script>
@@ -158,6 +158,11 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
 <div id="view-inicio" class="view-section"><header class="radar-head"><h2>Explora el baloncesto europeo</h2><button class="load-more-btn" onclick="document.getElementById('global-search').focus()">Buscar jugador</button></header>
   <!-- Cuadrados de resumen (Altas, Bajas, Renov./Traspasos, Rumores): ahora solo en Inicio -->
   <div class="stats-row" id="stats-row"></div>
+  <aside class="br-launch">
+    <div><small>Estadísticas · Por competición</small><h3>¿Quién está en forma?</h3>
+    <p>Compara anotación, rebotes y asistencias en los últimos cinco partidos.</p></div>
+    <div class="br-actions"><a data-kofi hidden target="_blank" rel="noopener noreferrer">Apoyar en Ko-fi ↗</a><button class="br-primary" onclick="brExplore()">Ver rankings <span aria-hidden="true">→</span></button></div>
+  </aside>
 
   <div class="section-head">
     <span>Última Hora del Mercado</span>
@@ -216,8 +221,8 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
       </div>
       <div class="site-footer-col">
         <h4>Apoya el proyecto</h4>
-        <p>Basket Radar es un proyecto personal hecho con mucho cariño en el tiempo libre. Si te resulta útil y quieres echar una mano con su mantenimiento:</p>
-        <a class="site-footer-kofi" href="#" target="_blank" rel="noopener">☕ Invítame a un café en Ko-fi</a>
+        <p>Comparte una ficha con tu grupo de baloncesto. Así ayudas a que más gente descubra Basket Radar.</p>
+        <a class="site-footer-kofi" data-kofi hidden target="_blank" rel="noopener">☕ Invítame a un café en Ko-fi</a>
       </div>
       <div class="site-footer-col">
         <h4>Salarios Premium</h4>
@@ -440,17 +445,30 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
 <!-- ── ESTADÍSTICAS ── -->
 <div id="view-stats" class="view-section" style="display:none"><header class="radar-head"><h2>Datos</h2></header>
 
-  <!-- Cabecera + filtro liga -->
-  <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin-bottom:1.25rem;">
-    <span class="section-head" style="margin:0;">Centro de Mando Analítico</span>
-    <div style="display:flex; align-items:center; gap:8px;">
-      <label style="margin:0; font-size:13px; color:var(--text-sub); white-space:nowrap;">Filtrar por liga:</label>
-      <select id="stats-liga" onchange="renderStatsDashboard()" style="height:36px; font-size:13px; padding:0 10px; border-radius:8px; border:1px solid var(--border); background:var(--bg-card); color:var(--text-main); outline:none; min-width:160px;">
-        <option value="">Todas las ligas</option>
-      </select>
-    </div>
+  <div class="br-tabs" aria-label="Tipo de datos">
+    <button data-section="players" aria-pressed="true" onclick="brTab('players')">Jugadores</button>
+    <button data-section="teams" aria-pressed="false" onclick="brTab('teams')">Equipos</button>
+    <button data-section="market" aria-pressed="false" onclick="brTab('market')">Mercado</button>
+    <button data-section="salary" aria-pressed="false" onclick="brTab('salary')">Salarios <span>Premium</span></button>
   </div>
-
+  <div class="br-tools">
+    <label>Competición<select id="stats-liga" onchange="renderStatsDashboard()"><option value="">Todas las ligas</option></select></label>
+    <label data-sport>Temporada<select id="br-season" onchange="renderStatsDashboard()"></select></label>
+    <label data-sport>Periodo<select id="br-span" onchange="brDraw()"><option value="0">Toda la temporada</option><option value="5">Últimos 5 partidos</option><option value="10">Últimos 10 partidos</option></select></label>
+    <label data-sport>Mínimo de partidos<select id="br-min" onchange="brDraw()"><option value="1">1 partido</option><option value="3">3 partidos</option><option value="5">5 partidos</option></select></label>
+  </div>
+  <section id="br-sports">
+    <div id="br-coverage" role="status"></div>
+    <div class="br-leaders" id="br-leaders"></div>
+    <div class="br-rank">
+      <div class="br-rank-title"><h3 id="br-ranking-title">Ranking individual</h3>
+      <input type="search" aria-label="Filtrar ranking" id="br-query" placeholder="Jugador o equipo" oninput="brFilter()"></div>
+      <div class="br-scroll" tabindex="0" role="region" aria-label="Clasificación" id="br-results"></div>
+      <p class="br-note" id="br-note"></p>
+    </div>
+  </section>
+  <div id="br-market" hidden>
+  <div id="br-market-main">
   <!-- ══ CAPA 1: KPIs + Widgets ══ -->
   <div id="dashboard-kpis" class="kpi-grid"></div>
 
@@ -475,23 +493,14 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
         </div>
       </div>
       <div class="podio-tab">
-        <button class="podio-tab-btn on" data-podio="gasto" onclick="selectPodio(this)">💰 Gasto</button>
-        <button class="podio-tab-btn" data-podio="movs" onclick="selectPodio(this)">⚡ Movs</button>
-        <button class="podio-tab-btn" data-podio="rumores" onclick="selectPodio(this)">💬 Rumores</button>
+        <button class="podio-tab-btn" data-podio="gasto" onclick="selectPodio(this)">Gasto · Premium</button>
+        <button class="podio-tab-btn on" data-podio="movs" onclick="selectPodio(this)">Movimientos</button>
+        <button class="podio-tab-btn" data-podio="rumores" onclick="selectPodio(this)">Rumores</button>
       </div>
       <div id="widget-podio" class="podio-wrap"></div>
     </div>
   </div>
 
-  <!-- ══ CAPA 2: Pestañas detalladas ══ -->
-  <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:1rem; flex-wrap:wrap;">
-    <span style="font-size:13px; font-weight:700; color:var(--text-sub); text-transform:uppercase; letter-spacing:0.5px;">Análisis detallado</span>
-    <div style="display:flex; align-items:center; gap:8px;">
-      <svg width="14" height="14" fill="none" stroke="var(--text-sub)" stroke-width="2" viewBox="0 0 24 24"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
-      <select id="chart-liga" onchange="renderChart()" style="height:32px; font-size:12px; padding:0 8px; border-radius:8px; border:1px solid var(--border); background:var(--bg-card); color:var(--text-main); outline:none; min-width:150px;">
-        <option value="">Todas las ligas</option>
-      </select>
-    </div>
   </div>
   <div class="stat-toggle">
     <button class="stat-toggle-btn on" data-chart="actividad" onclick="selectChart(this)">Actividad por equipo</button>
@@ -504,7 +513,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
   <div id="chart-container"></div>
 
   <!-- ══ CAPA 3: Comparador de Equipos (al final) ══ -->
-  <div class="dash-widget" style="margin-top:1.5rem;">
+  <div class="dash-widget" id="br-compare" style="margin-top:1.5rem;">
     <div class="dash-widget-title" style="justify-content: space-between; cursor: pointer; user-select: none; margin-bottom: 0;" onclick="toggleQuickComp()">
       <div style="display:flex; align-items:center; gap:8px; font-size:14px;">
         <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M8 6H5a2 2 0 00-2 2v8a2 2 0 002 2h3M16 6h3a2 2 0 012 2v8a2 2 0 01-2 2h-3M12 3v18"/></svg>
@@ -523,6 +532,13 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
       <div id="widget-quick-comp"></div>
     </div>
   </div>
+  </div>
+  <aside class="br-support" id="br-support">
+    <div><small>Basket Radar · Premium</small><h3>¿Cuánto cuesta una plantilla?</h3>
+      <p>Consulta salarios por jugador, su evolución por temporada y la inversión de cada club.</p></div>
+    <div class="br-actions"><button class="br-primary" id="br-premium" onclick="brPremium()">Ver Premium</button>
+    <a data-kofi hidden target="_blank" rel="noopener noreferrer">Apoyar en Ko-fi ↗</a></div>
+  </aside>
 </div>
 
 <!-- ── MAPA DE EQUIPOS ── -->
@@ -606,12 +622,13 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
       <button type="button" class="adm-quick-btn" onclick="openAddFaModal()">
         <span class="adm-quick-ico">🧑‍🦱</span><span><b>Añadir jugador sin equipo</b><small>Agente libre o retirado</small></span>
       </button>
-      <button type="button" class="adm-quick-btn" onclick="document.getElementById('boxscoreInput').click()">
-        <span class="adm-quick-ico">📸</span><span><b>Importar acta</b><small>Euroliga, EuroCup, ACB, Primera FEB, LBA y GBL</small></span>
+      <button type="button" class="adm-quick-btn" onclick="admGoTo('admin-sec-acta')">
+        <span class="adm-quick-ico">🏀</span><span><b>Importar acta</b><small>Euroliga, EuroCup, ACB, Primera FEB, LBA y GBL</small></span>
       </button>
     </div>
     <div class="adm-index" id="adm-index">
-      <span class="adm-index-label">Ir a:</span>
+      <span class="adm-index-label">Ir a</span>
+      <button type="button" onclick="admGoTo('admin-sec-support')">Ko-fi y Premium</button>
       <button type="button" onclick="admGoTo('admin-sec-radar'); radarRender()">Radar diario</button>
       <button type="button" onclick="admGoTo('admin-sec-etapas')">Etapas</button>
       <button type="button" onclick="admGoTo('admin-sec-wikicarrera')">Wikipedia</button>
@@ -625,6 +642,18 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
     </div>
   </div>
 
+  <section id="admin-sec-support" class="chart-card adm-collapsible adm-collapsed">
+    <h4>Ko-fi y Premium</h4>
+    <div class="adm-collapsible-body">
+      <p class="br-note">Ambos datos serán públicos. Usa un buzón de contacto distinto al de administración. Una aportación no activa Premium automáticamente.</p>
+      <form class="br-tools" onsubmit="event.preventDefault();brSaveSupport(this)">
+        <label>Perfil de Ko-fi<input class="form-input" type="url" name="profile" placeholder="https://ko-fi.com/tu_perfil" maxlength="160"></label>
+        <label>Correo público para Premium<input class="form-input" type="email" name="mail" placeholder="Opcional" maxlength="160"></label>
+        <button type="submit" class="br-primary">Guardar enlaces</button>
+      </form>
+      <div id="br-config-status" role="status"></div>
+    </div>
+  </section>
   <section class="chart-card admin-only-tab" id="admin-sec-radar" hidden>
     <div class="radar-heading"><div><h4>📡 Radar diario de fichajes</h4><p>Solo tú decides qué entra en el mercado. Importar propuestas no modifica jugadores, plantillas ni rumores públicos.</p></div><strong id="radar-count">0 pendientes</strong></div>
     <div class="radar-controls">
@@ -994,7 +1023,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
       <div class="pj-timeline" id="pj-career-timeline"></div>
     </div>
 
-    <section class="pj-section" id="pj-stats-section"><h2 class="pj-section-title">Estadísticas de carrera</h2><label for="pj-stats-season-filter">Temporada, competición y equipo</label><select id="pj-stats-season-filter" onchange="renderPlayerStatsFiltered()"><option value="">Toda la carrera</option></select><div class="pj-quickstats" id="pj-stats-summary"></div><div id="stage-rows" class="stage-grid"></div>
+    <section class="pj-section" id="pj-stats-section"><h2 class="pj-section-title">Estadísticas de carrera</h2><div class="br-who" id="br-player-summary"></div><label for="pj-stats-season-filter">Temporada, competición y equipo</label><select id="pj-stats-season-filter" onchange="renderPlayerStatsFiltered()"><option value="">Toda la carrera</option></select><div class="pj-quickstats" id="pj-stats-summary"></div><div id="stage-rows" class="stage-grid"></div>
 <details id="vs-box" hidden><summary>Comparar con otro jugador</summary>
 <form onsubmit="event.preventDefault();comparePlayer()">
 <input id="vs-name" aria-label="Segundo jugador" list="vs-options" placeholder="Nombre del jugador" required autocomplete="off" oninput="suggestPlayers()"><datalist id="vs-options"></datalist>
@@ -1562,7 +1591,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
       <button type="button" class="mms-toolbar-btn" onclick="mmsCopyLink()" title="Copiar enlace al partido" aria-label="Copiar enlace al partido">
         <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.1 0l3-3a5 5 0 0 0-7.1-7.1l-1.7 1.7M14 11a5 5 0 0 0-7.1 0l-3 3a5 5 0 1 0 7.1 7.1l1.7-1.7"/></svg><span>Compartir</span>
       </button>
-      <button type="button" class="mms-toolbar-btn" id="mms-edit-btn" onclick="toggleBoxscoreEditMode()" title="Editar estadísticas del partido" aria-label="Editar estadísticas" style="display:none">
+      <button type="button" class="mms-toolbar-btn" id="mms-edit-btn" onclick="editSheet(_mmsCurrentMatchId)" title="Editar estadísticas del partido" aria-label="Editar estadísticas" style="display:none">
         <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg><span>Editar</span>
       </button>
     </div>

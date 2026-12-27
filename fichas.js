@@ -149,7 +149,7 @@ function renderTeamPage(team) {
     const age = calcAge(pinfo.fechaNacimiento, seasonRefDate);
     const sal = playerPay.get(p.n);
     const avatarHtml = pinfo.foto
-      ? `<img loading="lazy" decoding="async" ${photoSrc(pinfo.foto)} alt="${p.n}" onerror="this.parentElement.textContent='${ini(p.n)}';" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;">`
+      ? `<img loading="lazy" decoding="async" ${photoSrc(pinfo.foto)} alt="${p.n}" onerror="if(this.parentElement)this.parentElement.textContent='${ini(p.n)}';" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;">`
       : ini(p.n);
     return `<a class="eqp-player-card" href="${navPageUrl({type:'jugador',id:p.n})}" onclick="return followPlayer(event,this)">
       <div class="eqp-player-photo">${avatarHtml}</div>
@@ -487,14 +487,7 @@ function renderPlayerPage(playerName,keepStats=false) {
   const team = playerStatus ? null : _cur.team;
   const contrato = playerStatus ? null : _cur.contrato;
   const ini = s => s.split(' ').slice(0, 2).map(w => w[0] || '').join('').toUpperCase();
-  // Orden: se respeta el orden MANUAL que el usuario fija en el editor de
-  // carrera (campo "order", el mismo que usa el panel de admin), no solo el
-  // año de fichaje. Antes esta vista ordenaba solo por "from", así que dos
-  // etapas con el mismo año (p.ej. una etapa nueva colocada a mano al final)
-  // podían salir en un orden distinto al del editor.
-  const stints = enforceNestedStintsBelowParent(
-    getPlayerCareerWithIds(playerName).slice().sort((a,b)=>(a.from??9999)-(b.from??9999)||(a.order??0)-(b.order??0))
-  );
+  const stints = orderedCareer(playerName,getPlayerCareerWithIds(playerName));
   const playerMovs = movements.filter(m => m.jugador.toLowerCase() === playerName.toLowerCase() && !m.cancelado && !isBajaSuperseded(m))
     .sort((a, b) => new Date(b.fecha || 0) - new Date(a.fecha || 0));
   const playerRumors = rumors.filter(r => r.jugador.toLowerCase() === playerName.toLowerCase());
@@ -505,7 +498,7 @@ function renderPlayerPage(playerName,keepStats=false) {
 
   // ── CABECERA ──
   const avatarHtml = pinfo.foto
-    ? `<img loading="lazy" decoding="async" ${photoSrc(pinfo.foto,384)} alt="${playerName}" onerror="this.parentElement.textContent='${ini(playerName)}';" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;">`
+    ? `<img loading="lazy" decoding="async" ${photoSrc(pinfo.foto,384)} alt="${playerName}" onerror="if(this.parentElement)this.parentElement.textContent='${ini(playerName)}';" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;">`
     : ini(playerName);
   const flagsHtml = nacionalidades.length
     ? nacionalidades.map(n => `<span class="pj-flag" title="${n}">${flagEmoji(n)} ${n}</span>`).join('')
@@ -567,8 +560,9 @@ function renderPlayerPage(playerName,keepStats=false) {
     const seenTeams = new Set();
     let prevTeam = null;
     const stintsWithReturnFlag = stints.map(s => {
-      const isReturn = seenTeams.has(s.team);
-      seenTeams.add(s.team);
+      const club=normText(resolveTeamAlias(s.team||'')?.canonical||s.team||'');
+      const isReturn = !!club&&seenTeams.has(club)&&prevTeam!==s.team;
+      seenTeams.add(club);
       // "Promoción" al primer equipo: la etapa anterior era en un equipo
       // filial/asociado, y esta nueva etapa es justo en su equipo padre.
       // No hace falta marcarlo a mano al fichar: se detecta solo a partir
@@ -647,7 +641,7 @@ function renderPlayerPage(playerName,keepStats=false) {
   const relEl = document.getElementById('pj-related');
   relEl.innerHTML = related.length ? related.map(r => `
     <div class="pj-related-card" onclick="showPlayerPage('${r.name.replace(/'/g,"\\'")}')">
-      <div class="pj-related-avatar">${(r.info && r.info.foto) ? `<img loading="lazy" decoding="async" ${photoSrc(r.info.foto)} alt="${r.name}" referrerpolicy="no-referrer" onerror="this.parentElement.textContent='${ini(r.name)}';">` : ini(r.name)}</div>
+      <div class="pj-related-avatar">${(r.info && r.info.foto) ? `<img loading="lazy" decoding="async" ${photoSrc(r.info.foto)} alt="${r.name}" referrerpolicy="no-referrer" onerror="if(this.parentElement)this.parentElement.textContent='${ini(r.name)}';">` : ini(r.name)}</div>
       <div class="pj-related-name">${r.name}</div>
       <div class="pj-related-sub">${r.sharedSeasons > 0 ? '🤝 ' + r.sharedSeasons + (r.sharedSeasons === 1 ? ' temporada juntos' : ' temporadas juntos') : (r.team || 'Agente libre') + (r.info.posicion ? ' · ' + r.info.posicion : '')}</div>
     </div>`).join('') : '<div class="pp-empty">No se han encontrado jugadores relacionados.</div>';
@@ -666,7 +660,7 @@ function renderCareerSeasonStats(playerName,seasons){
   if(currentPanelPlayer!==playerName)return;
   const timeline=document.getElementById('pj-career-timeline');
   if(!timeline)return;
-  const {byStint,unassigned}=statsCareerGroups(getPlayerCareerWithIds(playerName),seasons);
+  const {byStint,unassigned}=statsCareerGroups(getPlayerCareerWithIds(playerName),seasons,playerName);
   const prior=timeline.querySelector('.pj-unassigned-stats');if(prior)prior.remove();
   // Una tabla por curso. Cada fila conserva su propia competición y equipo.
   const tableFor=(root,entries,extraTeam=false)=>{
@@ -689,7 +683,7 @@ function renderCareerSeasonStats(playerName,seasons){
       const body=table.createTBody();
       for(const {season:s,index} of group.sort((a,b)=>String(a.season.competicion).localeCompare(String(b.season.competicion),'es'))){
         const tr=body.insertRow(),metrics=radarMetrics(s.partidos);
-        tr.insertCell().textContent=[s.competicion,extraTeam?s.equipo:null].filter(Boolean).join(' · ');
+        tr.insertCell().innerHTML=brCompetition(s.competicion,statsSeasonEnd(s.temporada))+(extraTeam?brClub(s.equipo,statsSeasonEnd(s.temporada)):'');
         for(const key of columns)tr.insertCell().textContent=metrics[key]??'—';
         const cell=tr.insertCell(),button=document.createElement('button');
         button.type='button';button.className='btn-secondary pj-course-detail';button.textContent='Partidos';
@@ -786,9 +780,10 @@ function renderPlayerStatsFiltered() {
     if (!vals.length) return;
     const avg = (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1);
     const max = Math.max(...vals);
-    cards.push(`<div class="pj-qs-card"><div class="pj-qs-n">${avg}</div><div class="pj-qs-l">${label} media (máx. ${key === 'min' ? max.toFixed(1) : max})</div></div>`);
+    cards.push(`<div class="pj-qs-card"><div class="pj-qs-n">${avg.replace('.',',')}</div><div class="pj-qs-l">${label} / partido</div><small>Máx. ${key==='min'?max.toFixed(1).replace('.',','):max}</small></div>`);
   });
   summaryEl.innerHTML = cards.join('');
+  document.getElementById('br-player-summary').innerHTML=brPhoto(currentPanelPlayer)+mEsc(currentPanelPlayer);
 
   // ── Log de partidos ──
   const logEl = document.getElementById('pj-stats-gamelog');
@@ -801,7 +796,7 @@ function renderPlayerStatsFiltered() {
   // nunca se le mostraría. Basta con que el valor no sea null/undefined.
   const activeFields = PLAYER_STAT_FIELDS.filter(({ key }) => jugados.some(p => p[key] != null));
   logEl.innerHTML = `
-    <div class="pj-stats-table-wrap" style="overflow-x:auto;">
+    <div class="pj-stats-table-wrap" tabindex="0" role="region" aria-label="Historial de partidos">
       <table class="pj-stats-table" style="width:100%; border-collapse:collapse; font-size:12px;">
         <thead>
           <tr style="text-align:left; color:var(--text-sub); border-bottom:1px solid var(--border);">
@@ -814,9 +809,9 @@ function renderPlayerStatsFiltered() {
         <tbody>
           ${jugados.map(p => `
             <tr style="border-bottom:1px solid var(--border);">
-              <td style="padding:6px 8px; white-space:nowrap;">${p.elSource && /^[a-z0-9_-]+$/.test(p.matchId||'') ? '<a href="/#partido-'+p.matchId+'" title="Abrir acta">'+radarEsc(formatDisplayDate(p.fecha))+' ↗</a>' : p.fecha && p.fecha !== 'Desconocida' ? radarEsc(formatDisplayDate(p.fecha)) : '—'}</td>
-              <td style="padding:6px 8px;">${radarEsc(p.competicion)}${p.ronda ? ' · ' + radarEsc(p.ronda) : ''}</td>
-              <td style="padding:6px 8px;">${radarEsc(p.equipo)}</td><td style="padding:6px 8px;">${radarEsc(p.rival||'—')}</td>
+              <td style="padding:6px 8px; white-space:nowrap;">${/^[a-z0-9_-]+$/i.test(p.matchId||'') ? '<a href="/#partido-'+p.matchId+'" title="Abrir acta">'+radarEsc(formatDisplayDate(p.fecha))+' ↗</a>' : p.fecha && p.fecha !== 'Desconocida' ? radarEsc(formatDisplayDate(p.fecha)) : '—'}</td>
+              <td style="padding:6px 8px;">${brCompetition(p.competicion,statsSeasonEnd(p.temporada),p.ronda)}</td>
+              <td style="padding:6px 8px;">${brClub(p.equipo,statsSeasonEnd(p.temporada))}</td><td style="padding:6px 8px;">${brClub(p.rival,statsSeasonEnd(p.temporada))}</td>
               ${activeFields.map(f => `<td style="padding:6px 8px; text-align:right; font-weight:600;">${p[f.key] != null ? radarEsc(p[f.key]) : '—'}</td>`).join('')}
             </tr>`).join('')}
         </tbody>

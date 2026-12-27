@@ -2173,7 +2173,8 @@ async function extractAndUploadPlayerStats(data) {
             if (!statsByPlayer[p.name]) statsByPlayer[p.name] = [];
             statsByPlayer[p.name].push({
               fecha: date,
-              ronda: roundName || '',
+              ronda: leg.round || roundName || '',
+              ...(leg.matchId?{matchId:leg.matchId}:{}),
               equipo: equipo,
               rival: rival,
               puntos: p.pts ?? null,
@@ -2185,7 +2186,7 @@ async function extractAndUploadPlayerStats(data) {
               ast: p.ast ?? null,
               per: p.per ?? null,
               rob: p.rob ?? null,
-              tap: p.tap ?? null,
+              tap: p.tap ?? null, pf:p.pf??null, fr:p.fr??null,
               val: p.val ?? null,
               min: p.min ?? null,
               dnp: p.dnp || false
@@ -2709,12 +2710,14 @@ function createCompetitionFromAdmin() {
 
 function backfillCareerFromMovements() {
   if (!confirm('Esto revisará todos los movimientos oficiales guardados y añadirá o actualizará las etapas de carrera de cada jugador automáticamente. Las etapas añadidas a mano no se eliminan. ¿Continuar?')) return;
-  const chronological = [...movements].sort((a, b) => {
+  const chronological = activeMovements().filter(m=>/^\d{4}-\d\d-\d\d/.test(m.fecha)).sort((a, b) => {
     const pa = (!a.fecha || a.fecha === 'Hoy' || a.fecha === 'Reciente') ? '2024-01-01' : a.fecha;
     const pb = (!b.fecha || b.fecha === 'Hoy' || b.fecha === 'Reciente') ? '2024-01-01' : b.fecha;
     return pa.localeCompare(pb);
   });
-  chronological.forEach(mov => upsertCareerFromMovement(mov));
+  const career=getCareerData();
+  chronological.forEach(mov => upsertCareerFromMovement(mov,career));
+  saveCareerData(career);
   saveData();
   populateFpTemporadaSelect();
   if (currentPanelPlayer) renderCareer();
@@ -2723,12 +2726,11 @@ function backfillCareerFromMovements() {
 
 function renderCareer() {
   if (!currentPanelPlayer) return;
-  // getPlayerCareerWithIds ya garantiza que todas las etapas tengan id Y
-  // "order" (ver ensureCareerOrder), así que aquí solo hace falta ordenar.
+  // Se presenta la etapa más reciente primero, igual que en la ficha pública.
   const career = getPlayerCareerWithIds(currentPanelPlayer);
   const el = document.getElementById('pp-career');
 
-  const sorted = [...career].sort((a, b) => a.order - b.order);
+  const sorted = orderedCareer(currentPanelPlayer,career).reverse();
 
   if (!sorted.length) {
     el.innerHTML = '<div class="pp-empty">Sin etapas registradas. Añade los clubes y temporadas en los que ha jugado.</div>';
@@ -2786,15 +2788,17 @@ function moveCareerStint(id, direction) {
   const data = getCareerData();
   const key = currentPanelPlayer.toLowerCase();
   const stints = data[key] || [];
-  const sorted = [...stints].sort((a, b) => (a.order || 0) - (b.order || 0));
+  const sorted = orderedCareer(currentPanelPlayer,stints).reverse();
   const idx = sorted.findIndex(s => s.id === id);
   if (idx === -1) return;
   const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
   if (swapIdx < 0 || swapIdx >= sorted.length) return;
-  // Intercambiamos el "order" entre las dos etapas afectadas.
-  const tmp = sorted[idx].order;
-  sorted[idx].order = sorted[swapIdx].order;
-  sorted[swapIdx].order = tmp;
+  if (+sorted[idx].from!==+sorted[swapIdx].from) return showToast('Para cambiar el año de inicio, edita la etapa.');
+  const copy=sorted.map(s=>({...s}));
+  [copy[idx],copy[swapIdx]]=[copy[swapIdx],copy[idx]];
+  copy.forEach((s,i)=>s.order=copy.length-1-i);
+  if(orderedCareer(currentPanelPlayer,copy).reverse().some((s,i)=>s!==copy[i]))return showToast('Los movimientos fechados fijan este orden. Revisa las fechas del fichaje.');
+  copy.forEach(s=>stints.find(t=>t.id===s.id).order=s.order);
   saveCareerData(data);
   saveData();
   renderCareer();
@@ -5830,12 +5834,13 @@ async function confirmBoxscoreImport() {
     root.disabled=true;
     const { doc, getDoc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
     const prior=await getDoc(doc(db,'partidos_recientes',buildMatchDocId(homeName,awayName,date,season)));
-    if(prior.data()?.elSource)throw Error('Este partido ya tiene un acta de Euroliga o EuroCup.');
+    if(prior.data()?.elSource)throw Error('Este partido ya tiene un acta oficial. Corrígela desde Partidos.');
     await saveBxrDrafts();
     const snap = await getDoc(doc(db, "resultados_historicos", docId));
     const existing = snap.exists() ? snap.data() : { season, competition: comp, rounds: [{ round: matchKind === 'oficial' ? 'Jornada' : 'Pretemporada', matches: [] }] };
     if (!Array.isArray(existing.rounds) || !existing.rounds.length) existing.rounds = [{ round: matchKind === 'oficial' ? 'Jornada' : 'Pretemporada', matches: [] }];
 
+    if(existing.rounds.some(r=>(r.matches||[]).some(m=>m.home===homeName&&m.away===awayName&&m.legs?.some(l=>l.date===date&&l.matchId))))throw Error('Ya hay un acta editada para ese partido. Ábrela desde Partidos.');
     const clean = players => players.map(({ name, min, pts, t2c, t2i, t3c, t3i, tlc, tli, rebO, rebD, reb, ast, per, rob, tap, pf, fr, val, dnp }) =>
       sanitizePlayerStatFields({ name, min, pts, t2c, t2i, t3c, t3i, tlc, tli, rebO, rebD, reb, ast, per, rob, tap, pf, fr, val, dnp: !!dnp }));
     const newMatch = {
@@ -5863,6 +5868,7 @@ async function confirmBoxscoreImport() {
       matchType: matchKind, competition: comp, season,
       homePlayers: s.homePlayers, awayPlayers: s.awayPlayers
     });
+    if(typeof brRefreshGames==='function')brRefreshGames();
     loadLatestMatches();
     if (_allPartidosCache) loadAllPartidosIfNeeded(true); // refresca el listado completo de Partidos si ya se había abierto
 
@@ -5907,7 +5913,7 @@ async function upsertLatestMatchDoc({ homeTeam, awayTeam, homeScore, awayScore, 
 }
 
 function editableTeamTable(teamName, players, side) {
-  const rows = (players || []).map(p => bxeRowHtml(side, p)).join('');
+  const rows = (players || []).map((p,i) => bxeRowHtml(side, p,i)).join('');
   return `
     <div class="team-header-table">
       ${teamLogoHtml(teamName, 'sm')}
@@ -5929,13 +5935,13 @@ function editableTeamTable(teamName, players, side) {
     <button class="btn-secondary bxe-add-row-btn" style="height:32px; font-size:12px; margin:8px 0 14px;" onclick="addBoxscoreRow('${side}')">+ Añadir jugador</button>`;
 }
 
-function bxeRowHtml(side, p) {
+function bxeRowHtml(side, p, index=-1) {
   p = p || {};
-  const safeName = (p.name || '').replace(/"/g, '&quot;');
-  return `<tr class="bxe-row" data-side="${side}">
-    <td class="col-name"><input type="text" class="bxe-input bxe-name-input" value="${safeName}" placeholder="Nombre del jugador"></td>
+  const safeName = mEsc(p.name);
+  return `<tr class="bxe-row" data-side="${side}" data-index="${index}">
+    <td class="col-name"><span class="br-who">${brPhoto(p.name)}<input type="text" class="bxe-input bxe-name-input" oninput="this.previousElementSibling.outerHTML=brPhoto(this.value)" value="${safeName}" placeholder="Nombre del jugador"></span></td>
     <td><input type="checkbox" class="bxe-dnp" ${p.dnp ? 'checked' : ''}></td>
-    ${MMS_EDIT_COLS.map(c => `<td><input type="${c.key==='min'?'text':'number'}" class="bxe-input" data-key="${c.key}" value="${p[c.key] ?? ''}"></td>`).join('')}
+    ${MMS_EDIT_COLS.map(c => `<td><input type="${c.key==='min'?'text':'number'}" class="bxe-input" data-key="${c.key}" value="${mEsc(p[c.key] ?? '')}"></td>`).join('')}
     <td><button class="action-btn del bxe-row-del" title="Quitar jugador" onclick="this.closest('tr').remove()">✕</button></td>
   </tr>`;
 }
@@ -5954,50 +5960,121 @@ function toggleBoxscoreEditMode(forceOn) {
   renderMatchStatsBody();
 }
 
-async function saveBoxscoreEdit() {
-  if (!isAdmin() || !_mmsCurrentMatchId) return;
-  const readSide = (side) => {
-    const rows = Array.from(document.querySelectorAll(`.bxe-row[data-side="${side}"]`));
-    return rows.map(row => {
-      const name = row.querySelector('.bxe-name-input').value.trim();
-      const dnp = row.querySelector('.bxe-dnp').checked;
-      const p = { name, dnp };
-      row.querySelectorAll('.bxe-input[data-key]').forEach(inp => {
-        const v = inp.value;
-        p[inp.dataset.key] = v === '' ? null : inp.dataset.key==='min'?v:Number(v);
-      });
-      // Total de rebotes derivado de O+D si se rellenó alguno de los dos.
-      if (p.rebO != null || p.rebD != null) p.reb = (p.rebO || 0) + (p.rebD || 0);
-      return sanitizePlayerStatFields(p);
-    }).filter(p => p.name); // descarta filas sin nombre (fila vacía sin usar)
-  };
-
-  const homePlayers = readSide('home');
-  const awayPlayers = readSide('away');
-
-  try {
-    const { doc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
-    const old=_partidosCacheById[_mmsCurrentMatchId];
-    if(old?.elSource){
-      await loadFeature('estadisticas');
-      await elImport.updateImported({doc,runTransaction:(await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js')).runTransaction},_mmsCurrentMatchId,old,{homePlayers,awayPlayers});
-    }else await setDoc(doc(db, 'partidos_recientes', _mmsCurrentMatchId), {
-      homePlayers, awayPlayers, updatedAt: new Date().toISOString()
-    }, { merge: true });
-
-    if(typeof clearClubStatsCache==='function')clearClubStatsCache();
-    _partidosCacheById[_mmsCurrentMatchId] = { ..._partidosCacheById[_mmsCurrentMatchId], homePlayers, awayPlayers };
-    if (_allPartidosCache) {
-      const idx = _allPartidosCache.findIndex(x => x.id === _mmsCurrentMatchId);
-      if (idx !== -1) _allPartidosCache[idx] = { ..._allPartidosCache[idx], homePlayers, awayPlayers };
+// Las actas de imagen/PDF antiguas también tienen una copia en el histórico.
+// Se corrige una sola ida/vuelta y se conservan las demás filas de cada jugador.
+async function updateManualSheet(fs,id,old,patch){
+  if(!isAdmin()||old.elSource)throw Error('Sesión de administrador requerida.');
+  const {season,competition,homeTeam,awayTeam}=old;
+  const key=season&&competition?resultadosDocId(competition,season):null;
+  await fs.runTransaction(db,async tx=>{
+    const ref=fs.doc(db,'partidos_recientes',id),snap=await tx.get(ref);
+    if(!snap.exists()||snap.data().updatedAt!==old.updatedAt||snap.data().elSource)throw Error('El partido cambió. Vuelve a abrirlo.');
+    if(patch.date!==old.date&&season){
+      const other=buildMatchDocId(homeTeam,awayTeam,patch.date,season);
+      if(other!==id&&(await tx.get(fs.doc(db,'partidos_recientes',other))).exists())throw Error('Ya hay un partido con estos equipos en la fecha elegida.');
     }
+    const hist=key&&fs.doc(db,'resultados_historicos',key);
+    const data=hist&&(await tx.get(hist)).data();
+    const matches=[];
+    for(const round of data?.rounds||[])for(const match of round.matches||[]){
+      if(match.home!==homeTeam||match.away!==awayTeam)continue;
+      for(const leg of match.legs||[]){
+        if(leg.date===old.date)matches.push({leg,round});
+        else if(leg.date===patch.date)throw Error('Revisa la fecha. Ya hay otra acta en el histórico.');
+      }
+    }
+    if(matches.length>1)throw Error('Hay dos actas con los mismos equipos y fecha. Revisa el histórico.');
+    if(matches.length){
+      const {leg,round}=matches[0];
+      const rows=new Map(),names=new Set();
+      for(const side of ['home','away']){
+        for(const p of [...(leg[side+'Players']||[]),...(old[side+'Players']||[])])if(p.name)names.add(p.name);
+        for(const {name,pts,...p} of patch[side+'Players']){
+          names.add(name);
+          rows.set(name,{...p,puntos:pts,fecha:patch.date,ronda:patch.round||round.round||'',equipo:side==='home'?homeTeam:awayTeam,rival:side==='home'?awayTeam:homeTeam,matchId:id});
+        }
+      }
+      const paths=[...names].map(n=>fs.doc(db,'jugadores_stats',n.replaceAll('/','_'),'stats_temporadas',season+'_'+slugifyCompForResultados(competition)));
+      if(new Set(paths.map(d=>d.path)).size!==paths.length)throw Error('Hay dos fichas con el mismo identificador.');
+      const snapshots=await Promise.all(paths.map(r=>tx.get(r)));
+      [...names].forEach((name,i)=>{
+        const stats=snapshots[i].data();
+        const partidos=(stats?.partidos||[]).filter(p=>p.matchId?p.matchId!==id:!(p.fecha===old.date&&((p.equipo===homeTeam&&p.rival===awayTeam)||(p.equipo===awayTeam&&p.rival===homeTeam))));
+        if(rows.has(name))partidos.push(rows.get(name));
+        partidos.sort((a,b)=>String(a.fecha).localeCompare(String(b.fecha)));
+        if(partidos.length)tx.set(paths[i],{...stats,temporada:season,competicion:competition,equipo:partidos[0].equipo||'',partidos});
+        else if(stats)tx.delete(paths[i]);
+      });
+      Object.assign(leg,patch,{matchId:id});
+      tx.update(hist,{rounds:data.rounds});
+    }
+    tx.update(ref,patch);
+  });
+  if(key)delete _resultadosHistCache[key];
+}
 
-    toggleBoxscoreEditMode(false);
-    showToast('✅ Estadísticas guardadas');
-  } catch (e) {
-    console.error('No se pudieron guardar las estadísticas del partido:', e);
-    showToast('❌ No se pudieron guardar las estadísticas');
-  }
+async function saveBoxscoreEdit(){
+  const id=_mmsCurrentMatchId, old=_partidosCacheById[id], button=document.getElementById('mms-save-edit-btn');
+  if(!id||!old||!isAdmin()||!_mmsEditMode||button.disabled)return;
+  const input=k=>document.getElementById('br-'+k).value.trim();
+  const check=(v,msg)=>{if(!v)throw Error(msg)};
+  const seen=new Set(), patch={date:input('date'),hora:input('clock'),round:input('round'),sede:input('arena')||null,updatedAt:new Date().toISOString()};
+  try{
+    const year=parseSeasonEndYear(old.season);
+    check(patch.date&&patch.date<=getTodayYMD()&&(!old.elSource||!year||(patch.date>=(year-1)+'-07-01'&&patch.date<=year+'-06-30')),'Revisa la fecha y la temporada.');
+    for(const side of ['home','away']){
+      const score=Number(input(side));
+      check(input(side)!==''&&Number.isInteger(score)&&score>=0&&score<=999,'Revisa el marcador.');
+      const list=[];
+      for(const row of document.querySelectorAll('.bxe-row[data-side="'+side+'"]')){
+        const name=row.querySelector('.bxe-name-input').value.trim(),dnp=row.querySelector('.bxe-dnp').checked;
+        const source=old[side+'Players']?.[+row.dataset.index];
+        if(!name&&!source&&![...row.querySelectorAll('[data-key]')].some(i=>i.value))continue;
+        check(name&&name.length<=120&&!seen.has(normText(name)),'Nombre vacío o repetido en el acta.');seen.add(normText(name));
+        const p={...source,name,dnp};
+        for(const field of row.querySelectorAll('[data-key]')){
+          const k=field.dataset.key,v=field.value.trim();
+          p[k]=dnp||!v?null:k==='min'?v:Number(v);
+          if(p[k]!=null)check(k==='min'?/^\d{1,2}:[0-5]\d$/.test(v):Number.isInteger(p[k])&&p[k]<=999&&(k==='val'?p[k]>=-999:p[k]>=0),'Revisa '+k+' de '+name+'.');
+        }
+        if(dnp)p.reb=null;
+        else{
+          if(old.elSource)check(p.pts!=null&&p.min!=null,'Faltan puntos o minutos de '+name);
+          if(p.rebO!=null&&p.rebD!=null)p.reb=p.rebO+p.rebD;
+          for(const k of ['t2','t3','tl'])check(p[k+'i']==null||p[k+'c']==null||p[k+'i']>=p[k+'c'],'Revisa los tiros de '+name);
+          if([p.pts,p.t2c,p.t3c,p.tlc].every(Number.isFinite))check(p.pts===2*p.t2c+3*p.t3c+p.tlc,'Los tiros no cuadran con los puntos de '+name);
+        }
+        list.push(sanitizePlayerStatFields(p));
+      }
+      const played=list.filter(p=>!p.dnp);
+      if(old.elSource)check(played.length>=5,'Faltan jugadores de '+old[side+'Team']);
+      const total=played.reduce((s,p)=>s+(p.pts||0),0);
+      if(played.length&&played.every(p=>p.pts!=null))check(total===score,'Los jugadores de '+old[side+'Team']+' suman '+total+' puntos. Corrige el marcador o las filas.');
+      patch[side+'Score']=score;patch[side+'Players']=list;
+    }
+    if(old.elSource){
+      check(patch.homeScore!==patch.awayScore,'El resultado final no puede ser un empate.');
+      const sums=['home','away'].map(k=>patch[k+'Players'].reduce((t,p)=>t+(p.dnp?0:minToDecimal(p.min)),0));
+      check(sums.every(n=>n>=199.5&&Math.abs(n-25*Math.round(n/25))<0.5)&&Math.abs(sums[0]-sums[1])<0.6,'Revisa los minutos totales de los equipos.');
+    }
+    button.disabled=true;
+    const fs=await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js');
+    if(old.elSource){
+      await loadFeature('estadisticas');
+      await elImport.updateImported(fs,id,old,patch);
+    }else{
+      await updateManualSheet(fs,id,old,patch);
+    }
+    const updated={...old,...patch};_partidosCacheById[id]=updated;
+    const pos=_allPartidosCache?.findIndex(m=>m.id===id);if(pos>=0)_allPartidosCache[pos]=updated;
+    radarStatCache.clear();if(typeof clearClubStatsCache==='function')clearClubStatsCache();
+    if(typeof brRefreshGames==='function')brRefreshGames();
+    if(_mmsCurrentMatchId===id){renderMatchStatsHeader(updated);toggleBoxscoreEditMode(false)}
+    if(_allPartidosCache)renderPartidosView();
+    loadLatestMatches();showToast('Acta actualizada');
+  }catch(e){
+    const el=document.getElementById('br-err');if(el)el.textContent=e.message;showToast(e.message||'No se pudo guardar el acta.');
+  }finally{button.disabled=false}
 }
 
 readyFeatures.add('edicion');

@@ -1,5 +1,49 @@
-// Configura un buzón público independiente antes de publicar.
-const contactEmail = '';
+// Únicamente enlaces públicos. Los permisos Premium se comprueban por separado.
+let contactEmail='',koFiProfile='';
+const brValidProfile=s=>/^https:\/\/ko-fi\.com\/[a-z\d_-]+\/?$/i.test(s);
+const brValidMail=s=>/^[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(s);
+function brSupport(data={}){
+  koFiProfile=brValidProfile(data.profile)?data.profile:'';
+  contactEmail=brValidMail(data.mail)?data.mail:'';
+  const form=document.querySelector('#admin-sec-support form');
+  if(form&&!form.contains(document.activeElement)){
+    form.elements.profile.value=koFiProfile;form.elements.mail.value=contactEmail;
+  }
+  for(const a of document.querySelectorAll('[data-kofi]')){
+    a.hidden=!koFiProfile;
+    if(koFiProfile)a.href=koFiProfile;else a.removeAttribute('href');
+  }
+  if(typeof brSection!=='undefined'&&brSection==='salary'&&currentTab==='stats')renderStatsDashboard();
+}
+async function brSaveSupport(form){
+  if(!db||!isAdmin())return;
+  const profile=form.elements.profile.value.trim(),mail=form.elements.mail.value.trim();
+  const status=document.getElementById('br-config-status'),btn=form.querySelector('button');
+  if(profile&&!brValidProfile(profile)){status.textContent='Introduce el enlace completo de tu perfil de ko-fi.com.';return}
+  if(mail&&(!brValidMail(mail)||mail.toLowerCase()===currentAuthUser?.email?.toLowerCase())){status.textContent='Usa un correo público distinto al de tu cuenta de administración.';return}
+  btn.disabled=true;
+  try{
+    const {doc,setDoc}=await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js');
+    await setDoc(doc(db,'mercado','apoyo_publico'),{profile,mail});brSupport({profile,mail});
+    status.textContent='Enlaces actualizados.';
+  }catch{status.textContent='No se han guardado los enlaces. Revisa la conexión y los permisos.'}
+  finally{btn.disabled=false}
+}
+function brPhoto(name){
+  const photo=getPlayerInfo(name).foto;
+  const letters=(name||'').trim().split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase();
+  return `<span class="br-face" aria-hidden="true">${mEsc(letters||'?')}${photo?`<img ${photoSrc(photo,128)} loading="lazy" decoding="async" alt="" onerror="this.remove()">`:''}</span>`;
+}
+function brClub(name,year){
+  if(!name)return '—';
+  const team=TEAM_LOGOS[name]?name:resolveTeamAlias(name)?.canonical||name;
+  return `<span class="br-label">${teamLogoHtml(team,'sm',year)}<span>${mEsc(name)}</span></span>`;
+}
+function brCompetition(key,year,round){
+  if(!key)return '—';
+  const logo=getCompetitionLogoForYear(key,year);
+  return `<span class="br-label">${logo?`<img src="${mEsc(logo)}" loading="lazy" decoding="async" alt="" onerror="this.remove()">`:''}<span>${mEsc(getCompetitionNameForYear(key,year))}${round?'<small>'+mEsc(round)+'</small>':''}</span></span>`;
+}
 function radarContact(){
   if(!contactEmail) return false;
   location.href='mailto:'+contactEmail+'?subject=Basket%20Radar%20Premium';
@@ -91,6 +135,10 @@ function radarTable(root,entries){
     const tr=table.insertRow();
     for(const [j,value] of row.entries()){
       const cell=document.createElement(!i||!j?'th':'td');cell.textContent=value;tr.append(cell);
+      if(i&&!j&&entries[i-1][2]){
+        const s=entries[i-1][2],y=statsSeasonEnd(s.temporada);
+        cell.innerHTML=`<span class="br-who">${s.player?brPhoto(s.player):''}<span>${s.player?'<b>'+mEsc(s.player)+'</b>':''}<span class="br-stage">${mEsc(s.temporada||'Toda la carrera')} ${s.competicion?brCompetition(s.competicion,y):''} ${s.equipo?brClub(s.equipo,y):''}</span></span></span>`;
+      }
     }
   }
   root.append(table);
@@ -130,11 +178,11 @@ async function comparePlayer(){
 function drawComparison(){
   const a=byRadarId('pj-stats-season-filter').value;
   const first=a===''?_currentPlayerStatsSeasons:[_currentPlayerStatsSeasons[a]];
-  radarTable(byRadarId('stage-rows'),first.map(s=>[stageLabel(s),radarMetrics(s.partidos)]));
+  radarTable(byRadarId('stage-rows'),first.map(s=>[stageLabel(s),radarMetrics(s.partidos),s]));
   byRadarId('vs-box').hidden=false;
   if(!compareRows.length)return;
   const b=byRadarId('vs-season').value;
-  const entry=(n,rows,idx)=>[n+' · '+(idx===''?'Toda la carrera':stageLabel(rows[idx])),radarMetrics(idx===''?rows.flatMap(s=>s.partidos):rows[idx].partidos)];
+  const entry=(n,rows,idx)=>[n+' · '+(idx===''?'Toda la carrera':stageLabel(rows[idx])),radarMetrics(idx===''?rows.flatMap(s=>s.partidos):rows[idx].partidos),{...rows[idx],player:n}];
   radarTable(byRadarId('vs-result'),[entry(currentPanelPlayer,_currentPlayerStatsSeasons,a),entry(compareName,compareRows,b)]);
 }
 function radarEsc(value){
@@ -164,12 +212,14 @@ function statsSeasonEnd(value){
   const start=+m[1],end=start+1;
   return +m[2]===(m[2].length===2?end%100:end)?end:null;
 }
-function statsCareerGroups(stints,seasons){
+function statsCareerGroups(stints,seasons,playerName){
+  const dates=new Map();
+  if(playerName)orderedCareer(playerName,stints,dates);
   const canonical=name=>normText(resolveTeamAlias(String(name||''))?.canonical||name).trim();
   const timeline=stints.map(s=>{
     const from=+s.from;
     // Un fichaje en el mismo año no permite cerrar una etapa abierta por sí solo.
-    const next=stints.map(t=>+t.from).filter(y=>y>from).sort((a,b)=>a-b)[0];
+    const next=stints.filter(t=>!isNestedVinculo(t.vinculo)&&(t.rol==='Entrenador')===(s.rol==='Entrenador')).map(t=>+t.from).filter(y=>y>from).sort((a,b)=>a-b)[0];
     return {...s,effectiveFrom:from,effectiveTo:s.to?+s.to:next||9999};
   });
   const byStint=new Map(),unassigned=[];
@@ -178,8 +228,14 @@ function statsCareerGroups(stints,seasons){
     const team=canonical(season.equipo);
     const matches=timeline.filter(s=>{
       if(!year||!s.from||!s.id||!team||s.rol==='Entrenador'||!([s.team,s.aliasNombre].filter(Boolean).map(canonical).includes(team)))return false;
+      const span=dates.get(s.id)||{};
       const {start,end}=stintSeasonRange(+s.effectiveFrom,+s.effectiveTo);
-      return year>=start&&year<=end;
+      const asSeason=date=>+date.slice(0,4)+(+date.slice(5,7)>=7?1:0);
+      const lo=span.enter?asSeason(span.enter):start;
+      const hi=span.exit?asSeason(span.exit):s.from==s.to&&span.enter?Math.max(end,lo):end;
+      if(year<lo||year>hi)return false;
+      const days=(season.partidos||[]).map(p=>p.fecha).filter(d=>/^\d{4}-\d\d-\d\d$/.test(d));
+      return !days.length||days.some(d=>(!span.enter||d>=span.enter)&&(!span.exit||d<=span.exit));
     });
     // Si dos regresos al mismo club coinciden en un curso entero, no repartimos
     // artificialmente los partidos sin fechas exactas de alta y baja.

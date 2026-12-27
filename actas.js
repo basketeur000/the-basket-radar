@@ -12,20 +12,21 @@ function renderPartidoRow(m) {
       <div class="podio-row match-row" onclick="viewMatchStats('${m.id}')">
         <div style="flex:1; min-width:0;">
           <div style="display:flex; align-items:center; gap:6px; margin-bottom:5px; flex-wrap:wrap;">
-            <span class="match-kind-badge ${isOficial ? 'oficial' : 'amistoso'}">${kindLabel}</span>
+            <span class="match-kind-badge ${isOficial ? 'oficial' : 'amistoso'}">${isOficial?compLogoHtml(m.competition,"sm"):""}${mEsc(kindLabel)}</span>
             <span style="font-size:11px; color:var(--text-sub);">${formatDisplayDate(m.date)}${m.hora ? ' · ' + m.hora : ''}</span>
-            ${venue ? `<span style="font-size:11px; color:var(--text-sub);">🏟 ${venue}</span>` : ''}
+            ${venue ? `<span style="font-size:11px; color:var(--text-sub);">🏟 ${mEsc(venue)}</span>` : ''}
           </div>
           <div style="display:flex; align-items:center; gap:6px; font-size:13px; font-weight:600; color:var(--text-main); overflow:hidden;">
             ${teamLogoHtml(m.homeTeam, 'sm')}
-            <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${m.homeTeam}</span>
+            <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${mEsc(m.homeTeam)}</span>
             <span style="color:var(--text-sub); font-weight:400; flex-shrink:0;">vs</span>
             ${teamLogoHtml(m.awayTeam, 'sm')}
-            <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${m.awayTeam}</span>
+            <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${mEsc(m.awayTeam)}</span>
           </div>
         </div>
         <span class="podio-val" style="background:var(--bg-card); color:var(--text-main); border:1px solid var(--border); font-size:13px; flex-shrink:0;">${m.homeScore ?? '-'}&nbsp;-&nbsp;${m.awayScore ?? '-'}</span>
-        <button class="card-action-btn edit admin-only-tab" style="flex-shrink:0;" title="Editar partido" onclick="event.stopPropagation(); openEditMatchModal('${m.id}')">
+        ${isAdmin()?`<button class="br-edit admin-only-tab" onclick="event.stopPropagation();editSheet('${m.id}')">Editar acta</button>`:''}
+        <button ${m.elSource?'hidden':''} class="card-action-btn edit admin-only-tab" style="flex-shrink:0;" title="Editar partido" onclick="event.stopPropagation(); openEditMatchModal('${m.id}')">
           <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
         </button>
         <button class="card-action-btn del admin-only-tab" style="flex-shrink:0;" title="Eliminar partido" onclick="event.stopPropagation(); deleteMatch('${m.id}')">
@@ -39,11 +40,21 @@ function onEmTipoChange() {
   document.getElementById('em-comp-wrap').style.display = tipo === 'oficial' ? '' : 'none';
 }
 
+async function editSheet(matchId){
+  if(!isAdmin()||!_partidosCacheById[matchId])return;
+  try{
+    await loadFeature('edicion');
+    if(!isAdmin())return;
+    if(_mmsCurrentMatchId!==matchId||!document.getElementById('modal-match-stats').classList.contains('active'))viewMatchStats(matchId);
+    toggleBoxscoreEditMode(true);
+    document.getElementById('mms-scroll').scrollTop=0;
+  }catch(e){console.error('Edición de acta',e);showToast('No se pudo abrir la edición del acta.')}
+}
 function openEditMatchModal(matchId) {
   if (!isAdmin()) return;
   const m = _partidosCacheById[matchId];
   if (!m) return;
-  if(m.elSource)return showToast('Para corregir este partido, elimínalo y vuelve a importar el acta original.');
+  if(m.elSource)return editSheet(matchId);
   _editingMatchId = matchId;
 
   document.getElementById('em-home').value = m.homeTeam || '';
@@ -97,6 +108,7 @@ async function saveMatchEdit() {
     await setDoc(doc(db, 'partidos_recientes', _editingMatchId), data, { merge: true });
 
     if(typeof clearClubStatsCache==='function')clearClubStatsCache();
+    if(typeof brRefreshGames==='function')brRefreshGames();
     _partidosCacheById[_editingMatchId] = { ..._partidosCacheById[_editingMatchId], ...data };
     if (_allPartidosCache) {
       const idx = _allPartidosCache.findIndex(x => x.id === _editingMatchId);
@@ -126,6 +138,7 @@ async function deleteMatch(matchId) {
       await elImport.remove(matchId,m);
     }else await deleteDoc(doc(db, 'partidos_recientes', matchId));
     if(typeof clearClubStatsCache==='function')clearClubStatsCache();
+    if(typeof brRefreshGames==='function')brRefreshGames();
     delete _partidosCacheById[matchId];
     if (_allPartidosCache) _allPartidosCache = _allPartidosCache.filter(x => x.id !== matchId);
     renderPartidosView();
@@ -176,15 +189,15 @@ function renderPartidosTicker(matches) {
     return `
       <div class="partido-ticker-card" onclick="viewMatchStats('${m.id}')">
         <div class="partido-ticker-meta">
-          <span class="match-kind-badge ${isOficial ? 'oficial' : 'amistoso'}">${kindLabel}</span>
+          <span class="match-kind-badge ${isOficial ? 'oficial' : 'amistoso'}">${isOficial?compLogoHtml(m.competition,"sm"):""}${mEsc(kindLabel)}</span>
           <span>${formatDisplayDate(m.date)}</span>
         </div>
         <div class="partido-ticker-row">
-          <div class="partido-ticker-team">${teamLogoHtml(m.homeTeam, 'sm')} <span>${m.homeTeam}</span></div>
+          <div class="partido-ticker-team">${teamLogoHtml(m.homeTeam, 'sm')} <span>${mEsc(m.homeTeam)}</span></div>
           <div class="partido-ticker-score">${m.homeScore ?? '-'}&nbsp;-&nbsp;${m.awayScore ?? '-'}</div>
         </div>
         <div class="partido-ticker-row">
-          <div class="partido-ticker-team">${teamLogoHtml(m.awayTeam, 'sm')} <span>${m.awayTeam}</span></div>
+          <div class="partido-ticker-team">${teamLogoHtml(m.awayTeam, 'sm')} <span>${mEsc(m.awayTeam)}</span></div>
         </div>
       </div>
     `;
@@ -421,7 +434,14 @@ function mmsComparison(m){
 }
 function renderMmsOverview(m){
   const el=document.getElementById('mms-overview');if(!el)return;
-  if(_mmsEditMode){el.innerHTML='';return}
+  if(_mmsEditMode){
+    el.innerHTML=`<div class="br-sheet-head">
+      <label>Fecha<input class="form-input" type="date" id="br-date" value="${mEsc(m.date)}"></label>
+      <label>Hora de Madrid<input class="form-input" type="time" id="br-clock" value="${mEsc(m.hora)}"></label>
+      <label>Jornada o fase<input class="form-input" id="br-round" maxlength="70" value="${mEsc(m.round)}"></label>
+      <label>Pabellón<input class="form-input" id="br-arena" value="${mEsc(m.sede)}"></label>
+      ${['home','away'].map(k=>`<label>${mEsc(m[k+'Team'])}<input type="number" min="0" max="999" class="form-input" id="br-${k}" value="${mEsc(m[k+'Score'])}"></label>`).join('')}
+      <p id="br-err" role="alert"></p></div>`;return}
   const year=parseSeasonEndYear(m.season);
   const leaders=mmsLeaderCard(m.homeTeam,m.homePlayers,year)+mmsLeaderCard(m.awayTeam,m.awayPlayers,year);
   const comparison=mmsComparison(m);
@@ -430,6 +450,7 @@ function renderMmsOverview(m){
 function renderMatchStatsBody() {
   const m=_partidosCacheById[_mmsCurrentMatchId],body=document.getElementById('mms-body');
   if(!m||!body)return;
+  if(!isAdmin())_mmsEditMode=false;
   const editBtn=document.getElementById('mms-edit-btn'),saveBtn=document.getElementById('mms-save-edit-btn'),cancelBtn=document.getElementById('mms-cancel-edit-btn');
   if(editBtn)editBtn.style.display=isAdmin()&&!_mmsEditMode?'':'none';
   if(saveBtn)saveBtn.style.display=_mmsEditMode?'':'none';

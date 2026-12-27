@@ -1,5 +1,5 @@
 function getChartFilteredTeams() {
-  const liga = document.getElementById('chart-liga') ? document.getElementById('chart-liga').value : '';
+  const liga = document.getElementById('stats-liga') ? document.getElementById('stats-liga').value : '';
   if (!liga) return null;
   return new Set(
     Object.entries(TEAM_COMPETITIONS)
@@ -9,135 +9,194 @@ function getChartFilteredTeams() {
 }
 
 function getChartLigaLabel() {
-  const sel = document.getElementById('chart-liga');
+  const sel = document.getElementById('stats-liga');
   return sel && sel.value ? ` — ${sel.value}` : '';
 }
 
-function renderStatsDashboard() {
-  renderKPIs();
-  renderWidgetDonut();
-  renderWidgetPodio();
-  renderQuickCompSelects();
-  renderQuickComp();
+// Datos se carga bajo demanda. Un cursor de actas por curso, compartido entre
+// la vista de jugadores y la de clubes. Los filtros locales no repiten lecturas.
+let brSection='players',brSort='pts',brDesc=true,brState=null,brRows=[];
+const brEl=id=>document.getElementById('br-'+id);
+const brExpiring=p=>!p.isCoach&&!/^DT/i.test(p.c||'')&&String(p.c||'').match(/\d{4}/)?.[0]===String(getCurrentSeasonEndYear());
+const brVal=v=>Number.isFinite(v)?v.toFixed(1).replace('.',','):'—';
+const brTeamCols={pj:'PJ',wins:'Victorias',win:'% victorias',pts:'Puntos',against:'En contra',diff:'Diferencia',run:'Racha'};
+const brPlayerCols={pj:'PJ',min:'MIN',pts:'PTS',reb:'REB',ast:'AST',rob:'ROB',tap:'TAP',val:'VAL'};
+function brTab(tab){
+  if(tab===brSection)return;
+  brSection=tab;brSort=tab==='teams'?'win':'pts';brDesc=true;
+  brEl('query').value='';
+  if(tab==='salary')currentChart='salarios';
+  else if(tab==='market')currentChart='actividad';
+  renderStatsDashboard();
+}
+function brPremium(){
+  if(brSection!=='salary'||isPremiumUser()){brTab('salary');byRadarId('view-stats').scrollIntoView({block:'start'});return}
+  if(contactEmail)radarContact();
+  else if(currentAuthUser)requestPremiumAccess();
+  else handlePremiumButtonClick();
+}
+function brClearSalaries(){
+  window._salaryTeamDetails={};
+  for(const key of ['widget-podio','chart-container','widget-quick-comp','sd-rows','sd-total','sd-seasons'])byRadarId(key)?.replaceChildren();
+}
+function renderStatsDashboard(){
+  const sports=['players','teams'].includes(brSection),salary=brSection==='salary';
+  document.querySelectorAll('.br-tabs button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.section===brSection)));
+  document.querySelectorAll('[data-sport]').forEach(n=>n.hidden=!sports);
+  brEl('sports').hidden=!sports;brEl('market').hidden=sports;
+  brEl('market-main').hidden=salary;brEl('compare').hidden=salary;
+  brEl('premium').textContent=isPremiumUser()?'Explorar salarios':salary?(contactEmail?'Pedir acceso':currentAuthUser?'Consultar acceso':'Iniciar sesión'):'Ver Premium';
+  brEl('support').hidden=salary&&isPremiumUser();
+  if(sports){
+    const select=brEl('season'),year=getCurrentSeasonEndYear();
+    if(!select.options.length)for(let end=year;end>=2001;end--)select.add(new Option(seasonEndYearToLabel(end),end));
+    brLoad();return;
+  }
+  document.querySelectorAll('#br-market [data-chart]').forEach(b=>{
+    b.hidden=['salarios','top_jugadores'].includes(b.dataset.chart)!==salary;
+    b.classList.toggle('on',b.dataset.chart===currentChart);
+  });
+  if(!salary){
+    renderKPIs();renderWidgetDonut();renderWidgetPodio();renderQuickCompSelects();renderQuickComp();
+  }
   renderChart();
 }
-
-function miniSparkline(vals, color) {
-  if (!vals || vals.length < 2) return '';
-  const max = Math.max(...vals, 1);
-  const W = 100, H = 24;
-  const pts = vals.map((v, i) => {
-    const x = (i / (vals.length - 1)) * W;
-    const y = H - (v / max) * H * 0.9;
-    return `${x},${y}`;
-  });
-  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" class="kpi-sparkline">
-    <polyline points="${pts.join(' ')}" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity="0.7"/>
-    <polyline points="0,${H} ${pts.join(' ')} ${W},${H}" fill="${color}" opacity="0.12" stroke="none"/>
-  </svg>`;
+function brRefreshGames(){
+  brState=null;
+  if(currentTab==='stats')renderStatsDashboard();
 }
-
-function renderKPIs() {
-  const filteredTeams = getFilteredTeams();
-  const el = document.getElementById('dashboard-kpis');
-  if (!el) return;
-
-  let totalGasto = 0;
-  let topJugador = { name: '—', sal: 0, team: '' };
-  let totalMovs = 0;
-  const movsPerDay = {}; // para sparkline temporal
-
-  movements.forEach(m => {
-    if (m.cancelado) return;
-    const team = m.destino && m.destino !== '—' ? m.destino : m.origen;
-    if (!team || team === '—') return;
-    let valid = !filteredTeams || team.split(',').map(t=>t.trim()).some(t => filteredTeams.has(t));
-    if (!valid) return;
-    totalMovs++;
-    const dayKey = m.fecha || 'Hoy';
-    movsPerDay[dayKey] = (movsPerDay[dayKey] || 0) + 1;
-    if (m.salario) {
-      const sNum = _parseSalary(m.salario);
-      totalGasto += sNum;
-      if (sNum > topJugador.sal) topJugador = { name: m.jugador, sal: sNum, team: team.split(',')[0] };
+async function brLoad(more=false){
+  const year=+brEl('season').value;
+  if(!brState||brState.year!==year||(!more&&Date.now()-brState.time>180000&&!brState.loading))
+    brState={year,docs:new Map(),more:true,time:Date.now()};
+  const state=brState;
+  if(state.loading||!state.more||(!more&&state.docs.size))return brDraw();
+  state.loading=true;state.error=false;brDraw();
+  try{
+    if(!db)throw Error('Conexión pendiente');
+    const {collection,getDocs,query,where,orderBy,limit,startAfter}=await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js');
+    const size=50,clauses=[where('date','>=',(year-1)+'-07-01'),where('date','<=',year+'-06-30'),orderBy('date','desc')];
+    if(state.cursor)clauses.push(startAfter(state.cursor));
+    const page=await getDocs(query(collection(db,'partidos_recientes'),...clauses,limit(size)));
+    for(const doc of page.docs)state.docs.set(doc.id,doc.data());
+    state.more=page.docs.length===size;state.cursor=page.docs.at(-1);state.time=Date.now();
+  }catch{state.error=true}
+  finally{state.loading=false;if(state===brState)brDraw()}
+}
+function brAggregate(matches,teams,span,min){
+  const groups=new Map();
+  function add(name,team,row,comp){
+    if(!name)return;
+    const k=JSON.stringify([name,team]);
+    if(!groups.has(k))groups.set(k,{name,team,rows:[],comps:new Set()});
+    const group=groups.get(k);
+    if(span&&group.rows.length>=span)return;
+    group.rows.push(row);group.comps.add(comp);
+  }
+  for(const m of matches){
+    for(const side of ['home','away']){
+      const team=m[side+'Team'],other=side==='home'?'away':'home';
+      if(teams){
+        const pts=m[side+'Score'],against=m[other+'Score'];
+        add(team,team,{pts,against,diff:pts-against,win:pts>against?100:0},m.competition);
+      }else for(const p of m[side+'Players']||[]){
+        if(!p.dnp)add(p.name,team,{...p,min:minToDecimal(p.min)},m.competition);
+      }
     }
-  });
-
-  let exp2026 = 0, totalPlantilla = 0;
-  Object.entries(ROSTERS).forEach(([team, players]) => {
-    if (isNonTeam(team)) return;
-    if (filteredTeams && !filteredTeams.has(team)) return;
-    totalPlantilla += players.length;
-    exp2026 += players.filter(p => p.c && p.c.includes('2026') && !p.c.startsWith('DT')).length;
-  });
-  const pctExp = totalPlantilla > 0 ? Math.round((exp2026 / totalPlantilla) * 100) : 0;
-
-  // Sparklines (valores sintéticos para ilustrar tendencia por tipo)
-  const tiposCount = ['Alta','Baja','Renovación','Traspaso'].map(t =>
-    activeMovements().filter(m => m.tipo === t && (!filteredTeams || filteredTeams.has(m.origen) || filteredTeams.has(m.destino))).length
-  );
-  const expirByTeam = Object.entries(ROSTERS).map(([team, players]) =>
-    (!isNonTeam(team) && (!filteredTeams || filteredTeams.has(team))) ? players.filter(p => p.c && p.c.includes('2026')).length : 0
-  ).filter(v => v > 0).slice(0,8);
-
-  const cards = [
-    {
-      accent: 'var(--c-green)', accentBg: 'var(--c-green-bg)',
-      icon: `<svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 000 7h5a3.5 3.5 0 010 7H6"/></svg>`,
-      title: 'Inversión Total Mercado',
-      value: totalGasto > 0 ? _formatSalary(totalGasto) + ' €' : '0 €',
-      valueColor: 'var(--c-green)',
-      sparkline: miniSparkline(tiposCount, 'var(--c-green)'),
-      sub: 'En movimientos registrados',
-      trend: null
-    },
-    {
-      accent: 'var(--brand-orange)', accentBg: 'var(--brand-orange-bg)',
-      icon: `<svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg>`,
-      title: 'Movimientos Oficiales',
-      value: totalMovs,
-      valueColor: 'var(--text-main)',
-      sparkline: miniSparkline(Object.values(movsPerDay).slice(-8), 'var(--brand-orange)'),
-      sub: 'Altas, Bajas, Renovaciones…',
-      trend: null
-    },
-    {
-      accent: 'var(--c-amber)', accentBg: 'var(--c-amber-bg)',
-      icon: `<svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>`,
-      title: 'Contratos Expiran 2026',
-      value: exp2026 + ' jugs',
-      valueColor: 'var(--c-amber)',
-      sparkline: miniSparkline(expirByTeam, 'var(--c-amber)'),
-      sub: `${pctExp}% de la plantilla activa`,
-      trend: pctExp > 30 ? {cls:'down', label:'⚠ Alto'} : pctExp > 15 ? {cls:'neutral', label:'~ Medio'} : {cls:'up', label:'✓ Bajo'}
-    },
-    {
-      accent: 'var(--brand-purple)', accentBg: 'var(--brand-purple-bg)',
-      icon: `<svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg>`,
-      title: 'Contrato Más Alto Registrado',
-      value: topJugador.name === '—' ? '—' : topJugador.name,
-      valueColor: 'var(--brand-purple)',
-      valueFontSize: topJugador.name.length > 14 ? '16px' : '22px',
-      sparkline: '',
-      sub: topJugador.sal > 0 ? _formatSalary(topJugador.sal) + ' € · ' + topJugador.team : 'Ninguno registrado',
-      trend: null
+  }
+  return [...groups.values()].filter(g=>g.rows.length>=min).map(({name,team,rows,comps})=>{
+    const v={name,team,pj:rows.length,comp:comps.size===1?[...comps][0]:''};
+    for(const key of teams?['win','pts','against','diff']:['pts','reb','ast','rob','tap','val','min']){
+      const data=rows.map(p=>p[key]).filter(Number.isFinite);
+      v[key]=data.length?data.reduce((a,b)=>a+b,0)/data.length:null;
     }
-  ];
-
-  el.innerHTML = cards.map(c => `
-    <div class="kpi-card" style="--kpi-accent:${c.accent}; --kpi-accent-bg:${c.accentBg};">
-      <div class="kpi-header">
-        <span class="kpi-title">${c.title}</span>
-        <div class="kpi-icon">${c.icon}</div>
-      </div>
-      <span class="kpi-value" style="color:${c.valueColor}; ${c.valueFontSize ? 'font-size:'+c.valueFontSize : ''}">${c.value}</span>
-      ${c.sparkline ? `<div class="kpi-sparkline">${c.sparkline}</div>` : '<div style="height:8px"></div>'}
-      <div class="kpi-sub">
-        <span>${c.sub}</span>
-        ${c.trend ? `<span class="kpi-trend ${c.trend.cls}">${c.trend.label}</span>` : ''}
-      </div>
-    </div>
-  `).join('');
+    if(teams){
+      v.wins=rows.filter(r=>r.win).length;
+      const end=rows.findIndex(r=>r.win!==rows[0].win);
+      v.run=(end<0?rows.length:end)*(rows[0].win?1:-1);
+    }
+    return v;
+  });
+}
+function brDraw(){
+  if(!brState||brEl('sports').hidden)return;
+  const {docs,year,error,loading,more}=brState,teams=brSection==='teams',liga=byRadarId('stats-liga').value;
+  const today=getTodayYMD();
+  const games=[...docs.values()].filter(m=>m.matchType==='oficial'&&(!liga||m.competition===liga)&&Number.isFinite(m.homeScore)&&Number.isFinite(m.awayScore)&&m.homeScore!==m.awayScore&&m.date<=today)
+    .sort((a,b)=>(b.date+(b.hora||'')).localeCompare(a.date+(a.hora||'')));
+  const coverage=brEl('coverage');
+  coverage.innerHTML=`<span>${liga?brCompetition(liga,year):'Todas las ligas'} · ${games.length} partidos oficiales de ${docs.size} actas cargadas${more&&docs.size?' · Resultados parciales':''}</span>`;
+  if(loading)coverage.append('Consultando actas…');
+  else if(more||error){
+    if(error)coverage.append('No se pudo completar la consulta.');
+    const btn=document.createElement('button');btn.className='br-link';btn.textContent=error?'Reintentar':'Cargar 50 actas más';
+    btn.onclick=()=>brLoad(true);coverage.append(btn);
+  }
+  brRows=brAggregate(games,teams,+brEl('span').value,+brEl('min').value);
+  const metrics=teams?[['win','% de victorias'],['pts','Puntos a favor'],['diff','Diferencia media']]:[['pts','Puntos'],['reb','Rebotes'],['ast','Asistencias']];
+  const box=brEl('leaders');box.replaceChildren();
+  for(const [key,label] of metrics){
+    const leader=brRows.filter(r=>Number.isFinite(r[key])).sort((a,b)=>b[key]-a[key]||b.pj-a.pj||a.name.localeCompare(b.name))[0];
+    if(!leader)continue;
+    const b=document.createElement('button');b.className='br-leader';b.type='button';
+    b.innerHTML=`<span class="br-kicker">${label}</span><strong>${brVal(leader[key])}${key==='win'?'%':''}</strong>
+      <span class="br-portrait">${teams?teamLogoHtml(leader.name,'lg',year):brPhoto(leader.name)}</span>
+      <b>${mEsc(leader.name)}</b><span class="br-caption">${teams?leader.wins+' victorias':brClub(leader.team,year)} · ${leader.pj} PJ</span>`;
+    b.onclick=()=>teams?showTeamPage(leader.name):showPlayerPage(leader.name);box.append(b);
+  }
+  brEl('ranking-title').textContent=teams?'Ranking de equipos':'Ranking de jugadores';
+  brEl('query').placeholder=teams?'Buscar equipo':'Jugador o equipo';
+  brEl('note').textContent=teams?'Medias por partido. La racha empieza en el partido más reciente del filtro. V indica victoria y D, derrota.':'Medias por partido jugado y club. Se excluyen los ausentes. Un guion indica que falta el dato.';
+  brFilter();
+}
+function brFilter(){
+  const root=brEl('results'),teams=brSection==='teams',cols=teams?brTeamCols:brPlayerCols;
+  const q=normText(brEl('query').value.trim());
+  const rows=brRows.slice().sort((a,b)=>{
+    const x=a[brSort],y=b[brSort];
+    if(x==null||y==null)return (x==null)-(y==null);
+    return (brDesc?y-x:x-y)||b.pj-a.pj||a.name.localeCompare(b.name,'es');
+  }).map((r,i)=>({...r,pos:i+1})).filter(r=>!q||normText(r.name+' '+r.team).includes(q));
+  root.replaceChildren();
+  if(!rows.length){
+    const message=document.createElement('div');message.className='empty';
+    message.textContent=brState.loading?'Cargando…':q?'No hay coincidencias.':brState.more?'No hay registros con estos filtros entre las actas cargadas.':'Sin actas para estos filtros. Prueba otra competición o consulta Mercado.';
+    root.append(message);return;
+  }
+  const table=document.createElement('table'),head=table.createTHead().insertRow(),body=table.createTBody();
+  head.innerHTML='<th>#</th><th>'+(teams?'Equipo':'Jugador')+'</th>';
+  for(const [key,label] of Object.entries(cols)){
+    const th=document.createElement('th'),b=document.createElement('button');b.textContent=label;
+    if(key===brSort){th.setAttribute('aria-sort',brDesc?'descending':'ascending');b.textContent+=brDesc?' ↓':' ↑'}
+    b.onclick=()=>{brDesc=key===brSort?!brDesc:true;brSort=key;brFilter()};th.append(b);head.append(th);
+  }
+  root.append(table);
+  let count=0;
+  function show(){
+    for(const r of rows.slice(count,count+40)){
+      const tr=body.insertRow(),btn=document.createElement('button');
+      tr.insertCell().textContent=r.pos;btn.className='br-who';
+      btn.innerHTML=`${teams?teamLogoHtml(r.name,'',brState.year):brPhoto(r.name)}<span><b>${mEsc(r.name)}</b><small>${teams?(r.comp?brCompetition(r.comp,brState.year):'Varias ligas'):brClub(r.team,brState.year)}</small></span>`;
+      btn.onclick=()=>teams?showTeamPage(r.name):showPlayerPage(r.name);tr.insertCell().append(btn);
+      for(const k of Object.keys(cols)){
+        const c=tr.insertCell();if(k===brSort)c.className='br-selected';
+        c.textContent=k==='run'?(r.run>0?'V':'D')+Math.abs(r.run):k==='pj'||k==='wins'?r[k]:brVal(r[k])+(k==='win'?'%':'');
+      }
+    }
+    count+=40;
+    if(count<rows.length){
+      const next=document.createElement('button');next.className='load-more-btn';next.textContent='Ver más puestos';
+      next.onclick=()=>{next.remove();show()};root.append(next);
+    }
+  }
+  show();root.scrollTop=0;
+}
+function renderKPIs(){
+  const filter=getFilteredTeams(),ok=t=>t&&t!=='—'&&!isNonTeam(t)&&(!filter||filter.has(t));
+  const inside=m=>!filter||[m.origen,m.destino].some(t=>String(t||'').split(',').some(n=>ok(n.trim())));
+  const roster=Object.entries(ROSTERS).filter(([club])=>ok(club)).flatMap(([,list])=>list).filter(p=>!p.isCoach&&!/^DT/i.test(p.c||''));
+  const kpis=[['Movimientos',activeMovements().filter(inside).length],['Rumores',rumors.filter(inside).length],['Fichas en plantilla',roster.length],['Fin u opción en '+getCurrentSeasonEndYear(),roster.filter(brExpiring).length]];
+  byRadarId('dashboard-kpis').innerHTML=kpis.map(([key,n])=>`<div class="br-kpi"><small>${key}</small><strong>${n.toLocaleString('es-ES')}</strong></div>`).join('');
 }
 
 function renderWidgetDonut() {
@@ -232,7 +291,7 @@ function renderWidgetPodio() {
   } else if (currentPodio === 'movs') {
     const teamMovs = {};
     activeMovements().forEach(m => {
-      [m.origen, m.destino].forEach(t => {
+      new Set([m.origen, m.destino]).forEach(t => {
         if (!t || t === '—') return;
         if (filteredTeams && !filteredTeams.has(t)) return;
         teamMovs[t] = (teamMovs[t] || 0) + 1;
@@ -287,12 +346,12 @@ function renderQuickComp() {
     const movs = activeMovements().filter(m => m.origen === team || m.destino === team);
     const rums = rumors.filter(r => r.origen.split(',').map(x=>x.trim()).includes(team) || r.destino.split(',').map(x=>x.trim()).includes(team));
     const roster = (ROSTERS[team] || []);
-    const exp2026 = roster.filter(p => p.c && p.c.includes('2026') && !p.c.startsWith('DT')).length;
+    const expiring = roster.filter(brExpiring).length;
     // El salario de un movimiento es el nuevo contrato en el equipo DESTINO,
     // no en el origen (ver getPlayerSalaryAtTeam), así que solo contamos aquí
     // los movimientos donde "team" es el destino.
-    const gasto = movs.reduce((s, m) => s + (m.destino === team ? _parseSalary(m.salario||'') : 0), 0);
-    return { movs: movs.length, rums: rums.length, roster: roster.length, exp2026, gasto };
+    const gasto = !isPremiumUser()?0:movs.reduce((s, m) => s + (m.destino === team ? _parseSalary(m.salario||'') : 0), 0);
+    return { movs: movs.length, rums: rums.length, roster: roster.length, expiring, gasto };
   };
 
   const a = statsFor(ta), b = statsFor(tb);
@@ -301,7 +360,7 @@ function renderQuickComp() {
     { label: 'Movimientos', va: a.movs, vb: b.movs, fmt: v => v },
     { label: 'Rumores', va: a.rums, vb: b.rums, fmt: v => v },
     { label: 'Plantilla', va: a.roster, vb: b.roster, fmt: v => v + ' jugs' },
-    { label: 'Expiran 2026', va: a.exp2026, vb: b.exp2026, fmt: v => v, invertWin: true },
+    { label: 'Fin u opción en '+getCurrentSeasonEndYear(), va: a.expiring, vb: b.expiring, fmt: v => v, invertWin: true },
     { label: 'Inversión', va: a.gasto, vb: b.gasto, fmt: v => v > 0 ? maskSalary(_formatSalary(v) + '€') : '—' },
   ];
 
@@ -405,7 +464,7 @@ function renderChartActividad(el) {
   const counts = {};
   const details = {};
   activeMovements().forEach(m => {
-    [m.origen, m.destino].forEach(t => {
+    new Set([m.origen, m.destino]).forEach(t => {
       if (!t || t === '—') return;
       if (filteredTeams && !filteredTeams.has(t)) return;
       counts[t] = (counts[t] || 0) + 1;
@@ -484,7 +543,7 @@ function renderChartExpirantes(el) {
   const details = {};
   Object.entries(ROSTERS).forEach(([team, players]) => {
     if (filteredTeams && !filteredTeams.has(team)) return;
-    const exp = players.filter(p => p.c && p.c.includes('2026') && !p.c.startsWith('DT'));
+    const exp = players.filter(brExpiring);
     if (exp.length > 0) {
       counts[team] = exp.length;
       details[team] = exp;
@@ -500,7 +559,7 @@ function renderChartExpirantes(el) {
     onClick: d => `openTeamExpirantesDetail('${d.label.replace(/'/g,"\\'")}')`,
     title: d => `Ver jugadores con contrato expirante de ${d.label}`
   });
-  el.innerHTML = `<div class="chart-card"><h4>Contratos que expiran en 2026${getChartLigaLabel()}</h4>${chartHtml}</div>`;
+  el.innerHTML = `<div class="chart-card"><h4>Fin de contrato u opción en ${getCurrentSeasonEndYear()}${getChartLigaLabel()}</h4>${chartHtml}</div>`;
 }
 
 function openTeamExpirantesDetail(team) {
@@ -661,7 +720,7 @@ function collectSalaryEntries(selectedYears, liga) {
 function renderChartSalarios(el) {
   if (!el) return;
   if (!isPremiumUser()) { el.innerHTML = salaryGateHtml('El gráfico de inversión salarial es solo para usuarios premium'); return; }
-  const liga = document.getElementById('chart-liga') ? document.getElementById('chart-liga').value : '';
+  const liga = document.getElementById('stats-liga') ? document.getElementById('stats-liga').value : '';
   // Parsear salario (acepta "1.5M", "800k", etc.)
   const parseSalary = s => {
     if (!s) return 0;
@@ -803,7 +862,7 @@ function toggleTopSalarySeasonDropdown(ev) {
 
 function renderChartTopJugadores(el) {
   if (!isPremiumUser()) { el.innerHTML = salaryGateHtml('El ranking de Top Jugadores por salario es solo para usuarios premium'); return; }
-  const liga = document.getElementById('chart-liga') ? document.getElementById('chart-liga').value : '';
+  const liga = document.getElementById('stats-liga') ? document.getElementById('stats-liga').value : '';
   const selectedYears = (window.currentTopSalaryYears && window.currentTopSalaryYears.length) ? window.currentTopSalaryYears : ['movimientos'];
   const isMovimientosMode = selectedYears.includes('movimientos');
 
@@ -937,6 +996,7 @@ function openTeamRumorsDetail(team) {
 }
 
 function openSalaryDetail(team) {
+  if(!isPremiumUser())return;
   const details = (window._salaryTeamDetails && window._salaryTeamDetails[team]) || [];
   const sorted = details.slice().sort((a,b) => b.val - a.val);
   const total = sorted.reduce((s,d)=>s+d.val,0);

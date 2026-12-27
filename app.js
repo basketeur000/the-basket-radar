@@ -4,7 +4,7 @@ function loadFeature(name){
   if(featureTasks.has(name))return featureTasks.get(name);
   const task=new Promise((resolve,reject)=>{
     const el=document.createElement('script');
-    el.src='/'+name+'.js?v='+(['estadisticas','actas','edicion','fichas','graficos'].includes(name)?'20261227a6':['equipo-stats','alta-acta'].includes(name)?'20261226s4':'20261226r5');
+    el.src='/'+name+'.js?v='+(['estadisticas','actas','edicion','fichas','graficos'].includes(name)?'20261227b7':['equipo-stats','alta-acta'].includes(name)?'20261226s4':'20261226r5');
     el.onload=()=>{
       if(!readyFeatures.has(name)){reject(Error('Módulo incompleto: '+name));return;}
       resolve();
@@ -85,7 +85,7 @@ function getCurrentSeasonLabel() {
 }
 
 function getTodayYMD() {
-  return new Date().toISOString().split('T')[0];
+  return new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Madrid'}).format(new Date());
 }
 
 function formatDisplayDate(d) {
@@ -941,6 +941,7 @@ const firebaseConfig = {
   if(authModule) authModule.getAuth(app);
   db = getFirestore(app);
   isFirebaseInitialized = true;
+  onSnapshot(doc(db,'mercado','apoyo_publico'),snap=>{if(!snap.metadata?.hasPendingWrites)brSupport(snap.data())},()=>brSupport());
 
   if (_dirtyShards.size === 0) {
     getDoc(doc(db, "mercado", "datos_globales")).then(legacySnap => {
@@ -1070,6 +1071,9 @@ async function initPremiumAuth() {
       else if (!indeterminate && !_dirtyShards.size && localStorage.getItem(VAULT_DIRTY_KEY) !== '1' && salaryVaultPurgeLocal()) refreshSalaryViews();
 
       if (wasAdmin !== nowAdmin) {
+        if(typeof renderPartidosView==='function'&&_allPartidosCache)renderPartidosView();
+        if(_mmsCurrentMatchId&&typeof renderMatchStatsBody==='function')renderMatchStatsBody();
+        if(!nowAdmin&&currentTab==='admin')setTab('inicio',document.querySelector('.tab'));
         renderRumores();
         renderMov();
         renderPlantillas();
@@ -1190,7 +1194,7 @@ function refreshSalaryViews() {
   if(readyFeatures.has('fichas') && currentEqpTeam && document.querySelector('#eq-page.open')) renderTeamPage(currentEqpTeam);
   renderMov();
   if (currentTab === 'plantillas') renderPlantillas();
-  if (currentTab === 'stats' && typeof renderChart === 'function') renderChart();
+  if (typeof renderStatsDashboard === 'function') {if(!isPremiumUser())brClearSalaries();if(currentTab==='stats')renderStatsDashboard()}
   if (readyFeatures.has('fichas') && currentPanelPlayer && document.getElementById('pj-page')?.classList.contains('open')) {
     renderPlayerPage(currentPanelPlayer,true);
   }
@@ -1875,8 +1879,8 @@ function resolveStintTimeline(stints) {
     const effectiveFrom = s.from || 1990;
     let effectiveTo = s.to || null;
     if (!effectiveTo) {
-      const next = sorted[i + 1];
-      effectiveTo = (next && next.from) ? Math.max(next.from - 1, effectiveFrom) : 9999;
+      const next = sorted.slice(i+1).find(t=>t.from>effectiveFrom&&!isNestedVinculo(t.vinculo)&&(t.rol==='Entrenador')===(s.rol==='Entrenador'));
+      effectiveTo = next ? +next.from : 9999;
     }
     return { ...s, effectiveFrom, effectiveTo };
   });
@@ -2197,6 +2201,14 @@ function renderInicio() {
   document.getElementById('inicio-salarios').innerHTML = sHtml || '<div class="empty" style="padding: 1rem;">Sin salarios recientes</div>';
 }
 
+async function brExplore(){
+  const tab=[...document.querySelectorAll('.tab')].find(t=>t.getAttribute('onclick')?.includes("'stats'"));
+  if(!tab)return;
+  document.getElementById('br-span').value='5';
+  await loadFeature('graficos');
+  brSection='players';brSort='pts';document.getElementById('br-query').value='';
+  setTab('stats',tab);
+}
 function setTab(t,el){
 
   if (t === 'admin' && !isAdmin()) return;
@@ -2854,7 +2866,8 @@ function openModal(id){
   }
   if (id === 'modal-r') { if (_playerListDirty) _buildPlayerList(); rApplyUI(); rUpdatePlayerCard(); }
   m.style.display='flex';
-  setTimeout(()=>m.classList.add('active'), 10);
+  if(id==='modal-match-stats')m.classList.add('active');
+  else setTimeout(()=>m.classList.add('active'),10);
 
   setTimeout(()=>snapshotModalInputs(id), 20);
 }
@@ -2862,7 +2875,7 @@ function openModal(id){
 function closeModal(id, silent){
   const m = document.getElementById(id);
   m.classList.remove('active');
-  setTimeout(()=>m.style.display='none', 300);
+  setTimeout(()=>{if(!m.classList.contains('active'))m.style.display='none'},300);
   delete _modalSnapshots[id];
   if(id==='modal-r') clearRForm();
   if(id==='modal-m') clearMForm();
@@ -3039,9 +3052,9 @@ function teamLogoHtml(team, size, year) {
   if (size === 'xl') { cls = 'team-logo-xl'; sz = '104px'; }
 
   const logo = year ? getTeamLogoForYear(team, year) : getTeamLogo(team);
-  if (logo) return `<img class="${cls}" src="${logo}" alt="${team}" loading="lazy" decoding="async" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
-    <div class="team-logo-placeholder" style="display:none; width:${sz}; height:${sz};">${(team[0]||'?').toUpperCase()}</div>`;
-  return `<div class="team-logo-placeholder" style="width:${sz}; height:${sz};">${(team[0]||'?').toUpperCase()}</div>`;
+  if (logo) return `<img class="${cls}" src="${mEsc(logo)}" alt="${mEsc(team)}" loading="lazy" decoding="async" onerror="this.style.display='none'; if(this.nextElementSibling)this.nextElementSibling.style.display='flex';">
+    <div class="team-logo-placeholder" style="display:none; width:${sz}; height:${sz};">${mEsc((team[0]||'?').toUpperCase())}</div>`;
+  return `<div class="team-logo-placeholder" style="width:${sz}; height:${sz};">${mEsc((team[0]||'?').toUpperCase())}</div>`;
 }
 
 function getCompetitionLogo(compKey) {
@@ -3072,7 +3085,7 @@ function compLogoHtml(compKey, size) {
   if (size === 'lg') cls = 'comp-logo-lg';
   const logo = getCompetitionLogo(compKey);
   if (!logo) return '';
-  return `<img class="${cls}" src="${logo}" alt="${compKey}" loading="lazy" decoding="async" onerror="this.style.display='none';">`;
+  return `<img class="${cls}" src="${mEsc(logo)}" alt="${mEsc(compKey)}" loading="lazy" decoding="async" onerror="this.style.display='none';">`;
 }
 
 function compBadgeHtml(compKey, year, extraStyle) {
@@ -3081,7 +3094,7 @@ function compBadgeHtml(compKey, year, extraStyle) {
   const cls = cfg && cfg.cls ? ' ' + cfg.cls : '';
   const logo = year ? getCompetitionLogoForYear(compKey, year) : getCompetitionLogo(compKey);
   const displayName = year ? getCompetitionNameForYear(compKey, year) : compKey;
-  const logoHtml = logo ? `<img class="comp-badge-logo" src="${logo}" alt="" loading="lazy" decoding="async" onerror="this.style.display='none';">` : '';
+  const logoHtml = logo ? `<img class="comp-badge-logo" src="${mEsc(logo)}" alt="" loading="lazy" decoding="async" onerror="this.style.display='none';">` : '';
   const style = extraStyle ? ` style="${extraStyle}"` : '';
   return `<span class="comp-badge${cls}"${style}>${logoHtml}${displayName}</span>`;
 }
@@ -3094,17 +3107,66 @@ function stintsOverlapYears(a, b) {
 function isNestedVinculo(v) {
   return v === 'two_way' || v === 'cedido';
 }
-function enforceNestedStintsBelowParent(list) {
-  const arr = list.slice();
-
-  for (let i = 0; i < arr.length - 1; i++) {
-    const a = arr[i], b = arr[i + 1];
-    if (!isNestedVinculo(a.vinculo) && isNestedVinculo(b.vinculo) && stintsOverlapYears(a, b)) {
-      arr[i] = b;
-      arr[i + 1] = a;
+// La ficha y el editor usan la misma cronología. Las fechas inferidas
+// solo se usan para ordenar, nunca para reescribir los años que introdujo el editor.
+function orderedCareer(name,list,dates=new Map()) {
+  const clean=v=>String(v||'').trim().toLowerCase();
+  const names=new Set([name,...(getPlayerInfo(name).prevNames||[])].map(clean));
+  const club=t=>normText(resolveTeamAlias(t||'')?.canonical||t||'').trim();
+  const base=list.slice().sort((a,b)=>(+a.from||0)-(+b.from||0)||(a.order??0)-(b.order??0));
+  const steps=activeMovements().filter(m=>names.has(clean(m.jugador))&&/^(Alta|Traspaso|Cesión|Retorno cesión|Baja)$/.test(m.tipo)&&/^\d{4}-\d\d-\d\d/.test(m.fecha))
+    .map(m=>({from:club(m.origen),to:m.tipo==='Baja'?'':club(m.destino),day:m.fecha.slice(0,10),type:m.tipo}))
+    .filter(x=>x.from!==x.to).sort((a,b)=>a.day.localeCompare(b.day));
+  const ranks=new Map(),entered=new Set(),left=new Set();
+  let i=0,lastDestination=null;
+  while(i<steps.length){
+    const same=[steps[i++]];
+    while(i<steps.length&&steps[i].day===same[0].day)same.push(steps[i++]);
+    let seq=0,previous='';
+    while(same.length){
+      let ix=previous?same.findIndex(m=>m.from===previous):-1;
+      if(ix<0)ix=same.findIndex(x=>!same.some(y=>y.to&&y.to===x.from));
+      const m=same.splice(Math.max(0,ix),1)[0],year=+m.day.slice(0,4);
+      const key=Number(m.day.replaceAll('-',''))*1000+seq;
+      seq+=2;previous=m.to;
+      const at=t=>base.filter(s=>s.rol!=='Entrenador'&&+s.from===year&&[s.team,s.aliasNombre].filter(Boolean).some(v=>club(v)===t));
+      if(m.from){
+        const src=at(m.from).find(s=>!left.has(s)&&(!s.to||+s.to===year))||
+          base.slice().reverse().find(s=>s.rol!=='Entrenador'&&+s.from<year&&+s.to===year&&club(s.team)===m.from&&!left.has(s));
+        if(src){
+          if(!ranks.has(src))ranks.set(src,key);
+          if(m.type!=='Cesión'){
+            left.add(src);dates.set(src.id,{...dates.get(src.id),exit:m.day});
+          }
+        }
+      }
+      if(!m.to){if(lastDestination&&club(lastDestination.team)===m.from)lastDestination=null;continue}
+      lastDestination=null;
+      if(m.type==='Retorno cesión'){
+        const parent=base.slice().reverse().find(s=>s.from<=year&&!s.to&&!isNestedVinculo(s.vinculo)&&club(s.team)===m.to);
+        if(parent){ranks.set(parent,key+1);lastDestination=parent;continue}
+      }
+      const dst=at(m.to).find(s=>!entered.has(s)&&!left.has(s));
+      if(dst){lastDestination=dst;entered.add(dst);ranks.set(dst,key+1);dates.set(dst.id,{...dates.get(dst.id),enter:m.day})}
     }
   }
-  return arr;
+  // Para grupos sin movimientos fiables se respeta el orden manual.
+  const sorted=base.slice();
+  for(const year of new Set(base.map(s=>+s.from||0))){
+    const places=base.map((s,i)=>(+s.from||0)===year&&ranks.has(s)?i:-1).filter(i=>i>=0);
+    const known=places.map(i=>base[i]).sort((a,b)=>ranks.get(a)-ranks.get(b));
+    places.forEach((slot,i)=>sorted[slot]=known[i]);
+  }
+  // Un destino vigente con fecha queda por delante de las etapas ya
+  // cerradas de ese año. Un retorno recupera el contrato del club de origen.
+  if(lastDestination&&!lastDestination.to){
+    const from=+lastDestination.from;
+    const eventYear=Math.floor(ranks.get(lastDestination)/10000000);
+    const last=sorted.findLastIndex(s=>+s.from<=Math.max(from,eventYear)&&s.rol!=='Entrenador'&&(!s.to||+s.to<=eventYear));
+    const pos=sorted.indexOf(lastDestination);
+    if(pos>=0&&pos<last){sorted.splice(pos,1);sorted.splice(last,0,lastDestination)}
+  }
+  return sorted;
 }
 
 function getStintLogoHtml(stint, size) {
@@ -3130,7 +3192,7 @@ function getStintLogoHtml(stint, size) {
   if (!logo && stint.aliasLogo) logo = stint.aliasLogo;
   if (!logo) logo = getTeamLogo(stint.team);
 
-  if (logo) return `<img class="${cls}" src="${logo}" alt="${displayName}" loading="lazy" decoding="async" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+  if (logo) return `<img class="${cls}" src="${mEsc(logo)}" alt="${mEsc(displayName)}" loading="lazy" decoding="async" onerror="this.style.display='none'; if(this.nextElementSibling)this.nextElementSibling.style.display='flex';">
     <div class="team-logo-placeholder" style="display:none; width:${sz}; height:${sz};">${(displayName[0]||'?').toUpperCase()}</div>`;
   return `<div class="team-logo-placeholder" style="width:${sz}; height:${sz};">${(displayName[0]||'?').toUpperCase()}</div>`;
 }
@@ -3599,17 +3661,14 @@ function selectChart(btn) {
 
 function populateStatsLigaSelect() {
   const sel = document.getElementById('stats-liga');
-  const chartSel = document.getElementById('chart-liga');
   const fmSel = document.getElementById('fm-liga');
   const cur = sel ? sel.value : '';
-  const curChart = chartSel ? chartSel.value : '';
   const curFm = fmSel ? fmSel.value : '';
-  const allComps = new Set();
+  const allComps = new Set(getAllCompetitions().map(c=>c.key));
   Object.values(TEAM_COMPETITIONS).forEach(comps => comps.forEach(c => allComps.add(c)));
   const opts = `<option value="">Todas las ligas</option>` +
     [...allComps].sort().map(c => `<option value="${c}">${c}</option>`).join('');
   if (sel && setHtmlIfChanged(sel, opts)) { if ([...allComps].includes(cur)) sel.value = cur; }
-  if (chartSel && setHtmlIfChanged(chartSel, opts)) { if ([...allComps].includes(curChart)) chartSel.value = curChart; }
   if (fmSel && setHtmlIfChanged(fmSel, opts)) { if ([...allComps].includes(curFm)) fmSel.value = curFm; }
 }
 
@@ -3693,7 +3752,7 @@ const _formatSalary = n => {
   return n.toString();
 };
 
-let currentPodio = 'gasto';
+let currentPodio = 'movs';
 
 function renderQuickCompSelects() {
   const teams = getAllTeams();
@@ -3805,7 +3864,7 @@ function renderLigas() {
     const teamCount = getTeamsForComp(c.key).length;
     const compLogo = getCompetitionLogo(c.key);
     const logoHtml = compLogo
-      ? `<img class="liga-grid-logo" src="${compLogo}" alt="${c.label || c.key}" loading="lazy" decoding="async" onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';">
+      ? `<img class="liga-grid-logo" src="${compLogo}" alt="${c.label || c.key}" loading="lazy" decoding="async" onerror="this.style.display='none'; if(this.nextElementSibling)this.nextElementSibling.style.display='flex';">
          <div class="comp-logo-placeholder liga-grid-logo-placeholder" style="display:none;">${(c.label || c.key)[0]}</div>`
       : `<div class="comp-logo-placeholder liga-grid-logo-placeholder">${(c.label || c.key)[0]}</div>`;
     const escKey = c.key.replace(/'/g, "\\'");
@@ -4112,7 +4171,7 @@ function renderLigaPage(compKey) {
     <button class="pj-back" onclick="navBack()">← Volver</button>
     <div class="pj-hero">
       <div class="pj-hero-photo pj-hero-logo">
-        ${logo ? `<img loading="lazy" decoding="async" class="comp-logo-xl" src="${logo}" alt="${displayName}">` : `<div class="comp-logo-placeholder">${displayName[0]}</div>`}
+        ${logo ? `<img loading="lazy" decoding="async" class="comp-logo-xl" src="${mEsc(logo)}" alt="${mEsc(displayName)}">` : `<div class="comp-logo-placeholder">${displayName[0]}</div>`}
       </div>
       <div class="pj-hero-info">
         <div class="pj-hero-flags">${isHistorical ? `<span class="pj-flag">📅 Temporada ${seasonEndYearToLabel(lgpSeasonYear)}</span>` : `<span class="pj-flag">📅 Temporada actual</span>`}</div>
@@ -4500,11 +4559,11 @@ function movementYear(mov) {
   return new Date().getFullYear();
 }
 
-function upsertCareerFromMovement(mov) {
-  if (!mov || !mov.jugador) return;
+function upsertCareerFromMovement(mov,batchData=null) {
+  if (!mov?.jugador || mov.cancelado || (mov.compensada&&!mov.destinoReal) || !mov.fecha || !/^\d{4}-/.test(mov.fecha)) return;
   const key = mov.jugador.toLowerCase();
   const year = movementYear(mov);
-  const data = getCareerData();
+  const data = batchData||getCareerData();
   if (!data[key]) data[key] = [];
   const stints = data[key];
 
@@ -4515,24 +4574,27 @@ function upsertCareerFromMovement(mov) {
 
   if (mov.tipo === 'Baja') {
     if (origenTeam && origenTeam !== '—') {
-      const open = [...stints].reverse().find(s => s.team === origenTeam && !s.to);
+      const open = [...stints].reverse().find(s => s.team === origenTeam && (!s.from||s.from<=year) && !s.to);
       if (open) open.to = year;
     }
-    saveCareerData(data);
+    if(!batchData)saveCareerData(data);
     return;
   }
 
   if (!destinoTeam || destinoTeam === '—' || isNonTeam(destinoTeam)) return;
 
-  if ((mov.tipo === 'Traspaso' || mov.tipo === 'Cesión' || mov.tipo === 'Alta' || mov.tipo === 'Retorno cesión') && origenTeam && origenTeam !== '—' && origenTeam !== destinoTeam) {
-    const openElsewhere = [...stints].reverse().find(s => s.team === origenTeam && !s.to);
+  if ((mov.tipo === 'Traspaso' || mov.tipo === 'Alta' || mov.tipo === 'Retorno cesión') && origenTeam && origenTeam !== '—' && origenTeam !== destinoTeam) {
+    const openElsewhere = [...stints].reverse().find(s => s.team === origenTeam && (!s.from||s.from<=year) && !s.to);
     if (openElsewhere) openElsewhere.to = year;
   }
 
-  let stint = [...stints].reverse().find(s => s.team === destinoTeam && !s.to);
+  const options=stints.filter(s=>s.team===destinoTeam&&(!s.from||+s.from<=year)&&(!s.to||s.to>=year));
+  let stint=options.find(s=>!s.to) || options.find(s=>s.entryDate===mov.fecha) || options.find(s=>s.to>year);
+  if(!stint && !['Alta','Traspaso','Cesión','Retorno cesión'].includes(mov.tipo))return;
+  if(!stint && options.some(s=>s.to==year&&!s.entryDate)&&!activeMovements().some(m=>m.jugador===mov.jugador&&m.origen===mov.destino&&m.fecha<mov.fecha&&movementYear(m)===year))return;
   if (!stint) {
     const logoHistMatch = destinoAlias ? findTeamLogoHistoryEntry(destinoTeam, year) : null;
-    stint = { id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team: destinoTeam, aliasNombre: destinoAlias ? mov.destino : '', aliasLogo: logoHistMatch ? logoHistMatch.logo : '', from: year, to: null, contrato: '', comp: (TEAM_COMPETITIONS[destinoTeam] || [])[0] || '', salarios: {}, playerName: mov.jugador };
+    stint = { id: 'st_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8), team: destinoTeam, aliasNombre: destinoAlias ? mov.destino : '', aliasLogo: logoHistMatch ? logoHistMatch.logo : '', from: year, entryDate:mov.fecha, vinculo:mov.tipo==='Cesión'?'cedido':'', to: null, contrato: '', comp: (TEAM_COMPETITIONS[destinoTeam] || [])[0] || '', salarios: {}, playerName: mov.jugador };
     stints.push(stint);
     insertStintChronologically(stints, stint);
   }
@@ -4546,7 +4608,7 @@ function upsertCareerFromMovement(mov) {
   }
   stint.playerName = mov.jugador;
 
-  saveCareerData(data);
+  if(!batchData)saveCareerData(data);
 }
 
 function parseSeasonYear(label) {

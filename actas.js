@@ -16,12 +16,8 @@ function renderPartidoRow(m) {
             <span style="font-size:11px; color:var(--text-sub);">${formatDisplayDate(m.date)}${m.hora ? ' · ' + m.hora : ''}</span>
             ${venue ? `<span style="font-size:11px; color:var(--text-sub);">🏟 ${mEsc(venue)}</span>` : ''}
           </div>
-          <div style="display:flex; align-items:center; gap:6px; font-size:13px; font-weight:600; color:var(--text-main); overflow:hidden;">
-            ${teamLogoHtml(m.homeTeam, 'sm')}
-            <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${mEsc(m.homeTeam)}</span>
-            <span style="color:var(--text-sub); font-weight:400; flex-shrink:0;">vs</span>
-            ${teamLogoHtml(m.awayTeam, 'sm')}
-            <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${mEsc(m.awayTeam)}</span>
+          <div class="fixture-lines">
+            ${['home','away'].map(k=>`<div class="fixture-team">${teamLogoHtml(m[k+'Team'],'sm')}<span>${mEsc(m[k+'Team'])}</span><b class="${Number(m[k+'Score'])>Number(m[(k==='home'?'away':'home')+'Score'])?'won':''}">${m[k+'Score']??'–'}</b></div>`).join('<span class="fixture-vs">vs</span>')}
           </div>
         </div>
         <span class="podio-val" style="background:var(--bg-card); color:var(--text-main); border:1px solid var(--border); font-size:13px; flex-shrink:0;">${m.homeScore ?? '-'}&nbsp;-&nbsp;${m.awayScore ?? '-'}</span>
@@ -161,32 +157,55 @@ function populatePartidosCompSelect() {
   sel.dataset.filled = '1';
 }
 
-async function loadAllPartidosIfNeeded(force) {
-  if (_allPartidosCache && !force) { renderPartidosView(); return; }
-  const listEl = document.getElementById('partidos-list');
-  if (listEl) listEl.innerHTML = '<div class="empty">Cargando partidos…</div>';
-  if (!isFirebaseInitialized || !db) { if(listEl) listEl.textContent='Partidos sin conexión.'; return; }
-  try {
-    const { collection, query, orderBy, limit, getDocs } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
-    // orderBy('date','desc') ya nos trae lo más reciente primero desde
-    // Firestore; el desempate fino por hora dentro del mismo día se hace
-    // luego en renderPartidosView, en memoria.
-    const q = query(collection(db, 'partidos_recientes'), orderBy('date', 'desc'), limit(30));
-    const snap = await getDocs(q);
-    const arr = [];
-    snap.forEach(d => { const m = { id: d.id, ...d.data() }; arr.push(m); _partidosCacheById[m.id] = m; });
-    _allPartidosCache = arr;
-    matchCursor=snap.docs.at(-1); moreMatches=snap.docs.length===30;
-  } catch (e) {
-    console.error('No se pudieron cargar los partidos:', e);
-    _allPartidosCache = null;
-    if(listEl) listEl.textContent='Error de conexión. Vuelve a abrir Partidos para reintentar.'; return;
-  }
-  renderPartidosView();
+let feedKey='',feedSeq=0,feedObserver,feedBusy=false,feedError=false;
+function feedFilters(){
+ return ['fpt-comp','fpt-dia','spt-equipo','fpt-rol','fpt-month'].map(id=>document.getElementById(id).value.trim());
 }
-
-function renderPartidosView() {
-  if (!_allPartidosCache) { loadAllPartidosIfNeeded(); return; }
+async function loadAllPartidosIfNeeded(force=false){
+ const filters=feedFilters(),key=JSON.stringify(filters);
+ if(!force&&feedKey===key&&_allPartidosCache)return renderPartidosView();
+ feedObserver?.disconnect();feedKey=key;feedSeq++;feedBusy=false;feedError=false;
+ _allPartidosCache=[];matchCursor=null;moreMatches=true;window.partidosLimit=30;
+ await feedNext(feedSeq,filters);
+}
+async function feedNext(seq,[comp,date,team,role,month]){
+ if(feedBusy||seq!==feedSeq)return;
+ feedBusy=true;feedError=false;
+ const tail=document.getElementById('more-matches');
+ tail.textContent='Buscando partidos…';
+ if(!_allPartidosCache.length)document.getElementById('partidos-list').replaceChildren();
+ try{
+  const {collection,query,where,orderBy,limit,startAfter,getDocs}=await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js');
+  const ref=collection(db,'partidos_recientes');
+  let pages;
+  // Consultas de un campo para no exigir índices compuestos.
+  if(month){
+   pages=[await getDocs(query(ref,where('date','>=',month+'-01'),where('date','<=',month+'-31')))];
+  }else if(date||comp){
+   pages=[await getDocs(query(ref,date?where('date','==',date):where('competition','==',comp)))];
+  }else if(team&&Object.keys(TEAM_LOGOS).includes(team)){
+   pages=await Promise.all((role==='local'?['homeTeam']:role==='visitante'?['awayTeam']:['homeTeam','awayTeam']).map(field=>getDocs(query(ref,where(field,'==',team)))));
+  }else{
+   const page=await getDocs(query(ref,orderBy('date','desc'),...(matchCursor?[startAfter(matchCursor)]:[]),limit(30)));
+   if(seq!==feedSeq)return;
+   matchCursor=page.docs.at(-1);pages=[page];
+  }
+  if(seq!==feedSeq)return;
+  moreMatches=!!matchCursor&&pages[0].docs.length===30;
+  const seen=new Set(_allPartidosCache.map(m=>m.id));
+  for(const page of pages)for(const d of page.docs){
+   if(seen.has(d.id))continue;
+   seen.add(d.id);
+   const m={...d.data(),id:d.id};_allPartidosCache.push(m);
+  }
+ }catch(e){if(seq===feedSeq){feedError=true;console.warn(e)}}
+ finally{if(seq===feedSeq){feedBusy=false;renderPartidosView()}}
+}
+function renderPartidosView(){
+ const filters=feedFilters();
+ if(!_allPartidosCache||JSON.stringify(filters)!==feedKey)return loadAllPartidosIfNeeded();
+ if(feedBusy)return;
+ feedObserver?.disconnect();
   const searchEl = document.getElementById('spt-equipo');
   const rolEl = document.getElementById('fpt-rol');
   const compEl = document.getElementById('fpt-comp');
@@ -203,6 +222,7 @@ function renderPartidosView() {
       const compVal = m.matchType === 'oficial' ? (m.competition || '') : 'Amistosos';
       if (compVal !== fcomp) return false;
     }
+    if(filters[4]&&!m.date?.startsWith(filters[4]))return false;
     if (fdia && m.date !== fdia) return false;
     if (q) {
       const home = normText(m.homeTeam || '');
@@ -221,22 +241,28 @@ function renderPartidosView() {
     return kb.localeCompare(ka);
   });
 
-  const countEl = document.getElementById('partidos-count');
-  if (countEl) countEl.textContent = list.length+' de '+_allPartidosCache.length+' cargados';
-  document.getElementById('more-matches').hidden=!moreMatches;
-
-  const el = document.getElementById('partidos-list');
-  if (!el) return;
-  if (!list.length) { el.innerHTML = '<div class="empty">No hay partidos que coincidan con la búsqueda.</div>'; return; }
-
-  const toShow = list.slice(0, window.partidosLimit); // Paginación
-  let html = toShow.map(renderPartidoRow).join('');
-  if (list.length > window.partidosLimit) {
-    html += `<button class="load-more-btn" style="margin:10px auto 0; width:auto; padding:0 20px;" onclick="window.partidosLimit += 20; renderPartidosView()">
-      ⬇ Cargar más partidos (${list.length - window.partidosLimit} restantes)
-    </button>`;
-  }
-  el.innerHTML = html;
+ const el=document.getElementById('partidos-list'),tail=document.getElementById('more-matches');
+ const shown=list.slice(0,window.partidosLimit);
+ for(const m of shown)_partidosCacheById[m.id]=m;
+ el.innerHTML=shown.map(renderPartidoRow).join('');
+ document.getElementById('partidos-count').textContent=shown.length+(moreMatches?' visibles':' de '+list.length);
+ tail.replaceChildren();
+ if(feedError){
+  const retry=document.createElement('button');retry.className='btn-secondary';retry.textContent='Error de conexión · Reintentar';
+  retry.onclick=()=>feedNext(feedSeq,filters);tail.append(retry);return;
+ }
+ if(shown.length===list.length&&!moreMatches){
+  if(!shown.length)tail.textContent='Sin partidos para estos filtros.';
+  return;
+ }
+ const seq=feedSeq;
+ feedObserver=new IntersectionObserver(([entry],observer)=>{
+  if(!entry.isIntersecting||observer!==feedObserver||seq!==feedSeq||feedBusy)return;
+  observer.disconnect();
+  if(shown.length<list.length){window.partidosLimit+=30;renderPartidosView()}
+  else feedNext(seq,filters);
+ },{rootMargin:'500px 0px'});
+ feedObserver.observe(tail);
 }
 
 let mmsSortState = {};
@@ -453,11 +479,44 @@ function mmsTotal(c,players){
   if(total!=null&&c.key==='min'){const sec=Math.round(total*60);return Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0')}
   return mmsFmt(total);
 }
+const compactActa=matchMedia('(max-width: 768px)');
+compactActa.addEventListener('change',()=>{
+ if(!_mmsEditMode&&_partidosCacheById[_mmsCurrentMatchId]&&document.getElementById('modal-match-stats').classList.contains('active'))renderMatchStatsBody();
+});
+function compactPlayers(players,cols,side){
+ const main=['MIN','PTS','REB','AST','VAL'];
+ const extras=cols.filter(c=>!main.includes(c.label)||c.label==='REB'&&players.some(p=>p.rebO!=null&&p.rebD!=null));
+ const grid=(p,total=false)=>(total?cols:extras).map(c=>`<span class="mini-stat ${c.label==='PTS'?'mini-pts':''}"><small>${c.label}</small><strong>${total?mmsTotal(c,p):mmsCell(c,p)}</strong></span>`).join('');
+ const rows=mmsSorted(players,side).map(p=>{
+  const head=`<div class="mini-person">${mmsPlayerLink(p.name)}${p.dnp?'<small>No jugó</small>':''}</div>`;
+  if(p.dnp)return '<div class="mini-row">'+head+'</div>';
+  const brief=main.map(label=>{
+   const c=cols.find(col=>col.label===label);
+   return c?`<span class="mini-stat ${label==='PTS'?'mini-pts':''}"><small>${label}</small><strong>${label==='REB'?mmsFmt(mmsCellValue(c,p)):mmsCell(c,p)}</strong></span>`:'';
+  }).join('');
+  if(!extras.length)return `<div class="mini-row">${head}<div class="mini-brief">${brief}</div></div>`;
+  return `<div class="mini-row">${head}<details><summary aria-label="Estadísticas de ${mEsc(p.name)}">${brief||'Estadísticas'}</summary><div class="mini-grid">${grid(p)}</div></details></div>`;
+ }).join('');
+ return rows+`<details class="mini-total"><summary>Total jugadores</summary><div class="mini-grid">${grid(mmsPlayed(players),true)}</div></details>`;
+}
+function compactTable(all,cols,side){
+ const sort=mmsSortState[side];
+ return `<label class="mini-sort">Ordenar por<select onchange="changeMiniOrder(this,'${side}')"><option value="">Acta original</option>${cols.map(c=>[-1,1].map(dir=>`<option value="${c.label}|${dir}" ${sort?.label===c.label&&dir===sort.dir?'selected':''}>${c.label} ${dir===1?'↑':'↓'}</option>`).join('')).join('')}</select></label><div class="mini-players">${compactPlayers(all,cols,side)}</div><p class="mms-note">* Valoración calculada · — Sin dato</p>`;
+}
+function changeMiniOrder(el,side){
+ const [label,dir]=el.value.split('|');
+ mmsSortState[side]=label?{label,dir:Number(dir)}:null;
+ const all=_partidosCacheById[_mmsCurrentMatchId][side+'Players']||[];
+ const cols=MMS_VIEW_COLS.filter(c=>mmsPlayed(all).some(p=>mmsCellValue(c,p)!=null));
+ el.closest('.mms-team-panel').querySelector('.mini-players').innerHTML=compactPlayers(all,cols,side);
+}
+
 function readonlyTeamTable(teamName,players,side,year){
   const all=players||[],played=mmsPlayed(all);
   const activeCols=MMS_VIEW_COLS.filter(c=>played.some(p=>mmsCellValue(c,p)!=null));
   const header=`<div class="mms-team-table-head">${teamLogoHtml(teamName||'Equipo','lg',year)}<div><h3>${mEsc(teamName||'Equipo')}</h3><span>${played.length} jugadores con participación</span></div><span class="mms-table-score">${mmsFmt(mmsNum(_partidosCacheById[_mmsCurrentMatchId]?.[side+'Score']))} <small>PTS</small></span></div>`;
   if(!activeCols.length)return header+`<p class="mms-empty">Sin estadísticas detalladas registradas.</p>`+(all.length?`<div class="mms-no-stats-players">${all.map(p=>`<div>${mmsPlayerLink(p.name)}<span>${p.dnp?'No jugó':'Sin datos'}</span></div>`).join('')}</div>`:'');
+  if(compactActa.matches)return header+compactTable(all,activeCols,side);
   const sort=mmsSortState[side];
   return `${header}<div class="mms-table-scroll" tabindex="0" role="region" aria-label="Tabla de ${mEsc(teamName)}"><table class="boxscore-table mms-table">
       <thead><tr><th class="col-name" scope="col">Jugador</th>${activeCols.map(c=>`<th scope="col" data-col="${c.label}" aria-sort="${sort?.label===c.label?(sort.dir===1?'ascending':'descending'):'none'}"><button type="button" onclick="mmsSortTable('${side}','${c.label}')" title="Ordenar por ${c.label}">${c.label}<span aria-hidden="true">${sort?.label===c.label?(sort.dir===1?' ↑':' ↓'):' ↕'}</span></button></th>`).join('')}</tr></thead>

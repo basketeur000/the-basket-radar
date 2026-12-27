@@ -868,13 +868,13 @@ body.dark-theme .stat-toggle-btn.on { color: #fff; }
 
   /* Conversión de Tablas a Tarjetas */
   .tbl-wrap { border: none; background: transparent; box-shadow: none; overflow: visible; }
-  table, thead, tbody, th, td, tr { display: block; }
-  thead tr { display: none; } /* Ocultar cabeceras en móvil */
-  tr { background: var(--bg-card); margin-bottom: 12px; border-radius: 12px; border: 1px solid var(--border); box-shadow: var(--shadow-sm); padding: 6px 0; position: relative; }
-  td { border: none; border-bottom: 1px solid var(--bg-app); position: relative; padding: 10px 16px 10px 45%; min-height: 42px; display: flex; align-items: center; justify-content: flex-end; text-align: right; }
-  td:last-child { border-bottom: none; }
+  :is(#view-movimientos,#view-agentes) .tbl-wrap :is(table, thead, tbody, th, td, tr) { display: block; }
+  :is(#view-movimientos,#view-agentes) .tbl-wrap :is(thead tr) { display: none; } /* Ocultar cabeceras en móvil */
+  :is(#view-movimientos,#view-agentes) .tbl-wrap :is(tr) { background: var(--bg-card); margin-bottom: 12px; border-radius: 12px; border: 1px solid var(--border); box-shadow: var(--shadow-sm); padding: 6px 0; position: relative; }
+  :is(#view-movimientos,#view-agentes) .tbl-wrap :is(td) { border: none; border-bottom: 1px solid var(--bg-app); position: relative; padding: 10px 16px 10px 45%; min-height: 42px; display: flex; align-items: center; justify-content: flex-end; text-align: right; }
+  :is(#view-movimientos,#view-agentes) .tbl-wrap :is(td:last-child) { border-bottom: none; }
   /* La magia: inyecta el nombre de la columna a la izquierda */
-  td::before { content: attr(data-label); position: absolute; left: 16px; width: 40%; white-space: nowrap; font-size: 11px; text-transform: uppercase; font-weight: 700; color: var(--text-sub); text-align: left; }
+  :is(#view-movimientos,#view-agentes) .tbl-wrap td::before { content: attr(data-label); position: absolute; left: 16px; width: 40%; white-space: nowrap; font-size: 11px; text-transform: uppercase; font-weight: 700; color: var(--text-sub); text-align: left; }
   
   .player-cell { justify-content: flex-end; text-align: right; }
   .td-actions { width: 100%; justify-content: flex-end; }
@@ -3005,3 +3005,168 @@ body.dark-theme{--hr-gold:#ffd260;--bg-app:#0d0f12;--bg-card:#16191e;--border:#2
 #stats-row{gap:5px}
 }
 @media(prefers-reduced-motion:reduce){.star-slide{animation:none}}
+
+/* V9 · El desplazamiento vertical pertenece a la página */
+#partidos-list,#pj-career-timeline,.pj-stats-table-wrap,.stage-grid,.br-scroll{
+ max-height:none;scrollbar-gutter:auto
+}
+#partidos-list,#pj-career-timeline{overflow:visible}
+#pj-career-timeline{padding:0 0 0 42px}
+#pj-career-timeline .pj-tl-dot{left:-42px}
+#pj-career-timeline .pj-tl-card{min-width:0}
+#more-matches{min-height:4px;text-align:center;color:var(--text-sub);font-size:14px}
+#inicio-partidos-ticker{scrollbar-width:none;scroll-snap-type:none;overflow-anchor:none;scroll-behavior:auto}
+#inicio-partidos-ticker::-webkit-scrollbar{display:none}
+#inicio-partidos-ticker .home-game{scroll-snap-align:none;max-width:calc(100% - 12px)}
+.br-flag{border-radius:3px;box-shadow:0 0 0 1px var(--border);vertical-align:middle;object-fit:cover;flex:none}
+.rh-team-flag{display:inline}
+#rumores-list .rh{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:14px}
+#rumores-list .br-face,#det-jugador .br-face{width:58px;border-radius:16px;vertical-align:middle}
+#rumores-list .rplayer{font-size:19px;font-weight:750;letter-spacing:-.4px;overflow-wrap:anywhere}
+#rumores-list .rteams{margin-top:5px;font-size:13px;font-weight:550}
+#rumores-list .rteams span:nth-of-type(2),#rumores-list .rdate{color:var(--brand-orange)}
+#rumores-list .rdesc{font-size:14px;line-height:1.55;margin:14px 0}
+#rumores-list .rdesc:empty{display:none}
+#rumores-list .rfooter{border-top:1px solid var(--border);padding-top:10px;gap:8px;flex-wrap:wrap}
+.br-who{flex-wrap:wrap}
+.month-form{font-size:13px;font-weight:650;color:var(--brand-orange);background:var(--brand-orange-bg);border-radius:9px;padding:8px 12px}
+@media(max-width:680px){
+ #rumores-list .rh{grid-template-columns:auto minmax(0,1fr);gap:10px}
+ #rumores-list .rh>.badge{grid-column:2;justify-self:start}
+ #rumores-list .br-face{width:46px}
+ #rumores-list .rplayer{font-size:17px}
+ #rumores-list .card-actions{position:static;float:right}
+}
+
+/* V10 · Marcadores, mercado y actas táctiles */
+.fixture-lines,.fixture-team{display:flex;align-items:center;gap:6px;min-width:0;font-size:13px;font-weight:600}
+.fixture-team>span:last-of-type{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fixture-vs{color:var(--text-sub);font-weight:400}
+.fixture-team b,.mobile-order{display:none}
+@media(max-width:768px){
+ .nav,body.dark-theme .nav{backdrop-filter:none;-webkit-backdrop-filter:none;background:var(--bg-app);position:relative;flex-direction:row;align-items:center;gap:6px;margin-bottom:12px}
+ .nav-footer{margin:0;max-width:100%}
+ .app{padding-bottom:calc(95px + env(safe-area-inset-bottom))}
+ .tabs{padding-inline:6px;gap:2px;scroll-snap-type:x proximity}
+ .tabs .tab{min-width:60px;scroll-snap-align:center;min-height:51px}
+ .filters :is(input,select),.fa-filter-row :is(input,select),.modal :is(input:not([type=checkbox]),select,textarea),#global-search{font-size:16px;min-height:44px;min-width:0;max-width:100%}
+ .filters,.fa-filter-row{grid-template-columns:repeat(2,minmax(0,1fr));padding:9px}
+ .filters>*{min-width:0;max-width:100%}
+ #spt-equipo,#fpt-comp,#sr,#sm,#fm-equipo,#fpt-rol{grid-column:1/-1}
+ #view-partidos .filters button{grid-column:1/-1;width:100%;margin:0;min-height:42px}
+ #view-partidos .filters input[type=date],#view-partidos .filters input[type=month]{padding-inline:5px}
+ .section-head{gap:8px;flex-wrap:wrap}
+ .mobile-order,.mini-sort select{display:block;color:var(--text-main);background:var(--bg-card);border:1px solid var(--border);border-radius:10px;font:inherit;font-size:16px;min-height:44px;padding:0 8px;max-width:100%}
+ #view-movimientos .tbl-wrap,#view-agentes .tbl-wrap{border:none;background:none;box-shadow:none}
+ #view-movimientos #mov-tbody tr,#view-agentes #agentes-tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:13px;gap:10px 12px;border-radius:15px}
+ #view-movimientos #mov-tbody td,#view-agentes #agentes-tbody td{padding:0;min-height:0;min-width:0;white-space:normal;overflow-wrap:anywhere;justify-content:flex-start;text-align:left;border:none;gap:5px;flex-wrap:wrap;font-size:14px}
+ #mov-tbody td::before,#agentes-tbody td::before{display:none}
+ #mov-tbody .player-cell,#agentes-tbody .player-cell{justify-content:flex-start;text-align:left;white-space:normal;font-size:16px;gap:9px;min-width:0}
+ #mov-tbody .player-cell>span,#agentes-tbody .player-cell>span{white-space:normal;overflow-wrap:anywhere}
+ #mov-tbody tr:has([data-label]){grid-template-areas:"name name" "type date" "from to" "contract salary" "actions actions"}
+ #mov-tbody [data-label=Jugador]{grid-area:name}
+ #mov-tbody [data-label=Tipo]{grid-area:type}
+ #view-movimientos #mov-tbody [data-label=Fecha]{grid-area:date;justify-content:flex-end}
+ #mov-tbody [data-label=De]{grid-area:from}
+ #mov-tbody [data-label=A]{grid-area:to}
+ #mov-tbody [data-label=Contrato]{grid-area:contract}
+ #mov-tbody [data-label=Salario]{grid-area:salary}
+ #mov-tbody [data-label=Acciones]{grid-area:actions}
+ #view-movimientos #mov-tbody :is([data-label=De],[data-label=A],[data-label=Contrato],[data-label=Salario]){display:flex;flex-flow:column;align-items:flex-start;border-top:1px solid var(--border);padding-top:9px}
+ #view-movimientos #mov-tbody :is([data-label=De],[data-label=A],[data-label=Contrato],[data-label=Salario])::before{display:block;position:static;width:auto;letter-spacing:.07em;font-size:10px}
+ #mov-tbody [data-label=De]::before{content:"Origen"!important}
+ #mov-tbody [data-label=A]::before{content:"Destino"!important}
+ #mov-tbody td>div>span:last-child{min-width:0;overflow-wrap:anywhere}
+ #mov-tbody td[data-label=De]>div,#mov-tbody td[data-label=A]>div{max-width:100%}
+ #mov-tbody td[colspan],#agentes-tbody :is(td:first-child,td:nth-child(2),td:last-child,td[colspan]){grid-column:1/-1}
+ body:not(.admin-mode) #view-movimientos #mov-tbody td[data-label=Acciones],body:not(.admin-mode) #view-agentes #agentes-tbody td:last-child:not([colspan]){display:none}
+ .td-actions button,.match-row button{min-width:42px;min-height:42px}
+ #partidos-list .match-row{padding:13px;flex-wrap:wrap;gap:8px;margin:0 0 11px;contain-intrinsic-size:auto 155px}
+ #partidos-list .match-row>div:first-child{flex:1 0 100%!important}
+ #partidos-list .match-row .podio-val,.fixture-vs{display:none}
+ .fixture-lines{display:grid;gap:6px;border-top:1px solid var(--border);margin-top:10px;padding-top:10px}
+ .fixture-team{display:grid;grid-template-columns:30px minmax(0,1fr) auto;font-size:15px;line-height:1.25;gap:9px}
+ .fixture-team>span:last-of-type{white-space:normal;overflow-wrap:anywhere}
+ .fixture-team>:first-child{width:28px;height:28px;object-fit:contain}
+ .fixture-team b{display:block;font-size:20px;letter-spacing:-.4px;font-variant-numeric:tabular-nums}
+ .fixture-team b.won,.mini-pts strong{color:var(--brand-orange)}
+ #mms-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+ #mms-tabs .mms-tab-btn{min-height:44px;font-size:13px;justify-content:center;text-align:center;padding:6px}
+ #mms-tabs [data-side=ambos]{grid-column:1/-1}
+ .mms-section-bar .mms-section-note{font-size:0}
+ .mms-section-bar .mms-section-note:after{content:"Toca las cifras para ver el detalle";font-size:12px}
+ .mini-sort{display:flex;align-items:center;justify-content:space-between;font-size:13px;color:var(--text-sub);margin:8px 0 12px}
+ .mini-sort select{background:var(--bg-app)}
+ .mini-person,.mini-total summary,.mini-row summary{display:flex;align-items:center;gap:6px;justify-content:space-between}
+ .mini-person small{flex:none;color:var(--text-sub)}
+ .mini-person .mms-player-link{font-size:15px;min-height:44px;overflow-wrap:anywhere}
+ .mini-row{padding:10px 2px;border-top:1px solid var(--border)}
+ .mini-row summary,.mini-total summary{list-style:none;padding:7px 4px;cursor:pointer;min-height:46px}
+ .mini-row summary::-webkit-details-marker,.mini-total summary::-webkit-details-marker{display:none}
+ .mini-row summary:after,.mini-total summary:after{content:"+";font-size:19px;color:var(--brand-orange)}
+ .mini-row details[open] summary:after,.mini-total[open] summary:after{content:"−"}
+ .mini-stat{display:grid;text-align:center;flex:1;gap:3px;font-size:14px;font-variant-numeric:tabular-nums}
+ .mini-stat small{font-size:10px;color:var(--text-sub);font-weight:650}
+ .mini-stat :is(.stat-pct,.bxt-sub){display:block;font-size:11px;color:var(--text-sub)}
+ .mini-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px 6px;background:var(--bg-app);padding:14px 5px;border-radius:10px}
+ .mini-total{border-top:1px solid var(--border);font-weight:700;font-size:14px}
+ .mms-scroll{padding-bottom:env(safe-area-inset-bottom)}
+ .mms-score-team,.mms-central-score,.mms-leader-card,.mms-panel{min-width:0}
+ .mms-leader-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .pj-course-overflow,.pj-stats-table-wrap,.stage-grid,.br-scroll,.club-stats-table-wrap,.table-responsive{overflow-x:auto;max-width:100%;min-width:0}
+ .pj-course-table,.pj-stats-table,.br-scroll table{white-space:nowrap}
+ .pj-course-table td:first-child,.pj-course-table th:first-child{position:sticky;left:0;background:var(--bg-card);max-width:110px;white-space:normal;overflow-wrap:anywhere;z-index:1}
+ .pj-quickstats{grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}
+ .pj-hero-info,.pj-tl-card,.pj-section,.pj-course,.br-sports,.chart-card{min-width:0}
+}
+@media(max-width:370px){
+ .mini-stat{font-size:12px}
+ .filters,.fa-filter-row{grid-template-columns:minmax(0,1fr)}
+ .mms-score-line{font-size:24px}
+ .mms-central-score .mms-status{font-size:7px}
+}
+.phone-filter,.date-field span{display:none}
+.date-field{display:contents}
+@media(max-width:768px){
+ .nav{z-index:90}
+ body:has(.modal-bg.active) .nav{visibility:hidden}
+ #modal-match-stats.active{background:var(--bg-app)}
+ .mms-team-table-head>.team-logo-placeholder{flex:none}
+ #modal-match-stats .mms-toolbar button{min-width:44px;min-height:44px}
+ .mini-brief{display:flex;padding:7px 4px;gap:6px}
+ .mms-section-bar .mms-section-note:after{content:"Pulsa + para ver más estadísticas"}
+ .mms-stat-section:not(:has(.mini-row details)) .mms-section-note{display:none}
+ #view-movimientos .filters,#view-partidos .filters{grid-template-columns:minmax(0,1fr) auto}
+ #view-movimientos .filters.expanded,#view-partidos .filters.expanded{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #view-movimientos .filters #sm,#view-partidos .filters #spt-equipo{grid-column:1}
+ .phone-filter,#view-partidos .filters button.phone-filter{display:block;grid-column:2;align-self:stretch;border-radius:8px;background:var(--brand-orange-bg);border:1px solid var(--border);color:var(--brand-orange);font:inherit;font-weight:650;font-size:14px;padding:0 12px}
+ .phone-filter:after{content:" ＋"}
+ .phone-filter[aria-expanded=true]:after{content:" −"}
+ .filters:not(.expanded) .phone-filter~*{display:none!important}
+ .filters:not(.expanded):has(select:has(option:checked:not([value=""])),input[type=text]:not(:placeholder-shown),input[type=date]:valid:required) .phone-filter{border-color:var(--brand-orange)}
+ .filters #fm-tipo,.filters #fm-liga{grid-column:1/-1}
+ .filters.expanded .date-field{display:grid;gap:5px;font-size:12px;color:var(--text-sub)}
+ .filters.expanded .date-field span{display:block}
+ #view-partidos .filters.expanded .load-more-btn{display:flex;justify-content:center}
+ #partidos-list .match-row .fixture-team .team-logo-placeholder{justify-self:center}
+ .mini-total .mini-grid{font-weight:500}
+}
+@media(max-width:380px){
+ .filters.expanded .date-field{grid-column:1/-1}
+ .nav-title{font-size:16px}
+}
+@media(max-width:768px){
+ #mms-title.mms-scoreboard{grid-template-columns:minmax(0,1fr) 39% minmax(0,1fr);align-items:start;gap:4px}
+ .mms-central-score{align-self:center}
+ .mms-score-line{font-size:clamp(23px,7.9vw,48px);gap:4px}
+ .mms-status{white-space:nowrap}
+ .mms-team-title{hyphens:auto}
+ .mms-leader-card .mms-player-link{min-height:110px}
+ #view-partidos .filters.expanded,#view-movimientos .filters.expanded{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #view-partidos .filters.expanded #spt-equipo,#view-movimientos .filters.expanded #sm{grid-column:1/-1}
+ .filters.expanded .phone-filter,#view-partidos .filters.expanded .phone-filter{grid-column:1/-1}
+ .filters.expanded .phone-filter:after{content:" −"}
+ .filters:not(.expanded) .phone-filter[data-count]:not([data-count="0"]):after{content:" (" attr(data-count) ")"}
+ .filters .phone-filter[data-count]:not([data-count="0"]){border-color:var(--brand-orange)}
+ .pj-page-inner .pj-hero,.pj-page-inner .pj-section{max-width:100%}
+}

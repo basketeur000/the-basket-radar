@@ -25,7 +25,7 @@
      fuente del sistema y se cambia cuando llega). -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"></noscript>
-<link rel="stylesheet" href="style.css?v=20261227c8">
+<link rel="stylesheet" href="style.css?v=20261227c10">
 <!-- RENDIMIENTO: Leaflet (mapa) y su CSS solo hacen falta en la pestaña
      "Mapa". Antes se cargaban en el <head> de forma síncrona y
      bloqueaban el primer pintado de TODA la web (incluida la pestaña de
@@ -40,9 +40,9 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="" defer></script>
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" defer></script></template>
 <script defer src="radar.js?v=20261226r5"></script>
-<script defer src="rendimiento.js?v=7"></script>
-<script defer src="inicio.js?v=8"></script>
-<script defer src="app.js?v=20261227c8"></script>
+<script defer src="rendimiento.js?v=9"></script>
+<script defer src="inicio.js?v=9"></script>
+<script defer src="app.js?v=20261227c10"></script>
 </head>
 <body>
 <script>
@@ -152,7 +152,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
 <!-- Búsqueda global -->
 <div class="home-bar"><div class="global-search-wrap">
   <svg class="global-search-icon" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"></circle><path d="M21 21l-4.35-4.35"></path></svg>
-  <input class="global-search-input" id="global-search" type="text" placeholder="Buscar jugador, equipo o movimiento en todo..." oninput="debouncedRenderGlobalSearch()" autocomplete="off">
+  <input class="global-search-input" id="global-search" type="text" placeholder="Buscar en Basket Radar" oninput="debouncedRenderGlobalSearch()" autocomplete="off">
   <span class="global-search-kbd">⌘K</span>
 </div>
 <button class="home-pass" onclick="homePremium()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m3 6 5 5 4-8 4 8 5-5-2 12H5zM6 21h12"/></svg>Premium</button></div>
@@ -162,7 +162,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
 <header class="radar-head"><h2>Favoritos</h2></header><div id="fav-content"></div></div>
 <div id="view-inicio" class="view-section">
 <section class="home-scores">
-<div class="home-head"><h2>Últimos resultados</h2><select id="home-league" aria-label="Filtrar resultados" onchange="drawHomeGames()"><option value="">Todas las ligas</option></select><button onclick="homeGo('partidos')">Ver partidos →</button></div>
+<div class="home-head"><h2>Últimos resultados</h2><button id="ticker-toggle" hidden onclick="pauseScores()">Pausar</button><select id="home-league" aria-label="Filtrar resultados" onchange="drawHomeGames()"><option value="">Todas las ligas</option></select><button onclick="homeGo('partidos')">Ver partidos →</button></div>
 <div id="inicio-partidos-ticker" tabindex="0" aria-label="Marcadores recientes"></div></section>
 <div class="home-top">
 <section class="home-box home-star">
@@ -228,6 +228,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
 
 <div id="view-movimientos" class="view-section" style="display:none"><header class="radar-head"><h2>Mercado</h2></header>  <div class="filters">
     <input type="text" id="sm" placeholder="🔍 Buscar jugador..." oninput="window.movLimit=20; debouncedRenderMov()">
+    <button class="phone-filter" type="button" aria-expanded="false" onclick="this.setAttribute('aria-expanded',this.parentElement.classList.toggle('expanded'))">Filtros</button>
     <select id="fm-tipo" onchange="window.movLimit=20; renderMov()">
       <option value="">Todos los tipos</option>
       <option value="Alta">Altas</option>
@@ -242,6 +243,9 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
   </div>
   <div class="section-head">
     <span>Mercado Oficial</span>
+    <select class="mobile-order" aria-label="Ordenar movimientos" onchange="const [col,dir]=this.value.split('|');sortState.mov={col,dir:Number(dir)};window.movLimit=20;renderMov()">
+      <option value="fecha|-1">Más recientes</option><option value="fecha|1">Más antiguos</option><option value="jugador|1">Jugador A–Z</option><option value="destino|1">Destino A–Z</option><option value="contrato|1">Contrato</option>
+    </select>
     <button class="add-btn" onclick="openModal('modal-m')">
       <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"></path></svg>
       Añadir movimiento
@@ -333,20 +337,22 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
 <!-- ── PARTIDOS ── -->
 <div id="view-partidos" class="view-section" style="display:none"><header class="radar-head"><h2>Partidos</h2></header>
   <div class="filters">
-    <input type="text" id="spt-equipo" list="team-list" placeholder="🔍 Buscar equipo..." oninput="debouncedRenderPartidosView()">
+    <input type="text" id="spt-equipo" list="team-list" placeholder="Buscar equipo…" oninput="debouncedRenderPartidosView()">
+    <button class="phone-filter" type="button" aria-expanded="false" onclick="this.setAttribute('aria-expanded',this.parentElement.classList.toggle('expanded'))">Filtros</button>
     <select id="fpt-rol" onchange="renderPartidosView()">
       <option value="">Local o visitante</option>
       <option value="local">Como local</option>
       <option value="visitante">Como visitante</option>
     </select>
     <select id="fpt-comp" onchange="renderPartidosView()"><option value="">Todas las competiciones</option></select>
-    <input type="date" id="fpt-dia" onchange="renderPartidosView()">
-    <button class="load-more-btn" style="height:38px;" onclick="document.getElementById('spt-equipo').value=''; document.getElementById('fpt-rol').value=''; document.getElementById('fpt-comp').value=''; document.getElementById('fpt-dia').value=''; window.partidosLimit=20; renderPartidosView();">✕ Limpiar</button>
+    <label class="date-field"><span>Mes</span><input type="month" id="fpt-month" aria-label="Mes de los partidos" title="Buscar por mes" onchange="document.getElementById('fpt-dia').value='';renderPartidosView()"></label>
+    <label class="date-field"><span>Día exacto</span><input type="date" id="fpt-dia" aria-label="Día del partido" onchange="document.getElementById('fpt-month').value='';renderPartidosView()"></label>
+    <button class="load-more-btn" style="height:38px;" onclick="document.getElementById('spt-equipo').value=''; document.getElementById('fpt-rol').value=''; document.getElementById('fpt-comp').value=''; document.getElementById('fpt-dia').value=''; document.getElementById('fpt-month').value=''; renderPartidosView();">✕ Limpiar</button>
   </div>
   <div class="section-head">
     <span>Partidos <span id="partidos-count" style="font-size:14px; font-weight:400; color:var(--text-sub); margin-left:8px;"></span></span>
   </div>
-  <div id="partidos-list"></div><button hidden id="more-matches" class="load-more-btn" onclick="olderMatches(this)">Buscar en 30 actas anteriores</button>
+  <div id="partidos-list"></div><div id="more-matches" role="status"></div>
 </div>
 
 <!-- ── AGENTES LIBRES ── -->
@@ -419,7 +425,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
   <div class="br-tools">
     <label>Competición<select id="stats-liga" onchange="renderStatsDashboard()"><option value="">Todas las ligas</option></select></label>
     <label data-sport>Temporada<select id="br-season" onchange="renderStatsDashboard()"></select></label>
-    <label data-sport>Periodo<select id="br-span" onchange="brDraw()"><option value="0">Toda la temporada</option><option value="5">Últimos 5 partidos</option><option value="10">Últimos 10 partidos</option></select></label>
+    <label data-sport>Periodo<select id="br-span" onchange="brLoad()"><option value="month">Últimos 30 días</option><option value="0" selected>Toda la temporada</option><option value="5">Últimos 5 partidos</option><option value="10">Últimos 10 partidos</option></select></label>
     <label data-sport>Mínimo de partidos<select id="br-min" onchange="brDraw()"><option value="1">1 partido</option><option value="3">3 partidos</option><option value="5">5 partidos</option></select></label>
   </div>
   <section id="br-sports">

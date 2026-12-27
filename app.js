@@ -4,7 +4,7 @@ function loadFeature(name){
   if(featureTasks.has(name))return featureTasks.get(name);
   const task=new Promise((resolve,reject)=>{
     const el=document.createElement('script');
-    el.src='/'+name+'.js?v='+(['estadisticas','actas','edicion','fichas','graficos'].includes(name)?'20261227c8':['equipo-stats','alta-acta'].includes(name)?'20261226s4':'20261226r5');
+    el.src='/'+name+'.js?v='+(['estadisticas','actas','edicion','fichas','graficos'].includes(name)?'20261227c10':['equipo-stats','alta-acta'].includes(name)?'20261226s4':'20261226r5');
     el.onload=()=>{
       if(!readyFeatures.has(name)){reject(Error('Módulo incompleto: '+name));return;}
       resolve();
@@ -2089,9 +2089,13 @@ function getStarMovements() {
 async function brExplore(){
   const tab=[...document.querySelectorAll('.tab')].find(t=>t.getAttribute('onclick')?.includes("'stats'"));
   if(!tab)return;
-  document.getElementById('br-span').value='5';
+  document.getElementById('br-span').value='month';
+  document.getElementById('br-min').value='3';
+  const league=document.getElementById('stats-liga');
+  league.value=document.getElementById('home-league').value;
+  if(league.selectedIndex<0)league.selectedIndex=0;
   await loadFeature('graficos');
-  brSection='players';brSort='pts';document.getElementById('br-query').value='';
+  brSection='players';brDesc=true;brSort='pts';document.getElementById('br-query').value='';
   setTab('stats',tab);
 }
 function setTab(t,el){
@@ -2108,6 +2112,11 @@ function setTab(t,el){
   if (lgp && lgp.classList.contains('open') && typeof closeLigaPage === 'function') closeLigaPage();
   document.querySelectorAll('.tab').forEach(b=>b.classList.remove('on'));
   el.classList.add('on');
+  if(matchMedia('(max-width:768px)').matches){
+    window.scrollTo(0,0);
+    const bar=el.closest('.tabs');
+    if(bar)bar.scrollLeft=el.offsetLeft-(bar.clientWidth-el.offsetWidth)/2;
+  }
   ['inicio','rumores','movimientos','plantillas','ligas','partidos','agentes','stats','mapa','favoritos','admin'].forEach(v=>{
     document.getElementById('view-'+v).style.display=v===t?'block':'none';
   });
@@ -2161,8 +2170,9 @@ function renderRumoresImpl(){
         <button class="card-action-btn del" onclick="event.stopPropagation(); delRumor(${r.id})" title="Eliminar Rumor"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M6 18L18 6M6 6l12 12"></path></svg></button>
       </div>
       <div class="rh">
-        <div>
-          <div class="rplayer">${r.jugador} ${r.isDt ? getDtBadgeHtml() : ''}</div>
+        ${brPhoto(r.jugador)}
+        <div class="rumor-info">
+          <div class="rplayer">${mEsc(r.jugador)} ${playerFlags(r.jugador)} ${r.isDt ? getDtBadgeHtml() : ''}</div>
           <div class="rteams" style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
             ${teamLogosMultiHtml(r.origen, 'sm')}
             <span>${r.origen}</span>
@@ -2175,7 +2185,7 @@ function renderRumoresImpl(){
       </div>
       <div class="rdesc">${r.desc}</div>
       <div class="rfooter">
-        <span class="rdate">🕒 ${formatDisplayDate(r.fecha)}</span>
+        <span class="rdate">${formatDisplayDate(r.fecha)}</span>
         <span style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
           <button type="button" class="r2m-btn" onclick="event.stopPropagation(); openRumorToMov(${r.id})" title="Convertir este rumor en un movimiento oficial">✓ Pasar a movimiento</button>
           <button type="button" class="r2m-btn r2m-btn-close" onclick="event.stopPropagation(); openRumorClose(${r.id})" title="Dar el rumor por terminado sin crear movimiento y decidir qué fuentes acertaron">Cerrar rumor</button>
@@ -2792,7 +2802,7 @@ function viewRumor(id) {
   const r = rumors.find(x => x.id === id);
   if(!r) return;
 
-  document.getElementById('det-jugador').innerHTML = r.jugador + (r.isDt ? ' <span class="badge" style="background:var(--c-gray-bg);color:var(--text-sub);font-size:12px;border:1px solid var(--border);">Entrenador</span>' : '');
+  document.getElementById('det-jugador').innerHTML = brPhoto(r.jugador)+' '+mEsc(r.jugador)+' '+playerFlags(r.jugador) + (r.isDt ? ' <span class="badge" style="background:var(--c-gray-bg);color:var(--text-sub);font-size:12px;border:1px solid var(--border);">Entrenador</span>' : '');
   document.getElementById('det-fiab').textContent = (r.fiabilidad==='Alta'?'✓ ':r.fiabilidad==='Media'?'~ ':'? ') + r.fiabilidad;
   document.getElementById('det-fiab').className = 'badge fiab-' + r.fiabilidad.toLowerCase();
 
@@ -3134,7 +3144,7 @@ function playerAvatarHtml(name, ini, onclickAttr) {
   const click = onclickAttr || '';
   const cursor = onclickAttr ? 'cursor:pointer;' : '';
   if (info.foto) {
-    return `<div class="av" style="padding:0; overflow:hidden; ${cursor}" ${click}><img ${photoSrc(info.foto)} alt="${name}" loading="lazy" decoding="async" style="width:100%; height:100%; object-fit:cover; border-radius:inherit;" onerror="this.parentElement.textContent='${ini}';"></div>`;
+    return `<div class="av" style="padding:0; overflow:hidden; ${cursor}" ${click}><img ${photoSrc(info.foto)} alt="${name}" loading="lazy" decoding="async" style="width:100%; height:100%; object-fit:cover; border-radius:inherit;" data-ini="${mEsc(ini)}" onerror="if(this.parentElement)this.parentElement.textContent=this.dataset.ini;"></div>`;
   }
   return `<div class="av" style="${cursor}" ${click}>${ini}</div>`;
 }
@@ -3508,7 +3518,7 @@ function renderAgentes() {
       ? r.rumores.map(ru => `<span class="badge b-rumor" style="font-size:11px;cursor:pointer;" onclick="viewRumor(${ru.id})">${ru.destino !== r.team ? '→ '+ru.destino : '~ '+ru.origen}</span>`).join(' ')
       : '<span style="font-size:12px;color:var(--text-sub)">—</span>';
     return `<tr style="${r.status === 'ret' ? 'opacity:0.65;' : ''}">
-      <td><div class="player-cell">${playerAvatarHtml(r.name, ini(r.name), `onclick="showPlayerPage('${safeN}')"`)}<span style="font-weight:600;cursor:pointer;color:var(--c-blue);" onclick="showPlayerPage('${safeN}')">${r.name}</span>${r.isCoach ? getDtBadgeHtml() : ''}</div></td>
+      <td><div class="player-cell">${playerAvatarHtml(r.name, ini(r.name), `onclick="showPlayerPage('${safeN}')"`)}<span style="font-weight:600;cursor:pointer;color:var(--c-blue);" onclick="showPlayerPage('${safeN}')">${r.name} ${playerFlags(r.name)}</span>${r.isCoach ? getDtBadgeHtml() : ''}</div></td>
       <td style="font-weight:500">${teamLabel}</td>
       <td><span ${contClass}>${contLabel}</span></td>
       <td>${r.isCoach ? '<span class="badge b-falta">Entrenador</span>' : '<span class="badge b-renovacion">Jugador</span>'}</td>
@@ -4210,9 +4220,15 @@ const COUNTRY_INFO = {
   'Guinea':{code:'GUI',flag:'🇬🇳'}, 'República Democrática del Congo':{code:'COD',flag:'🇨🇩'},
   'Corea del Sur':{code:'KOR',flag:'🇰🇷'}, 'Filipinas':{code:'PHI',flag:'🇵🇭'}
 };
-function flagEmoji(nat) {
-  return (nat && COUNTRY_INFO[nat] && COUNTRY_INFO[nat].flag) || '🌍';
+function flagEmoji(nat){
+ const entry=COUNTRY_INFO[nat]||Object.values(COUNTRY_INFO).find(c=>c.code===nat);
+ if(!entry)return '';
+ const iso=({ENG:'gb-eng',SCO:'gb-sct'})[entry.code]||Array.from(entry.flag,c=>String.fromCharCode(c.codePointAt(0)-127462+97)).join('');
+ if(!/^[a-z]{2}(-[a-z]{3})?$/.test(iso))return '';
+ return '<img class="br-flag" width="21" height="14" loading="lazy" decoding="async" referrerpolicy="no-referrer" src="https://flagcdn.com/w40/'+iso+'.png" alt="'+entry.code+'" title="'+mEsc(nat)+'" onerror="this.replaceWith(this.alt)">';
 }
+function playerFlags(name){return getPlayerNationalities(name).map(flagEmoji).join(' ')}
+
 
 function countryAbbrev(team) {
   const pais = ((TEAM_INFO[(team || '').toLowerCase()] || {}).pais || '').trim();
@@ -5046,3 +5062,12 @@ const MMS_EDIT_COLS = [
 
 let _mmsCurrentTab = 'ambos';
 
+
+// Indicador de filtros activos al cerrar el panel del móvil.
+for(const toggle of document.querySelectorAll('.phone-filter')){
+ const panel=toggle.parentElement;
+ const update=()=>{toggle.dataset.count=[...panel.querySelectorAll('select,input[type=date],input[type=month]')].filter(el=>el.value).length};
+ panel.addEventListener('change',update);
+ panel.addEventListener('click',update);
+ update();
+}

@@ -4,7 +4,7 @@ function loadFeature(name){
   if(featureTasks.has(name))return featureTasks.get(name);
   const task=new Promise((resolve,reject)=>{
     const el=document.createElement('script');
-    el.src='/'+name+'.js?v='+(['estadisticas','actas','edicion','fichas','graficos'].includes(name)?'20261227c10':['equipo-stats','alta-acta'].includes(name)?'20261226s4':'20261226r5');
+    el.src='/'+name+'.js?v='+(name==='actas'?'20261227c11':['estadisticas','edicion','fichas','graficos'].includes(name)?'20261227c10':['equipo-stats','alta-acta'].includes(name)?'20261226s4':'20261226r5');
     el.onload=()=>{
       if(!readyFeatures.has(name)){reject(Error('Módulo incompleto: '+name));return;}
       resolve();
@@ -84,8 +84,9 @@ function getCurrentSeasonLabel() {
   return seasonEndYearToLabel(getCurrentSeasonEndYear());
 }
 
+const madridDay=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Madrid'});
 function getTodayYMD() {
-  return new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Madrid'}).format(new Date());
+  return madridDay.format(new Date());
 }
 
 function formatDisplayDate(d) {
@@ -820,7 +821,6 @@ function mergeCareerParts(parts){
     Object.assign(cur,part);
     if(_salaryVault)salaryVaultAttachCareer(_salaryVault,cur,Object.keys(part));
   }
-  const raw=JSON.stringify(cur);
   saveCareerData(cur);
   parts.clear();
 }
@@ -1792,6 +1792,8 @@ const debouncedRenderAdminCompetitions = debounce(() => renderAdminCompetitions(
 
 async function init(){
 
+  // Solapar la lectura local con la descarga de resultados sin adelantar la sincronización.
+  if(!parseRoute()&&!location.hash.startsWith('#partido-'))monthGames().catch(()=>{});
   await careerStoreInit();
   const firebaseReady = initFirebase();
   updatePremiumButton();
@@ -1817,7 +1819,19 @@ async function init(){
   }
 }
 
-function updateTeamLists() {
+let teamHintsDirty=true,rumorChoicesDirty=true;
+function updateTeamLists(){
+  teamHintsDirty=rumorChoicesDirty=true;
+  if(document.activeElement?.getAttribute('list')==='team-list')prepareTeamHints();
+  if(currentTab==='rumores')prepareRumorChoices();
+  updateTeamControls();
+}
+document.addEventListener('focusin',event=>{
+  if(event.target.getAttribute('list')==='team-list')prepareTeamHints();
+});
+function prepareTeamHints(){
+  if(!teamHintsDirty)return;
+  teamHintsDirty=false;
   const dl = document.getElementById('team-list');
   if(dl) {
     const allNames = new Set(getAllTeams());
@@ -1825,6 +1839,10 @@ function updateTeamLists() {
     setHtmlIfChanged(dl, Array.from(allNames).map(t => `<option value="${t}">`).join(''));
   }
 
+}
+function prepareRumorChoices(){
+  if(!rumorChoicesDirty)return;
+  rumorChoicesDirty=false;
   ['fr-equipo'].forEach(id => {
     const el = document.getElementById(id);
     if(!el) return;
@@ -1843,6 +1861,8 @@ function updateTeamLists() {
 
     if (setHtmlIfChanged(el, html)) el.value = val;
   });
+}
+function updateTeamControls(){
   if (currentTab==='stats' && typeof renderQuickCompSelects === 'function') renderQuickCompSelects();
   if(currentTab==='plantillas')populateFpTemporadaSelect();
   if(isAdmin())refreshNacionalidadList();
@@ -2068,8 +2088,9 @@ function updateStats(){
   `;
 }
 
-function getStarMovements() {
-  return activeMovements().filter(m => {
+function getStarMovements(active=activeMovements()) {
+  const selected=[];
+  const qualifies=m=>{
 
     if (m.estrella) return true;
 
@@ -2083,7 +2104,12 @@ function getStarMovements() {
     const origIsEL = origenes.some(o => isEuroleagueTeam(o) || o.includes('NBA'));
 
     return destIsEL && origIsEL;
-  }).slice(0, 8);  
+  };
+  for(const m of active){
+    if(qualifies(m))selected.push(m);
+    if(selected.length===8)break;
+  }
+  return selected;
 }
 
 async function brExplore(){
@@ -2148,6 +2174,7 @@ function renderRumores(){
   renderRumoresImpl();
 }
 function renderRumoresImpl(){
+  prepareRumorChoices();
   renderRumorSourcesPanel();
   const q=normText(document.getElementById('sr').value);
   const feq=document.getElementById('fr-equipo').value;
@@ -2414,8 +2441,18 @@ function renderPlantillas(){
 function hasEuroLeague(comps){
   return (comps || []).some(c=>normText(c).replace(/\s/g,'')==='euroleague');
 }
+const teamBaseOrder=new Intl.Collator('es',{sensitivity:'base'});
+const teamExactOrder=new Intl.Collator('es');
 function teamNameOrder(a,b){
-  return a.localeCompare(b,'es',{sensitivity:'base'}) || a.localeCompare(b,'es');
+  return teamBaseOrder.compare(a,b)||teamExactOrder.compare(a,b);
+}
+function teamHistoryLookup(year){
+  const entries=new Map();
+  for(const [name,history] of Object.entries(TEAM_COMP_HISTORY)){
+    const key=name.trim().toLowerCase();
+    if(!entries.has(key))entries.set(key,history);
+  }
+  return name=>entries.get(name.trim().toLowerCase())?.find(e=>compHistoryEntryCoversYear(e,year))?.comps||[];
 }
 function renderPlantillasImpl(){
   const mode = document.getElementById('radar-team-mode');
@@ -2423,10 +2460,10 @@ function renderPlantillasImpl(){
     const q = normText(document.getElementById('sp-equipo').value).trim();
     const comp = document.getElementById('fp-comp').value;
     const year = Number(document.getElementById('fp-temporada').value) || null;
-    const leagues = new Map();
+    const leagues = new Map(),historyFor=year?teamHistoryLookup(year):null;
     const teams = getAllTeams().filter(t => {
       if ((isTeamDisolved(t) && !isAdmin()) || (q && !teamMatchesSearchQuery(t,q))) return false;
-      const comps=year ? getTeamCompsForYear(t,year) : TEAM_COMPETITIONS[t] || [];
+      const comps=year ? historyFor(t) : TEAM_COMPETITIONS[t] || [];
       if (comp && !comps.includes(comp)) return false;
       leagues.set(t,comps);
       return true;
@@ -2468,11 +2505,21 @@ function renderPlantillasImpl(){
 
   const el = document.getElementById('plantillas-list');
   const allTeams = getAllTeams();
-  const compsFor=t=>isHistorical ? getTeamCompsForYear(t,seasonYear) : TEAM_COMPETITIONS[t] || [];
-  const displayName=t=>isHistorical ? getTeamNameForYear(t,seasonYear) : t;
-  const teams=[...allTeams].sort((a,b)=>
-    Number(hasEuroLeague(compsFor(b)))-Number(hasEuroLeague(compsFor(a))) ||
-    teamNameOrder(displayName(a),displayName(b)));
+  const compsFor=isHistorical?teamHistoryLookup(seasonYear):t=>TEAM_COMPETITIONS[t]||[];
+  const byTeam=new Map(allTeams.map(t=>[t,compsFor(t)]));
+  const names=new Map(allTeams.map(t=>[t,isHistorical?getTeamNameForYear(t,seasonYear):t]));
+  const displayName=t=>names.get(t);
+  const euro=new Set(allTeams.filter(t=>hasEuroLeague(byTeam.get(t))));
+  const teams=allTeams.sort((a,b)=>Number(euro.has(b))-Number(euro.has(a))||teamNameOrder(displayName(a),displayName(b)));
+  const related=new Map();
+  if(!isHistorical)for(const [parent,children] of Object.entries(TEAM_ASSOCIATES)){
+    for(const child of children||[])if(!related.has(child))related.set(child,parent);
+  }
+  const includePlayer=p=>!qPlayer||normText(p.n).includes(qPlayer);
+  const matchingRumors=qPlayer?rumors.filter(r=>normText(r.jugador).includes(qPlayer)):rumors;
+  const departures=isHistorical?[]:movements.filter(m=>!m.cancelado&&m.origen!=='—'&&
+    (m.tipo==='Baja'||m.tipo==='Traspaso'||(m.tipo==='Alta'&&!m.emparejada))&&
+    (!m.compensada||m.destinoReal)&&(!qPlayer||normText(m.jugador).includes(qPlayer)));
   let html = '';
   let shownTeamsCount = 0;
   let hiddenTeamsCount = 0;
@@ -2494,46 +2541,32 @@ function renderPlantillasImpl(){
     if(qTeam && !teamMatchesSearchQuery(t, qTeam)) return;
 
     if(qComp) {
-      const comps = isHistorical ? getTeamCompsForYear(t, seasonYear) : (TEAM_COMPETITIONS[t] || []);
+      const comps = byTeam.get(t);
       if(!comps.includes(qComp)) return;
     }
 
     const _buildPlayers = () => {
-      let pl = sortRosterList(isHistorical ? getHistoricalRoster(t, seasonYear, histRosterIndex) : (ROSTERS[t] || []));
+      const source=isHistorical ? getHistoricalRoster(t, seasonYear, histRosterIndex) : (ROSTERS[t] || []);
+      let pl=sortRosterList(qPlayer?source.filter(includePlayer):source);
 
       if (!isHistorical) {
         const mirrored = [];
-        getRelatedTeamsForDualRoster(t).forEach(relatedTeam => {
+        new Set([related.get(t),...getAssociatedTeams(t)].filter(Boolean)).forEach(relatedTeam => {
           (ROSTERS[relatedTeam] || []).forEach(p => {
-            if (p.dualTeam === t) mirrored.push(Object.assign({}, p, { _mirrorFrom: relatedTeam }));
+            if (p.dualTeam === t && includePlayer(p)) mirrored.push(Object.assign({}, p, { _mirrorFrom: relatedTeam }));
           });
         });
         if (mirrored.length) pl = [...pl, ...mirrored];
       }
       return pl;
     };
-    const _buildRumors = () => isHistorical ? [] : rumors.filter(r => r.destino.includes(t) || r.origen.includes(t));
+    const _buildRumors = () => isHistorical ? [] : matchingRumors.filter(r => r.destino.includes(t) || r.origen.includes(t));
 
-    const _buildBajas = () => isHistorical ? [] : movements.filter(m => {
-      if (m.cancelado) return false;
-      if (!m.origen.includes(t) || m.origen === '—') return false;
-      if (m.tipo !== 'Baja' && m.tipo !== 'Traspaso' && m.tipo !== 'Alta') return false;
-      if (m.compensada && !m.destinoReal) return false;
-
-      if (m.tipo === 'Alta' && m.emparejada) return false;
-      return true;
-    });
-    let players, teamRumors, teamBajas;
-
-    if(qPlayer) {
-      players = _buildPlayers(); teamRumors = _buildRumors(); teamBajas = _buildBajas();
-      players = players.filter(p => normText(p.n).includes(qPlayer));
-      teamRumors = teamRumors.filter(r => normText(r.jugador).includes(qPlayer));
-      teamBajas = teamBajas.filter(m => normText(m.jugador).includes(qPlayer));
-
-      if(!players.length && !teamRumors.length && !teamBajas.length) return;
-    } else {
-
+    const _buildBajas=()=>departures.filter(m=>m.origen.includes(t));
+    let players,teamRumors,teamBajas;
+    if(qPlayer){
+      players=_buildPlayers();teamRumors=_buildRumors();teamBajas=_buildBajas();
+      if(!players.length&&!teamRumors.length&&!teamBajas.length)return;
     }
 
     if (shownTeamsCount >= window.plantillasLimit) { hiddenTeamsCount++; return; }
@@ -3175,10 +3208,13 @@ function renderGlobalSearch() {
   const bc = { Alta:'b-alta', Baja:'b-baja', Renovación:'b-renovacion', Traspaso:'b-traspaso', Cesión:'b-cesion', 'Retorno cesión':'b-cesion', Rumor:'b-rumor' };
   const E = mEsc;
 
-  const tRes = getAllTeams()
-    .filter(t => !M_SPECIAL_TEAMS.includes(t) && normText(t).includes(q))
-    .sort((x, y) => (normText(x).startsWith(q) ? 0 : 1) - (normText(y).startsWith(q) ? 0 : 1) || x.localeCompare(y))
-    .slice(0, 4);
+  const teamHits=[];
+  for(const name of getAllTeams()){
+    const normalized=normText(name);
+    if(!M_SPECIAL_TEAMS.includes(name)&&normalized.includes(q))
+      teamHits.push({name,priority:normalized.startsWith(q)?0:1});
+  }
+  const tRes=teamHits.sort((a,b)=>a.priority-b.priority||a.name.localeCompare(b.name)).slice(0,4).map(t=>t.name);
 
   const rRes = firstFour(rumors,r=>r.jugador+r.origen+r.destino+r.desc,q);
   const mRes = firstFour(movements,m=>m.jugador+m.origen+m.destino,q);
@@ -4341,7 +4377,7 @@ function seasonLabelFromEndYear(year) {
 const CAREER_KEY = 'em_player_career';
 let editingCareerId = null;
 
-let _careerCacheRaw = null;
+
 let _careerCacheObj = null;
 let _careerDb = null;
 let _careerWrite = Promise.resolve();
@@ -4364,17 +4400,17 @@ async function careerStoreInit(){
   try {
     _careerDb=await careerOpenDB();
     const stored=await careerDBRead('career');
-    if(stored && typeof stored==='object') {_careerCacheObj=stored;_careerCacheRaw=JSON.stringify(stored);}
-    else {const raw=localStorage.getItem(CAREER_KEY);if(raw){const old=JSON.parse(raw);await careerDBWrite('career',old);_careerCacheObj=old;_careerCacheRaw=raw;}}
+    if(stored && typeof stored==='object') {_careerCacheObj=stored;}
+    else {const raw=localStorage.getItem(CAREER_KEY);if(raw){const old=JSON.parse(raw);await careerDBWrite('career',old);_careerCacheObj=old;}}
   } catch(e) {console.error('No se pudo abrir la copia de trayectorias:',e);}
 }
 function getCareerData() {
   if(_careerCacheObj)return _careerCacheObj;
-  try {const raw=localStorage.getItem(CAREER_KEY)||'{}';_careerCacheObj=JSON.parse(raw);_careerCacheRaw=raw;}catch(e){_careerCacheObj={};_careerCacheRaw='{}';}
+  try {const raw=localStorage.getItem(CAREER_KEY)||'{}';_careerCacheObj=JSON.parse(raw);}catch(e){_careerCacheObj={};}
   return _careerCacheObj;
 }
 function saveCareerData(data) {
-  const raw=JSON.stringify(data);_careerCacheRaw=raw;_careerCacheObj=data;
+  const raw=JSON.stringify(data);_careerCacheObj=data;
   if(_careerDb){
     const copy=JSON.parse(raw);
     _careerWrite=_careerWrite.catch(()=>{}).then(()=>careerDBWrite('career',copy));

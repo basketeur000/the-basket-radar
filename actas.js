@@ -157,6 +157,7 @@ function populatePartidosCompSelect() {
   sel.dataset.filled = '1';
 }
 
+let feedRows=[],feedIds=new Set();
 let feedKey='',feedSeq=0,feedObserver,feedBusy=false,feedError=false;
 function feedFilters(){
  return ['fpt-comp','fpt-dia','spt-equipo','fpt-rol','fpt-month'].map(id=>document.getElementById(id).value.trim());
@@ -165,7 +166,7 @@ async function loadAllPartidosIfNeeded(force=false){
  const filters=feedFilters(),key=JSON.stringify(filters);
  if(!force&&feedKey===key&&_allPartidosCache)return renderPartidosView();
  feedObserver?.disconnect();feedKey=key;feedSeq++;feedBusy=false;feedError=false;
- _allPartidosCache=[];matchCursor=null;moreMatches=true;window.partidosLimit=30;
+ feedRows=[];feedIds.clear();_allPartidosCache=[];matchCursor=null;moreMatches=true;window.partidosLimit=30;
  await feedNext(feedSeq,filters);
 }
 async function feedNext(seq,[comp,date,team,role,month]){
@@ -183,7 +184,7 @@ async function feedNext(seq,[comp,date,team,role,month]){
    pages=[await getDocs(query(ref,where('date','>=',month+'-01'),where('date','<=',month+'-31')))];
   }else if(date||comp){
    pages=[await getDocs(query(ref,date?where('date','==',date):where('competition','==',comp)))];
-  }else if(team&&Object.keys(TEAM_LOGOS).includes(team)){
+  }else if(team&&Object.prototype.hasOwnProperty.call(TEAM_LOGOS,team)){
    pages=await Promise.all((role==='local'?['homeTeam']:role==='visitante'?['awayTeam']:['homeTeam','awayTeam']).map(field=>getDocs(query(ref,where(field,'==',team)))));
   }else{
    const page=await getDocs(query(ref,orderBy('date','desc'),...(matchCursor?[startAfter(matchCursor)]:[]),limit(30)));
@@ -192,16 +193,16 @@ async function feedNext(seq,[comp,date,team,role,month]){
   }
   if(seq!==feedSeq)return;
   moreMatches=!!matchCursor&&pages[0].docs.length===30;
-  const seen=new Set(_allPartidosCache.map(m=>m.id));
+  const seen=feedIds;
   for(const page of pages)for(const d of page.docs){
    if(seen.has(d.id))continue;
    seen.add(d.id);
    const m={...d.data(),id:d.id};_allPartidosCache.push(m);
   }
  }catch(e){if(seq===feedSeq){feedError=true;console.warn(e)}}
- finally{if(seq===feedSeq){feedBusy=false;renderPartidosView()}}
+ finally{if(seq===feedSeq){feedBusy=false;window.partidosLimit=Math.max(window.partidosLimit,feedRows.length+30);renderPartidosView(true)}}
 }
-function renderPartidosView(){
+function renderPartidosView(extend=false){
  const filters=feedFilters();
  if(!_allPartidosCache||JSON.stringify(filters)!==feedKey)return loadAllPartidosIfNeeded();
  if(feedBusy)return;
@@ -243,8 +244,16 @@ function renderPartidosView(){
 
  const el=document.getElementById('partidos-list'),tail=document.getElementById('more-matches');
  const shown=list.slice(0,window.partidosLimit);
- for(const m of shown)_partidosCacheById[m.id]=m;
- el.innerHTML=shown.map(renderPartidoRow).join('');
+ // Conservar el prefijo estable. Una jornada puede repartirse entre dos páginas.
+ let keep=0;
+ if(extend===true&&el.childElementCount===feedRows.length){
+  while(keep<shown.length&&feedRows[keep]===shown[keep])keep++;
+ }
+ while(el.childElementCount>keep)el.lastElementChild.remove();
+ const added=shown.slice(keep);
+ for(const m of added)_partidosCacheById[m.id]=m;
+ if(added.length)el.insertAdjacentHTML('beforeend',added.map(renderPartidoRow).join(''));
+ feedRows=shown;
  document.getElementById('partidos-count').textContent=shown.length+(moreMatches?' visibles':' de '+list.length);
  tail.replaceChildren();
  if(feedError){
@@ -259,7 +268,7 @@ function renderPartidosView(){
  feedObserver=new IntersectionObserver(([entry],observer)=>{
   if(!entry.isIntersecting||observer!==feedObserver||seq!==feedSeq||feedBusy)return;
   observer.disconnect();
-  if(shown.length<list.length){window.partidosLimit+=30;renderPartidosView()}
+  if(shown.length<list.length){window.partidosLimit+=30;renderPartidosView(true)}
   else feedNext(seq,filters);
  },{rootMargin:'500px 0px'});
  feedObserver.observe(tail);

@@ -6,7 +6,7 @@
         {
           "type": "query",
           "key": "v",
-          "value": "20261227c10"
+          "value": "20261227c11"
         }
       ],
       "headers": [
@@ -86,7 +86,7 @@
         {
           "type": "query",
           "key": "v",
-          "value": "20261227c10"
+          "value": "20261227c11"
         }
       ],
       "headers": [
@@ -166,7 +166,7 @@
         {
           "type": "query",
           "key": "v",
-          "value": "7"
+          "value": "9"
         }
       ],
       "headers": [
@@ -223,6 +223,22 @@
         {
           "key": "Cache-Control",
           "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/inicio.js",
+      "has": [
+        {
+          "type": "query",
+          "key": "v",
+          "value": "11"
+        }
+      ],
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=604800, immutable"
         }
       ]
     }

@@ -721,6 +721,8 @@ async function loadAndRenderPlayerStats(playerName) {
   resetCompare();
   _currentPlayerStatsSeasons = [];
   section.style.display = "";
+  document.getElementById('br-player-summary').replaceChildren();
+  document.getElementById('stage-rows').replaceChildren();
   document.getElementById("pj-stats-summary").textContent = "Cargando estadísticas…";
   document.getElementById("pj-stats-gamelog").textContent = "";
   document.getElementById("pj-stats-season-filter").innerHTML = '<option value="">Toda la carrera</option>';
@@ -785,7 +787,15 @@ function renderPlayerStatsFiltered() {
     cards.push(`<div class="pj-qs-card"><div class="pj-qs-n">${avg.replace('.',',')}</div><div class="pj-qs-l">${label} / partido</div><small>Máx. ${key==='min'?max.toFixed(1).replace('.',','):max}</small></div>`);
   });
   summaryEl.innerHTML = cards.join('');
-  document.getElementById('br-player-summary').innerHTML=brPhoto(currentPanelPlayer)+mEsc(currentPanelPlayer);
+  document.getElementById('br-player-summary').innerHTML=brPhoto(currentPanelPlayer)+mEsc(currentPanelPlayer)+' '+playerFlags(currentPanelPlayer);
+  const fromDay=monthStart(),todayDay=getTodayYMD();
+  const recent=jugados.filter(p=>p.fecha>=fromDay&&p.fecha<=todayDay&&!/^amistos/i.test(p.competicion||'')&&p.competicion&&Number.isFinite(p.puntos));
+  if(recent.length){
+    const summary=document.createElement('span');
+    summary.className='month-form';
+    summary.textContent='Últimos 30 días · '+recent.length+' PJ oficiales · '+radarMetrics(recent).PTS+' PTS por partido';
+    document.getElementById('br-player-summary').append(summary);
+  }
 
   // ── Log de partidos ──
   const logEl = document.getElementById('pj-stats-gamelog');

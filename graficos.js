@@ -62,24 +62,23 @@ function renderStatsDashboard(){
   renderChart();
 }
 function brRefreshGames(){
+  gameMonths.clear();recentQuery=null;
   brState=null;
   if(currentTab==='stats')renderStatsDashboard();
 }
 async function brLoad(more=false){
-  const year=+brEl('season').value;
-  if(!brState||brState.year!==year||(!more&&Date.now()-brState.time>180000&&!brState.loading))
-    brState={year,docs:new Map(),more:true,time:Date.now()};
+  const year=+brEl('season').value,month=brEl('span').value==='month';
+  brEl('season').disabled=month;
+  if(!brState||brState.month!==month||brState.year!==year||(!more&&Date.now()-brState.time>180000&&!brState.loading))
+    brState={year,month,docs:new Map(),more:true,time:Date.now()};
   const state=brState;
   if(state.loading||!state.more||(!more&&state.docs.size))return brDraw();
   state.loading=true;state.error=false;brDraw();
   try{
     if(!db)throw Error('Conexión pendiente');
-    const {collection,getDocs,query,where,orderBy,limit,startAfter}=await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js');
-    const size=50,clauses=[where('date','>=',(year-1)+'-07-01'),where('date','<=',year+'-06-30'),orderBy('date','desc')];
-    if(state.cursor)clauses.push(startAfter(state.cursor));
-    const page=await getDocs(query(collection(db,'partidos_recientes'),...clauses,limit(size)));
-    for(const doc of page.docs)state.docs.set(doc.id,doc.data());
-    state.more=page.docs.length===size;state.cursor=page.docs.at(-1);state.time=Date.now();
+    const matches=month?await monthGames():await gamesBetween((year-1)+'-07-01',year+'-06-30');
+    for(const m of matches)state.docs.set(m.id,m);
+    state.more=false;state.time=Date.now();
   }catch{state.error=true}
   finally{state.loading=false;if(state===brState)brDraw()}
 }
@@ -87,7 +86,7 @@ function brAggregate(matches,teams,span,min){
   const groups=new Map();
   function add(name,team,row,comp){
     if(!name)return;
-    const k=JSON.stringify([name,team]);
+    const k=teams?team:name;
     if(!groups.has(k))groups.set(k,{name,team,rows:[],comps:new Set()});
     const group=groups.get(k);
     if(span&&group.rows.length>=span)return;
@@ -100,7 +99,7 @@ function brAggregate(matches,teams,span,min){
         const pts=m[side+'Score'],against=m[other+'Score'];
         add(team,team,{pts,against,diff:pts-against,win:pts>against?100:0},m.competition);
       }else for(const p of m[side+'Players']||[]){
-        if(!p.dnp)add(p.name,team,{...p,min:minToDecimal(p.min)},m.competition);
+        if(!p.dnp&&Number.isFinite(p.pts))add(p.name,team,{...p,min:minToDecimal(p.min)},m.competition);
       }
     }
   }
@@ -125,11 +124,11 @@ function brDraw(){
   const games=[...docs.values()].filter(m=>m.matchType==='oficial'&&(!liga||m.competition===liga)&&Number.isFinite(m.homeScore)&&Number.isFinite(m.awayScore)&&m.homeScore!==m.awayScore&&m.date<=today)
     .sort((a,b)=>(b.date+(b.hora||'')).localeCompare(a.date+(a.hora||'')));
   const coverage=brEl('coverage');
-  coverage.innerHTML=`<span>${liga?brCompetition(liga,year):'Todas las ligas'} · ${games.length} partidos oficiales de ${docs.size} actas cargadas${more&&docs.size?' · Resultados parciales':''}</span>`;
+  coverage.innerHTML=`<span>${liga?brCompetition(liga,year):'Todas las ligas'} · ${games.length} partidos oficiales${brState.month?" · Últimos 30 días":""}</span>`;
   if(loading)coverage.append('Consultando actas…');
-  else if(more||error){
+  else if(error){
     if(error)coverage.append('No se pudo completar la consulta.');
-    const btn=document.createElement('button');btn.className='br-link';btn.textContent=error?'Reintentar':'Cargar 50 actas más';
+    const btn=document.createElement('button');btn.className='br-link';btn.textContent='Reintentar';
     btn.onclick=()=>brLoad(true);coverage.append(btn);
   }
   brRows=brAggregate(games,teams,+brEl('span').value,+brEl('min').value);

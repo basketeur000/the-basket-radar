@@ -68,24 +68,6 @@ function radarMap(draw,id){
   return mapBundle.then(draw,()=>{mapBundle=null;if(status) status.textContent='Mapa no disponible. Vuelve a abrir la sección para reintentar.'});
 }
 let moreMatches=false,matchCursor;
-async function olderMatches(button){
-  if(button.disabled || !moreMatches) return;
-  button.disabled=true;
-  const cursor=matchCursor;
-  try {
-    const {collection,getDocs,query,orderBy,startAfter,limit}=await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js');
-    const page=await getDocs(query(collection(db,'partidos_recientes'),orderBy('date','desc'),startAfter(cursor),limit(30)));
-    if(cursor!==matchCursor) return;
-    for(const d of page.docs){
-      if(_allPartidosCache.some(m=>m.id===d.id)) continue;
-      const m={...d.data(),id:d.id};
-      _partidosCacheById[d.id]=m;_allPartidosCache.push(m);
-    }
-    matchCursor=page.docs.at(-1);moreMatches=page.docs.length===30;
-    window.partidosLimit=_allPartidosCache.length;renderPartidosView();
-  } catch(e){showToast('No se pudieron cargar más actas. Vuelve a intentarlo.')}
-  finally{button.disabled=false}
-}
 const radarStatCache=new Map();
 async function readSeasons(name,collection,getDocs){
   const hit=radarStatCache.get(name);
@@ -95,14 +77,15 @@ async function readSeasons(name,collection,getDocs){
   const groups=new Map();
   for(const page of pages) page.forEach(d=>{
     const data=d.data();
-    for(const p of data.partidos||[]){
+    for(const raw of data.partidos||[]){
+      const p={...raw,puntos:raw.puntos??raw.pts};
       const equipo=p.equipo||data.equipo||'';
       const end=statsSeasonEnd(data.temporada);
       const temporada=end?(end-1)+'-'+(end%100===0?end:String(end).slice(-2)):data.temporada;
       const key=JSON.stringify([temporada,data.competicion,equipo]);
       if(!groups.has(key)) groups.set(key,{...data,temporada,equipo,partidos:[]});
       const rows=groups.get(key).partidos;
-      const duplicate=/^\d{4}-\d\d-\d\d$/.test(p.fecha)?rows.findIndex(r=>r.fecha===p.fecha&&r.rival===p.rival&&(!r.elSource||!p.elSource||r.elSource===p.elSource)):-1;
+      const duplicate=/^\d{4}-\d\d-\d\d$/.test(p.fecha)?rows.findIndex(r=>r.matchId&&p.matchId?r.matchId===p.matchId:r.fecha===p.fecha&&r.rival===p.rival&&(!r.elSource||!p.elSource||r.elSource===p.elSource)):-1;
       if(duplicate<0)rows.push(p);
       else if(p.elSource&&!rows[duplicate].elSource)rows[duplicate]=p;
     }

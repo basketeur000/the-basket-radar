@@ -25,7 +25,7 @@
      fuente del sistema y se cambia cuando llega). -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"></noscript>
-<link rel="stylesheet" href="style.css?v=20261227b7">
+<link rel="stylesheet" href="style.css?v=20261227c8">
 <!-- RENDIMIENTO: Leaflet (mapa) y su CSS solo hacen falta en la pestaña
      "Mapa". Antes se cargaban en el <head> de forma síncrona y
      bloqueaban el primer pintado de TODA la web (incluida la pestaña de
@@ -41,7 +41,8 @@
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" defer></script></template>
 <script defer src="radar.js?v=20261226r5"></script>
 <script defer src="rendimiento.js?v=7"></script>
-<script defer src="app.js?v=20261227b7"></script>
+<script defer src="inicio.js?v=8"></script>
+<script defer src="app.js?v=20261227c8"></script>
 </head>
 <body>
 <script>
@@ -130,12 +131,13 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 6v16l7-4 8 4 7-4V2l-7 4-8-4z"></path><line x1="8" y1="2" x2="8" y2="18"></line><line x1="16" y1="6" x2="16" y2="22"></line></svg>
       <span>Mapa</span>
     </button>
+    <button class="tab" onclick="setTab('favoritos',this)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z"/></svg><span>Favoritos</span></button>
     <button class="tab admin-only-tab" onclick="setTab('admin',this)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/><path d="M9 12l2 2 4-4"/></svg>
       <span>Admin</span>
     </button>
   </div>
-  <div class="nav-footer">
+  <div class="nav-footer"><a data-kofi hidden class="home-coffee" target="_blank" rel="noopener noreferrer">Apoyar en Ko-fi ↗</a>
     <button class="premium-toggle" id="premium-btn" onclick="handlePremiumButtonClick()" title="Acceso premium a salarios">
       <span class="premium-btn-avatar" id="premium-btn-avatar"></span>
       <span class="premium-btn-text">
@@ -148,70 +150,33 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
   
 <div class="app-content">
 <!-- Búsqueda global -->
-<div class="global-search-wrap">
+<div class="home-bar"><div class="global-search-wrap">
   <svg class="global-search-icon" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"></circle><path d="M21 21l-4.35-4.35"></path></svg>
   <input class="global-search-input" id="global-search" type="text" placeholder="Buscar jugador, equipo o movimiento en todo..." oninput="debouncedRenderGlobalSearch()" autocomplete="off">
   <span class="global-search-kbd">⌘K</span>
 </div>
+<button class="home-pass" onclick="homePremium()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m3 6 5 5 4-8 4 8 5-5-2 12H5zM6 21h12"/></svg>Premium</button></div>
 <div id="global-results" style="margin-bottom:1.5rem; display:none;"></div>
 
-<div id="view-inicio" class="view-section"><header class="radar-head"><h2>Explora el baloncesto europeo</h2><button class="load-more-btn" onclick="document.getElementById('global-search').focus()">Buscar jugador</button></header>
-  <!-- Cuadrados de resumen (Altas, Bajas, Renov./Traspasos, Rumores): ahora solo en Inicio -->
-  <div class="stats-row" id="stats-row"></div>
-  <aside class="br-launch">
-    <div><small>Estadísticas · Por competición</small><h3>¿Quién está en forma?</h3>
-    <p>Compara anotación, rebotes y asistencias en los últimos cinco partidos.</p></div>
-    <div class="br-actions"><a data-kofi hidden target="_blank" rel="noopener noreferrer">Apoyar en Ko-fi ↗</a><button class="br-primary" onclick="brExplore()">Ver rankings <span aria-hidden="true">→</span></button></div>
-  </aside>
-
-  <div class="section-head">
-    <span>Última Hora del Mercado</span>
-    <span id="inicio-updated" style="font-size:12px; font-weight:400; color:var(--text-sub);"></span>
-  </div>
-
-  <!-- NUEVO: Contenedor Ticker Partidos Recientes (va ANTES que Fichajes Estrella) -->
-  <div id="inicio-partidos-ticker" class="admin-only-tab" style="margin-bottom:1.5rem;"></div>
-
-  <!-- NUEVO: Contenedor Fichajes Estrella -->
-  <div id="inicio-estrella" style="margin-bottom:1.5rem;"></div>
-
-  <div class="dash-widgets-grid" style="grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));">
-
-    <!-- Últimos Rumores -->
-    <div class="dash-widget kpi-style-widget" style="--kpi-accent:var(--brand-purple); --kpi-accent-bg:var(--brand-purple-bg);">
-      <div class="dash-widget-title" style="justify-content:space-between;">
-        <span>Últimos Rumores</span>
-        <div class="dash-widget-icon">
-          <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
-        </div>
-      </div>
-      <div id="inicio-rumores" class="podio-wrap"></div>
-    </div>
-
-    <!-- Últimos Movimientos -->
-    <div class="dash-widget kpi-style-widget" style="--kpi-accent:var(--brand-orange); --kpi-accent-bg:var(--brand-orange-bg);">
-      <div class="dash-widget-title" style="justify-content:space-between;">
-        <span>Últimos Mov. Oficiales</span>
-        <div class="dash-widget-icon">
-          <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"></path></svg>
-        </div>
-      </div>
-      <div id="inicio-movimientos" class="podio-wrap"></div>
-    </div>
-
-    <!-- Últimos Salarios -->
-    <div class="dash-widget kpi-style-widget" style="--kpi-accent:var(--c-green); --kpi-accent-bg:var(--c-green-bg);">
-      <div class="dash-widget-title" style="justify-content:space-between;">
-        <span>Últimos Salarios</span>
-        <div class="dash-widget-icon">
-          <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v10M9.5 9.5c0-1.4 1.1-2.5 2.5-2.5s2.5.8 2.5 2c0 2-5 1.5-5 4 0 1.2 1.1 2 2.5 2s2.5-1.1 2.5-2.5"></path></svg>
-        </div>
-      </div>
-      <div id="inicio-salarios" class="podio-wrap"></div>
-    </div>
-
-  </div>
-
+<div id="view-favoritos" class="view-section" style="display:none">
+<header class="radar-head"><h2>Favoritos</h2></header><div id="fav-content"></div></div>
+<div id="view-inicio" class="view-section">
+<section class="home-scores">
+<div class="home-head"><h2>Últimos resultados</h2><select id="home-league" aria-label="Filtrar resultados" onchange="drawHomeGames()"><option value="">Todas las ligas</option></select><button onclick="homeGo('partidos')">Ver partidos →</button></div>
+<div id="inicio-partidos-ticker" tabindex="0" aria-label="Marcadores recientes"></div></section>
+<div class="home-top">
+<section class="home-box home-star">
+<div class="home-head"><h3 id="star-title">Fichajes estrella</h3><div id="star-nav"><button aria-label="Anterior" onclick="stepStar(-1)">‹</button><button id="star-play" onclick="pauseStar()" aria-label="Pausar carrusel">Ⅱ</button><button aria-label="Siguiente" onclick="stepStar(1)">›</button></div></div>
+<div id="inicio-estrella"></div><div id="star-dots"></div></section>
+<section class="home-box"><div class="home-head"><h3>Jugadores en forma</h3><button onclick="brExplore()">Ranking →</button></div><div id="home-form"></div></section>
+</div>
+<div id="home-favs"></div>
+<div class="home-bottom">
+<section class="home-box"><div class="home-head"><h3>Últimos movimientos</h3><button onclick="homeGo('movimientos')">Ver más</button></div><div id="inicio-movimientos"></div></section>
+<section class="home-box"><div class="home-head"><h3>Rumores</h3><button onclick="homeGo('rumores')">Ver más</button></div><div id="inicio-rumores"></div></section>
+<section class="home-box home-gold"><div class="home-head"><h3>Salarios Premium</h3></div><div id="inicio-salarios"></div><button class="home-unlock" onclick="homePremium()">Descubrir Premium →</button></section>
+</div>
+<div id="stats-row" class="stats-row"></div>
   <footer class="site-footer">
     <div class="site-footer-badge">🚧 Basket Radar está en fase <strong>beta</strong> — algunos datos pueden estar incompletos o cambiar mientras seguimos mejorando la web.</div>
     <div class="site-footer-grid">

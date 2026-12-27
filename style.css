@@ -2887,3 +2887,121 @@ body:not(.admin-mode) .pj-course-detail.btn-secondary{display:inline-flex!import
 .match-row button[hidden],body:not(.admin-mode) :is(#mms-edit-btn,#mms-edit-actions,.br-edit){display:none!important}
 #br-support .br-actions{flex-shrink:1}
 .dark-theme #br-date,.dark-theme #br-clock{color-scheme:dark}
+
+/* Portada y navegación */
+:root{--hr-gold:#946400;--hr-gap:16px}
+body.dark-theme{--hr-gold:#ffd260;--bg-app:#0d0f12;--bg-card:#16191e;--border:#2a2e36;--text-sub:#a1a9b5}
+.home-bar,.home-head,.game-top,.game-team,.hr-row,.home-chips,.home-chips button,.home-pass,.star-path,#star-nav,#star-dots{display:flex;align-items:center;gap:10px}
+.home-bar{margin-bottom:22px;gap:16px}
+.home-bar .global-search-wrap{flex:1;min-width:0;margin:0}
+.home-bar .global-search-input{height:44px;background:var(--bg-card);border-radius:11px}
+.home-pass,.home-coffee{font:inherit;font-weight:650;font-size:14px;cursor:pointer;text-decoration:none}
+.home-pass{border:1px solid var(--hr-gold);color:var(--hr-gold);border-radius:11px;background:transparent;height:44px;padding:0 18px}
+.home-pass:hover,.home-unlock:hover{background:var(--c-amber-bg)}
+.home-coffee{display:block;color:var(--text-main);padding:10px 12px;margin-bottom:8px}
+#view-inicio,#view-favoritos{min-width:0}
+.home-head{justify-content:space-between;margin-bottom:12px}
+.home-head :is(h2,h3),#fav-content h3{display:flex;align-items:center;gap:9px;font-size:17px;font-weight:750;line-height:1.28;color:var(--text-main);letter-spacing:-.4px;margin:0;text-transform:none}
+.home-head h2{font-size:21px;letter-spacing:-.6px}
+.home-head :is(h2,h3):before,#fav-content h3:before{content:"";width:4px;height:1em;border-radius:4px;background:var(--brand-orange)}
+.home-head button,#star-dots button,.home-unlock,.star-slide,.hr-row,.home-game,.home-chips button{border:0;background:none;color:inherit;font:inherit;cursor:pointer;padding:0;min-width:0;line-height:1.35}
+.home-head button{color:var(--brand-orange);font-size:12px;font-weight:700;white-space:nowrap;min-height:32px}
+.home-head button:hover{text-decoration:underline}
+#home-league{margin-left:auto;max-width:170px;width:auto;padding:5px 10px;border:1px solid var(--border);border-radius:9px;background:var(--bg-card);color:var(--text-sub);font:inherit;font-size:12px}
+#inicio-partidos-ticker{display:flex;overflow:auto;gap:12px;scroll-snap-type:x proximity;scrollbar-width:thin;scrollbar-color:var(--border-hover) transparent;padding-bottom:8px;min-height:110px;font-size:13px;color:var(--text-sub)}
+.home-game,.home-box,.home-chips button{background:var(--bg-card);border:1px solid var(--border);border-radius:14px;color:var(--text-main)}
+.home-game{flex:0 0 calc((100% - 36px)/4);scroll-snap-align:start;padding:12px 14px;text-align:left;width:100%;font-variant-numeric:tabular-nums}
+.game-top,.game-team{justify-content:space-between}
+.game-top{color:var(--text-sub);border-bottom:1px solid var(--border);padding-bottom:8px;margin-bottom:8px}
+.game-top small{white-space:nowrap;font-size:11px}
+.game-team{margin-top:5px;font-size:17px}
+.game-team .br-label{font-size:14px}
+.home-game .br-label,.hr-row .br-label{min-width:0;max-width:100%}
+.home-game .br-label>span,.hr-row .br-label>span,.hr-main>b,.hr-main>small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.home-game .br-label img{width:21px;height:21px}
+.home-top,.home-bottom{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--hr-gap);margin:var(--hr-gap) 0}
+.home-box{min-width:0;padding:16px 18px;overflow:hidden;font-size:13px;color:var(--text-sub)}
+.home-box .home-head{margin-bottom:5px}
+.home-star{grid-column:span 2;display:flex;flex-direction:column;background:radial-gradient(ellipse at 99% 5%,color-mix(in srgb,var(--brand-orange) 12%,transparent),transparent 65%),var(--bg-card)}
+#inicio-estrella{margin:auto 0;padding:12px 4px}
+#star-nav[hidden]{display:none}
+#star-nav button{width:32px;border:1px solid var(--border);background:var(--bg-card);border-radius:9px;color:var(--text-main);font-size:20px;line-height:1}
+#star-nav #star-play{font-size:13px}
+.star-slide{display:grid;width:100%;grid-template-columns:auto 1fr auto;align-items:center;text-align:left;gap:17px 20px;animation:hrIn .32s ease-out}
+@keyframes hrIn{from{opacity:.3;transform:translateX(7px)}}
+.star-slide .br-face{width:84px;font-size:24px;border-radius:20px}
+.star-slide .br-face img{background:var(--bg-app)}
+.star-copy{display:grid;gap:5px}
+.star-copy small{color:var(--brand-orange);text-transform:uppercase;letter-spacing:.07em;font-weight:700}
+.star-copy strong{font-size:clamp(22px,2.1vw,32px);line-height:1.15;letter-spacing:-.75px;color:var(--text-main)}
+.star-link{font-weight:700;white-space:nowrap;color:var(--text-main);padding:10px 14px;border:1px solid var(--border-hover);border-radius:10px}
+.star-path{grid-area:2/1/3/-1;padding-top:15px;border-top:1px solid var(--border);gap:18px;color:var(--text-main)}
+.star-path .br-label{font-size:15px;white-space:normal}
+.star-path .br-label img{width:34px;height:34px}
+.star-path em{color:var(--brand-orange);font-size:22px;font-style:normal}
+#star-dots{justify-content:center;gap:5px}
+#star-dots button{padding:9px 2px}
+#star-dots button:before{content:"";display:block;width:8px;height:6px;border-radius:6px;background:var(--border-hover)}
+#star-dots button[aria-current=true]:before{background:var(--brand-orange);width:26px}
+.hr-row{width:100%;text-align:left;padding:11px 0;color:var(--text-main)}
+.hr-row+.hr-row{border-top:1px solid var(--border)}
+.hr-main{min-width:0;flex:1}
+.hr-main>b,.hr-main>small,.hr-end small{display:block}
+.hr-main>b{font-size:14px}
+.hr-main>small,.hr-main .br-label,.hr-end small{font-size:11px;font-weight:500;color:var(--text-sub);margin-top:3px}
+.hr-main .br-label img{height:17px;width:17px}
+.hr-rank{color:var(--text-sub);font-size:12px;font-weight:700}
+.hr-end{text-align:right;font-size:12px;font-weight:700}
+.hr-end>b{font-size:20px;color:var(--brand-orange)}
+.home-gold .home-head h3,.home-gold .hr-end,.home-unlock,.hr-fav[aria-pressed=true]{color:var(--hr-gold)}
+.home-gold .home-head h3:before{background:var(--hr-gold)}
+.home-unlock{border-top:1px solid var(--border);padding:12px 0 0;width:100%;font-weight:700;margin-top:3px}
+.home-game:hover,.home-chips button:hover,#star-nav button:hover,.star-slide:hover .star-link{border-color:var(--brand-orange)}
+.hr-row:hover b,.star-slide:hover strong,.home-coffee:hover{color:var(--brand-orange)}
+.home-chips{overflow:auto;padding-bottom:7px}
+.home-chips button{padding:6px 12px;font-weight:600;white-space:nowrap;flex:none;font-size:13px}
+.home-chips .br-face{width:30px}
+#fav-content h3{margin-bottom:15px}
+#fav-content .home-game{margin-bottom:7px}
+#stats-row{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;margin:16px 0}
+#stats-row .sc{display:flex;flex:0 1 auto;min-width:0;align-items:center;gap:6px;border:0;padding:5px;background:none;box-shadow:none}
+#stats-row .sc:before{display:none}
+#stats-row .sc-n{font-size:14px;margin:0}
+#stats-row .sc-l{font-size:11px;margin:0;text-transform:none}
+.app-content :is(.chart-card,.dash-widget,.pj-tl-card,.radar-team-card,.pj-hero){border-radius:14px;box-shadow:none}
+.app-content .radar-head h2{letter-spacing:-.65px}
+.nav .tab.on{border-radius:9px}
+@media(max-width:1180px){
+.home-game{flex-basis:calc((100% - 24px)/3)}
+.home-box{padding:13px}
+.home-head h3{font-size:15px}
+.home-top{grid-template-columns:1.45fr 1fr}
+.home-star{grid-column:auto}
+.star-slide{gap:12px;grid-template-columns:auto 1fr}
+.star-slide .br-face{width:62px}
+.star-link{display:none}
+.star-path .br-label{font-size:13px}
+}
+@media(max-width:930px){
+.home-top,.home-bottom{grid-template-columns:repeat(2,minmax(0,1fr))}
+.home-gold{grid-column:1/-1}
+.home-game{flex-basis:calc((100% - 12px)/2)}
+.home-head h2{font-size:18px}
+}
+@media(max-width:740px){
+.home-top,.home-bottom{grid-template-columns:minmax(0,1fr);gap:12px}
+.home-game{flex-basis:min(78vw,270px)}
+.home-scores .home-head{flex-wrap:wrap}
+#home-league{order:3;max-width:100%;margin:0;width:100%}
+.home-bar{gap:7px;margin-bottom:14px}
+.home-pass{padding:0 9px;font-size:12px;gap:5px}
+.home-bar .global-search-kbd{display:none}
+.home-bar .global-search-input{padding-right:7px;font-size:13px}
+.star-path{gap:9px}
+.star-path .br-label{flex:1;gap:6px}
+.star-path .br-label img{width:26px;height:26px}
+.home-head h3{font-size:16px}
+#star-nav{gap:4px}
+#stats-row{gap:5px}
+}
+@media(prefers-reduced-motion:reduce){.star-slide{animation:none}}

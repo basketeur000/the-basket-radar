@@ -107,6 +107,7 @@ function renderTeamPage(team) {
         </div>
       </div>
       <div class="pj-hero-actions">
+        ${favButton('equipo',team)}
         <button class="pj-share-btn" onclick="copyTeamLink('${team.replace(/'/g,"\\'")}')" title="Copiar enlace">🔗 Compartir</button>
         <button class="btn-secondary admin-only-tab" onclick="editTeamFromTeamPage('${team.replace(/'/g,"\\'")}')" title="Editar equipo">✏️ Editar</button>
       </div>
@@ -531,6 +532,7 @@ function renderPlayerPage(playerName,keepStats=false) {
         </div>
       </div>
       <div class="pj-hero-actions">
+        ${favButton('jugador',playerName)}
         <button class="pj-share-btn" onclick="copyPlayerLink('${playerName.replace(/'/g,"\\'")}')" title="Copiar enlace">🔗 Compartir</button>
         <button class="btn-secondary admin-only-tab" onclick="closePlayerPage(); openPlayerEditPanel('${playerName.replace(/'/g,"\\'")}')" title="Editar ficha">✏️ Editar</button>
       </div>

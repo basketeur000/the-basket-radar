@@ -4,7 +4,7 @@ function loadFeature(name){
   if(featureTasks.has(name))return featureTasks.get(name);
   const task=new Promise((resolve,reject)=>{
     const el=document.createElement('script');
-    el.src='/'+name+'.js?v='+(['estadisticas','actas','edicion','fichas','graficos'].includes(name)?'20261227b7':['equipo-stats','alta-acta'].includes(name)?'20261226s4':'20261226r5');
+    el.src='/'+name+'.js?v='+(['estadisticas','actas','edicion','fichas','graficos'].includes(name)?'20261227c8':['equipo-stats','alta-acta'].includes(name)?'20261226s4':'20261226r5');
     el.onload=()=>{
       if(!readyFeatures.has(name)){reject(Error('Módulo incompleto: '+name));return;}
       resolve();
@@ -1070,6 +1070,7 @@ async function initPremiumAuth() {
       }
       else if (!indeterminate && !_dirtyShards.size && localStorage.getItem(VAULT_DIRTY_KEY) !== '1' && salaryVaultPurgeLocal()) refreshSalaryViews();
 
+      if(currentTab!=='inicio')document.getElementById('inicio-salarios').replaceChildren();
       if (wasAdmin !== nowAdmin) {
         if(typeof renderPartidosView==='function'&&_allPartidosCache)renderPartidosView();
         if(_mmsCurrentMatchId&&typeof renderMatchStatsBody==='function')renderMatchStatsBody();
@@ -2085,122 +2086,6 @@ function getStarMovements() {
   }).slice(0, 8);  
 }
 
-function renderInicio() {
-  const limit = 5;
-  const ini = s => s.split(' ').slice(0,2).map(w=>w[0]||'').join('').toUpperCase();
-  const activeMovs = activeMovements();
-
-  const updatedEl = document.getElementById('inicio-updated');
-  if (updatedEl) updatedEl.textContent = `${activeMovs.length} movimientos · ${rumors.length} rumores activos`;
-
-  if(isAdmin() && readyFeatures.has("actas"))loadLatestMatches();
-
-  const starMovs = getStarMovements();
-  const starContainer = document.getElementById('inicio-estrella');
-  if(starContainer) {
-    if(starMovs.length > 0) {
-      const buildStarCard = m => `
-        <div class="estrella-card" onclick="showPlayerPage('${m.jugador.replace(/'/g, "\\'")}')">
-          <div style="position:absolute; right:-15px; top:-15px; font-size:80px; opacity:0.05; pointer-events:none;">⭐</div>
-          <div style="display:flex; align-items:center; gap:16px; flex:1; min-width:0;">
-            <div style="transform: scale(1.4); margin-left: 6px; margin-right: 6px;">
-               ${playerAvatarHtml(m.jugador, ini(m.jugador))}
-            </div>
-            <div style="flex:1; min-width:0;">
-               <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:8px;">
-                 <div style="font-size:18px; font-weight:800; color:var(--text-main); line-height:1.2;">${m.jugador}</div>
-                 ${m.fecha ? `<span style="font-size:11px; font-weight:600; color:var(--text-sub); white-space:nowrap; flex-shrink:0; margin-top:3px;">📅 ${formatDisplayDate(m.fecha)}</span>` : ''}
-               </div>
-               <div style="display:flex; align-items:center; gap:6px; font-size:13px; color:var(--text-sub); margin-top:4px; flex-wrap:wrap;">
-                 ${teamLogosMultiHtml(m.origen, 'sm')} <span>${teamNameDisplay(m.origen)}</span>
-                 <span style="color:var(--brand-purple); font-weight:700;">➔</span>
-                 ${teamLogosMultiHtml(m.destino, 'sm')} <span style="font-weight:700; color:var(--text-main);">${m.destino}</span>
-               </div>
-            </div>
-          </div>
-          ${m.salario ? `<div style="font-size:15px; font-weight:800; color:var(--c-green); background:var(--bg-card); padding:6px 12px; border-radius:8px; box-shadow:var(--shadow-sm); align-self:center; white-space:nowrap;">${maskSalary(m.salario)}</div>` : ''}
-        </div>
-      `;
-
-      const starHtml = starMovs.map(buildStarCard).join('').repeat(2);
-
-      starContainer.innerHTML = `
-        <div class="dash-widget-title" style="font-size:13px; color:var(--c-amber); display:flex; align-items:center; gap:6px; margin-bottom:10px;">
-          <svg width="16" height="16" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"></path></svg>
-          ÚLTIMA HORA EUROLIGA
-        </div>
-        <div class="estrella-ticker-wrap">
-          <div class="estrella-ticker-track" style="--estrella-count:${starMovs.length};">
-            ${starHtml}
-          </div>
-        </div>
-      `;
-    } else {
-      starContainer.innerHTML = '';
-    }
-  }
-
-  const recRumors = rumors.slice(0, limit);
-  const rHtml = recRumors.map(r => {
-    const safeName = r.jugador.replace(/'/g, "\\'");
-    return `
-    <div class="podio-row" style="cursor:pointer; padding: 10px;" onclick="viewRumor(${r.id})">
-      ${playerAvatarHtml(r.jugador, ini(r.jugador))}
-      <div style="flex:1; min-width:0; margin-left:8px;">
-        <div class="podio-name" style="font-size: 14px;">${r.jugador} ${r.isDt ? getDtBadgeHtml() : ''}</div>
-        <div style="display:flex; align-items:center; gap:5px; font-size:11px; color:var(--text-sub); overflow:hidden;">
-          ${teamLogosMultiHtml(r.destino, 'sm')}
-          <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${r.origen} → ${r.destino}</span>
-        </div>
-      </div>
-      <span class="podio-val" style="background:var(--bg-app); color:var(--text-sub); font-size:11px; border:1px solid var(--border);">${formatDisplayDate(r.fecha)}</span>
-    </div>`;
-  }).join('');
-  document.getElementById('inicio-rumores').innerHTML = rHtml || '<div class="empty" style="padding: 1rem;">Sin rumores recientes</div>';
-
-  const recMovs = activeMovs.slice(0, limit);
-  const bc = { Alta:'var(--c-green)', Baja:'var(--c-red)', Renovación:'var(--c-blue)', Traspaso:'var(--c-purple)', Cesión:'var(--c-amber)' };
-  const bcBg = { Alta:'var(--c-green-bg)', Baja:'var(--c-red-bg)', Renovación:'var(--c-blue-bg)', Traspaso:'var(--c-purple-bg)', Cesión:'var(--c-amber-bg)' };
-  const mHtml = recMovs.map(m => {
-    const safeName = m.jugador.replace(/'/g, "\\'");
-    return `
-    <div class="podio-row" style="cursor:pointer; padding: 10px;" onclick="showPlayerPage('${safeName}')">
-      ${playerAvatarHtml(m.jugador, ini(m.jugador))}
-      <div style="flex:1; min-width:0; margin-left:8px;">
-        <div class="podio-name" style="font-size: 14px;">${m.jugador} ${m.isDt ? getDtBadgeHtml() : ''}</div>
-        <div style="display:flex; align-items:center; gap:5px; font-size:11px; color:var(--text-sub); overflow:hidden;">
-          ${teamLogosMultiHtml(m.destino, 'sm')}
-          <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${m.tipo}: ${m.origen} → ${m.destino}</span>
-        </div>
-      </div>
-      <span class="podio-val" style="background:${bcBg[m.tipo]||'var(--bg-app)'}; color:${bc[m.tipo]||'var(--text-sub)'}; font-size:11px;">${formatDisplayDate(m.fecha)}</span>
-    </div>`;
-  }).join('');
-  document.getElementById('inicio-movimientos').innerHTML = mHtml || '<div class="empty" style="padding: 1rem;">Sin movimientos recientes</div>';
-
-  if (!isPremiumUser()) {
-    document.getElementById('inicio-salarios').innerHTML = '<div class="empty" style="padding: 1rem;">🔒 Los salarios son premium — <span style="text-decoration:underline; cursor:pointer; color:var(--brand-orange); font-weight:600;" onclick="handlePremiumButtonClick()">desbloquear</span></div>';
-    return;
-  }
-  const recSals = activeMovs.filter(m => m.salario && m.salario.trim() !== '').slice(0, limit);
-  const sHtml = recSals.map(m => {
-    const safeName = m.jugador.replace(/'/g, "\\'");
-    return `
-    <div class="podio-row" style="cursor:pointer; padding: 10px;" onclick="showPlayerPage('${safeName}')">
-      ${playerAvatarHtml(m.jugador, ini(m.jugador))}
-      <div style="flex:1; min-width:0; margin-left:8px;">
-        <div class="podio-name" style="font-size: 14px;">${m.jugador} ${m.isDt ? getDtBadgeHtml() : ''}</div>
-        <div style="display:flex; align-items:center; gap:5px; font-size:11px; color:var(--text-sub); overflow:hidden;">
-          ${teamLogosMultiHtml(m.destino !== '—' ? m.destino : m.origen, 'sm')}
-          <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${m.destino !== '—' ? m.destino : m.origen}</span>
-        </div>
-      </div>
-      <span class="podio-val" style="background:var(--c-green-bg); color:var(--c-green); font-size:12px; font-weight:800;">${m.salario}</span>
-    </div>`;
-  }).join('');
-  document.getElementById('inicio-salarios').innerHTML = sHtml || '<div class="empty" style="padding: 1rem;">Sin salarios recientes</div>';
-}
-
 async function brExplore(){
   const tab=[...document.querySelectorAll('.tab')].find(t=>t.getAttribute('onclick')?.includes("'stats'"));
   if(!tab)return;
@@ -2223,10 +2108,11 @@ function setTab(t,el){
   if (lgp && lgp.classList.contains('open') && typeof closeLigaPage === 'function') closeLigaPage();
   document.querySelectorAll('.tab').forEach(b=>b.classList.remove('on'));
   el.classList.add('on');
-  ['inicio','rumores','movimientos','plantillas','ligas','partidos','agentes','stats','mapa','admin'].forEach(v=>{
+  ['inicio','rumores','movimientos','plantillas','ligas','partidos','agentes','stats','mapa','favoritos','admin'].forEach(v=>{
     document.getElementById('view-'+v).style.display=v===t?'block':'none';
   });
-  if(t==='inicio') { renderInicio(); }
+  if(t==='inicio') { renderInicio(); }else clearInterval(starTimer);
+  if(t==='favoritos'){drawFavorites();homeLoad()}
   if(t==='rumores') { renderRumoresImpl(); _rumoresDirty = false; }
   if(t==='plantillas') { populateFpTemporadaSelect();renderPlantillasImpl(); _plantillasDirty = false; }
   if(t==='ligas') { renderLigas(); }

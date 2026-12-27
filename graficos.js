@@ -563,7 +563,7 @@ function collectSalaryEntries(selectedYears, liga) {
 
   if (!isMovimientosMode) {
     const targetYears = selectedYears.map(y => parseInt(y)).filter(y => !isNaN(y));
-    const careerData = JSON.parse(localStorage.getItem(CAREER_KEY) || '{}');
+    const careerData = getCareerData();
 
     targetYears.forEach(targetYear => {
       const processedPlayers = new Set(); // por temporada, para no duplicar el mismo jugador/equipo

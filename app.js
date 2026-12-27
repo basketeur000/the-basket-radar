@@ -4,7 +4,7 @@ function loadFeature(name){
   if(featureTasks.has(name))return featureTasks.get(name);
   const task=new Promise((resolve,reject)=>{
     const el=document.createElement('script');
-    el.src='/'+name+'.js?v='+(['estadisticas','actas','edicion','fichas'].includes(name)?'20261227a5':['equipo-stats','alta-acta'].includes(name)?'20261226s4':'20261226r5');
+    el.src='/'+name+'.js?v='+(['estadisticas','actas','edicion','fichas','graficos'].includes(name)?'20261227a6':['equipo-stats','alta-acta'].includes(name)?'20261226s4':'20261226r5');
     el.onload=()=>{
       if(!readyFeatures.has(name)){reject(Error('Módulo incompleto: '+name));return;}
       resolve();
@@ -752,7 +752,7 @@ async function adminProtectSalaries() {
 
 function ensureAllStintIds() {
   let career;
-  try { career = JSON.parse(localStorage.getItem('em_player_career') || '{}'); } catch (e) { return 0; }
+  try { career = getCareerData(); } catch (e) { return 0; }
   let n = 0;
   Object.keys(career).forEach(k => (career[k] || []).forEach(st => { if (st && !st.id) { ensureStintId(st); n++; } }));
   if (n) saveCareerData(career);
@@ -804,7 +804,7 @@ function buildFirestoreShards() {
       TROPHIES: JSON.parse(localStorage.getItem('em_trophies') || '{}')
     }
   };
-  splitCareerIntoShards(JSON.parse(localStorage.getItem('em_player_career') || '{}')).forEach((part, i) => {
+  splitCareerIntoShards(getCareerData()).forEach((part, i) => {
     shards['shard_career_' + i] = { careerShard: i, PLAYER_CAREER_PART: part };
   });
 
@@ -821,9 +821,7 @@ function mergeCareerParts(parts){
     if(_salaryVault)salaryVaultAttachCareer(_salaryVault,cur,Object.keys(part));
   }
   const raw=JSON.stringify(cur);
-  if(raw!==_careerCacheRaw)localStorage.setItem(CAREER_KEY,raw);
-  _careerCacheRaw=raw;
-  _careerCacheObj=cur;
+  saveCareerData(cur);
   parts.clear();
 }
 function applyFirestoreShardData(data) {
@@ -855,7 +853,7 @@ function applyFirestoreShardData(data) {
     startupCareers.set(data.careerShard,data.PLAYER_CAREER_PART);
     if(_firstFullSyncDone)mergeCareerParts(startupCareers);
   }
-  if (data.PLAYER_CAREER && !_careerShardsPresent) localStorage.setItem('em_player_career', JSON.stringify(data.PLAYER_CAREER));
+  if (data.PLAYER_CAREER && !_careerShardsPresent) saveCareerData(data.PLAYER_CAREER);
   if (data.TROPHIES) localStorage.setItem('em_trophies', JSON.stringify(data.TROPHIES));
 }
 
@@ -1789,6 +1787,7 @@ const debouncedRenderAdminCompetitions = debounce(() => renderAdminCompetitions(
 
 async function init(){
 
+  await careerStoreInit();
   const firebaseReady = initFirebase();
   updatePremiumButton();
   loadData();  
@@ -2436,12 +2435,12 @@ function renamePlayerEverywhere(oldName, newName) {
 
   ['em_player_notes', 'em_player_career'].forEach(storageKey => {
     try {
-      const raw = JSON.parse(localStorage.getItem(storageKey) || '{}');
+      const raw = storageKey === 'em_player_career' ? getCareerData() : JSON.parse(localStorage.getItem(storageKey) || '{}');
       if (raw[oldKey] !== undefined && raw[newKey] === undefined) {
         raw[newKey] = raw[oldKey];
       }
       delete raw[oldKey];
-      localStorage.setItem(storageKey, JSON.stringify(raw));
+      if(storageKey === 'em_player_career') saveCareerData(raw); else localStorage.setItem(storageKey, JSON.stringify(raw));
     } catch(e) {}
   });
 
@@ -4383,20 +4382,45 @@ let editingCareerId = null;
 
 let _careerCacheRaw = null;
 let _careerCacheObj = null;
+let _careerDb = null;
+let _careerWrite = Promise.resolve();
+function careerOpenDB() {
+  return new Promise((resolve,reject)=>{
+    const request=indexedDB.open('basket_radar_storage',1);
+    request.onupgradeneeded=()=>request.result.createObjectStore('data');
+    request.onsuccess=()=>resolve(request.result);
+    request.onerror=()=>reject(request.error || Error('No se pudo abrir el almacenamiento del navegador.'));
+    request.onblocked=()=>reject(Error('Cierra otras pestañas de Basket Radar y vuelve a intentarlo.'));
+  });
+}
+function careerDBRead(key) {
+  return new Promise((resolve,reject)=>{const tx=_careerDb.transaction('data','readonly'),r=tx.objectStore('data').get(key);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
+}
+function careerDBWrite(key,value) {
+  return new Promise((resolve,reject)=>{const tx=_careerDb.transaction('data','readwrite');tx.objectStore('data').put(value,key);tx.oncomplete=()=>resolve();tx.onabort=tx.onerror=()=>reject(tx.error || Error('No se pudo guardar la copia local.'));});
+}
+async function careerStoreInit(){
+  try {
+    _careerDb=await careerOpenDB();
+    const stored=await careerDBRead('career');
+    if(stored && typeof stored==='object') {_careerCacheObj=stored;_careerCacheRaw=JSON.stringify(stored);}
+    else {const raw=localStorage.getItem(CAREER_KEY);if(raw){const old=JSON.parse(raw);await careerDBWrite('career',old);_careerCacheObj=old;_careerCacheRaw=raw;}}
+  } catch(e) {console.error('No se pudo abrir la copia de trayectorias:',e);}
+}
 function getCareerData() {
-  const raw = localStorage.getItem(CAREER_KEY) || '{}';
-  if (raw === _careerCacheRaw && _careerCacheObj) return _careerCacheObj;
-  let obj;
-  try { obj = JSON.parse(raw); } catch (e) { obj = {}; }
-  _careerCacheRaw = raw;
-  _careerCacheObj = obj;
-  return obj;
+  if(_careerCacheObj)return _careerCacheObj;
+  try {const raw=localStorage.getItem(CAREER_KEY)||'{}';_careerCacheObj=JSON.parse(raw);_careerCacheRaw=raw;}catch(e){_careerCacheObj={};_careerCacheRaw='{}';}
+  return _careerCacheObj;
 }
 function saveCareerData(data) {
-  const raw = JSON.stringify(data);
-  try { localStorage.setItem(CAREER_KEY, raw); } catch (e) { console.warn('No se pudo guardar el historial de carrera en local:', e); }
-  _careerCacheRaw = raw;
-  _careerCacheObj = data;
+  const raw=JSON.stringify(data);_careerCacheRaw=raw;_careerCacheObj=data;
+  if(_careerDb){
+    const copy=JSON.parse(raw);
+    _careerWrite=_careerWrite.catch(()=>{}).then(()=>careerDBWrite('career',copy));
+    _careerWrite.catch(e=>{console.error(e);showToast('No se pudo guardar la copia local de trayectorias. Conserva tu JSON.');});
+  } else {
+    try{localStorage.setItem(CAREER_KEY,raw);}catch(e){console.error(e);showToast('No se pudo guardar la copia local de trayectorias. Conserva tu JSON.');}
+  }
 }
 
 function nextCareerOrder(stints) {

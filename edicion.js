@@ -4892,9 +4892,9 @@ function deleteAgentRow(name, status) {
       const notesRaw = JSON.parse(localStorage.getItem('em_player_notes') || '{}');
       delete notesRaw[name.toLowerCase()];
       localStorage.setItem('em_player_notes', JSON.stringify(notesRaw));
-      const careerRaw = JSON.parse(localStorage.getItem('em_player_career') || '{}');
+      const careerRaw = getCareerData();
       delete careerRaw[name.toLowerCase()];
-      localStorage.setItem('em_player_career', JSON.stringify(careerRaw));
+      saveCareerData(careerRaw);
     } catch(e) {}
 
     reconcileMovements();
@@ -4913,7 +4913,7 @@ function playerNameInUse(key, exceptKey) {
   if (PLAYER_INFO[key]) return true;
   try {
     if (JSON.parse(localStorage.getItem('em_player_notes') || '{}')[key] !== undefined) return true;
-    if (JSON.parse(localStorage.getItem('em_player_career') || '{}')[key] !== undefined) return true;
+    if (getCareerData()[key] !== undefined) return true;
   } catch (e) {}
   if (movements.some(m => same(m.jugador)) || rumors.some(r => same(r.jugador)) || rumorsResolved.some(r => same(r.jugador))) return true;
   return Object.keys(ROSTERS).some(team => ROSTERS[team].some(p => same(p.n)));
@@ -5039,9 +5039,9 @@ function deleteCurrentPlayer() {
     const notesRaw = JSON.parse(localStorage.getItem('em_player_notes') || '{}');
     delete notesRaw[name.toLowerCase()];
     localStorage.setItem('em_player_notes', JSON.stringify(notesRaw));
-    const careerRaw = JSON.parse(localStorage.getItem('em_player_career') || '{}');
+    const careerRaw = getCareerData();
     delete careerRaw[name.toLowerCase()];
-    localStorage.setItem('em_player_career', JSON.stringify(careerRaw));
+    saveCareerData(careerRaw);
   } catch(e) {}
   delete PLAYER_INFO[name.toLowerCase()];
 
@@ -5084,8 +5084,8 @@ function saveNewTeam() {
   saveData();
 }
 
-function exportData() {
-  const data = {
+function buildExportData() {
+  return {
     version: 1,
     exportedAt: new Date().toISOString(),
     rumors,
@@ -5109,9 +5109,13 @@ function exportData() {
     TEAM_INFO,
     TEAM_ASSOCIATES,
     PLAYER_NOTES: JSON.parse(localStorage.getItem('em_player_notes') || '{}'),
-    PLAYER_CAREER: JSON.parse(localStorage.getItem(CAREER_KEY) || '{}'),
+    PLAYER_CAREER: getCareerData(),
     TROPHIES: JSON.parse(localStorage.getItem(TROPHIES_KEY) || '{}')
   };
+}
+
+function exportData() {
+  const data = buildExportData();
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -5125,13 +5129,17 @@ function importData(event) {
   const file = event.target.files[0];
   if (!file) return;
   const reader = new FileReader();
-  reader.onload = (e) => {
+  reader.onload = async (e) => {
     try {
       const data = JSON.parse(e.target.result);
       if (!data.rumors || !data.movements || !data.ROSTERS) {
         alert('El archivo no tiene el formato correcto.'); return;
       }
-      if (!confirm('¿Importar estos datos? Se sobreescribirán los datos actuales.')) return;
+      if (!isAdmin() || !db || !isFirebaseInitialized || !allShardsSeen() || startupCareers.size || !['present','empty'].includes(_vaultState) || _pendingSaves) throw Error('Inicia sesión como administrador y espera a que termine la sincronización antes de importar.');
+      if (!_careerDb) throw Error('El almacenamiento local no está disponible. Conserva el JSON y revisa los permisos del navegador.');
+      if (!confirm('¿Importar estos datos? Se sobreescribirán los datos actuales. Conserva el archivo JSON original.')) return;
+      await careerDBWrite('before_import_backup', buildExportData());
+      await careerDBWrite('import_backup', data);
       rumors = data.rumors;
       rumorsResolved = data.rumorsResolved || [];
       movements = data.movements;
@@ -5154,16 +5162,16 @@ function importData(event) {
       if (data.TEAM_INFO) { TEAM_INFO = data.TEAM_INFO; }
       if (data.TEAM_ASSOCIATES) { TEAM_ASSOCIATES = data.TEAM_ASSOCIATES; }
       if (data.PLAYER_NOTES) localStorage.setItem('em_player_notes', JSON.stringify(data.PLAYER_NOTES));
-      if (data.PLAYER_CAREER) localStorage.setItem(CAREER_KEY, JSON.stringify(data.PLAYER_CAREER));
+      if (data.PLAYER_CAREER) { saveCareerData(data.PLAYER_CAREER); await _careerWrite; }
       if (data.TROPHIES) localStorage.setItem(TROPHIES_KEY, JSON.stringify(data.TROPHIES));
-      saveData();
       reconcileMovements();
+      const saved = await saveData();
       updateTeamLists();
       updateStats();
       renderRumores();
       renderMov();
       renderPlantillas();
-      alert('Datos importados correctamente.');
+      alert(saved ? 'Datos importados y guardados en el servidor.' : 'La importación se ha preparado, pero no se ha podido confirmar el guardado en el servidor. Conserva el JSON e inténtalo de nuevo.');
     } catch(err) {
       alert('Error al leer el archivo JSON: ' + err.message);
     }

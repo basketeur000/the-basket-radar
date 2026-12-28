@@ -4,7 +4,7 @@ function loadFeature(name){
   if(featureTasks.has(name))return featureTasks.get(name);
   const task=new Promise((resolve,reject)=>{
     const el=document.createElement('script');
-    el.src='/'+name+'.js?v='+(name==='actas'?'20261227c11':['estadisticas','edicion','fichas','graficos'].includes(name)?'20261227c10':['equipo-stats','alta-acta'].includes(name)?'20261226s4':'20261226r5');
+    el.src='/'+name+'.js?v='+(name==='edicion'?'20261227f13':name==='actas'?'20261227c11':['estadisticas','edicion','fichas','graficos'].includes(name)?'20261227c10':['equipo-stats','alta-acta'].includes(name)?'20261226s4':'20261226r5');
     el.onload=()=>{
       if(!readyFeatures.has(name)){reject(Error('Módulo incompleto: '+name));return;}
       resolve();
@@ -4681,7 +4681,7 @@ document.addEventListener('error', (e) => {
 
 const HEADSHOT_API = '/api/player-headshots';
 
-const LEAGUE_HEADSHOT_PRIORITY = ['EuroLeague', 'EuroCup', 'ACB', 'GBL', 'LBA', 'BCL', 'ABA League', 'LNB Pro A', 'BBL', 'LKL', 'Winner League', 'FIBA Europe Cup', 'Primera FEB', 'BSL', 'Serie A2', 'LNB Pro B', 'ProA', 'NKL', 'A2 Grecia', 'TBL', 'Liga Leumit', 'ABA League 2'];
+const LEAGUE_HEADSHOT_PRIORITY = ['EuroLeague', 'EuroCup', 'ACB', 'GBL', 'LBA', 'BCL', 'ABA League', 'LNB Pro A', 'BBL', 'LKL', 'Winner League', 'FIBA Europe Cup', 'Primera FEB', 'BSL', 'Serie A2', 'LNB Pro B', 'ProA', 'NKL', 'A2 Grecia', 'TBL', 'Liga Leumit', 'ABA League 2', 'PLK', '1 Liga Polska', 'OBLK', 'NBA'];
 
 const HEADSHOT_PER_TEAM = ['ACB', 'GBL', 'Primera FEB'];
 const _phRosterCache = new Map();    

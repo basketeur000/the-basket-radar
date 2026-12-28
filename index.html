@@ -42,7 +42,7 @@
 <script defer src="radar.js?v=20261226r5"></script>
 <script defer src="rendimiento.js?v=9"></script>
 <script defer src="inicio.js?v=11"></script>
-<script defer src="app.js?v=20261227c11"></script>
+<script defer src="app.js?v=20261227f13"></script>
 </head>
 <body>
 <script>
@@ -288,7 +288,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
       <option value="FIBA Europe Cup">FIBA Europe Cup</option>
       <option value="Primera FEB">Primera FEB (España)</option>
       <option value="Serie A2">Serie A2 (Italia, 2ª)</option>
-      <option value="LNB Pro B">LNB Pro B (Francia, 2ª)</option>
+      <option value="LNB Pro B">Élite 2 (Francia)</option>
       <option value="ProA">ProA (Alemania, 2ª)</option>
       <option value="NKL">NKL (Lituania, 2ª)</option>
       <option value="A2 Grecia">A2 Basket League (Grecia, 2ª)</option>
@@ -532,7 +532,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
       <option value="FIBA Europe Cup">FIBA Europe Cup</option>
       <option value="Primera FEB">Primera FEB (España)</option>
       <option value="Serie A2">Serie A2 (Italia, 2ª)</option>
-      <option value="LNB Pro B">LNB Pro B (Francia, 2ª)</option>
+      <option value="LNB Pro B">Élite 2 (Francia)</option>
       <option value="ProA">ProA (Alemania, 2ª)</option>
       <option value="NKL">NKL (Lituania, 2ª)</option>
       <option value="A2 Grecia">A2 Basket League (Grecia, 2ª)</option>
@@ -893,8 +893,9 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
     <div class="ph-stats" id="ph-stats">Calculando…</div>
     <div class="ph-controls">
       <input class="form-input" id="ph-scope" list="team-list" autocomplete="off" placeholder="Equipo (busca a toda su plantilla) · vacío = solo jugadores sin foto">
+      <input class="form-input" id="ph-player" list="all-player-list" autocomplete="off" placeholder="Jugador o apellido" aria-label="Buscar por jugador">
       <select class="form-input" id="ph-source" title="Web donde buscar las fotos">
-        <option value="auto">🌐 Auto: web oficial de la liga del equipo → Wikipedia</option>
+        <option value="auto">🌐 Auto · ligas del club, índice y Wikipedia</option>
         <option value="EuroLeague">EuroLeague (euroleaguebasketball.com)</option>
         <option value="EuroCup">EuroCup (euroleaguebasketball.com)</option>
         <option value="ACB">ACB (acb.com)</option>
@@ -908,22 +909,27 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
         <option value="Winner League">Winner League (basket.co.il)</option>
         <option value="FIBA Europe Cup">FIBA Europe Cup (fiba.basketball)</option>
         <option value="Primera FEB">Primera FEB (feb.es)</option>
-        <option value="BSL">BSL Turquía</option>
+        <option value="BSL">BSL · 3 clubes</option>
         <option value="Serie A2">Serie A2 (Italia, 2ª)</option>
-        <option value="LNB Pro B">LNB Pro B (Francia, 2ª)</option>
+        <option value="LNB Pro B">Élite 2 (Francia)</option>
         <option value="ProA">ProA (Alemania, 2ª)</option>
         <option value="NKL">NKL (Lituania, 2ª)</option>
-        <option value="A2 Grecia">A2 Basket League (Grecia, 2ª)</option>
-        <option value="TBL">TBL (Turquía, 2ª)</option>
+        <option value="A2 Grecia">Elite League griega · 2 clubes</option>
+        <option value="TBL">TBL · 2 clubes</option>
         <option value="Liga Leumit">Liga Leumit (Israel, 2ª)</option>
         <option value="ABA League 2">ABA League 2 (2ª)</option>
+        <option value="PLK">Polonia · Orlen Basket Liga</option>
+        <option value="1 Liga Polska">Polonia · 1 Liga masculina</option>
+        <option value="OBLK">Polonia · Orlen Basket Liga femenina</option>
+        <option value="NBA">NBA (nba.com)</option>
         <option value="wiki">Solo Wikipedia / Wikidata</option>
       </select>
       <button class="btn-save" id="ph-run" onclick="phRun()">🔎 Buscar fotos</button>
       <button class="btn-secondary" id="ph-health" onclick="phHealthCheck()" title="Comprueba qué webs oficiales responden y sacan fotos">🩺 Comprobar webs</button>
       <button class="btn-cancel" id="ph-stop" onclick="phStop()" style="display:none;">Detener</button>
     </div>
-    <div class="mv-hint">Con un <b>equipo</b> indicado busca a <b>toda su plantilla</b> (también a quienes ya tienen foto, que salen sin marcar para que decidas si reemplazarla). Sin equipo, busca solo a los jugadores sin foto, de 120 en 120. En modo <b>Auto</b> busca primero en las <b>webs oficiales</b> de las competiciones del equipo (EuroLeague/EuroCup, ACB, GBL, LBA…, fotos de cabeza) y, si el jugador no sale ahí, en Wikidata/Wikipedia (es y en), priorizando la imagen principal de cada persona y descartando escudos y fotos de grupo. Guarda el <b>enlace</b> a la imagen (así no engorda los datos) y, con la opción de copia activada, además <b>guarda el archivo en tu repositorio de GitHub</b> para que no se pierda si la web de origen cambia o la quita. Revisa la selección antes de guardar: los jugadores poco conocidos pueden no tener foto.</div>
+    <div class="mv-hint">Indica un equipo o un jugador para revisar también las fotos existentes. Sin esos filtros, se buscan hasta 120 jugadores sin foto de la liga elegida por tanda. En <b>Auto</b> se consultan las ligas del club, el índice de retratos de 2026-27 y Wikipedia. La cobertura por clubes incluye Anadolu Efes, Galatasaray y Tofaş en BSL, Final Spor y Göztepe en TBL, y Amyntas y Panionios en Grecia. Las ligas del grupo «Otras» filtran la plantilla y buscan en el índice y Wikipedia. Las alternativas y los reemplazos se dejan sin marcar para que los revises.</div>
+    <div class="ph-controls"><button class="btn-secondary" id="ph-next" hidden onclick="phRun(true)">Siguiente tanda</button></div>
     <div class="ph-mirror" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:8px 0;">
       <span id="ph-mirror-status" style="font-size:12px; color:var(--text-sub); flex:1; min-width:220px;">💾 Copias en GitHub: comprobando…</span>
       <button class="btn-secondary" id="ph-mirror-btn" onclick="mirrorAll()" title="Guarda en tu repositorio de GitHub una copia de cada foto que aún depende de una web externa, para que no se pierdan">💾 Copiar fotos a GitHub</button>

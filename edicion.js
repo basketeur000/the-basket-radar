@@ -3587,7 +3587,7 @@ function wcParseInfobox(html, opts) {
 
 async function wcApi(lang, params) {
   const qs = new URLSearchParams(Object.assign({ format: 'json', formatversion: '2', origin: '*' }, params));
-  const r = await fetch(`https://${lang}.wikipedia.org/w/api.php?${qs}`);
+  const r = await fetch(`https://${lang}.wikipedia.org/w/api.php?${qs}`,{signal:AbortSignal.timeout(28500)});
   if (!r.ok) throw new Error('Wikipedia respondió HTTP ' + r.status);
   return r.json();
 }
@@ -4045,7 +4045,7 @@ function phCommonsUrl(file, width) {
 async function wikidataPortrait(qid) {
   if (!qid) return null;
   const url = 'https://www.wikidata.org/w/api.php?action=wbgetclaims&format=json&origin=*&entity=' + encodeURIComponent(qid) + '&property=P18';
-  const r = await fetch(url);
+  const r = await fetch(url,{signal:AbortSignal.timeout(5500)});
   if (!r.ok) return null;
   const data = await r.json();
   const claims = (data.claims && data.claims.P18) || [];
@@ -4067,7 +4067,7 @@ async function wikiFindPlayerPhoto(name) {
     const url = `https://${lang}.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=0&gsrlimit=5` +
       `&gsrsearch=${encodeURIComponent(q)}&prop=pageimages|description|pageprops&ppprop=wikibase_item&piprop=thumbnail|name&pithumbsize=250`;
     let data;
-    try { const r = await fetch(url); if (!r.ok) continue; data = await r.json(); } catch (e) { throw new Error('network'); }
+    try { const r = await fetch(url,{signal:AbortSignal.timeout(5500)}); if (!r.ok) continue; data = await r.json(); } catch (e) { continue; }
     const pages = Object.values((data.query && data.query.pages) || {}).sort((a, b) => (a.index || 99) - (b.index || 99));
     for (const pg of pages) {
       if (!PH_BASKET_RE.test(pg.description || '')) continue; // tiene que ser baloncestista
@@ -4092,16 +4092,31 @@ async function ppFindPhoto() {
   const btn = document.getElementById('pp-foto-find');
   btn.disabled = true; const old = btn.textContent; btn.textContent = '⏳';
   try {
+    const searchedPlayer=currentPanelPlayer;
     const cur = getPlayerCurrentTeam(currentPanelPlayer);
     const f = await findBestPlayerPhoto(currentPanelPlayer, cur && cur.team, 'auto');
-    if (f) { ppSetPhoto(f.url); showToast('📷 Foto encontrada en ' + (f.official ? f.source + ' (web oficial)' : 'Wikipedia (' + f.title + ')')); }
+    if(currentPanelPlayer!==searchedPlayer)return;
+    if (f) {
+      if(f.review||phHasPhoto(searchedPlayer)){
+        document.getElementById('pp-foto-url').value=f.url;
+        previewPlayerPhoto();
+        if(!confirm('Revisa la propuesta de '+f.source+' para '+searchedPlayer+'. ¿Guardar esta foto?')){
+          document.getElementById('pp-foto-url').value=PLAYER_INFO[searchedPlayer.toLowerCase()]?.foto||'';
+          previewPlayerPhoto();return;
+        }
+      }
+      ppSetPhoto(f.url); showToast('📷 Foto encontrada en ' + (f.official ? f.source + ' (web oficial)' : 'Wikipedia (' + f.title + ')')); }
     else showToast('No he encontrado foto de ' + currentPanelPlayer + ' (ni en webs oficiales ni en Wikipedia)');
   } catch (e) { showToast('No se pudo conectar para buscar la foto'); }
-  btn.disabled = false; btn.textContent = old;
+  finally {btn.disabled = false; btn.textContent = old;}
 }
 
+function phPhotoKey(name){
+  const n=normText(name);
+  return /[Α-ωא-ת]/u.test(n)?n.replace(/[^\p{L}\p{N}]+/gu,' ').trim():rNormMatch(name);
+}
 function phNameTokens(name) {
-  return rNormMatch(name).replace(/\b(jr|sr|ii|iii|iv)\b/g, ' ').split(' ').filter(Boolean);
+  return phPhotoKey(name).replace(/\b(jr|sr|ii|iii|iv)\b/g, ' ').split(' ').filter(Boolean);
 }
 
 function phSameNick(a, b) {
@@ -4153,17 +4168,84 @@ function phNamesMatch(a, b) {
   return covers(ta, tb) || covers(tb, ta);
 }
 
-function phLeaguesFor(team, forced) {
-  if (forced && forced !== 'auto') return forced === 'wiki' ? [] : [forced];
-  const comps = (team && !isNonTeam(team)) ? (TEAM_COMPETITIONS[team] || []) : [];
-  const ordered = comps.filter(c => LEAGUE_HEADSHOT_PRIORITY.includes(c))
-    .sort((a, b) => LEAGUE_HEADSHOT_PRIORITY.indexOf(a) - LEAGUE_HEADSHOT_PRIORITY.indexOf(b));
-  if (ordered.length) return ordered;
-  // Equipo real pero sin ninguna liga con web oficial asignada (p. ej. un club de Primera FEB que no está en TEAM_COMPETITIONS):
-  // se prueba ACB, Primera FEB y ABA League por el nombre del club; si no lo encuentran devuelven vacío sin más
-  if (team && !isNonTeam(team)) return ['ACB', 'Primera FEB', 'ABA League'];
-  // Agentes libres / sin equipo: la API de EuroLeague/EuroCup también incluye a los que aún no han fichado
-  return ['EuroLeague', 'EuroCup'];
+const phAliases={
+  'pro a alemania':'ProA','barmer 2 basketball bundesliga':'ProA','2 basketball bundesliga':'ProA',
+  'lnb elite2':'LNB Pro B','elite2':'LNB Pro B','pro b':'LNB Pro B',
+  'elite league':'A2 Grecia','a2 basket league':'A2 Grecia','greek elite league':'A2 Grecia',
+  'liga leumit israel':'Liga Leumit','ligat leumit':'Liga Leumit','national league israel':'Liga Leumit',
+  'basketbol super ligi':'BSL','turkiye basketbol ligi':'TBL','turkish basketball league':'TBL',
+  'lega nazionale pallacanestro':'Serie A2','lnp serie a2':'Serie A2',
+  'liga endesa':'ACB','betclic elite':'LNB Pro A','elite 2':'LNB Pro B','lnb elite 2':'LNB Pro B',
+  'basketball champions league':'BCL','euroliga':'EuroLeague','eurocup':'EuroCup',
+  'easycredit bbl':'BBL','bundesliga':'BBL','basketball bundesliga':'BBL',
+  'aba 2':'ABA League 2','aba liga 2':'ABA League 2','aba league 2':'ABA League 2','aba liga':'ABA League',
+  'liga acb':'ACB','greek basket league':'GBL','esake':'GBL','lega basket serie a':'LBA',
+  'orlen basket liga':'PLK','pbl polonia':'PLK','polska liga koszykowki':'PLK','obl':'PLK',
+  '1lm':'1 Liga Polska','1 liga':'1 Liga Polska','pekao s a 1 liga mezczyzn':'1 Liga Polska',
+  'orlen basket liga kobiet':'OBLK','urbo nkl':'NKL','leb oro':'Primera FEB','israeli premier league':'Winner League'
+};
+function phLeagueKey(key){
+  const x=rNormMatch(key);
+  return LEAGUE_HEADSHOT_PRIORITY.find(k=>rNormMatch(k)===x)|| (Object.hasOwn(phAliases,x)?phAliases[x]:key);
+}
+function phCompetitions(team,history){
+  if(!team||isNonTeam(team))return [];
+  const hist=history?history(team):getTeamCompsForYear(team,getCurrentSeasonEndYear());
+  const comps=hist.length?hist:TEAM_COMPETITIONS[team]||[];
+  return [...new Set(comps.map(phLeagueKey))];
+}
+function phDirect(l){return LEAGUE_HEADSHOT_PRIORITY.includes(l)}
+function phLeaguesFor(team,forced){
+  if(forced&&forced!=='auto')return phDirect(forced)?[forced]:[];
+  const comps=phCompetitions(team);
+  if(!comps.length)return team&&!isNonTeam(team)?['ACB','Primera FEB','ABA League']:['EuroLeague','EuroCup'];
+  return LEAGUE_HEADSHOT_PRIORITY.filter(l=>phDirect(l)&&comps.includes(l));
+}
+function phSetup(){
+  const select=document.getElementById('ph-source');
+  if(!select)return;
+  if(!select.dataset.linked){
+    for(const id of ['ph-scope','ph-player','ph-source'])document.getElementById(id).addEventListener('input',()=>{document.getElementById('ph-next').hidden=true});
+    select.dataset.linked='1';
+  }
+  const prev=select.value;
+  select.querySelectorAll('optgroup[data-extra]').forEach(x=>x.remove());
+  const other=document.createElement('optgroup');
+  other.label='Otras ligas · índice y Wikipedia';other.dataset.extra='1';
+  const seen=new Set([...select.options].map(x=>x.value));
+  for(const c of getAllCompetitions()){
+    const k=phLeagueKey(c.key);
+    if(!seen.has(k)){other.appendChild(new Option(c.label||k,k));seen.add(k)}
+  }
+  select.appendChild(other);
+  select.value=seen.has(prev)?prev:'auto';
+}
+let phIndexTask;
+function phIndex(){
+  if(!phIndexTask)phIndexTask=fetch('/datos/fotos-2026.json?v=13',{signal:AbortSignal.timeout(9000)})
+    .then(r=>r.json()).then(data=>{
+      const index=new Map();
+      for(const [source,rows] of Object.entries(data))for(const [name,team,photo,alt] of rows){
+        for(const n of new Set([name,...(alt||[])].map(phPhotoKey))){
+          if(!n)continue;
+          if(!index.has(n))index.set(n,[]);
+          index.get(n).push({name,team,photo,source});
+        }
+      }
+      return index;
+    }).catch(()=>{window._phWarnings.add('Índice local no disponible. Se consultarán las webs.');return new Map()});
+  return phIndexTask;
+}
+function phCheckImage(url){
+  if(!/^https:\/\//i.test(url))return Promise.resolve(false);
+  return new Promise(resolve=>{
+    const im=new Image();
+    const finish=ok=>{clearTimeout(timer);im.onload=im.onerror=null;resolve(ok)};
+    const timer=setTimeout(()=>finish(false),7500);
+    im.referrerPolicy='no-referrer';
+    im.onload=()=>finish(im.naturalWidth>=40&&im.naturalHeight>=40);
+    im.onerror=()=>finish(false);im.src=url;
+  });
 }
 
 function phFetchRoster(league, team) {
@@ -4172,11 +4254,12 @@ function phFetchRoster(league, team) {
   if (perTeam && !team) return Promise.resolve([]);
   const key = `${league}|${perTeam ? normText(team) : '*'}|${season}`;
   if (_phRosterCache.has(key)) return _phRosterCache.get(key);
-  const qs = new URLSearchParams({ league, season: String(season) });
-  if (team) qs.set('team', team);   // siempre se envía: así cliente y servidor no pueden desincronizarse sobre qué ligas son por equipo
-  const p = fetch(`${HEADSHOT_API}?${qs}`)
+  const qs = new URLSearchParams({ league, season: String(season), v:'13' });
+  if (perTeam) qs.set('team', team);
+  const p = fetch(`${HEADSHOT_API}?${qs}`,{signal:AbortSignal.timeout(28500)})
     .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
     .then(d => {
+      if(d.note||d.disabled)window._phWarnings.add(league+' · '+(d.note||d.disabled));
       if (d.warning && !d.disabled) window._phWarnings.add(`${league}${perTeam ? ' (' + team + ')' : ''}: ${d.warning}`);
       const list = Array.isArray(d.players) ? d.players : [];
       if (!list.length) {                              // no cachear fallos: se reintentará...
@@ -4195,21 +4278,39 @@ function phFetchRoster(league, team) {
   return p;
 }
 
-async function findBestPlayerPhoto(name, team, forced) {
-  forced = forced || 'auto';
-  for (const league of phLeaguesFor(team, forced)) {
-    const roster = await phFetchRoster(league, team);
-    const hits = roster.filter(p => p.photo && (phNamesMatch(name, p.name) || (p.altNames || []).some(n => phNamesMatch(name, n))));
-    if (!hits.length) continue;
-    // Si hay homónimos, preferir el del mismo equipo
-    const tk = normText(team || '');
-    const best = (tk && hits.find(h => h.team && (normText(h.team).includes(tk) || tk.includes(normText(h.team))))) || hits[0];
-    return { url: best.photo, source: best.source || league, official: true };
+async function findBestPlayerPhoto(name,team,forced='auto'){
+  const checked=new Set(),tk=rNormMatch(team||''),nk=phPhotoKey(name);
+  const leagues=phLeaguesFor(team,forced);
+  const same=p=>{const t=rNormMatch(p.team||'');return !!(tk&&t&&(tk===t||tk.includes(t)||t.includes(tk)))};
+  async function pick(rows,backup=false){
+    const hits=rows.filter(p=>p.photo&&!checked.has(p.photo));
+    hits.sort((a,b)=>Number(same(b))-Number(same(a))||Number(rNormMatch(b.name)===nk)-Number(rNormMatch(a.name)===nk));
+    for(const p of hits){
+      checked.add(p.photo);
+      if(await phCheckImage(p.photo))return {url:p.photo,source:p.source,official:true,
+        review:backup||phPhotoKey(p.name)!==nk||p.source==="Liga Leumit"||p.source==="A2 Grecia"||(!same(p)&&hits.length>1),candidate:p.name,club:p.team};
+    }
+    return null;
   }
-  // Respaldo Wikipedia/Wikidata (no si se forzó una web oficial concreta)
-  if (forced === 'auto' || forced === 'wiki') {
-    const w = await wikiFindPlayerPhoto(name);
-    if (w) return { ...w, official: false };
+  if(forced!=='wiki'){
+    const rows=(await phIndex()).get(nk)||[];
+    const primary=rows.filter(p=>leagues.includes(p.source)).sort((a,b)=>leagues.indexOf(a.source)-leagues.indexOf(b.source));
+    const first=await pick(primary);
+    if(first)return first;
+    for(const league of leagues){
+      const roster=await phFetchRoster(league,team);
+      const hits=roster.filter(p=>p.photo&&(phNamesMatch(name,p.name)||(p.altNames||[]).some(n=>phNamesMatch(name,n))));
+      const photo=await pick(hits);
+      if(photo)return photo;
+    }
+    if(!phDirect(forced)||['TBL','BSL','A2 Grecia'].includes(forced)){
+      const other=await pick(rows,true);
+      if(other)return other;
+    }
+  }
+  if(!phDirect(forced)||['TBL','BSL','A2 Grecia'].includes(forced)){
+    const w=await wikiFindPlayerPhoto(name);
+    if(w&&await phCheckImage(w.url))return {...w,official:false,review:true};
   }
   return null;
 }
@@ -4220,7 +4321,7 @@ async function phHealthCheck() {
   if (btn) btn.disabled = true;
   prog.textContent = 'Comprobando todas las webs (puede tardar hasta ~25 s)…';
   try {
-    const r = await fetch(HEADSHOT_API + '?league=health');
+    const r = await fetch(HEADSHOT_API + '?league=health&season='+(getCurrentSeasonEndYear()-1),{signal:AbortSignal.timeout(29500)});
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const d = await r.json();
     const rows = d.results.slice().sort((a, b) => (b.ok - a.ok) || (!!a.disabled - !!b.disabled) || a.league.localeCompare(b.league)).map(x => {
@@ -4238,10 +4339,10 @@ async function phHealthCheck() {
   if (btn) btn.disabled = false;
 }
 
-function phPlayersAll(includeCoaches) {
+function phPlayersAll(includeCoaches,scope) {
   const seen = new Map();
   Object.entries(ROSTERS).forEach(([team, list]) => (list || []).forEach(p => {
-    if (!p || !p.n || (p.isCoach && !includeCoaches)) return;
+    if (!p || !p.n || (p.isCoach && !includeCoaches) || (scope && normText(team)!==normText(scope))) return;
     const k = p.n.toLowerCase();
     if (!seen.has(k)) seen.set(k, { name: p.n, team });
   }));
@@ -4251,6 +4352,7 @@ function phPlayersAll(includeCoaches) {
 function phHasPhoto(name) { return !!((PLAYER_INFO[name.toLowerCase()] || {}).foto); }
 
 function phRefreshStats() {
+  phSetup();
   const el = document.getElementById('ph-stats');
   if (!el) return;
   const all = phPlayersAll();
@@ -4270,34 +4372,48 @@ function phStop() { window._ph.stop = true; }
 
 function phClear() { window._ph.results = []; document.getElementById('ph-grid').innerHTML = ''; document.getElementById('ph-actions').style.display = 'none'; document.getElementById('ph-progress').textContent = ''; }
 
-async function phRun() {
+async function phRun(next=false) {
   const ph = window._ph;
   if (ph.running) return;
   const scopeRaw = document.getElementById('ph-scope').value.trim();
   const forcedSource = (document.getElementById('ph-source') || {}).value || 'auto';
   const prog = document.getElementById('ph-progress');
-  // Con un EQUIPO indicado se busca a TODA su plantilla (incluidos los que ya tienen foto y el
-  // cuerpo técnico), para poder revisar o renovar fotos. Sin equipo, solo a los que no tienen foto
-  // (si no, en un lote de 120 se repetirían siempre los mismos).
-  let pool;
-  if (scopeRaw) {
-    const alias = resolveTeamAlias(scopeRaw);
-    const team = alias ? alias.canonical : scopeRaw;
-    pool = phPlayersAll(true).filter(p => p.team.toLowerCase() === team.toLowerCase());
-    if (!pool.length) { prog.textContent = 'No encuentro ese equipo o no tiene jugadores.'; return; }
-  } else {
-    pool = phPlayersAll().filter(p => !phHasPhoto(p.name));
-    if (!pool.length) { prog.textContent = 'Todos los jugadores ya tienen foto. Indica un equipo para volver a buscar a toda su plantilla.'; return; }
+  const query=phPhotoKey(document.getElementById('ph-player').value);
+  const scope=scopeRaw?(resolveTeamAlias(scopeRaw)?.canonical||scopeRaw):'';
+  const history=teamHistoryLookup(getCurrentSeasonEndYear()),byClub=new Map();
+  const pool=phPlayersAll(!!scope||!!query,scope).filter(p=>{
+    if(scope&&normText(p.team)!==normText(scope))return false;
+    if(query&&!phPhotoKey(p.name).includes(query))return false;
+    if(!scope&&!query&&phHasPhoto(p.name))return false;
+    if(scope||query||forcedSource==='auto'||forcedSource==='wiki')return true;
+    if(!byClub.has(p.team))byClub.set(p.team,phCompetitions(p.team,history));
+    return byClub.get(p.team).includes(forcedSource);
+  });
+  const button=document.getElementById('ph-next');
+  if(ph.results.some(r=>r.on)&&!confirm('Quedan fotos seleccionadas sin guardar. ¿Descartar la selección y continuar?'))return;
+  const batchKey=JSON.stringify([scope,query,forcedSource]);
+  if(!next||ph.batchKey!==batchKey){ph.visited=new Set();ph.batchKey=batchKey}
+  const rest=pool.filter(p=>!ph.visited.has(p.name.toLowerCase()));
+  const todo=rest.slice(0,120);
+  button.hidden=true;
+  if(!todo.length){
+    phClear();
+    prog.textContent=next?'Has llegado al final.':scope||query?'No hay jugadores que coincidan en las plantillas.':'No quedan jugadores sin foto en este filtro. Para buscar en otra liga, indica el equipo o el jugador.';
+    return;
   }
-  const todo = scopeRaw ? pool : pool.slice(0, 120);
+  _phRosterCache.clear();
+  if(!next)phIndexTask=undefined;
+  const saveBtn=document.getElementById('ph-save');
+  saveBtn.disabled=true;
+  document.getElementById('ph-grid').replaceChildren();
   ph.running = true; ph.stop = false; ph.results = [];
   window._phWarnings.clear();
   document.getElementById('ph-run').disabled = true; document.getElementById('ph-stop').style.display = '';
   document.getElementById('ph-actions').style.display = 'none';
-  let done = 0, news = 0, replaces = 0, same = 0, netError = false;
+  let done = 0, news = 0, replaces = 0, same = 0;
   const queue = todo.slice();
   const worker = async () => {
-    while (queue.length && !ph.stop && !netError) {
+    while (queue.length && !ph.stop) {
       const p = queue.shift();
       try {
         const f = await findBestPlayerPhoto(p.name, p.team, forcedSource);
@@ -4305,21 +4421,25 @@ async function phRun() {
           const cur = (PLAYER_INFO[p.name.toLowerCase()] || {}).foto || '';
           if (cur && cur === f.url) same++;                       // ya tiene exactamente esa foto
           else if (cur) { ph.results.push({ name: p.name, team: p.team, ...f, current: cur, replaces: true, on: false }); replaces++; }
-          else { ph.results.push({ name: p.name, team: p.team, ...f, on: true }); news++; }
+          else { ph.results.push({ name: p.name, team: p.team, ...f, on: !f.review }); news++; }
         }
-      } catch (e) { netError = true; }
+      } catch (e) { window._phWarnings.add('Alguna búsqueda no respondió. El resto del lote continúa.'); }
+      ph.visited.add(p.name.toLowerCase());
       done++;
       prog.innerHTML = `Buscando… <b>${done}</b> de ${todo.length} · ${news} nuevas${replaces ? ' · ' + replaces + ' para reemplazar' : ''}`;
-      phRenderGrid();
+      if(fastPaint())phRenderGrid();
     }
   };
+  let paintAt=0;
+  function fastPaint(){if(Date.now()<paintAt)return false;paintAt=Date.now()+650;return true}
   await Promise.all([worker(), worker(), worker()]);
   ph.running = false;
+  button.hidden=rest.length<=done;
+  button.textContent='Siguiente tanda · '+(rest.length-done)+' pendientes';
   document.getElementById('ph-run').disabled = false; document.getElementById('ph-stop').style.display = 'none';
   const resumen = `<b>${news}</b> fotos nuevas` + (replaces ? ` · <b>${replaces}</b> de jugadores que ya tenían otra (sin marcar: márcalas para reemplazarlas)` : '') + (same ? ` · ${same} sin cambios` : '');
-  const avisos = window._phWarnings.size ? `<br>⚠️ ${[...window._phWarnings].map(mEsc).join('<br>⚠️ ')}` : '';
-  prog.innerHTML = netError ? '⚠️ No se pudo conectar (revisa tu conexión). Se muestran las encontradas hasta ahora.'
-    : `${ph.stop ? 'Detenido' : 'Terminado'} (${done} de ${todo.length} buscados): ${resumen}. Revisa antes de guardar.` + avisos;
+  const avisos = window._phWarnings.size ? `<br>⚠️ ${[...window._phWarnings].slice(0,6).map(mEsc).join('<br>⚠️ ')}` : '';
+  prog.innerHTML = `${ph.stop ? 'Detenido' : 'Terminado'} (${done} de ${todo.length} buscados): ${resumen}. Revisa antes de guardar.` + avisos;
   phRenderGrid();
 }
 
@@ -4342,7 +4462,7 @@ function phRenderGrid() {
       <input type="checkbox" ${r.on ? 'checked' : ''} onchange="phToggle(${i}, this.checked)">
       <img src="${mEsc(r.url)}" alt="${mEsc(r.name)}" loading="lazy" referrerpolicy="no-referrer" onerror="phImgError(${i})">
       ${r.current ? `<img class="ph-cur" src="${mEsc(r.current)}" alt="Foto actual" title="Foto actual" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}
-      ${nameHtml}${sub}${src}
+      ${nameHtml}${sub}${src}${r.review?'<span class="ph-status warn">Revisar · '+mEsc([r.candidate||r.title,r.club].filter(Boolean).join(' · '))+'</span>':''}
       ${r.broken ? '<span class="ph-status warn">⚠️ la imagen no carga</span>' : ''}
     </label>`;
   }).join('');
@@ -4401,11 +4521,11 @@ function phImportList() {
 
 function phToggle(i, on) { window._ph.results[i].on = on; const el = document.querySelectorAll('.ph-item')[i]; if (el) el.classList.toggle('on', on); phRenderCount(); }
 
-function phRenderCount() { const n = window._ph.results.filter(r => r.on && r.name).length; document.getElementById('ph-save').textContent = 'Guardar seleccionadas (' + n + ')'; document.getElementById('ph-save').disabled = !n; }
+function phRenderCount() { const n = window._ph.results.filter(r => r.on && r.name).length; document.getElementById('ph-save').textContent = 'Guardar seleccionadas (' + n + ')'; document.getElementById('ph-save').disabled = !n||window._ph.running; }
 
 function phSave() {
   const sel = window._ph.results.filter(r => r.on && r.name && !r.broken);
-  if (!sel.length) return;
+  if (!sel.length||window._ph.running) return;
   const mirrorOn = !!((document.getElementById('ph-mirror-on') || {}).checked);
   const mirrorKeys = sel.map(r => r.name.toLowerCase());
   sel.forEach(r => {

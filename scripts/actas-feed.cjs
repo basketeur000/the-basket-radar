@@ -16,7 +16,11 @@ function normalizeGame(g,comp,year,now=new Date()){
   const label=String(g.roundName||g.roundAlias||g.phaseType?.name||'').trim();
   const round=Number.isInteger(g.round)?(/^round\s+\d+$/i.test(label)||!label?'Jornada '+g.round:label).slice(0,80):
     label.slice(0,80)||'Partido '+game;
-  return {id:comp+year+'_'+game,comp,year,game,date,round,home,away,homeScore,awayScore,homeCode:String(a.code||'').trim(),awayCode:String(b.code||'').trim()};
+  const result={id:comp+year+'_'+game,comp,year,game,date,round,home,away,homeScore,awayScore,homeCode:String(a.code||'').trim(),awayCode:String(b.code||'').trim()};
+  // Solo se añade la hora si la fuente proporciona un instante inequívoco.
+  const timestamp=[g.date,g.localDate].find(v=>typeof v==='string'&&/T\d{2}:\d{2}.*(?:Z|[+-]\d{2}:?\d{2})$/i.test(v)&&Number.isFinite(Date.parse(v)));
+  if(timestamp){const iso=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Madrid',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(timestamp));if(/^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(iso)){[result.date,result.hora]=iso.split(' ')}}
+  return result;
 }
 async function fetchSeason(comp,year,fetcher=fetch,now=new Date()){
   if(!validComp(comp)||!Number.isInteger(year)||year<2000||year>2099)throw Error('Competición o temporada inválidas.');

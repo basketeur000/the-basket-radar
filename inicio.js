@@ -56,8 +56,8 @@ function marketRows(root,list,mode){
  root.replaceChildren();
  for(const m of list){
   const money=mode==='salary',rumor=mode==='rumor',club=m.destino&&m.destino!=='—'?m.destino:m.origen;
-  const text=money?brClub(club):mEsc([m.origen,m.destino].filter(t=>t&&t!=='—').join(' → '));
-  const end=money?(isPremiumUser()?mEsc(m.salario):'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-label="Premium"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 018 0v3"/></svg>'):teamLogoHtml((club||'').split(',')[0].trim(),'sm');
+  const text=money?brClub(club):(m.origen&&m.origen!=='—'?'<span class="route-emblem">'+teamLogoHtml(m.origen,'sm')+'</span>':'')+mEsc([m.origen,m.destino].filter(t=>t&&t!=='—').join(' → '));
+  const end=rumor&&m.fiabilidad?'<span class="trust">'+mEsc(m.fiabilidad)+'</span>':money?(isPremiumUser()?mEsc(m.salario):'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-label="Premium"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 018 0v3"/></svg>'):teamLogoHtml((club||'').split(',')[0].trim(),'sm');
   homeRow(root,brPhoto(m.jugador),m.jugador,text,end,()=>money&&!isPremiumUser()?homePremium():rumor?viewRumor(m.id):showPlayerPage(m.jugador));
  }
  if(!list.length)root.textContent='Sin novedades por ahora.';
@@ -192,6 +192,7 @@ function drawHomeGames(){
  root.replaceChildren(...games.slice(0,30).map(homeMatch));root.scrollLeft=0;form.replaceChildren();
  if(!games.length){
   root.textContent=homeError?'No se han podido consultar los resultados.':homeTime?'Aún no hay resultados publicados.':'Consultando resultados…';
+  if(!homeError&&!homeTime)root.innerHTML='<div class="score-wait" role="status" aria-label="Consultando resultados">'+ '<i></i>'.repeat(6)+'</div>';
   if(homeError){const retry=document.createElement('button');retry.textContent='Reintentar';retry.onclick=()=>homeLoad(true);root.append(retry)}
  }
  runScores(root,games);

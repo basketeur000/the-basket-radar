@@ -4,7 +4,7 @@ function loadFeature(name){
   if(featureTasks.has(name))return featureTasks.get(name);
   const task=new Promise((resolve,reject)=>{
     const el=document.createElement('script');
-    el.src='/'+name+'.js?v='+(name==='edicion'?'20261229p14':name==='actas'?'20261227c11':['estadisticas','edicion','fichas','graficos'].includes(name)?'20261227c10':['equipo-stats','alta-acta'].includes(name)?'20261226s4':'20261226r5');
+    el.src='/'+name+'.js?v='+(name==='fichas'?'20261229v16':name==='edicion'?'20261229p14':name==='actas'?'20261227c11':['estadisticas','edicion','fichas','graficos'].includes(name)?'20261227c10':['equipo-stats','alta-acta'].includes(name)?'20261226s4':'20261226r5');
     el.onload=()=>{
       if(!readyFeatures.has(name)){reject(Error('Módulo incompleto: '+name));return;}
       resolve();
@@ -1209,7 +1209,7 @@ function maskSalary(rawValue) {
 
 function salaryGateHtml(mensaje) {
   return `<div class="salary-gate">
-    <div class="salary-gate-icon">🔒</div>
+    <div class="pay-sample" aria-hidden="true"><i></i><i></i><i></i></div>
     <div class="salary-gate-title">${mensaje || 'Esta sección es solo para usuarios premium'}</div>
     <div style="font-size:13px;line-height:1.55">Consulta la evolución salarial de cada jugador, el gasto de los clubes y los rankings de inversión donde haya datos.</div>
     <button class="salary-gate-btn" onclick="currentAuthUser ? requestPremiumAccess() : handlePremiumButtonClick()">${currentAuthUser?'Consultar acceso Premium':'Iniciar sesión para ver mi acceso'}</button>
@@ -3239,7 +3239,7 @@ function renderGlobalSearch() {
   let html = '<div class="search-results-panel">';
 
   if (tRes.length) {
-    html += `<div class="search-section-title">🏟️ Clubes (${tRes.length})</div>`;
+    html += `<div class="search-section-title">Clubes (${tRes.length})</div>`;
     html += tRes.map(t => `
       <div class="search-result-item" data-team="${E(t)}" onclick="goToTeamFromSearch(this.dataset.team)">
         <div class="sri-icon mov"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 21h18M5 21V8l7-5 7 5v13M9 21v-6h6v6"/></svg></div>
@@ -3248,7 +3248,7 @@ function renderGlobalSearch() {
   }
 
   if (pResSliced.length) {
-    html += `<div class="search-section-title">🏀 Jugadores (${pResSliced.length})</div>`;
+    html += `<div class="search-section-title">Jugadores (${pResSliced.length})</div>`;
     html += pResSliced.map(p => `
       <div class="search-result-item" data-player="${E(p.name)}" onclick="goToPlayerFromSearch(this.dataset.player)">
         <div class="sri-icon player"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg></div>
@@ -3258,7 +3258,7 @@ function renderGlobalSearch() {
   }
 
   if (mRes.length) {
-    html += `<div class="search-section-title">✅ Movimientos oficiales (${mRes.length})</div>`;
+    html += `<div class="search-section-title">Movimientos oficiales (${mRes.length})</div>`;
     html += mRes.map(m => `
       <div class="search-result-item" data-player="${E(m.jugador)}" onclick="goToPlayerFromSearch(this.dataset.player)">
         <div class="sri-icon mov"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></div>
@@ -3268,7 +3268,7 @@ function renderGlobalSearch() {
   }
 
   if (rRes.length) {
-    html += `<div class="search-section-title">💬 Rumores (${rRes.length})</div>`;
+    html += `<div class="search-section-title">Rumores (${rRes.length})</div>`;
     html += rRes.map(r => `
       <div class="search-result-item" onclick="viewRumor(${r.id}); clearGlobalSearch();">
         <div class="sri-icon rumor"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg></div>
@@ -3433,6 +3433,11 @@ function playerMatchesYear(p, year) {
 }
 
 function renderAgentes() {
+  const expiry=getCurrentSeasonEndYear();
+  document.querySelectorAll('.fa-year-btn[data-offset]').forEach(b=>{
+    b.textContent=b.dataset.year=String(expiry+Number(b.dataset.offset));
+    if(b.classList.contains('on'))faYear=b.dataset.year;
+  });
   const q = normText(document.getElementById('fa-search').value);
   const fe = normText(document.getElementById('fa-equipo-search').value).trim();
   const fpos = document.getElementById('fa-posicion') ? document.getElementById('fa-posicion').value : '';
@@ -3513,7 +3518,7 @@ function renderAgentes() {
   summaryEl.innerHTML = `
     <div style="display:flex; gap:8px; flex-wrap:wrap;">
       <span class="count-pill">${rows2.length} jugadores</span>
-      <span class="count-pill warn">${rows2.filter(r=>r.contrato.includes('2026')).length} expiran 2026</span>
+      <span class="count-pill warn">${rows2.filter(r=>r.contrato.includes(String(expiry))).length} vencen en ${expiry}</span>
       ${faCount ? `<span class="count-pill" style="background:var(--c-red-bg);color:var(--c-red)">${faCount} agentes libres</span>` : ''}
       ${retCount ? `<span class="count-pill" style="background:var(--c-gray-bg);color:var(--text-sub)">${retCount} retirados</span>` : ''}
       <span class="count-pill" style="background:var(--c-amber-bg);color:var(--c-amber)">${rows2.filter(r=>r.rumores.length>0).length} con rumores</span>
@@ -3521,7 +3526,7 @@ function renderAgentes() {
 
   const tb = document.getElementById('agentes-tbody');
   if (!rows2.length) {
-    tb.innerHTML = `<tr><td colspan="5" class="empty">No hay jugadores que coincidan</td></tr>`;
+    tb.innerHTML = `<tr><td colspan="7" class="empty">No hay jugadores que coincidan</td></tr>`;
     return;
   }
 
@@ -3529,15 +3534,16 @@ function renderAgentes() {
   const toShow = sortedRows.slice(0, window.faLimit);  
   const ini = s => s.split(' ').slice(0,2).map(w=>w[0]||'').join('').toUpperCase();
   let html = toShow.map(r => {
+    const info=getPlayerInfo(r.name),age=calcAge(info.fechaNacimiento);
     let contClass, contLabel;
     if (r.status === 'ret') {
       contClass = 'style="background:var(--c-gray-bg);color:var(--text-sub);padding:3px 8px;border-radius:6px;font-size:12px;font-weight:600;"';
-      contLabel = '🏁 Retirado';
+      contLabel = 'Retirado';
     } else if (r.status === 'fa') {
       contClass = 'style="background:var(--c-red-bg);color:var(--c-red);padding:3px 8px;border-radius:6px;font-size:12px;font-weight:600;"';
-      contLabel = '🆓 Agente Libre';
+      contLabel = 'Libre';
     } else {
-      const exp = r.contrato.includes('2026');
+      const exp = r.contrato.includes(String(expiry));
       const noC = r.contrato === '—' || r.contrato === 'DT';
       contClass = exp ? 'style="background:var(--c-amber-bg);color:var(--c-amber);padding:3px 8px;border-radius:6px;font-size:12px;font-weight:600;"'
                     : noC ? 'style="background:var(--c-gray-bg);color:var(--text-sub);padding:3px 8px;border-radius:6px;font-size:12px;"'
@@ -3554,11 +3560,11 @@ function renderAgentes() {
       ? r.rumores.map(ru => `<span class="badge b-rumor" style="font-size:11px;cursor:pointer;" onclick="viewRumor(${ru.id})">${ru.destino !== r.team ? '→ '+ru.destino : '~ '+ru.origen}</span>`).join(' ')
       : '<span style="font-size:12px;color:var(--text-sub)">—</span>';
     return `<tr style="${r.status === 'ret' ? 'opacity:0.65;' : ''}">
-      <td><div class="player-cell">${playerAvatarHtml(r.name, ini(r.name), `onclick="showPlayerPage('${safeN}')"`)}<span style="font-weight:600;cursor:pointer;color:var(--c-blue);" onclick="showPlayerPage('${safeN}')">${r.name} ${playerFlags(r.name)}</span>${r.isCoach ? getDtBadgeHtml() : ''}</div></td>
+      <td><div class="player-cell">${playerAvatarHtml(r.name, ini(r.name), `onclick="showPlayerPage('${safeN}')"`)}<span style="font-weight:600;cursor:pointer;color:var(--c-blue);" onclick="showPlayerPage('${safeN}')">${r.name} ${playerFlags(r.name)}</span>${r.isCoach ? getDtBadgeHtml() : ''}${r.rumores.length?rumorHtml:''}</div></td>
       <td style="font-weight:500">${teamLabel}</td>
       <td><span ${contClass}>${contLabel}</span></td>
-      <td>${r.isCoach ? '<span class="badge b-falta">Entrenador</span>' : '<span class="badge b-renovacion">Jugador</span>'}</td>
-      <td>${rumorHtml}</td>
+      <td>${r.isCoach?'Entrenador':mEsc(info.posicion||'—')}</td><td>${age||'—'}</td>
+      <td>${mEsc(getPlayerNationalities(r.name).join(' · ')||'—')}</td>
       <td>
         <div class="td-actions">
           <button class="action-btn" onclick="showPlayerPage('${safeN}')" title="Ver perfil">
@@ -3573,7 +3579,7 @@ function renderAgentes() {
   }).join('');
 
   if (sortedRows.length > window.faLimit) {
-    html += `<tr><td colspan="6" style="text-align:center; padding:20px; border-bottom:none;">
+    html += `<tr><td colspan="7" style="text-align:center; padding:20px; border-bottom:none;">
       <button class="load-more-btn" style="margin:0 auto; width:auto; padding:0 20px;" onclick="window.faLimit += 20; renderAgentes()">
         ⬇ Cargar más jugadores (${sortedRows.length - window.faLimit} restantes)
       </button>
@@ -5107,3 +5113,33 @@ for(const toggle of document.querySelectorAll('.phone-filter')){
  panel.addEventListener('click',update);
  update();
 }
+
+// Navegación compacta. Los botones originales mantienen el enrutado y los permisos.
+(()=>{
+ const nav=document.querySelector('.nav .tabs');
+ if(!nav)return;
+ const key=document.querySelector('.global-search-kbd');
+ if(key&&/Mac|iPhone|iPad/.test(navigator.platform))key.textContent='⌘ K';
+ const more=document.createElement('button');
+ more.className='nav-more';more.type='button';
+ more.innerHTML='<svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>Más';
+ const panel=document.createElement('div');panel.id='nav-extras';panel.hidden=true;
+ more.setAttribute('aria-controls',panel.id);more.setAttribute('aria-expanded','false');
+ for(const b of nav.querySelectorAll('.tab')){
+   if(/setTab\('(inicio|movimientos|plantillas|agentes)'/.test(b.getAttribute('onclick')))continue;
+   b.classList.add('nav-secondary');
+   const copy=document.createElement('button');copy.type='button';copy.innerHTML=b.innerHTML;
+   copy.onclick=()=>{if(!b.classList.contains('admin-only-tab')||isAdmin())b.click();close()};
+   copy.dataset.admin=String(b.classList.contains('admin-only-tab'));panel.append(copy);
+ }
+ nav.append(more);document.body.append(panel);
+ function close(){panel.hidden=true;more.setAttribute('aria-expanded','false')}
+ more.onclick=()=>{
+  if(!panel.hidden)return close();
+  for(const b of panel.children)b.hidden=b.dataset.admin==='true'&&!isAdmin();
+  panel.hidden=false;more.setAttribute('aria-expanded','true');
+ };
+ document.addEventListener('click',e=>{if(!more.contains(e.target)&&!panel.contains(e.target))close()});
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!panel.hidden){close();more.focus()}});
+ matchMedia('(max-width:1023px)').addEventListener('change',close);
+})();

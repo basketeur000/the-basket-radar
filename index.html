@@ -25,7 +25,7 @@
      fuente del sistema y se cambia cuando llega). -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"></noscript>
-<link rel="stylesheet" href="style.css?v=20261227c10">
+<link rel="stylesheet" href="style.css?v=20261229v16">
 <!-- RENDIMIENTO: Leaflet (mapa) y su CSS solo hacen falta en la pestaña
      "Mapa". Antes se cargaban en el <head> de forma síncrona y
      bloqueaban el primer pintado de TODA la web (incluida la pestaña de
@@ -41,8 +41,8 @@
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" defer></script></template>
 <script defer src="radar.js?v=20261226r5"></script>
 <script defer src="rendimiento.js?v=9"></script>
-<script defer src="inicio.js?v=11"></script>
-<script defer src="app.js?v=20261229p14"></script>
+<script defer src="inicio.js?v=20261229v16"></script>
+<script defer src="app.js?v=20261229v16"></script>
 </head>
 <body>
 <script>
@@ -153,10 +153,9 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
 <div class="home-bar"><div class="global-search-wrap">
   <svg class="global-search-icon" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"></circle><path d="M21 21l-4.35-4.35"></path></svg>
   <input class="global-search-input" id="global-search" type="text" placeholder="Buscar en Basket Radar" oninput="debouncedRenderGlobalSearch()" autocomplete="off">
-  <span class="global-search-kbd">⌘K</span>
+  <span class="global-search-kbd">Ctrl K</span>
 </div>
-<button class="home-pass" onclick="homePremium()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m3 6 5 5 4-8 4 8 5-5-2 12H5zM6 21h12"/></svg>Premium</button></div>
-<div id="global-results" style="margin-bottom:1.5rem; display:none;"></div>
+<button class="home-pass" onclick="homePremium()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m3 6 5 5 4-8 4 8 5-5-2 12H5zM6 21h12"/></svg>Premium</button><div id="global-results" style="display:none"></div></div>
 
 <div id="view-favoritos" class="view-section" style="display:none">
 <header class="radar-head"><h2>Favoritos</h2></header><div id="fav-content"></div></div>
@@ -203,7 +202,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
 </div>
 
 <div id="view-rumores" class="view-section" style="display:none"><header class="radar-head"><h2>Rumores</h2></header>  <div class="filters">
-    <input type="text" id="sr" placeholder="🔍 Buscar jugador..." oninput="window.rumorLimit=20; debouncedRenderRumores()">
+    <input type="text" id="sr" data-search="true" placeholder="Buscar jugador..." oninput="window.rumorLimit=20; debouncedRenderRumores()">
     <select id="fr-equipo" onchange="window.rumorLimit=20; renderRumores()"><option value="">Todos los equipos</option></select>
     <select id="fr-fiab" onchange="window.rumorLimit=20; renderRumores()">
       <option value="">Toda fiabilidad</option>
@@ -227,7 +226,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
 </div>
 
 <div id="view-movimientos" class="view-section" style="display:none"><header class="radar-head"><h2>Mercado</h2></header>  <div class="filters">
-    <input type="text" id="sm" placeholder="🔍 Buscar jugador..." oninput="window.movLimit=20; debouncedRenderMov()">
+    <input type="text" id="sm" data-search="true" placeholder="Buscar jugador..." oninput="window.movLimit=20; debouncedRenderMov()">
     <button class="phone-filter" type="button" aria-expanded="false" onclick="this.setAttribute('aria-expanded',this.parentElement.classList.toggle('expanded'))">Filtros</button>
     <select id="fm-tipo" onchange="window.movLimit=20; renderMov()">
       <option value="">Todos los tipos</option>
@@ -238,7 +237,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
       <option value="Cesión">Cesiones</option>
       <option value="Retorno cesión">Retornos de cesión</option>
     </select>
-    <input type="text" id="fm-equipo" list="team-list" placeholder="🔍 Buscar equipo..." oninput="window.movLimit=20; debouncedRenderMov()">
+    <input type="text" id="fm-equipo" list="team-list" data-search="true" placeholder="Buscar equipo..." oninput="window.movLimit=20; debouncedRenderMov()">
     <select id="fm-liga" onchange="window.movLimit=20; renderMov()"><option value="">Todas las ligas</option></select>
   </div>
   <div class="section-head">
@@ -269,8 +268,8 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
 </div>
 
 <div id="view-plantillas" class="view-section" style="display:none"><header class="radar-head"><h2>Equipos</h2></header>  <div class="filters">
-    <input type="text" id="sp" placeholder="🔍 Buscar jugador..." oninput="debouncedRenderPlantillas()">
-    <input type="text" id="sp-equipo" placeholder="🔍 Buscar equipo..." oninput="window.plantillasLimit=20; debouncedRenderPlantillas()">
+    <input type="text" id="sp" data-search="true" placeholder="Buscar jugador..." oninput="debouncedRenderPlantillas()">
+    <input type="text" id="sp-equipo" data-search="true" placeholder="Buscar equipo..." oninput="window.plantillasLimit=20; debouncedRenderPlantillas()">
     <select id="fp-comp" onchange="window.plantillasLimit=20; renderPlantillas(); onCompFilterChange(this.value)">
       <option value="">Todas las competiciones</option>
       <option value="EuroLeague">EuroLeague</option>
@@ -324,12 +323,11 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
 
 <!-- ── LIGAS ── -->
 <div id="view-ligas" class="view-section" style="display:none"><header class="radar-head"><h2>Ligas</h2></header>
-  <div class="section-head">
-    <span>Ligas</span>
+  <div class="section-head brief">
     <span style="font-size:13px; font-weight:400; color:var(--text-sub); flex:1;">Pincha en una liga para ver sus equipos en el mapa, filtrando por temporada</span>
   </div>
   <div class="filters">
-    <input type="text" id="lg-search" placeholder="🔍 Buscar liga..." oninput="debouncedRenderLigas()">
+    <input type="text" id="lg-search" data-search="true" placeholder="Buscar liga..." oninput="debouncedRenderLigas()">
   </div>
   <div class="ligas-grid" id="ligas-list"></div>
 </div>
@@ -350,14 +348,13 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
     <button class="load-more-btn" style="height:38px;" onclick="document.getElementById('spt-equipo').value=''; document.getElementById('fpt-rol').value=''; document.getElementById('fpt-comp').value=''; document.getElementById('fpt-dia').value=''; document.getElementById('fpt-month').value=''; renderPartidosView();">✕ Limpiar</button>
   </div>
   <div class="section-head">
-    <span>Partidos <span id="partidos-count" style="font-size:14px; font-weight:400; color:var(--text-sub); margin-left:8px;"></span></span>
+    <span><span id="partidos-count" style="font-size:14px; font-weight:400; color:var(--text-sub); margin-left:8px;"></span></span>
   </div>
   <div id="partidos-list"></div><div id="more-matches" role="status"></div>
 </div>
 
 <!-- ── AGENTES LIBRES ── -->
-<div id="view-agentes" class="view-section" style="display:none"><header class="radar-head"><h2>Jugadores</h2></header>  <div class="section-head">
-    <span>Jugadores</span>
+<div id="view-agentes" class="view-section" style="display:none"><header class="radar-head"><h2>Jugadores</h2></header>  <div class="section-head brief">
     <span style="font-size:13px; font-weight:400; color:var(--text-sub); flex:1;">Toda la plantilla: jugadores activos, contratos que expiran y agentes libres</span>
     <button class="btn-secondary" onclick="backfillCareerFromMovements()" title="Genera automáticamente las etapas de carrera de todos los jugadores a partir de los movimientos ya registrados" style="height:32px; font-size:12px;">
       ↻ Generar historial desde movimientos
@@ -368,8 +365,8 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
   </div>
   <p class="admin-hint-text" style="font-size:12px; color:var(--text-sub); margin:-6px 0 12px;">Usa "+ Añadir jugador" para meter directamente a un jugador retirado o sin equipo que ahora mismo no tienes fichado en ninguna plantilla.</p>
   <div class="fa-filter-row">
-    <input type="text" id="fa-search" placeholder="🔍 Buscar jugador..." oninput="window.faLimit=20; debouncedRenderAgentes()">
-    <input type="text" id="fa-equipo-search" placeholder="🔍 Buscar equipo..." oninput="window.faLimit=20; debouncedRenderAgentes()">
+    <input type="text" id="fa-search" data-search="true" placeholder="Buscar jugador..." oninput="window.faLimit=20; debouncedRenderAgentes()">
+    <input type="text" id="fa-equipo-search" data-search="true" placeholder="Buscar equipo..." oninput="window.faLimit=20; debouncedRenderAgentes()">
     <select id="fa-posicion" onchange="window.faLimit=20; renderAgentes()">
       <option value="">Todas las posiciones</option>
       <option value="Base">Base</option>
@@ -381,8 +378,8 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
     <select id="fa-nacionalidad" onchange="window.faLimit=20; renderAgentes()"><option value="">Todas las nacionalidades</option></select>
     <div class="fa-year-toggle">
       <button class="fa-year-btn on" data-year="todos" onclick="selectFaYear(this)">Todos</button>
-      <button class="fa-year-btn" data-year="2026" onclick="selectFaYear(this)">2026</button>
-      <button class="fa-year-btn" data-year="2027" onclick="selectFaYear(this)">2027</button>
+      <button class="fa-year-btn" data-offset="0" onclick="selectFaYear(this)"></button>
+      <button class="fa-year-btn" data-offset="1" onclick="selectFaYear(this)"></button>
       <button class="fa-year-btn" data-year="sin" onclick="selectFaYear(this)">Agentes Libres</button>
     </div>
   </div>
@@ -393,8 +390,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
         <th class="sortable" onclick="sortTable('fa','name',this)">Jugador <span class="sort-icon"></span></th>
         <th class="sortable" onclick="sortTable('fa','team',this)">Equipo <span class="sort-icon"></span></th>
         <th class="sortable" onclick="sortTable('fa','contrato',this)">Contrato <span class="sort-icon"></span></th>
-        <th>Tipo</th>
-        <th class="sortable" onclick="sortTable('fa','rumores',this)">Rumores <span class="sort-icon"></span></th>
+        <th>Posición</th><th>Edad</th><th>Nacionalidad</th>
         <th>Acciones</th>
       </tr></thead>
       <tbody id="agentes-tbody"></tbody>
@@ -513,7 +509,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
 </div>
 
 <!-- ── MAPA DE EQUIPOS ── -->
-<div id="view-mapa" class="view-section" style="display:none">
+<div id="view-mapa" class="view-section" style="display:none"><header class="radar-head"><h2>Mapa de equipos</h2></header>
   <div class="filters">
     <select id="fm-comp" onchange="renderMapaView()">
       <option value="">Todas las competiciones</option>
@@ -540,7 +536,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
       <option value="Liga Leumit">Liga Leumit (Israel, 2ª)</option>
       <option value="ABA League 2">ABA League 2 (2ª)</option>
     </select>
-    <input type="text" id="fm-pais" placeholder="🔍 Filtrar por país..." list="nacionalidad-list" oninput="debouncedRenderMapaView()">
+    <input type="text" id="fm-pais" data-search="true" placeholder="Filtrar por país..." list="nacionalidad-list" oninput="debouncedRenderMapaView()">
   </div>
   <div id="mapa-status" style="font-size:12px; color:var(--text-sub); margin-bottom:10px; display:flex; align-items:center; gap:10px; flex-wrap:wrap;"></div>
   <div id="mapa-map" style="height:560px; border-radius:16px; border:1px solid var(--border); overflow:hidden;"></div>
@@ -841,7 +837,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
       El "Año" de un título es siempre el año en que TERMINÓ esa temporada (ej. si se ganó en la temporada 2023-24, el año guardado es 2024). Aquí puedes revisar todos los títulos de todos los equipos y corregir el año si alguno se guardó mal, sin tener que entrar equipo a equipo.
     </p>
     <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
-      <input type="text" id="admin-trophy-filter" placeholder="🔍 Filtrar por equipo o competición..." style="flex:1; min-width:220px;" oninput="debouncedRenderAdminTrophyReview()">
+      <input type="text" id="admin-trophy-filter" data-search="true" placeholder="Filtrar por equipo o competición..." style="flex:1; min-width:220px;" oninput="debouncedRenderAdminTrophyReview()">
     </div>
     <div id="admin-trophy-review-list"></div>
   </div>
@@ -974,7 +970,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
       <input type="text" id="admin-new-comp-name" placeholder="Nombre de la nueva liga/competición (ej. Liga Femenina)" style="flex:1; min-width:220px;" onkeydown="if(event.key==='Enter'){event.preventDefault(); createCompetitionFromAdmin();}">
       <button type="button" class="add-btn" onclick="createCompetitionFromAdmin()">+ Crear liga/competición</button>
     </div>
-    <input type="text" id="admin-comp-filter" placeholder="🔍 Filtrar por competición..." style="width:100%; margin-bottom:12px;" oninput="debouncedRenderAdminCompetitions()">
+    <input type="text" id="admin-comp-filter" data-search="true" placeholder="Filtrar por competición..." style="width:100%; margin-bottom:12px;" oninput="debouncedRenderAdminCompetitions()">
     <div id="admin-comp-list"></div>
     <div style="margin-top:16px; padding-top:14px; border-top:1px solid var(--border);">
       <p style="font-size:12px; color:var(--text-sub); margin:0 0 10px;">
@@ -1081,7 +1077,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
     </div>
 
     <div class="pj-section">
-      <h2 class="pj-section-title">Salary Tracker</h2>
+      <h2 class="pj-section-title">Evolución salarial</h2>
       <div class="eqp-salary-wrap" id="eqp-salary"></div>
     </div>
 
@@ -1125,7 +1121,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
     <div class="pj-section">
       <h2 class="pj-section-title">Equipos</h2>
       <div class="lgp-add-team-row admin-only-tab" style="display:flex; gap:8px; margin-bottom:14px; align-items:center; flex-wrap:wrap;">
-        <input type="text" class="form-input" id="lgp-add-team-input" list="team-list" placeholder="🔍 Escribe o elige un equipo para añadirlo a esta temporada..." style="flex:1; min-width:220px;" onkeydown="if(event.key==='Enter'){event.preventDefault(); addTeamToLigaSeason();}">
+        <input type="text" class="form-input" id="lgp-add-team-input" list="team-list" data-search="true" placeholder="Escribe o elige un equipo para añadirlo a esta temporada..." style="flex:1; min-width:220px;" onkeydown="if(event.key==='Enter'){event.preventDefault(); addTeamToLigaSeason();}">
         <button type="button" class="add-btn" onclick="addTeamToLigaSeason()">+ Añadir equipo a esta temporada</button>
       </div>
       <p class="admin-only-tab" style="font-size:11px; color:var(--text-sub); margin:-8px 0 14px;">👁️ Solo tú ves este botón (modo admin). Al añadir un equipo aquí, se guarda directamente en su historial de competiciones para esta temporada.</p>
@@ -1906,7 +1902,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
     <div id="eq-parent-note" style="display:none; font-size:12px; color:var(--text-sub); background:var(--bg-app); border:1px solid var(--border); border-radius:8px; padding:8px 10px; margin-bottom:8px;"></div>
     <div id="eq-associates-list" style="display:flex; flex-wrap:wrap; gap:6px; margin-bottom:8px;"></div>
     <div style="display:flex; gap:8px;">
-      <input type="text" class="form-input" id="eq-associate-search" list="team-list" placeholder="🔍 Buscar equipo para añadir..." style="flex:1;" onkeydown="if(event.key==='Enter'){event.preventDefault(); addTeamAssociate();}">
+      <input type="text" class="form-input" id="eq-associate-search" list="team-list" data-search="true" placeholder="Buscar equipo para añadir..." style="flex:1;" onkeydown="if(event.key==='Enter'){event.preventDefault(); addTeamAssociate();}">
       <button type="button" onclick="addTeamAssociate()">+ Añadir</button>
     </div>
   </div>

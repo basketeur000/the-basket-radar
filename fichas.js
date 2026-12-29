@@ -98,7 +98,7 @@ function renderTeamPage(team) {
           ${tinfo.colores ? `<span>🎨 ${tinfo.colores}</span>` : ''}
         </div>
         <div class="pj-hero-team">
-          ${coach ? `<span>🧑‍💼 Entrenador: <strong style="cursor:pointer;color:var(--c-blue)" onclick="closeTeamPage(); showPlayerPage('${coach.n.replace(/'/g,"\\'")}')">${coach.n}</strong></span>` : ''}
+          ${coach ? `<span>Entrenador <strong style="cursor:pointer;color:var(--c-blue)" onclick="closeTeamPage(); showPlayerPage('${coach.n.replace(/'/g,"\\'")}')">${coach.n}</strong></span>` : ''}
           ${tinfo.presidente ? `<span style="margin-left:10px;">🎖 Presidente: <strong>${tinfo.presidente}</strong></span>` : ''}
         </div>
         <div class="pj-hero-contract">
@@ -108,7 +108,7 @@ function renderTeamPage(team) {
       </div>
       <div class="pj-hero-actions">
         ${favButton('equipo',team)}
-        <button class="pj-share-btn" onclick="copyTeamLink('${team.replace(/'/g,"\\'")}')" title="Copiar enlace">🔗 Compartir</button>
+        <button class="pj-share-btn" onclick="copyTeamLink('${team.replace(/'/g,"\\'")}')" title="Copiar enlace"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 14l4-4M7 11l-2 2a4 4 0 006 6l3-3M17 13l2-2a4 4 0 00-6-6l-3 3"/></svg>Compartir</button>
         <button class="btn-secondary admin-only-tab" onclick="editTeamFromTeamPage('${team.replace(/'/g,"\\'")}')" title="Editar equipo">✏️ Editar</button>
       </div>
     </div>`;
@@ -138,24 +138,32 @@ function renderTeamPage(team) {
   `;
 
   // ── PLANTILLA (tarjetas) + selector de temporada ──
+  const crest=document.querySelector('#eqp-header .pj-hero-logo img');
+  if(crest){
+    const wash=crest.cloneNode(false);
+    wash.className='club-wash';wash.alt='';wash.removeAttribute('onerror');wash.removeAttribute('id');
+    crest.closest('.pj-hero').prepend(wash);
+  }
   populateEqpSeasonSelect(team);
-  document.getElementById('eqp-coach').innerHTML = coach
-    ? `<div class="pj-mov-card" style="cursor:pointer; margin-top:14px;" onclick="closeTeamPage(); showPlayerPage('${coach.n.replace(/'/g,"\\'")}')">
-        <div class="pj-mov-dot" style="background:var(--c-blue-bg); color:var(--c-blue);">🧑‍💼</div>
-        <div class="pj-mov-body"><div class="pj-mov-title">${coach.n}</div><div class="pj-mov-sub">Entrenador</div></div>
-      </div>` : '';
+  document.getElementById('eqp-coach').replaceChildren();
+  const roleGroup=p=>{
+    const pos=(getPlayerInfo(p.n).posicion||'').toLowerCase();
+    return /base|^pg/.test(pos)?0:/ala.p[ií]vot|p[ií]vot|^pf|^c$/.test(pos)?2:/escolta|alero|^sg|^sf/.test(pos)?1:3;
+  };
+  const orderedRoster=players.slice().sort((a,b)=>roleGroup(a)-roleGroup(b));
   const ini = s => s.split(' ').slice(0, 2).map(w => w[0] || '').join('').toUpperCase();
-  document.getElementById('eqp-roster').innerHTML = players.length ? players.map(p => {
+  document.getElementById('eqp-roster').innerHTML = players.length ? orderedRoster.map((p,i) => {
+    const group=roleGroup(p), heading=(!i||roleGroup(orderedRoster[i-1])!==group)&&orderedRoster.some(q=>roleGroup(q)!==3)?'<h3 class="unit-title">'+['Bases','Escoltas y aleros','Ala-pívots y pívots','Otros jugadores'][group]+'</h3>':'';
     const pinfo = getPlayerInfo(p.n);
     const age = calcAge(pinfo.fechaNacimiento, seasonRefDate);
     const sal = playerPay.get(p.n);
     const avatarHtml = pinfo.foto
       ? `<img loading="lazy" decoding="async" ${photoSrc(pinfo.foto)} alt="${p.n}" onerror="if(this.parentElement)this.parentElement.textContent='${ini(p.n)}';" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;">`
       : ini(p.n);
-    return `<a class="eqp-player-card" href="${navPageUrl({type:'jugador',id:p.n})}" onclick="return followPlayer(event,this)">
+    return heading+`<a class="eqp-player-card" href="${navPageUrl({type:'jugador',id:p.n})}" onclick="return followPlayer(event,this)">
       <div class="eqp-player-photo">${avatarHtml}</div>
       <div class="eqp-player-name">${p.n}</div>
-      <div class="eqp-player-meta">${pinfo.posicion || '—'}${age ? ' · ' + age + ' años' : ''}</div>
+      <div class="eqp-player-meta">${[p.dorsal!=null&&p.dorsal!==''?'#'+mEsc(String(p.dorsal)):'',pinfo.posicion,age?age+' años':''].filter(Boolean).join(' · ')}</div>
       <div class="eqp-player-meta">${pinfo.nacionalidad ? flagEmoji(pinfo.nacionalidad) + ' ' + pinfo.nacionalidad : ''}</div>
       <div class="eqp-player-contract">${p.c && p.c !== '—' ? p.c : ''}</div>
       ${sal ? `<div class="eqp-player-salary">${maskSalary(sal)}</div>` : ''}
@@ -503,7 +511,7 @@ function renderPlayerPage(playerName,keepStats=false) {
     : ini(playerName);
   const flagsHtml = nacionalidades.length
     ? nacionalidades.map(n => `<span class="pj-flag" title="${n}">${flagEmoji(n)} ${n}</span>`).join('')
-    : '<span class="pj-flag">🌍 Nacionalidad no registrada</span>';
+    : '';
   const teamBlockHtml = team
     ? `${teamLogoHtml(team, 'sm')} <span class="pj-team-name" onclick="closePlayerPage(); showTeamPage('${team.replace(/'/g,"\\'")}')" style="cursor:pointer;">${team}</span>`
     : (playerStatus && /retirad/i.test(playerStatus) ? '<span class="pj-badge free">Retirado</span>' : (isFreeAgent ? '<span class="pj-badge free">Agente libre</span>' : '—'));
@@ -527,13 +535,13 @@ function renderPlayerPage(playerName,keepStats=false) {
         </div>
         <div class="pj-hero-team">${teamBlockHtml} ${teamComps.map(c => compBadgeHtml(c)).join('')}</div>
         <div class="pj-hero-contract">
-          ${contrato ? `<span class="pj-badge">📄 ${contrato}</span>` : ''}
+          ${contrato ? `<span class="pj-badge"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 3h10l4 4v14H5zM9 11h6M9 15h5"/></svg>${contrato}</span>` : ''}
           ${lastSalary ? `<span class="pj-badge green">💰 ${maskSalary(lastSalary)}</span>` : ''}
         </div>
       </div>
       <div class="pj-hero-actions">
         ${favButton('jugador',playerName)}
-        <button class="pj-share-btn" onclick="copyPlayerLink('${playerName.replace(/'/g,"\\'")}')" title="Copiar enlace">🔗 Compartir</button>
+        <button class="pj-share-btn" onclick="copyPlayerLink('${playerName.replace(/'/g,"\\'")}')" title="Copiar enlace"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 14l4-4M7 11l-2 2a4 4 0 006 6l3-3M17 13l2-2a4 4 0 00-6-6l-3 3"/></svg>Compartir</button>
         <button class="btn-secondary admin-only-tab" onclick="closePlayerPage(); openPlayerEditPanel('${playerName.replace(/'/g,"\\'")}')" title="Editar ficha">✏️ Editar</button>
       </div>
     </div>`;
@@ -549,6 +557,9 @@ function renderPlayerPage(playerName,keepStats=false) {
     <div class="pj-qs-card"><div class="pj-qs-n">${titulos || 0}</div><div class="pj-qs-l">Títulos registrados</div></div>
   `;
 
+  const strip=document.getElementById('pj-quickstats');
+  strip.querySelectorAll('.pj-qs-card').forEach(c=>{if(['','—','0'].includes(c.querySelector('.pj-qs-n').textContent.trim()))c.remove()});
+  strip.style.display=strip.childElementCount?'':'none';
   // ── TIMELINE DE CARRERA ──
   const careerEl = document.getElementById('pj-career-timeline');
   if (!stints.length) {
@@ -597,7 +608,7 @@ function renderPlayerPage(playerName,keepStats=false) {
         <div class="pj-tl-card">
           <div class="pj-tl-top">
             <span class="pj-tl-team" onclick="closePlayerPage(); showTeamPage('${(s.team||'').replace(/'/g,"\\'")}')" title="${s.aliasNombre ? displayName + ' (hoy: ' + s.team + ')' : displayName}">${displayName}</span>
-            ${isCoachStint ? `<span class="pj-badge" style="background:var(--brand-orange-bg); color:var(--brand-orange);">🧑‍💼 Entrenador${s.cargo ? ' · ' + s.cargo : ''}</span>` : ''}
+            ${isCoachStint ? `<span class="pj-badge" style="background:var(--brand-orange-bg); color:var(--brand-orange);"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 21v-2a8 6 0 0116 0v2M12 3a4 4 0 100 8 4 4 0 000-8"/></svg>Entrenador${s.cargo ? ' · ' + s.cargo : ''}</span>` : ''}
             ${isLoan ? '<span class="pj-badge amber">🔄 Cedido</span>' : ''}
             ${isTwoWay ? '<span class="pj-badge" style="background:var(--brand-purple-bg); color:var(--brand-purple);">⇄ Two-Way</span>' : ''}
             ${isReturn ? '<span class="pj-badge amber">🔁 Regreso</span>' : ''}

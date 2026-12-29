@@ -518,6 +518,7 @@ function openLoanReturn(id) {
 }
 
 function editMov(id) {
+  window.brpControl?.reset();
   const m = movements.find(x => x.id === id);
   if(!m) return;
   
@@ -557,6 +558,7 @@ function saveMov(addAnother){
   if (review) addAnother = false;
   const editing = !!editingMovId;
   if (!mValidate()) return;
+  if (window.brpControl && !window.brpControl.validate()) return;
 
   const j = document.getElementById('m-jugador').value.trim();
   const isDt = document.getElementById('m-is-dt').checked;
@@ -604,6 +606,7 @@ function saveMov(addAnother){
       origen: origenVal, destino: destinoVal, contrato: contratoVal, salario: salarioVal, fecha: fechaVal
     };
     radarAttach(newMov, review);
+    if (!review) window.brpControl?.attach(newMov);
     movements.unshift(newMov);
     recomputePlayerRoster(j);
     upsertCareerFromMovement(newMov);
@@ -632,6 +635,7 @@ function saveMov(addAnother){
   renderPlantillas();
   const saved = saveData();
   radarFinish(review, saved);
+  window.brpControl?.updated(saved);
 
   // Refrescar panel lateral si está abierto
   if (document.getElementById('player-panel').classList.contains('open')) {
@@ -1023,6 +1027,7 @@ function onTipoChange() {
 }
 
 function clearMForm(){
+  window.brpControl?.reset();
   radarResetReview('m');
   editingMovId = null;
   document.getElementById('modal-m-title').textContent = 'Añadir Movimiento';
@@ -1940,6 +1945,7 @@ function saveTeamEdit() {
   if (typeof renderLigas === 'function') renderLigas();
   if (typeof populateStatsLigaSelect === 'function') populateStatsLigaSelect();
   saveData();
+  window.brpControl?.teamChanged(oldName,newName);
 }
 
 function deleteTeamFromModal() {
@@ -1980,6 +1986,7 @@ function deleteTeamFromModal() {
   updateTeamLists();
   renderPlantillas();
   saveData();
+  window.brpControl?.teamChanged(t,null);
 }
 
 function openPlayerEditPanel(playerName) {

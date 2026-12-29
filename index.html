@@ -42,7 +42,7 @@
 <script defer src="radar.js?v=20261226r5"></script>
 <script defer src="rendimiento.js?v=9"></script>
 <script defer src="inicio.js?v=11"></script>
-<script defer src="app.js?v=20261227f13"></script>
+<script defer src="app.js?v=20261229p14"></script>
 </head>
 <body>
 <script>
@@ -572,6 +572,9 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
   <div class="chart-card adm-quick">
     <h4 style="border-bottom:none; padding-bottom:0; margin-bottom:10px;">⚡ Acciones rápidas</h4>
     <div class="adm-quick-grid">
+      <button type="button" class="adm-quick-btn" id="brp-open" onclick="if(isAdmin())import('./plantillas-admin.js?v=14').then(m=>m.abrir()).catch(()=>showToast('No se pudo abrir la revisión de plantillas'))">
+        <span class="adm-quick-ico">＋</span><span><b>Completar plantillas</b><small>Elegir equipos y revisar el mercado</small></span>
+      </button>
       <button type="button" class="adm-quick-btn" onclick="admGoTo('admin-sec-radar'); radarRender()">
         <span class="adm-quick-ico">📡</span><span><b>Radar diario de fichajes</b><small>Revisar propuestas antes de publicar</small></span>
       </button>
@@ -613,6 +616,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
     </div>
   </div>
 
+  <section class="admin-only-tab" id="brp" hidden></section>
   <section id="admin-sec-support" class="chart-card adm-collapsible adm-collapsed">
     <h4>Ko-fi y Premium</h4>
     <div class="adm-collapsible-body">

@@ -15,29 +15,14 @@ const CACHE = new Map();
 const CACHE_TTL_MS = 60 * 60 * 1000; // 1 hora
 const FETCH_TIMEOUT_MS = 9000;
 
-const KNOWN_LEAGUES = new Set([
+const KNOWN_LEAGUES = new Set(['PLK','1 Liga Polska','OBLK','NBA',
   'EuroLeague', 'EuroCup', 'ACB', 'GBL', 'LBA',
   'BCL', 'ABA League', 'LNB Pro A', 'BBL', 'LKL', 'Winner League',
   'FIBA Europe Cup', 'Primera FEB',
   'BSL', 'Serie A2', 'LNB Pro B', 'ProA', 'NKL', 'A2 Grecia', 'TBL', 'Liga Leumit', 'ABA League 2'
 ]);
 
-// Fuentes sin extractor fiable todavía (URL desconocida o estructura sin identificar). Responden vacío y sin
-// aviso; la app usa Wikipedia. Para activar una: quítala de aquí y, si es genérica, añade su URL a GENERIC_LEAGUE_URLS.
-const DISABLED = {
-  'LNB Pro B': 'el extractor genérico devolvía basura ("Read More"); falta la URL real de plantillas',
-  'BSL': 'tbf.org.tr bloquea las peticiones de servidor (403)',
-  'LKL': 'lkl.lt bloquea las peticiones de servidor (403)',
-  'Serie A2': 'sin URL oficial verificada',
-  'ProA': 'sin URL oficial verificada',
-  'NKL': 'sin URL oficial verificada',
-  'A2 Grecia': 'sin URL oficial verificada',
-  'TBL': 'sin URL oficial verificada',
-  'Liga Leumit': 'sin URL oficial verificada',
-  'ABA League 2': 'sin URL oficial verificada'
-};
-Object.keys(DISABLED).forEach(k => { if (!DISABLED[k]) delete DISABLED[k]; });
-
+const DISABLED = {};
 // ── utilidades ─────────────────────────────────────────────────────────────
 function norm(s) {
   return String(s || '')
@@ -340,7 +325,7 @@ async function findAcbTeamSlug(teamName) {
   const seen = new Map();
   for (const m of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
     const href = parseAttrs(`<a ${m[1]}>`).href || '';
-    const sm = href.match(/\/liga\/equipos\/([a-z0-9-]+-\d+)\/?$/i);
+    const sm = href.match(/\/liga\/equipos\/([a-z0-9-]+-\d+)\/?(?:[?#].*)?$/i);
     if (!sm) continue;
     const alt = (m[2].match(/alt="([^"]*)"/i) || [])[1] || '';
     const label = norm(alt.replace(/\s*logo\s*$/i, '') || stripTags(m[2]) || slugToName(sm[1]));
@@ -366,7 +351,7 @@ async function fetchAcbTeam(teamName) {
   const out = [];
   for (const m of html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
     const href = parseAttrs(`<a ${m[1]}>`).href || '';
-    const hm = href.match(/\/liga\/(?:jugadores|entrenadores)\/([a-z0-9-]+)\/?$/i);
+    const hm = href.match(/\/liga\/(?:jugadores|entrenadores)\/([a-z0-9-]+)\/?(?:[?#].*)?$/i);
     if (!hm) continue;
     let name = '', photo = '';
     for (const im of m[2].matchAll(/<img\b[^>]*>/gi)) {
@@ -493,7 +478,6 @@ async function fetchFebTeam(teamName, season) {
 const GENERIC_LEAGUE_URLS = {
   'LNB Pro A': 'https://www.lnb.fr/pro-a/joueurs',
   'LNB Pro B': 'https://www.lnb.fr/pro-b/joueurs',
-  'LKL': 'https://www.lkl.lt/zaidejai',
   'Winner League': 'https://basket.co.il/players.asp?lang=en',
   // Webs reales pero que bloquean peticiones de servidor (403): se prueban con cabeceras de navegador
   'BSL': 'https://www.tbf.org.tr/basketbol-super-ligi/oyuncular'
@@ -541,7 +525,7 @@ async function abaTeamList() {
 }
 
 async function fetchAbaTeam(team, yy) {
-  const url = `${ABA_BASE}/team/${team.id}/${yy}/1/0/${team.slug}/`;
+  const url = team.url || `${ABA_BASE}/team/${team.id}/${yy}/1/0/${team.slug}/`;
   const html = await fetchText(url, 7000);
   // id de jugador -> nombre completo y nombre sin tildes del enlace (el slug del enlace, p. ej. "dzordze-curcic-m")
   const linkName = new Map(), linkSlug = new Map();
@@ -564,7 +548,7 @@ async function fetchAbaTeam(team, yy) {
     if (!name || name.length > 60) continue;
     const alt = linkSlug.get(hm[1]);
     // Sin el "?id=<fecha>" del final: una URL estable (la app compara la foto guardada con la nueva)
-    out.push({ name, ...(alt ? { altNames: [alt] } : {}), team: team.name, photo: src.split('?')[0], source: 'ABA League' });
+    out.push({ name, ...(alt ? { altNames: [alt] } : {}), team: team.name, photo: src.split('?')[0], source: team.league || 'ABA League' });
   }
   return out;
 }
@@ -1360,37 +1344,96 @@ function undouble(s) {
   return same && t.length >= 4 ? t.slice(0, h).join(' ') : String(s || '');
 }
 
-async function fetchBbl(season) {
-  const base = 'https://easycredit-bbl.de';
-  const list = await fetchText(`${base}/saison/unsere-spieler`);
-  const teamIds = [...new Set([...list.matchAll(/\/teams\/(\d+)/g)].map(m => m[1]))];
-  if (!teamIds.length) return [];
-  const pages = await Promise.allSettled(teamIds.map(id => fetchText(`${base}/teams/${id}`).then(h => ({ id, h }))));
-  const out = [];
-  for (const r of pages) {
-    if (r.status !== 'fulfilled') continue;
-    const { h } = r.value;
-    const team = stripTags((h.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i) || [])[1] || '');
-    const seen = new Set();
-    for (const m of h.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)) {
-      const idm = (parseAttrs(`<a ${m[1]}>`).href || '').match(/\/spieler\/(\d+)/);
-      if (!idm || seen.has(idm[1])) continue;
-      const name = flipLastFirst(undouble(stripTags(m[2]).replace(/\s+\d+$/, '').trim()));
-      if (!looksLikePersonName(name)) continue;
-      seen.add(idm[1]);
-      out.push({ name, team, photo: `https://api.basketball-bundesliga.de/images/player/portrait/${season}/${idm[1]}`, source: 'BBL' });
+const PHOTO_DIRS = {
+  LKL:'https://en.lkl.lt/zaidejai', NKL:'https://nkl.lt/zaidejai/',
+  PLK:'https://plk.pl/zawodnicy', '1 Liga Polska':'https://1lm.pzkosz.pl/zawodnicy.html',
+  OBLK:'https://basketligakobiet.pl/zawodniczki', NBA:'https://www.nba.com/players',
+  'ABA League 2':'https://druga.aba-liga.com/', BBL:'https://www.easycredit-bbl.de/saison/unsere-spieler'
+};
+function photoProps(html) {
+  const match=html.match(/<script[^>]*id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+  return match ? JSON.parse(match[1]).props?.pageProps || {} : {};
+}
+function photoRows(league, html) {
+  const out=[],team=stripTags(html.match(/<title[^>]*>([^<]+)/i)?.[1]||'').split(' - Skład')[0];
+  function add(name,photo,club=team) {
+    name=stripTags(name).replace(/&#0?39;|&apos;/g,"'").trim();
+    if(name && /^https:\/\//.test(photo) && !BAD_PHOTO_RE.test(photo) && !/no[-_]photo|noavatar|brak[-_]|anonim/i.test(photo))
+      out.push({name,photo,team:club,source:league});
+  }
+  if(league==='LKL'){
+    for(const row of html.split(/<\/tr>/i)){
+      const name=row.match(/class="player-title"[^>]*>([^<]+)/)?.[1];
+      const pic=row.match(/src="(\/media\/players\/[^"]+)"/)?.[1];
+      const teamLabel=row.match(/class="team-title"[^>]*>([^<]+)/)?.[1];
+      if(name && pic)add(name,absUrl(PHOTO_DIRS.LKL,pic),teamLabel && teamLabel!=='-' ? teamLabel : slugToName(row.match(/\/komandos\/([^"]+)/)?.[1]||''));
     }
-    // Cuerpo técnico: <img alt="Bild von Nombre Apellido">
-    for (const im of h.matchAll(/<img\b[^>]*>/gi)) {
-      const a = parseAttrs(im[0]);
-      const nm = (a.alt || '').match(/^Bild von\s+(.+?)\s*$/i);
-      const photo = imgSrc(a, base);
-      if (nm && photo && looksLikePersonName(nm[1])) out.push({ name: nm[1].trim(), team, photo, source: 'BBL' });
+  } else if(league==='NBA'){
+    for(const p of photoProps(html).players||[]){
+      if(/^\d+$/.test(p.PERSON_ID))add(p.PLAYER_FIRST_NAME+' '+p.PLAYER_LAST_NAME,'https://cdn.nba.com/headshots/nba/latest/260x190/'+p.PERSON_ID+'.png',[p.TEAM_CITY,p.TEAM_NAME].filter(Boolean).join(' '));
+    }
+  } else if(league==='BBL'){
+    const pp=photoProps(html);
+    for(const item of pp.playerStatistics||pp.players?.items||[]){
+      const p=item.seasonPlayer||item;
+      if(p.firstName && p.lastName && p.imageUrl) add(p.firstName+' '+p.lastName,p.imageUrl,item.seasonTeam?.name||pp.teams?.find(t=>t.teamId===p.seasonTeamId)?.name||'');
+    }
+  } else if(league==='NKL'){
+    for(const m of html.matchAll(/<img\b[^>]*\bnkl-player-avatar\b[^>]*>/gi)){
+      const pic=m[0].match(/\bsrc=["']?(https?:\/\/nkl\.lt\/wp-content\/uploads\/[^'"\s>]+)/)?.[1];
+      if(pic)add(parseAttrs(m[0]).alt||'',pic.replace(/^http:/,'https:'));
+    }
+  } else if(league==='PLK'){
+    for(const m of html.matchAll(/<a\b[^>]*href="\/zawodnicy\/(\d+)\/[^"]+"[^>]*>([\s\S]*?)<\/a>/gi)){
+      const a=parseAttrs(m[2].match(/<img\b[^>]*>/i)?.[0]||''),pic=imgSrc(a,PHOTO_DIRS.PLK);
+      if(pic.includes('/zawodnicy/') && pic.includes('/'+m[1]+'.'))add(a.alt||'',pic);
+    }
+  } else {
+    for(const m of html.matchAll(/<a\b[^>]*href="\/zawodnic(?:y|zki)\/p\/(\d+)\/[^"]+"[^>]*>([\s\S]*?)<\/a>/gi)){
+      const pic=m[2].match(/url\(['"]?(https:\/\/[^'")]+\/zawodnicy\/[^'")]+)/)?.[1];
+      const parts=['givenName','familyName'].map(k=>m[2].match(new RegExp('itemprop="'+k+'">([^<]+)'))?.[1]);
+      if(parts.every(Boolean)&&pic?.includes('/'+m[1]+'.'))add(parts.join(' '),pic);
     }
   }
   return dedupe(out);
 }
-
+async function fetchDirectory(league,season){
+  const base=PHOTO_DIRS[league],html=await fetchText(base);
+  if(league==='LKL'||league==='NBA')return photoRows(league,html);
+  const links=new Set();
+  if(league==='BBL'){
+    for(const t of photoProps(html).teams||[])if(/^\d+$/.test(t.teamId))links.add('/teams/'+t.teamId+'/'+season);
+  } else {
+    const pattern=league==='NKL'?/^\/komandos\/[a-z0-9-]+\/$/:
+      league==='PLK'?/^\/druzyny\/\d+\/[a-z0-9-]+$/:
+      league==='ABA League 2'?/^\/team\/\d+\/\d+\/2\/0\/[a-z0-9-]+\/$/:
+      /^\/druzyny\/d\/\d+\/[a-z0-9-]+\.html$/;
+    for(const m of html.matchAll(/href=["']?([^'"\s>]+)/gi)){
+      const path=absUrl(base,m[1]);
+      if(!path || new URL(path).origin!==new URL(base).origin)continue;
+      const key=new URL(path).pathname;
+      if(pattern.test(key))links.add(key+(league==='PLK'?'/sklad':''));
+    }
+  }
+  const out=[],queue=[...links].slice(0,32),start=Date.now();
+  let complete=0;
+  async function worker(){
+    while(queue.length && Date.now()-start<15500){
+      const path=queue.shift();
+      try{
+        const rows=league==='ABA League 2' ?
+          await fetchAbaTeam({name:slugToName(path.split('/').at(-2)),url:absUrl(base,path),league},season%100) :
+          photoRows(league,await fetchText(absUrl(base,path),6500));
+        if(rows.length){complete++;out.push(...rows)}
+      }catch{ /* Los demás clubes siguen disponibles. */ }
+    }
+  }
+  await Promise.all(Array.from({length:5},worker));
+  if(league==='BBL')out.push(...photoRows(league,html));
+  const result=dedupe(out);
+  if(complete!==links.size)result.note=complete+' de '+links.size+' clubes con fotos disponibles';
+  return result;
+}
 // ── LNB · Betclic Élite (Francia) ──────────────────────────────────────────
 // lnb.fr es una SPA: su HTML no trae datos (solo el menú), así que se lee la API pública que usa la propia web.
 //   · Token anónimo (dura ~15 min):  GET https://lnb.fr/api/token
@@ -1795,13 +1838,549 @@ async function fetchWinnerLeague(season, opts = {}) {
   return res;
 }
 
+const clubPages = {
+  "TBL": [
+    [
+      "Final Spor",
+      "https://finalspor.com/"
+    ],
+    [
+      "Göztepe",
+      "https://olimpik.goztepe.org.tr/Basketbol/erkek-a-takim/sporcular"
+    ]
+  ],
+  "BSL": [
+    [
+      "Tofaş",
+      "https://www.tofasspor.com/takim"
+    ],
+    [
+      "Galatasaray",
+      "https://www.galatasaray.org/pl/erkek-basketbol-takim-kadrosu/11"
+    ],
+    [
+      "Anadolu Efes",
+      "https://www.anadoluefessk.org/en/team-players"
+    ]
+  ],
+  "Serie A2": [
+    [
+      "Halley Campania Avellino Basket",
+      "https://www.legapallacanestro.com/serie-a2/halley-campania-avellino-basket"
+    ],
+    [
+      "Flats Service Fortitudo Bologna",
+      "https://www.legapallacanestro.com/serie-a2/flats-service-fortitudo-bologna"
+    ],
+    [
+      "Valtur Brindisi",
+      "https://www.legapallacanestro.com/serie-a2/valtur-brindisi"
+    ],
+    [
+      "ProValue Juvecaserta 2021",
+      "https://www.legapallacanestro.com/serie-a2/provalue-juvecaserta-2021"
+    ],
+    [
+      "Sella Cento",
+      "https://www.legapallacanestro.com/serie-a2/sella-cento"
+    ],
+    [
+      "UEB Gesteco Cividale",
+      "https://www.legapallacanestro.com/serie-a2/ueb-gesteco-cividale"
+    ],
+    [
+      "Ferraroni Juvi Cremona 1952",
+      "https://www.legapallacanestro.com/serie-a2/ferraroni-juvi-cremona-1952"
+    ],
+    [
+      "Unieuro Forlì",
+      "https://www.legapallacanestro.com/serie-a2/unieuro-forl%C3%AC"
+    ],
+    [
+      "Libertas Livorno 1947",
+      "https://www.legapallacanestro.com/serie-a2/libertas-livorno-1947"
+    ],
+    [
+      "Gemini Mestre",
+      "https://www.legapallacanestro.com/serie-a2/gemini-mestre"
+    ],
+    [
+      "Wegreenit Urania Milano",
+      "https://www.legapallacanestro.com/serie-a2/wegreenit-urania-milano"
+    ],
+    [
+      "La T Tecnica Gema Montecatini",
+      "https://www.legapallacanestro.com/serie-a2/la-t-tecnica-gema-montecatini"
+    ],
+    [
+      "CMT Orange Tools Pesaro",
+      "https://www.legapallacanestro.com/serie-a2/cmt-orange-tools-pesaro"
+    ],
+    [
+      "Lumos Pistoia Basket",
+      "https://www.legapallacanestro.com/serie-a2/lumos-pistoia-basket"
+    ],
+    [
+      "RSR Sebastiani Rieti",
+      "https://www.legapallacanestro.com/serie-a2/rsr-sebastiani-rieti"
+    ],
+    [
+      "Dole Basket Rimini",
+      "https://www.legapallacanestro.com/serie-a2/dole-basket-rimini"
+    ],
+    [
+      "Crifo Wines Ruvo di Puglia",
+      "https://www.legapallacanestro.com/serie-a2/crifo-wines-ruvo-di-puglia"
+    ],
+    [
+      "Banco di Sardegna Sassari",
+      "https://www.legapallacanestro.com/serie-a2/banco-di-sardegna-sassari"
+    ],
+    [
+      "Reale Mutua Torino",
+      "https://www.legapallacanestro.com/serie-a2/reale-mutua-torino"
+    ],
+    [
+      "Elachem Vigevano 1955",
+      "https://www.legapallacanestro.com/serie-a2/elachem-vigevano-1955"
+    ]
+  ],
+  "ProA": [
+    [
+      "Artland Dragons",
+      "https://www.2basketballbundesliga.de/teams/kader/435/"
+    ],
+    [
+      "BG Göttingen",
+      "https://www.2basketballbundesliga.de/teams/kader/477/"
+    ],
+    [
+      "Eisbären Bremerhaven",
+      "https://www.2basketballbundesliga.de/teams/kader/439/"
+    ],
+    [
+      "EPG Baskets Koblenz",
+      "https://www.2basketballbundesliga.de/teams/kader/569/"
+    ],
+    [
+      "ETB Miners",
+      "https://www.2basketballbundesliga.de/teams/kader/444/"
+    ],
+    [
+      "GIESSEN 46ers",
+      "https://www.2basketballbundesliga.de/teams/kader/421/"
+    ],
+    [
+      "HAKRO Merlins Crailsheim",
+      "https://www.2basketballbundesliga.de/teams/kader/446/"
+    ],
+    [
+      "Kreisbau Kirchheim Knights",
+      "https://www.2basketballbundesliga.de/teams/kader/527/"
+    ],
+    [
+      "Medikamente per Klick Bayreuth",
+      "https://www.2basketballbundesliga.de/teams/kader/425/"
+    ],
+    [
+      "MLP Academics Heidelberg",
+      "https://www.2basketballbundesliga.de/teams/kader/488/"
+    ],
+    [
+      "Nürnberg Falcons",
+      "https://www.2basketballbundesliga.de/teams/kader/447/"
+    ],
+    [
+      "OrangeAcademy",
+      "https://www.2basketballbundesliga.de/teams/kader/537/"
+    ],
+    [
+      "Paderborn Baskets",
+      "https://www.2basketballbundesliga.de/teams/kader/475/"
+    ],
+    [
+      "PS Karlsruhe LIONS",
+      "https://www.2basketballbundesliga.de/teams/kader/557/"
+    ],
+    [
+      "RheinStars Köln",
+      "https://www.2basketballbundesliga.de/teams/kader/556/"
+    ],
+    [
+      "SBB Börde Baskets ",
+      "https://www.2basketballbundesliga.de/teams/kader/570/"
+    ],
+    [
+      "VfL SparkassenStars Bochum",
+      "https://www.2basketballbundesliga.de/teams/kader/436/"
+    ],
+    [
+      "WGV Tigers Tübingen",
+      "https://www.2basketballbundesliga.de/teams/kader/432/"
+    ]
+  ],
+  "Liga Leumit": [
+    [
+      "Maccabi Raanana",
+      "https://ibasketball.co.il/team/145-%d7%9e%d7%9b%d7%91%d7%99-%d7%a8%d7%a2%d7%a0%d7%a0%d7%94-%d7%a2%d7%99%d7%a8%d7%95%d7%a0%d7%99/"
+    ],
+    [
+      "Elitzur Netanya",
+      "https://ibasketball.co.il/team/788-%d7%90%d7%9c%d7%99%d7%a6%d7%95%d7%a8-%d7%a0%d7%aa%d7%a0%d7%99%d7%94-%d7%a2%d7%99%d7%a8%d7%95%d7%a0%d7%99/"
+    ],
+    [
+      "Ironi Nahariya",
+      "https://ibasketball.co.il/team/26-%d7%94%d7%a4%d7%95%d7%a2%d7%9c-%d7%a0%d7%94%d7%a8%d7%99%d7%94/"
+    ],
+    [
+      "Otef Darom",
+      "https://ibasketball.co.il/team/12645-%d7%9e%d7%95%d7%a2%d7%93%d7%95%d7%9f-%d7%9b%d7%93%d7%95%d7%a8%d7%a1%d7%9c-%d7%a2%d7%95%d7%98%d7%a3-%d7%93/"
+    ],
+    [
+      "Elitzur Shomron",
+      "https://ibasketball.co.il/team/4083-%d7%90%d7%9c%d7%99%d7%a6%d7%95%d7%a8-%d7%a9%d7%95%d7%9e%d7%a8%d7%95%d7%9f-%d7%97%d7%9c%d7%a4/"
+    ],
+    [
+      "Maccabi Rehovot",
+      "https://ibasketball.co.il/team/75-%d7%9e%d7%9b%d7%91%d7%99-%d7%a8%d7%97%d7%95%d7%91%d7%95%d7%aa/"
+    ],
+    [
+      "AS Ashkelon Kiryat Gat",
+      "https://ibasketball.co.il/team/3043-%d7%90-%d7%a1-%d7%90%d7%a9%d7%a7%d7%9c%d7%95%d7%9f-%d7%a7%d7%a8%d7%99%d7%aa-%d7%92%d7%aa/"
+    ],
+    [
+      "Hapoel Haifa",
+      "https://ibasketball.co.il/team/4153-%d7%94%d7%a4%d7%95%d7%a2%d7%9c-%d7%97%d7%99%d7%a4%d7%94-%d7%a0%d7%95%d7%95%d7%94-%d7%a9%d7%90%d7%a0%d7%9f/"
+    ],
+    [
+      "Ironi Ashkelon",
+      "https://ibasketball.co.il/team/920-%d7%a2%d7%99%d7%a8%d7%95%d7%a0%d7%99-%d7%90%d7%a9%d7%a7%d7%9c%d7%95%d7%9f/"
+    ],
+    [
+      "Hapoel Hevel Modiin",
+      "https://ibasketball.co.il/team/2187-%d7%94%d7%a4%d7%95%d7%a2%d7%9c-%d7%97%d7%91%d7%9c-%d7%9e%d7%95%d7%93%d7%99%d7%a2%d7%99%d7%9f-%d7%9e%d7%92%d7%94-%d7%90%d7%95%d7%a8/"
+    ],
+    [
+      "Maccabi Petah Tikva",
+      "https://ibasketball.co.il/team/42-%d7%9e%d7%9b%d7%91%d7%99-%d7%a4%d7%aa%d7%97-%d7%aa%d7%a7%d7%95%d7%95%d7%94-%d7%9e%d7%a0%d7%93%d7%9c/"
+    ],
+    [
+      "Elitzur Yavne",
+      "https://ibasketball.co.il/team/168-%d7%90%d7%9c%d7%99%d7%a6%d7%95%d7%a8-%d7%99%d7%91%d7%a0%d7%94/"
+    ],
+    [
+      "AS Ramat Hasharon",
+      "https://ibasketball.co.il/team/585-%d7%90-%d7%a1-%d7%a8%d7%9e%d7%94%d7%a9-%d7%99%d7%a8%d7%a7-%d7%94%d7%a9%d7%93%d7%94/"
+    ],
+    [
+      "Maccabi Kiryat Motzkin",
+      "https://ibasketball.co.il/team/1504-%d7%9e%d7%9b%d7%91%d7%99-%d7%a7%d7%a8%d7%99%d7%aa-%d7%9e%d7%95%d7%a6%d7%a7%d7%99%d7%9f/"
+    ],
+    [
+      "Hapoel Migdal Haemek",
+      "https://ibasketball.co.il/team/2267-%d7%94%d7%a4%d7%95%d7%a2%d7%9c-%d7%9e%d7%92%d7%93%d7%9c-%d7%94%d7%a2%d7%9e%d7%a7-%d7%99%d7%96%d7%a8%d7%a2/"
+    ]
+  ],
+  "A2 Grecia": [
+    [
+      "Panionios",
+      "https://pgssbc.gr/list/roster-2026-27/"
+    ],
+    [
+      "Amyntas",
+      "https://www.amyntas.gr/teams/andriko"
+    ]
+  ]
+};
+const latinHints = {
+  "דאבון ברנס": "Davon Barnes",
+  "חן גיא": "Chen Guy",
+  "יואב ושלר": "Yoav Wechsler",
+  "יהל פלג": "Yahel Peleg",
+  "עמרי שלף": "Omri Shelef",
+  "רון יצחק כהן": "Ron Yitzhak Cohen",
+  "בריילי ליאם אלברט": "Liam Albert Briley",
+  "אורי עובדיה": "Ori Ovadia",
+  "אייל סולטן": "Eyal Sultan",
+  "יריב עמירם": "Yariv Amiram",
+  "ג'וש האולי": "Josh Hawley",
+  "אלון סימונס": "Alon Simons",
+  "עומרי אורלנד": "Omri Orland",
+  "אפי טיומקין": "Efi Tiomkin",
+  "טל פלד": "Tal Peled",
+  "גייב דבו": "Gabe DeVoe",
+  "יוגב אוחיון": "Yogev Ohayon",
+  "יהלי ליפסיקס": "Yahli Lipsics",
+  "תומר פורת": "Tomer Porat",
+  "נועם וינברג": "Noam Weinberg",
+  "ישמעאל ליין": "Ishmael Lane",
+  "דן שרייר": "Dan Shreier",
+  "ג'וש אלדריך": "Josh Aldrich",
+  "עוז לביא": "Oz Lavi",
+  "נווה בן שמן": "Neve Ben Shemen",
+  "אמין סטיבנס": "Amin Stevens",
+  "סטורם וורן": "Storm Warren",
+  "ניסים תורגמן": "Nissim Turgeman",
+  "עומר פולג": "Omer Peleg",
+  "עמית אהרוני": "Amit Aharoni",
+  "אריאל אייזיק": "Ariel Isaac",
+  "בוריס בוגוסלבסקי": "Boris Boguslavsky",
+  "קורן ז'ורנו": "Koren Jorno",
+  "ג'סטין ג'ונסון": "Justin Johnson",
+  "עידן אלבר": "Idan Alber",
+  "תומר פורן": "Tomer Poran",
+  "אורי נדלר": "Ori Nadler",
+  "ים שפריר": "Yam Shafrir",
+  "לוטן אמסלם": "Lotan Amsalem",
+  "תמיר גולד": "Tamir Gold",
+  "מתן שטרייט": "Matan Streit",
+  "אביב קוקוטק": "Aviv Kukutak",
+  "אוהד דקל": "Ohad Dekel",
+  "נאור שרון": "Naor Sharon",
+  "ליעד משען": "Liad Mishan",
+  "נבו זומרפלד": "Nevo Sommerfeld",
+  "וינס קול": "Vince Cole",
+  "אמיר לאנגליי": "Amir Langley",
+  "אסף כהן": "Asaf Cohen",
+  "אילון ששון": "Eilon Sasson",
+  "אנטוניו דיי": "Antonio Day",
+  "אלון ראכלין": "Alon Rachlin",
+  "ראיין טוראל": "Ryan Turell",
+  "ניב פילוסוף": "Niv Filosof",
+  "רום כיטכס": "Rom Kitchess",
+  "עמית אדיבי": "Amit Adivi",
+  "מקאי מיטשל": "Makhi Mitchell",
+  "ארי עמיאל": "Ari Amiel",
+  "ניב אבידן": "Niv Avidan",
+  "קלארק רוזנברג": "Clark Rosenberg",
+  "טמידאיו יוסוף": "Temidayo Yussuf",
+  "בן אייזנהרט": "Ben Eisenhardt",
+  "ניב למפרט": "Niv Lempert",
+  "נתאי רוזנברג": "Nitai Rosenberg",
+  "הראל דדון": "Harel Dadon",
+  "דניאל גואטה": "Daniel Guetta",
+  "לאמונט ווסט": "Lamont West",
+  "רועי אבנרי": "Roi Avneri",
+  "עומרי נחום": "Omri Nahum",
+  "תומר לוינסון": "Tomer Levinson",
+  "גל בייטנר": "Gal Beitner",
+  "יניר בנימין": "Yanir Benjamin",
+  "עדי רינסקי": "Adi Rinsky",
+  "מיקה אדמס וודס": "Mika Adams Woods",
+  "נדב ירוחם": "Nadav Yeruham",
+  "יונתן שאקי": "Yonatan Shaki",
+  "דרק ווקר": "Derrick Walker",
+  "יותם וסר": "Yotam Wasser",
+  "רביב פיטשון": "Raviv Pitshon",
+  "עידו שבת": "Ido Shabat",
+  "יונתן מור": "Jonathan Mor",
+  "עמית סנקר": "Amit Senkar",
+  "אלון שילר": "Alon Shiler",
+  "עידו גולדשטיין": "Ido Goldstein",
+  "נועם יעקובי": "Noam Yaakobi",
+  "תומר כהן": "Tomer Cohen",
+  "מקסים רומנוב": "Maxim Romanov",
+  "שמואל מלכוב": "Shmuel Malkov",
+  "עמית אלון": "Amit Alon",
+  "רותם עובדיה": "Rotem Ovadia",
+  "אלכס טיוס": "Alex Tyus",
+  "נטע סגל": "Neta Segal",
+  "איתי שניידר": "Itay Schneider",
+  "מקסים פוקסמן": "Maxim Fuksman",
+  "שון דליד": "Shawn Dalid",
+  "בר ברקוביץ'": "Bar Berkovitz",
+  "רום מיטב": "Rom Meitav",
+  "גלן קוזי": "Glenn Cosey",
+  "אריאל ניסים גאן": "Ariel Nissim Gan",
+  "שי דותן": "Shay Dotan",
+  "נעם נאור": "Noam Naor",
+  "ברנדון אדווארדס": "Brandon Edwards",
+  "עמית ראובן": "Amit Reuven",
+  "עומר שדה": "Omer Sade",
+  "אמיתי עזריאל": "Amitai Azriel",
+  "קורן משה": "Koren Moshe",
+  "ירין חסון": "Yarin Hasson",
+  "ליאור ברמן": "Lior Berman",
+  "אייזיאה אייזנדורף": "Isaiah Eisendorf",
+  "בר רוטשטיין": "Bar Rothstein",
+  "אוסטין טילמן": "Austin Tilghman",
+  "איתי ורדי": "Itay Vardi",
+  "עומאר סטנלי": "Omar Stanley",
+  "תומר ברדוגו": "Tomer Bardugo",
+  "איתם כהן": "Eitam Cohen",
+  "מירון כץ": "Miron Katz",
+  "עילאי בן חמו": "Ilay Ben Hamo",
+  "עומר דרגושנסקי": "Omer Dragushansky",
+  "איתן ינאי": "Eitan Yanai",
+  "אביב הנקין": "Aviv Henkin",
+  "ראם רחמנוב": "Reem Rachmanov",
+  "יובל בן עטר": "Yuval Ben Atar",
+  "דוריאון ריי אטקינס": "Dorion Ray Atkins",
+  "עמית פאר": "Amit Peer",
+  "גיא ארטמן": "Guy Artman",
+  "גל סגל": "Gal Segal",
+  "קיירי בראון": "Kyrie Brown",
+  "ברנדון טאב": "Brandon Tabb",
+  "יונתן אבולוף": "Yonatan Abulof",
+  "שלו ז'אן": "Shalev Jean",
+  "אורי הררי": "Ori Harari",
+  "עמית גרצמן": "Amit Gertzman",
+  "איתי ירום": "Itay Yarom",
+  "אורי יאיר": "Ori Yair",
+  "בר שינבוים": "Bar Sheinboim",
+  "רותם לוינשטיין": "Rotem Levinstein",
+  "אביב שמעוני": "Aviv Shimoni",
+  "רון בן דר": "Ron Ben Dar",
+  "עידו שביט": "Ido Shavit",
+  "ג'ימי הול": "Jimmy Hall",
+  "דמרקוס שארפ": "Demarcus Sharp",
+  "עתיר טלמור": "Atir Talmor",
+  "שגיב דוד": "Sagiv David",
+  "גיא חמו": "Guy Hamo",
+  "עידו הראל": "Ido Harel",
+  "אור פורר": "Or Forer",
+  "דניאל גריידי": "Daniel Grady",
+  "אורי חי": "Ori Hai",
+  "סי ג'יי ווקר": "CJ Walker",
+  "ברנדון באומן": "Brandon Bowman",
+  "נועם אקריש": "Noam Akrish",
+  "אריאל עצמון": "Ariel Atzmon",
+  "עילי שאול": "Ilai Shaul",
+  "מייקל גרין": "Michael Green",
+  "אלון דניאלי": "Alon Danieli",
+  "חן כלפון": "Chen Halfon",
+  "אייל ננקין": "Eyal Nankin",
+  "עמית ביר כץ": "Amit Bier Katz",
+  "יהלי שושן": "Yahli Shoshan",
+  "קודי ריילי": "Cody Riley",
+  "אופק מלכה": "Ofek Malka",
+  "עידו דוידי": "Ido Davidi",
+  "איתי זלכה": "Itay Zalka",
+  "עומר שפר": "Omer Shefer",
+  "אדם קליין": "Adam Klein",
+  "טל צוויפלר": "Tal Zweifler",
+  "גיא דורון": "Guy Doron",
+  "ג'רמיין מארשל": "Jermaine Marshall",
+  "דניאל קופרברג": "Daniel Koperberg",
+  "רוי אביב": "Roy Aviv",
+  "דירק וויליאמס": "Dirk Williams",
+  "דניאל נג'ר": "Daniel Najar",
+  "יובל שמר": "Yuval Shemer",
+  "יהלי שטיינהאור": "Yahli Steinhauer",
+  "יובל זולברג": "Yuval Zolberg",
+  "אלכס צוברביץ'": "Alex Chubrevich",
+  "ניק הורוביץ": "Nick Horowitz",
+  "אורי זיו כהן": "Ori Ziv Cohen",
+  "עידו רוימי": "Ido Ruimi",
+  "יובל כוכבי": "Yuval Kochavi",
+  "בן אלטשולר": "Ben Altshuler",
+  "כרם משעור": "Karam Mashour",
+  "קייל דיסטיו רידלי": "Kyle Distio Ridley",
+  "גל שטרנברג": "Gal Sternberg",
+  "אוקאנו קינגסלי": "Kingsley Okano",
+  "רועי שרון": "Roi Sharon",
+  "נועם לוגשי": "Noam Lugashi",
+  "בן אונצ'ה": "Ben Onche",
+  "עילאי חיון": "Ilay Hayon",
+  "מתן חכמו": "Matan Hachamo",
+  "אופיר גולדשטיין": "Ofir Goldstein",
+  "ΣΚΟΡΔΟΣ ΑΓΓΕΛΟΣ": "Angelos Skordos",
+  "MANOJLOVIC NEMANJA": "Nemanja Manojlovic",
+  "ΜΕΜΗΣ ΑΛΕΞΑΝΔΡΟΣ": "Alexandros Memis",
+  "ΖΟΥΠΑΣ ΑΓΓΕΛΟΣ": "Angelos Zoupas",
+  "ΓΚΙΚΑΣ ΝΙΚΟΛΑΟΣ": "Nikolaos Gkikas",
+  "ΝΤΟΥΖΙΔΗΣ ΑΘΑΝΑΣΙΟΣ": "Athanasios Ntouzidis",
+  "ΠΑΠΑΔΗΜΗΤΡΙΟΥ ΚΩΝΣΤΑΝΤΙΝΟΣ": "Konstantinos Papadimitriou",
+  "ΙΩΑΝΝΟΥ ΔΗΜΗΤΡΗΣ": "Dimitris Ioannou",
+  "ΚΟΡΚΟΝΤΖΕΛΟΣ ΚΩΝΣΤΑΝΤΙΝΟΣ": "Konstantinos Korkontzelos",
+  "ΔΑΜΙΑΝΟΣ ΑΓΓΕΛΟΣ": "Angelos Damianos",
+  "ΚΑΡΔΑΣΗΣ ΠΑΝΑΓΙΩΤΗΣ": "Panagiotis Kardasis",
+  "ΜΑΤΖΟΥΡΟΣ ΝΙΚΟΛΑΟΣ": "Nikolaos Matzouros",
+  "ΚΟΥΖΑΠΑΣ ΚΩΝΣΤΑΝΤΙΝΟΣ": "Konstantinos Kouzapas",
+  "ΚΑΡΑΜΗΤΣΟΣ ΔΗΜΗΤΡΗΣ": "Dimitris Karamitsos",
+  "TEMPLE BRENDAN": "Brendan Temple"
+};
+// Plantillas 2026-27. Solo se consulta esta lista de páginas oficiales.
+function clubPortraits(league,team,url,html){
+  const out=[];
+  const clean=s=>stripTags(s).replace(/&#(x[\da-f]+|\d+);/gi,(_,n)=>String.fromCodePoint(parseInt(n.replace(/^x/i,''),/^x/i.test(n)?16:10))).replace(/&(?:apos|#39);/g,"'");
+  function add(raw,src,alias){
+    if(!src||!raw||BAD_PHOTO_RE.test(src))return;
+    const name=clean(raw).replace(/\s*\*+$/,'');
+    if(!name)return;
+    const photo=new URL(src.replace(/^http:/,'https:'),url);
+    if(photo.protocol!=='https:')return;
+    out.push({name,photo:photo.href,team,source:league,...(alias&&alias!==name?{altNames:[alias]}:{})});
+  }
+  if(league==='ProA'){
+    const squad=html.split(/>Team<\/h6>/i)[1]?.split(/<h6/i)[0]||'';
+    for(const row of squad.split(/<\/tr>/i)){
+      const photo=row.match(/src=['"](https:\/\/api\.2basketballbundesliga\.de\/pics2\/[^'"]+\/pt\/\d+)/)?.[1];
+      const names=[...row.matchAll(/<a [^>]*href=['"]\/teams\/kader\/spieler\/\d+['"][^>]*>(.*?)<\/a>/gs)].map(m=>clean(m[1]));
+      if(names.length>=2)add(names.slice(0,2).join(' '),photo);
+    }
+  }else if(league==='Serie A2'){
+    const photos=new Map([...html.matchAll(/src="(https?:\/\/lnp\.webpont\.com\/team\/images\/player\/[^"/]+\/([\w-]+)\.\w+)"/g)].map(m=>[m[2],m[1]]));
+    for(const m of html.matchAll(/href="\/giocatore\/wp\/([\w-]+)">([^<]+)</g))add(m[2],photos.get(m[1]));
+  }else if(league==='Liga Leumit'){
+    for(const m of html.matchAll(/<a class="player data-item male"[^>]*>\s*(<img[^>]*>)\s*([^<]+)<br/g)){
+      const a=parseAttrs(m[1]),src=a['data-src']||a.src;
+      if(src?.includes('/wp-content/uploads/'))add(m[2],src,latinHints[clean(m[2])]);
+    }
+   }else if(team==='Final Spor'){
+    for(const m of html.matchAll(/data-name="([^"]+)"\s+data-role="[^"]+ cm [^"]+"\s+data-image="(\/media\/team\/[^"]+)"/g))add(m[1],m[2]);
+  }else if(league==='TBL'){
+    for(const card of html.split('class="player-card"').slice(1)){
+      const f=card.match(/class="first-name">([^<]+)/),l=card.match(/class="last-name">([^<]+)/);
+      if(f&&l)add(f[1]+' '+l[1],card.match(/url\(['"]?(\/uploads\/images\/players\/[\w.-]+)/)?.[1]);
+    }
+  }else if(team==='Panionios'){
+    for(const m of html.matchAll(/href="https:\/\/pgssbc.gr\/player\/([\w-]+)\/">\s*<span class="player-photo">(<img[^>]*>)<\/span>([^<]+)/g))add(m[3],parseAttrs(m[2]).src,m[1].replace(/-/g,' '));
+  }else for(const tag of html.match(/<img\b[^>]+>/gi)||[]){
+    const a=parseAttrs(tag);
+    if(team==='Tofaş'&&a.src?.startsWith('images/sporcular/'))add(a.alt,a.src);
+    if(team==='Amyntas' &&a.class==='roster-item__photo')add(a.alt,a.src,latinHints[clean(a.alt)]);
+    if(team==='Anadolu Efes'&&a.src?.includes('/teamplayer/'))add(a.alt,a.src);
+    if(team==='Galatasaray'&&a.src?.includes('/profiles/')&&/^#\d+\s*-/.test(a.alt))add(a.alt.replace(/^#\d+\s*-/,''),a.src);
+  }
+  return [...new Map(out.map(p=>[p.name+"|"+p.photo,p])).values()];
+}
+
+async function fetchClubPortraits(league){
+  const pages=clubPages[league], groups=[], deadline=Date.now()+19000;
+  let next=0;
+  async function worker(){
+    while(next<pages.length&&Date.now()<deadline){
+      const i=next++,[team,url]=pages[i];
+      try{groups[i]=clubPortraits(league,team,url,await fetchText(url,Math.min(8000,Math.max(1,deadline-Date.now()))))}
+      catch{groups[i]=[]}
+    }
+  }
+  await Promise.all(Array.from({length:Math.min(5,pages.length)},worker));
+  const owners=new Map(),rows=groups.flat();
+  for(const p of rows){
+    if(!owners.has(p.photo))owners.set(p.photo,new Set());
+    owners.get(p.photo).add(p.name);
+  }
+  const result=rows.filter(p=>owners.get(p.photo).size===1);
+  const count=new Set(result.map(p=>p.team)).size;
+  if(count<pages.length)result.note='Plantillas con fotos obtenidas: '+count+' de '+pages.length;
+  return result;
+}
+
 function fetchLeague(league, team, season, opts = {}) {
+  if(Object.hasOwn(clubPages,league))return fetchClubPortraits(league);
+  if(league==='LNB Pro B')return fetchLnbLeague(season,{...opts,cid:process.env.LNB_PRO_B_CID||'318'}).then(rows=>{
+    for(const p of rows)p.source=league;
+    return rows;
+  });
+
   if (league === 'EuroLeague') return fetchEuroleagueFamily('E', season);
   if (league === 'EuroCup') return fetchEuroleagueFamily('U', season);
   if (league === 'ACB') return fetchAcbTeam(team);
   if (league === 'GBL') return fetchEsakeTeam(team);
   if (league === 'Primera FEB') return fetchFebTeam(team, season);
-  if (league === 'BBL') return fetchBbl(season);
+  if (Object.hasOwn(PHOTO_DIRS,league)) return fetchDirectory(league,season);
   if (league === 'ABA League') return fetchAbaLeague(season);
   if (league === 'LBA') return fetchLbaLeague(season);
   if (league === 'BCL') return fetchBclLeague(season, opts);
@@ -1819,11 +2398,11 @@ const HEALTH_SAMPLE_TEAM = { ACB: 'Real Madrid', GBL: 'Aris', 'Primera FEB': 'Es
 async function checkOne(league, season) {
   const t0 = Date.now();
   const res = { league, ok: false, count: 0, ms: 0 };
-  if (DISABLED[league]) { res.disabled = DISABLED[league]; return res; }
+  if (Object.hasOwn(DISABLED,league)) { res.disabled = DISABLED[league]; return res; }
   try {
     // Cada liga tiene su propio límite: una lenta no puede llevarse por delante la respuesta de todas (la función entera
     // tiene 30 s y, si se pasa, no llega ninguna comprobación)
-    const limit = (Number(process.env.PH_BUDGET_MS) || 22000) + 2000;
+    const limit = Math.min(20500, Number(process.env.PH_BUDGET_MS) || 20500);
     let timer;
     const list = await Promise.race([
       fetchLeague(league, HEALTH_SAMPLE_TEAM[league] || '', season, { diag: false }),
@@ -1840,11 +2419,13 @@ async function checkOne(league, season) {
     }
     try {
       const ctrl = new AbortController(); const tm = setTimeout(() => ctrl.abort(), 6000);
+      if (!/^https:\/\//i.test(list[0].photo)) throw new Error("URL de imagen inválida");
       const r = await fetch(list[0].photo, { method: 'GET', signal: ctrl.signal, headers: { 'User-Agent': 'Mozilla/5.0 (compatible; BasketRadarBot/1.0)' } });
       clearTimeout(tm);
       res.photoOk = r.ok && /^image\//i.test(r.headers.get('content-type') || '');
     } catch (_) { res.photoOk = false; }
-    res.ok = true;
+    res.ok = res.photoOk;
+    if (!res.ok) res.warning = list.length + " candidatos, pero falló la foto de muestra";
     if (list.stats) res.stats = list.stats;
     if (list.note) { res.note = list.note; if (list.debugHtml) res.htmlSample = list.debugHtml; }
   } catch (e) {
@@ -1874,7 +2455,7 @@ export default async function handler(req, res) {
   if (!KNOWN_LEAGUES.has(league)) return res.status(400).json({ error: `Liga no soportada: ${league}` });
 
   // Las ligas que se descargan enteras no dependen del equipo: misma clave de caché para todos
-  if (DISABLED[league]) { res.setHeader('Cache-Control', 'no-store'); return res.status(200).json({ players: [], disabled: DISABLED[league] }); }
+  if (Object.hasOwn(DISABLED,league)) { res.setHeader('Cache-Control', 'no-store'); return res.status(200).json({ players: [], disabled: DISABLED[league] }); }
   const perTeam = league === 'ACB' || league === 'GBL' || league === 'Primera FEB';
   const cid = String(req.query.cid || '').replace(/[^0-9,]/g, '').slice(0, 20);
   const cacheKey = `${league}|${perTeam ? norm(team) : '*'}|${season}${cid ? '|' + cid : ''}`;
@@ -1887,7 +2468,7 @@ export default async function handler(req, res) {
     const players = await fetchLeague(league, team, season, { diag: debug, cid });
 
     // Solo se cachean resultados con datos: un fallo puntual no se queda 1 hora
-    if (players.length) CACHE.set(cacheKey, { ts: Date.now(), players, teams: players.teams });
+    if (players.length && !players.note) CACHE.set(cacheKey, { ts: Date.now(), players, teams: players.teams });
     const body = { players };
     // Solo se cachea en el CDN un resultado con datos y sin avisos: un fallo o un resultado parcial no se queda horas
     if (!players.length || players.note) res.setHeader('Cache-Control', 'no-store');

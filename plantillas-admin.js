@@ -17,8 +17,13 @@ const sorted=arr=>[...arr].sort((a,b)=>a.localeCompare(b,'es',{sensitivity:'base
 const isName=n=>!!(n&&n.length<=120&&radarSafeName(n)&&/\p{L}/u.test(n)&&!/[,;|\t]/.test(n)&&!['constructor','prototype','__proto__'].includes(n.toLowerCase()));
 const ymd=s=>radarDate(s)?s:'';
 const day=s=>ymd(s)?s.split('-').reverse().join('/'):'Fecha por confirmar';
-const live=['EuroLeague','EuroCup','ACB','GBL','LNB Pro A','Winner League'];
-const sources={GBL:'GBL · ESAKE','LNB Pro A':'LNB · Betclic Élite','Winner League':'Winner League',ACB:'Mercado ACB',EuroLeague:'EuroLeague',EuroCup:'EuroCup','Primera FEB':'Mercado FEB'};
+const added={LBA:'LBA · Serie A','Serie A2':'LNP · Serie A2',BBL:'easyCredit BBL',ProA:'BARMER ProA','ABA League':'ABA League','ABA 2':'ABA League 2',PLK:'PLK · Polonia','1 Liga Polska':'1 Liga · Polonia',OBLK:'OBLK · Polonia femenina',LKL:'LKL · Lituania',NKL:'NKL · Lituania','Élite 2':'LNB · Élite 2','VTB League':'VTB United League'};
+const live=['EuroLeague','EuroCup','ACB','GBL','LNB Pro A','Winner League',...Object.keys(added)];
+const newClubs=new Set(),officialLeagues=new Map(),alternate=new Map();
+const available=t=>officialLeagues.get(t)||[];
+const aliasesByLeague={'ABA 2':'ABA League 2','Élite 2':'LNB Pro B'};
+const inDirectory=l=>getAllCompetitions().some(c=>c.key===l);
+const sources={...added,GBL:'GBL · ESAKE','LNB Pro A':'LNB · Betclic Élite','Winner League':'Winner League',ACB:'Mercado ACB',EuroLeague:'EuroLeague',EuroCup:'EuroCup','Primera FEB':'Mercado FEB'};
 const season='2026-27';
 let owner='',clubs=[],leagues=new Map(),alias=new Map(),follow=new Set(),club='',mode='missing',role='',filter='',term='',focusName='',ignored=new Set(),bindings={},data={},indices={},edits=new Map(),checks=new Set(),expanded='',busy=false,refreshing=false,context=null,saveError=false,loadId=0;
 const portraits=new Map();
@@ -34,7 +39,7 @@ function store(){
  catch{say('Sin espacio para recordar la selección. Se mantiene en esta pestaña.')}
 }
 function clear(){
- owner='';portraits.clear();loadId++;root.hidden=true;root.replaceChildren();context=null;state=null;edits.clear();checks.clear();sheet.clear();extra.clear();follow.clear();ignored.clear();bindings={};club='';known.clear();everywhere.clear();entries.clear();incoming.clear();localEvents=[];review=[];catalog.clear();official.clear();liveClubs.clear();lookup.clear();data={};indices={};busy=refreshing=saveError=false;
+ owner='';portraits.clear();newClubs.clear();officialLeagues.clear();alternate.clear();loadId++;root.hidden=true;root.replaceChildren();context=null;state=null;edits.clear();checks.clear();sheet.clear();extra.clear();follow.clear();ignored.clear();bindings={};club='';known.clear();everywhere.clear();entries.clear();incoming.clear();localEvents=[];review=[];catalog.clear();official.clear();liveClubs.clear();lookup.clear();data={};indices={};busy=refreshing=saveError=false;
 }
 new MutationObserver(()=>{if(owner&&!signed())clear()}).observe(document.body,{attributes:true,attributeFilter:['class']});
 function makeList(){
@@ -47,6 +52,27 @@ function makeList(){
    for(const a of TEAM_ALIASES[t]||[])if(a?.nombre)alias.set(key(a.nombre),t);
  }
  for(const t of clubs)alias.set(key(t),t);
+ newClubs.clear();alternate.clear();officialLeagues.clear();
+ // Las listas de las ligas amplían la búsqueda sin cambiar los datos del directorio.
+ for(const [l,src] of Object.entries(data)){
+   const names=new Set((src.people||[]).map(p=>p.team));
+   for(const name of names){
+     const label=src.labels?.[name];
+     let t=alias.get(key(name))||(label&&alias.get(key(label)));
+     if(!t){
+       if(!isName(name)||isNonTeam(name)||Object.hasOwn(Object.prototype,name))continue;
+       t=name;clubs.push(t);newClubs.add(t);leagues.set(t,[]);
+     }
+     alias.set(key(name),t);
+     if(label)group(alternate,t,label);
+     if(!available(t).includes(l))group(officialLeagues,t,l);
+   }
+ }
+ clubs=sorted(clubs);
+ for(const t of newClubs)leagues.set(t,available(t));
+ if(el('league')){
+   const old=el('league').value;el('league').innerHTML=leagueOptions();el('league').value=old;
+ }
 }
 const canonical=t=>alias.get(key(t))||String(t||'').trim();
 const same=(a,b)=>key(canonical(a))===key(canonical(b));
@@ -57,7 +83,7 @@ function buildSources(){
    for(const p of src.people||[]){
      const t=canonical(p.team);
      group(official,t,{...p,source:sources[l],url:src.urls?.[p.team]||src.url,verified:true});
-     if(live.includes(l))group(liveClubs,t,l);
+     if(live.includes(l)&&!liveClubs.get(t)?.includes(l))group(liveClubs,t,l);
    }
    for(const p of src.events||[])group(incoming,canonical(p.team),{...p,source:sources[l]});
  }
@@ -71,7 +97,7 @@ function buildSources(){
      const id=l+' · '+team;
      group(catalog,id,{name:(alt?.[0]&&/[Α-ωא-ת]/u.test(name))?alt[0]:name,photo,source:id,dt:false});
      const t=canonical(clubLabels[l]?.[team]||team);
-     if(leagues.has(t)&&(!leagues.get(t).length||leagues.get(t).map(phLeagueKey).includes(l)))lookup.set(t,id);
+     if(leagues.has(t)&&!official.has(t)&&(!leagues.get(t).length||leagues.get(t).map(phLeagueKey).includes(l)))lookup.set(t,id);
    }
  }
 }
@@ -102,11 +128,30 @@ function matchName(a,b){
  if(!a||!b)return false;
  return phNamesMatch(a,b);
 }
+// Una inicial o un apodo solo generan un aviso. Para acortar segundos nombres
+// debe haber una única coincidencia del mismo club y cargo con nombre y apellido completos.
+function officialName(t,p){
+ const norm=K(p.name).split(' ');
+ if(norm.length<2||norm[0].length<2||norm.at(-1).length<3)return p.name;
+ const compatible=n=>{
+   const a=K(n).split(' ');
+   return a[0]===norm[0]&&a.at(-1)===norm.at(-1);
+ };
+ const stored=(ROSTERS[t]||[]).filter(r=>coach(r)===!!p.dt&&compatible(r.n));
+ const names=new Map();
+ for(const r of [...(official.get(t)||[]).filter(v=>v.dt===!!p.dt&&compatible(v.name)),...stored.map(r=>({name:r.n})),p]){
+   names.set(K(r.name),r.name);
+ }
+ if(stored.length>1||names.size!==2)return p.name;
+ const short=[...names].find(([k])=>k.split(' ').length===2);
+ if(!short)return p.name;
+ return stored[0]?.n||short[1];
+}
 function details(t){
  const list=ROSTERS[t]||[],current=list.map(p=>({name:p.n,dt:coach(p),contract:p.c||'',source:'Plantilla'}));
  const dtCount=current.filter(p=>p.dt).length;
  const events=teamEvents(t);
- const drafts=(incoming.get(t)||[]).map(p=>({...p,origin:p.kind==='Baja'?t:canonical(p.other),dest:p.kind==='Baja'?'':t}));
+ const drafts=(incoming.get(t)||[]).map(p=>({...p,name:officialName(t,p),origin:p.kind==='Baja'?t:canonical(p.other),dest:p.kind==='Baja'?'':t}));
  const sourced=[...drafts,...(extra.get(t)||[]).filter(p=>p.kind)];
  const radar=review.filter(r=>same(t,r.origen)||same(t,r.destino)).map(r=>({name:r.jugador,dt:!!r.isDt,origin:r.origen,dest:r.destino,date:r.fecha,kind:r.tipo,source:'Radar diario',url:r.url,radar:r.key}));
  const pending=[];
@@ -127,8 +172,8 @@ function details(t){
    seen.add(key(m.name));
    if(same(t,m.dest)&&m.kind!=='Baja')fromMarket.push({name:m.name,dt:m.dt,source:'Mercado guardado'});
  }
- const id=bindings[t]??lookup.get(t);
- const choices=[...(official.get(t)||[]),...(extra.get(t)||[]).filter(p=>!p.kind),...fromMarket,...(sheet.get(t)||[]),...(entries.get(t)||[]),...(catalog.get(id)||[])];
+ const id=bindings[t]??lookup.get(t)??'';
+ const choices=[...(official.get(t)||[]).map(p=>({...p,name:officialName(t,p)})),...(extra.get(t)||[]).filter(p=>!p.kind),...fromMarket,...(sheet.get(t)||[]),...(entries.get(t)||[]),...(catalog.get(id)||[])];
  const map=new Map();
  for(const p of choices){
    if(!isName(p.name)||current.some(c=>eqName(c.name,p.name)))continue;
@@ -143,6 +188,7 @@ function details(t){
    map.set(code,{...p,code,sources:[p.source]});
  }
  const candidates=[...map.values()];
+ const competingHeads=choices.filter(p=>p.verified&&p.dt).some((p,i,list)=>list.some(q=>!matchName(q.name,p.name)));
  for(const p of candidates){
    const edit=edits.get(p.code);
    p.input=edit?.name??known.get(key(p.name))??p.name;
@@ -151,11 +197,19 @@ function details(t){
    const looksLike=n=>matchName(n,p.input)||K(n).split(' ').slice(1).some(x=>x.length>4&&K(p.input).split(' ').slice(1).includes(x));
    const near=current.find(c=>looksLike(c.name))||candidates.find(c=>c!==p&&looksLike(c.name));
    p.conflict=others.length?'Figura en '+others.map(o=>o.team).join(', '):p.isDT&&dtCount?'Ya hay entrenador principal':p.ambiguous?'Revisa el cargo':'';
-   p.warn=near?'Similar a '+near.name:prior.some(a=>eqName(a.name,p.input))?'Baja o inscripción inactiva':events.some(m=>eqName(m.name,p.input)&&m.kind==='Baja')?'Consta una baja':'';
+   p.warn=p.isDT&&competingHeads?'Las ligas indican entrenadores distintos':near?'Similar a '+near.name:prior.some(a=>eqName(a.name,p.input))?'Baja o inscripción inactiva':events.some(m=>eqName(m.name,p.input)&&m.kind==='Baja')?'Consta una baja':'';
    p.hidden=ignored.has(p.code);
  }
  const missing=candidates.filter(p=>!p.hidden);
  return {t,current,dtCount,events,pending,prior,missing,candidates,id};
+}
+function leagueOptions(){
+ const items=sorted(Object.keys(data)).map(l=>{
+   const n=new Set(data[l].people.map(p=>canonical(p.team))).size;
+   return option('@'+l,(added[l]||l)+' · '+n);
+ }).join('');
+ const local=sorted(new Set([...leagues].filter(([t])=>!newClubs.has(t)).flatMap(([,ls])=>ls)));
+ return '<option value="">Todas las competiciones</option>'+(items?'<optgroup label="Plantillas oficiales · '+season+'">'+items+'</optgroup>':'')+'<optgroup label="En tu directorio">'+local.map(x=>option(x,x)).join('')+'</optgroup>';
 }
 function frame(){
  root.innerHTML=`
@@ -165,8 +219,8 @@ function frame(){
  <div class="layout"><aside>
  <div class="eyebrow">Mis equipos</div>
  <input id="rp-search" type="search" placeholder="Buscar equipo…" aria-label="Buscar equipo">
- <select id="rp-league" aria-label="Competición"><option value="">Todas las competiciones</option>${sorted(new Set([...leagues.values()].flat())).map(x=>option(x,x)).join('')}</select>
- <select id="rp-filter" aria-label="Estado"><option value="">Todos los equipos</option><option value="follow">Mi selección</option><option value="empty">Sin jugadores</option><option value="few">Menos de 10 jugadores</option><option value="dt">Sin entrenador</option><option value="official">Con lista oficial</option></select>
+ <select id="rp-league" aria-label="Competición">${leagueOptions()}</select>
+ <select id="rp-filter" aria-label="Estado"><option value="">Todos los equipos</option><option value="follow">Mi selección</option><option value="empty">Sin jugadores</option><option value="few">Menos de 10 jugadores</option><option value="dt">Sin entrenador</option><option value="official">Con lista oficial</option><option value="new">Fuera de mi directorio</option></select>
  <div class="line actions">${button('all','Marcar resultados','','link')}${button('none','Quitar todos','','link')}</div>
  <small id="rp-count"></small><div class="list" id="rp-list"></div>
  <small style="margin-top:10px">La selección se recuerda para tu cuenta en este navegador. Los equipos disueltos aparecen al buscarlos.</small>
@@ -176,21 +230,21 @@ function frame(){
 function subset(){
  const q=K(el('search').value),l=el('league').value,f=el('filter').value;
  return clubs.filter(t=>{
-   if(q&&!K(t).includes(q)&&!(TEAM_ALIASES[t]||[]).some(a=>K(a.nombre).includes(q)))return false;
-   if(!q&&isTeamDisolved(t)&&!follow.has(t))return false;
-   if(l&&!leagues.get(t).includes(l))return false;
+   if(q&&!K(t).includes(q)&&!(alternate.get(t)||[]).some(a=>K(a).includes(q))&&!(TEAM_ALIASES[t]||[]).some(a=>K(a.nombre).includes(q)))return false;
+   if(!q&&!l.startsWith('@')&&isTeamDisolved(t)&&!follow.has(t))return false;
+   if(l&&(l.startsWith('@')?!available(t).includes(l.slice(1)):newClubs.has(t)||!leagues.get(t).includes(l)))return false;
    const rows=ROSTERS[t]||[],n=rows.filter(p=>!coach(p)).length;
-   return !f||f==='follow'&&follow.has(t)||f==='dt'&&!rows.some(coach)||f==='empty'&&!n||f==='few'&&n<10||f==='official'&&official.has(t);
+   return !f||f==='new'&&newClubs.has(t)||f==='follow'&&follow.has(t)||f==='dt'&&!rows.some(coach)||f==='empty'&&!n||f==='few'&&n<10||f==='official'&&official.has(t);
  });
 }
 function sidebar(){
  const teams=subset(),scroll=el('list').scrollTop;
  const sel=[...follow],empty=sel.filter(t=>!(ROSTERS[t]||[]).some(p=>!coach(p))).length;
- el('stats').textContent=sel.length?sel.length+(sel.length===1?' seleccionado · ':' seleccionados · ')+empty+' sin jugadores · '+sel.filter(t=>!(ROSTERS[t]||[]).some(coach)).length+' sin entrenador':clubs.length+' equipos en el directorio';
+ el('stats').textContent=sel.length?sel.length+(sel.length===1?' seleccionado · ':' seleccionados · ')+empty+' sin jugadores · '+sel.filter(t=>!(ROSTERS[t]||[]).some(coach)).length+' sin entrenador':official.size+' equipos con lista oficial · '+Object.keys(data).length+' competiciones · '+newClubs.size+' por incorporar';
  el('count').textContent=teams.length+(teams.length===1?' resultado':' resultados');
  el('list').innerHTML=teams.slice(0,step).map(t=>{
    const ps=ROSTERS[t]||[],n=ps.filter(p=>!coach(p)).length;
-   return `<div class="club ${t===club?'on':''}"><input type="checkbox" data-team="${esc(t)}" aria-label="Seguir a ${esc(t)}" ${follow.has(t)?'checked':''}>${teamLogoHtml(t,'sm')}<button type="button" data-action="pick" data-i="${esc(t)}">${esc(t)}<small>${n} jug. · ${ps.some(coach)?'Con DT':'Sin DT'}${official.has(t)?' · Oficial':''}</small></button></div>`;
+   return `<div class="club ${t===club?'on':''}"><input type="checkbox" data-team="${esc(t)}" aria-label="Seguir a ${esc(t)}" ${follow.has(t)?'checked':''}>${teamLogoHtml(t,'sm')}<button type="button" data-action="pick" data-i="${esc(t)}">${esc(t)}<small>${n} jug. · ${ps.some(coach)?'Con DT':'Sin DT'}${newClubs.has(t)?' · Nuevo':official.has(t)?' · Oficial':''}</small></button></div>`;
  }).join('')+(step<teams.length?button('more','Ver más equipos','','link'):'')+(!teams.length?'<div class="empty">Sin coincidencias</div>':'');
  el('list').scrollTop=scroll;
 }
@@ -203,6 +257,10 @@ const pill=(v,w=false)=>v?`<span class="pill ${w?'warning':''}">${esc(v)}</span>
 function person(p,caption,tags=''){
  return `<div class="who">${face(p)}<div><b>${esc(p.name)}</b> ${p.dt?pill('DT'):''}<small>${caption}</small>${tags?`<div class="tags">${tags}</div>`:''}</div></div>`;
 }
+function refreshChecks(){
+ const valid=new Set(state.missing.filter(p=>!p.conflict).map(p=>p.code));
+ for(const code of checks)if(!valid.has(code))checks.delete(code);
+}
 function main(){
  const w=el('work');
  const previous=w.dataset.club===club?el('paste')?.value:'';
@@ -210,16 +268,19 @@ function main(){
  if(!club||!follow.has(club)){
    state=null;w.innerHTML='<div class="empty"><h3>Elige tu primer equipo</h3><p>Busca un club o filtra por competición. Pulsa su nombre para ver la plantilla y las posibles incorporaciones.</p></div>';return;
  }
- state=details(club);
+ state=details(club);refreshChecks();
  const {current,dtCount,missing,events,pending,id}=state;
  const n=current.length-dtCount;
  const labels=[['missing','Por revisar',missing.length],['current','Plantilla',current.length],['market','Mercado',events.length+pending.length],['ignored','Apartados',state.candidates.length-missing.length]];
- const lists=Object.entries(data).filter(([l,s])=>s.people.some(p=>same(p.team,club)));
+ const lists=available(club).map(l=>[l,data[l]]);
+ const isNew=newClubs.has(club);
+ const pendingNotes=lists.some(([l])=>['ProA','ABA League'].includes(l));
  const selected=[...follow],i=selected.indexOf(club);
  w.innerHTML=`<div class="chips">${selected.length>1?button('prev','← Anterior')+button('next','Siguiente →'):''}${[...new Set([club,...selected.slice(0,18)])].map(t=>button('pick',t,t,t===club?'on':'')).join('')}${selected.length>18?button('show','Ver selección'):''}</div>
- <div class="line hero">${teamLogoHtml(club,'lg')}<div class="grow"><div class="eyebrow">Equipo ${i+1} de ${selected.length}</div><h3>${esc(club)}</h3><small>${esc(leagues.get(club)?.join(' · ')||'Sin competición asignada')}</small></div>${button('edit','Editar equipo')}${button('remove','Quitar','','link')}</div>
+ <div class="line hero">${teamLogoHtml(club,'lg')}<div class="grow"><div class="eyebrow">Equipo ${i+1} de ${selected.length}</div><h3>${esc(club)}</h3><small>${esc(leagues.get(club)?.join(' · ')||'Sin competición asignada')}</small></div>${isNew?pill('Fuera del directorio',true):button('edit','Editar equipo')}${button('remove','Quitar','','link')}</div>
+ ${isNew?'<div class="notice">Puedes revisar esta plantilla sin crear el equipo. Si te falta, marca sus fichas y pulsa Guardar selección. Comprueba primero si ya existe con otro nombre.</div>':''}
  <div class="kpis">${[[n,'Jugadores'],[dtCount,'Entrenadores'],[missing.length,'Por revisar'],[events.filter(m=>m.kind==='Renovación').length,'Renovaciones']].map(([n,k])=>`<div><b>${n}</b><small>${k}</small></div>`).join('')}</div>
- <div class="line"><small class="grow">${lists.length?'Listas de 2026-27 · '+lists.map(([l,s])=>anchor(s.urls?.[club]||s.url,sources[l])).join(' · '):'Sin lista oficial vinculada. Puedes consultar actas, buscar en el índice o pegar nombres.'}</small>${button('games','Consultar actas')}${button('add','+ Añadir','','hot')}</div>
+ <div class="line"><small class="grow" style="flex-basis:185px">${lists.length?'Listas de 2026-27 · '+lists.map(([l,s])=>anchor(s.urls?.[club]||s.urls?.[s.people.find(p=>canonical(p.team)===club)?.team]||s.url,sources[l])).join(' · '):'Sin lista oficial vinculada. Puedes consultar actas, buscar en el índice o pegar nombres.'}</small>${button('games','Consultar actas')}${button('add','+ Añadir','','hot')}</div>
  <details id="rp-tools"><summary>Otras fuentes y entrada en bloque</summary>
  <small>Los retratos pueden ser de otras temporadas. Elige la plantilla que corresponde a este club.</small>
  <div class="line actions"><select id="rp-source" aria-label="Índice de jugadores" class="inline">${option('','Sin índice',id)}${sorted(catalog.keys()).map(x=>option(x,x,id)).join('')}</select>${button('searchweb','Buscar en la liga')}</div>
@@ -228,6 +289,7 @@ function main(){
  <textarea id="rp-paste" rows="4" placeholder="Un nombre por línea o columnas separadas por tabuladores o punto y coma"></textarea>
  <div class="line">${button('paste','Preparar para revisar')}${button('download','Exportar equipo CSV','','link')}</div>
  <small>Las filas pegadas quedan en esta sesión hasta que guardes. Los movimientos se revisan de uno en uno.</small></details>
+ ${pendingNotes?'<small>Las propuestas de mercado proceden de anuncios de la temporada. Para nuevas operaciones consulta el radar diario.</small>':''}
  <div class="rp-tabs">${labels.map(([k,l,n])=>button('tab',l+' · '+n,k,k===mode?'on':'')).join('')}</div>
  <div class="line"><input class="inline" id="rp-person" type="search" aria-label="Filtrar por nombre" placeholder="Buscar jugador o entrenador" value="${esc(term)}">
  <select aria-label="Cargo" id="rp-role">${option('','Todos',role)}${option('p','Jugadores',role)}${option('dt','Entrenadores',role)}</select>
@@ -267,7 +329,7 @@ function content(){
  }else{
    const ms=[...pending,...events.slice().sort((a,b)=>b.date.localeCompare(a.date))];
    state.shown=ms;
-   html='<small style="margin-top:12px">Propuestas de la temporada y movimientos guardados de todos los años. Las fechas desconocidas se dejan en blanco.</small>';
+   html='<small style="margin-top:12px">Las propuestas son parciales. La fecha de un anuncio puede diferir de la del movimiento. Comprueba el enlace y la fecha antes de publicar.</small>';
    let count=0;
    ms.forEach((p,i)=>{
      if(!allowed(p)||filter&&(filter==='pending'?p.saved:p.kind!==filter))return;
@@ -293,17 +355,22 @@ function switchClub(t){
 }
 async function sync(){
  if(refreshing||!follow.size)return say('Selecciona uno o varios equipos para actualizar.');
- const leaguesToFetch=[...new Set([...follow].flatMap(t=>[...(liveClubs.get(t)||[]),...(leagues.get(t)||[]).filter(l=>live.includes(l))]))];
- if(!leaguesToFetch.length){redraw();say('Datos locales revisados. La actualización directa cubre ACB, EuroLeague, EuroCup, GBL, liga francesa e Israel. Para este equipo usa las actas u otras fuentes.');return}
+ const leaguesToFetch=[...new Set([...follow].flatMap(t=>[...(liveClubs.get(t)||[]),...(leagues.get(t)||[]).filter(l=>['EuroLeague','EuroCup','ACB'].includes(l))]))];
+ if(!leaguesToFetch.length){redraw();say('Datos locales revisados. No hay una conexión directa para esta selección. Puedes consultar actas, vincular una lista o pegar nombres.');return}
  refreshing=true;const id=loadId;
  say('Consultando '+leaguesToFetch.join(', ')+'…');
- const results=await Promise.allSettled(leaguesToFetch.map(async l=>{
+ const results=[];
+ // Limita las llamadas simultáneas cuando se marca una liga o el directorio completo.
+ for(let start=0;start<leaguesToFetch.length;start+=4){
+  if(id!==loadId||!signed())return;
+  results.push(...await Promise.allSettled(leaguesToFetch.slice(start,start+4).map(async l=>{
    const ids=Object.entries(data[l]?.ids||{}).filter(([,t])=>follow.has(canonical(t))).map(([k])=>k);
    const r=await fetch('/api/plantillas?liga='+encodeURIComponent(l)+(ids.length?'&ids='+ids.join(','):''),{headers:await adminAuthHeaders(),cache:'no-store',signal:AbortSignal.timeout(28000)});
    if(!r.ok)throw Error('HTTP '+r.status);
    const payload=await r.json();if(!payload.people?.length)throw Error('sin datos');
    return payload;
- }));
+  })));
+ }
  if(id!==loadId||!signed())return;
  refreshing=false;
  const msg=results.map((r,i)=>{
@@ -312,13 +379,17 @@ async function sync(){
      if(r.value.partial){
        const replaced=new Set(r.value.people.map(p=>p.team));
        data[l].people=data[l].people.filter(p=>!replaced.has(p.team)).concat(r.value.people);
+       for(const event of r.value.events||[]){
+         const list=data[l].events??=[];
+         if(!list.some(m=>m.team===event.team&&eqName(m.name,event.name)&&m.kind===event.kind&&m.date===event.date))list.push(event);
+       }
        return l+' · '+replaced.size+' equipos actualizados'+(r.value.failed.length?'. Sin actualizar '+r.value.failed.join(', '):'');
      }
      data[l]=r.value;return l+' actualizada';
    }
    return l+' sin actualizar ('+r.reason.message+'). Se conserva la copia anterior';
  });
- buildSources();redraw();say(msg.join(' · ')+'. Las demás fuentes mantienen su última lista.');
+ makeList();buildSources();redraw();say(msg.join(' · ')+'. Las demás fuentes mantienen su última lista.');
 }
 async function fromMatches(){
  const t=club,id=loadId;say('Consultando las actas de '+t+'…');
@@ -397,13 +468,13 @@ function bulk(){
      rows.push([t,p.n,coach(p)?'DT':'Jugador',p.c,'','','','','Plantilla','']);
      active.add(key(p.n));
    }
-   for(const p of [...(official.get(t)||[]),...(sheet.get(t)||[]),...(extra.get(t)||[]).filter(p=>!p.kind),...(catalog.get(bindings[t]??lookup.get(t))||[])]){
+   for(const p of [...(official.get(t)||[]).map(p=>({...p,name:officialName(t,p)})),...(sheet.get(t)||[]),...(extra.get(t)||[]).filter(p=>!p.kind),...(catalog.get(bindings[t]??lookup.get(t))||[])]){
      if(active.has(key(p.name))||ignored.has(t+'|'+key(p.name)))continue;
      rows.push([t,p.name,p.dt?'DT':'Jugador','','','','','','Revisar',p.source]);
      active.add(key(p.name));
    }
    for(const m of teamMap.get(t)||[])rows.push([t,m.name,m.dt?'DT':'Jugador',m.contract,m.kind,m.date,m.origin,m.dest,'Guardado',safeURL(m.url)||m.source]);
-   for(const m of incoming.get(t)||[])rows.push([t,m.name,m.dt?'DT':'Jugador','',m.kind,m.date,m.kind==='Baja'?t:m.other,m.kind==='Baja'?m.other:t,'Fuente oficial',m.url]);
+   for(const m of incoming.get(t)||[])rows.push([t,officialName(t,m),m.dt?'DT':'Jugador','',m.kind,m.date,m.kind==='Baja'?t:m.other,m.kind==='Baja'?m.other:t,'Fuente oficial',m.url]);
    if(!active.size)rows.push([t,'','','','','','','','Sin jugadores','']);
  }
  csvFile(rows,'basket-radar-seleccion');
@@ -416,6 +487,7 @@ function download(){
  csvFile(rows,'plantilla-'+key(club));
 }
 function movement(p){
+ if(newClubs.has(club))throw Error('Guarda primero la plantilla para añadir este equipo a tu directorio.');
  clearMForm();
  const name=p.input||known.get(key(p.name))||p.name||'';
  const saved=(ROSTERS[club]||[]).find(x=>eqName(x.n,name));
@@ -484,20 +556,34 @@ async function save(){
  refreshLocal();
  const next=details(t),rows=next.missing.filter(p=>checks.has(p.code));
  if(!saveError){
-   if(!getAllTeams().includes(t))throw Error("El equipo ha cambiado. Vuelve a abrir la revisión.");
+   const create=newClubs.has(t);
+   const comps=[...new Set(available(t).map(l=>inDirectory(l)?l:aliasesByLeague[l]||l))];
+   const missingComps=comps.filter(l=>!inDirectory(l));
+   const teams=getAllTeams();
+   if(create?(!comps.length||!isName(t)||teams.some(n=>same(n,t))||teams.some(n=>(TEAM_ALIASES[n]||[]).some(a=>a.nombre&&same(a.nombre,t)))||Object.hasOwn(ROSTERS,t)||Object.hasOwn(TEAM_COMPETITIONS,t)):!teams.includes(t))throw Error('El equipo ha cambiado. Vuelve a abrir la revisión.');
    if(!rows.length||rows.length!==checks.size)throw Error('Han cambiado las propuestas. Vuelve a revisar la selección.');
    const names=new Set();
    let dt=next.dtCount;
    for(const p of rows){
      if(p.conflict)throw Error(p.input+' · '+p.conflict);
+     if(next.current.some(c=>eqName(c.name,p.input)))throw Error('Esta ficha ya figura en el equipo.');
      if(!isName(p.input)||p.end&&!/^\d{4}(\+\d+)?$/.test(p.end))throw Error('Revisa el nombre y el año de contrato de '+p.name);
      if(names.has(key(p.input)))throw Error('Nombre repetido · '+p.input);
      names.add(key(p.input));
      if(p.isDT&&++dt>1)throw Error('Solo se puede añadir un entrenador principal.');
    }
-   if(!confirm('¿Añadir a '+t+' estas '+rows.length+' fichas?\n\n'+rows.map(p=>[p.input,p.isDT?'DT':'',p.end,p.warn].filter(Boolean).join(' · ')).join('\n')+'\n\nSe mantendrán las otras fichas. Para documentar un fichaje o una renovación usa Mercado.'))return;
+   const prompt=create?'Se creará el equipo '+t+' en '+comps.join(' · ')+'.'+(missingComps.length?' También se añadirá al directorio la competición '+missingComps.join(', ')+'.':'')+'\n\n':'';
+   if(!confirm(prompt+'¿Añadir a '+t+' estas '+rows.length+' fichas?\n\n'+rows.map(p=>[p.input,p.isDT?'DT':'',p.end,p.warn].filter(Boolean).join(' · ')).join('\n')+'\n\nSe mantendrán las otras fichas. Para documentar un fichaje o una renovación usa Mercado.'))return;
    if(!ready()||id!==loadId||t!==club)return;
+   if(create){
+     for(const l of missingComps)CUSTOM_COMPETITIONS.push({key:l,label:l});
+     CUSTOM_TEAMS.push(t);CUSTOM_TEAMS.sort();
+     TEAM_COMPETITIONS[t]=comps;
+     TEAM_COMP_HISTORY[t]=[{season:'2026-2027',comps:comps.slice()}];
+     newClubs.delete(t);leagues.set(t,comps);
+   }
    ROSTERS[t]=[...(ROSTERS[t]||[]),...rows.map(p=>({n:p.input.trim(),c:p.isDT?('DT '+p.end).trim():p.end||'—'}))];
+   if(create){updateTeamLists();makeList();buildSources()}
    populateAllPlayerList(true);checks.clear();expanded='';
  }
  busy=true;root.inert=true;say('Guardando en Basket Radar…');
@@ -621,7 +707,7 @@ export async function abrir(){
    if(!r.ok)throw Error('Sin índice');
    return r.json();
  };
- const [base,photos]=await Promise.all([source('plantillas-2026.json?v=14').catch(()=>null),source('fotos-2026.json?v=13').catch(()=>null),loadFeature('edicion')]);
+ const [base,photos]=await Promise.all([source('plantillas-2026.json?v=15').catch(()=>null),source('fotos-2026.json?v=13').catch(()=>null),loadFeature('edicion')]);
  if(id!==loadId||!signed())return;
  data=base||{};indices=photos||{};makeList();buildSources();
  let prev={};

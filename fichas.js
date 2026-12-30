@@ -903,7 +903,7 @@ async function loadAndRenderPlayerStats(playerName) {
     renderCareerSeasonStats(playerName,seasons);
   } catch (e) {
     console.error('No se pudieron cargar las estadísticas del jugador:', e);
-    if(request===radarStatsRequest&&currentPanelPlayer===playerName){document.getElementById('pj-stats-summary').textContent='No se pudieron cargar las estadísticas.';radarStintStatsUnavailable('No se pudieron consultar las estadísticas');}
+    if(request===radarStatsRequest&&currentPanelPlayer===playerName){document.getElementById('pj-stats-summary').textContent=radarIsQuotaError(e)?radarFsWaitMessage():'No se pudieron cargar las estadísticas.';radarStintStatsUnavailable('No se pudieron consultar las estadísticas');}
     return;
   }
 
@@ -999,42 +999,47 @@ function pjCachedGameMeta(p){
   const id=pjGameId(p);if(!id)return null;
   const entry=pjScoreCache.get(id);
   const cached=Object.prototype.hasOwnProperty.call(_partidosCacheById,id)?_partidosCacheById[id]:entry&&Date.now()-entry.time<120000?entry.data:null;
-  return pjGameMeta(p,cached);
+  return pjGameMeta(p,cached||radarCachedPublicGame(id,p.fecha));
 }
-async function pjLoadRecentScores(rows,seq){
-  // Solo cinco actas como máximo por selección, nunca una lectura por cada fila del historial.
-  const owner=currentPanelPlayer;
-  if(!isFirebaseInitialized||!db)return;
-  const ids=[...new Set(rows.map(pjGameId).filter(Boolean))].filter(id=>{const hit=pjScoreCache.get(id);return !Object.prototype.hasOwnProperty.call(_partidosCacheById,id)&&(!hit||!hit.pending&&Date.now()-hit.time>=120000);});
-  if(!ids.length&&!rows.some(p=>pjScoreCache.get(pjGameId(p))?.pending))return;
-  for(const id of ids){
-    const entry={pending:true,data:null,time:Date.now()};
-    pjScoreCache.set(id,entry);
-    entry.promise=(async()=>{
-      try{
-        const {doc,getDoc}=await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js');
-        const snap=await getDoc(doc(db,'partidos_recientes',id));
-        if(snap.exists()){
-          const m=snap.data();
-          // Reutilizar la misma lectura al abrir una de estas actas. Caché acotada.
-          entry.data={...m,id};
-        }
-      }catch{ /* Sin resultado disponible: no inferimos el marcador. */ }
-      finally{entry.pending=false;}
-    })();
-  }
-  await Promise.all(rows.map(p=>pjScoreCache.get(pjGameId(p))?.promise).filter(Boolean));
-  for(const [key,entry] of pjScoreCache){if(pjScoreCache.size<=20)break;if(!entry.pending)pjScoreCache.delete(key);}
-  if(seq!==pjGameSeq||owner!==currentPanelPlayer||!document.getElementById('pj-page')?.classList.contains('open'))return;
-  for(const p of rows){
-    const id=pjGameId(p),meta=pjCachedGameMeta(p);if(!id||!meta)continue;
-    for(const node of document.querySelectorAll('#pj-recent-grid [data-pj-game-meta],#pj-stats-gamelog [data-pj-game-meta]')){
-      if(node.dataset.pjGameMeta!==id)continue;
-      if(node.classList.contains('pj-match-line')){
-        node.querySelector('.pj-match-location').textContent=meta.local?'vs ':'@ ';
-        node.querySelector('.pj-match-result-inline').textContent=meta.score?(meta.result?meta.result+' · ':'')+meta.score:'';
-      }else{node.innerHTML=pjResultMarkup(meta);const loc=node.closest('.pj-recent-card')?.querySelector('.pj-recent-location');if(loc)loc.textContent=meta.local?'vs':'@';}
+let pjScoreBusy=false;
+function pjUpdateScoreButton(){
+  const button=document.getElementById('pj-load-scores');
+  if(!button)return;
+  const needs=pjGameVisible.slice(0,5).some(p=>pjGameId(p)&&!pjCachedGameMeta(p)?.score);
+  button.hidden=!needs;button.disabled=pjScoreBusy;
+  button.textContent=radarFsPaused()?'Marcadores temporalmente pausados':pjScoreBusy?'Consultando marcadores…':'Consultar marcadores';
+}
+async function pjFetchVisibleScores(){
+  if(pjScoreBusy||!isFirebaseInitialized||!db)return;
+  if(radarFsPaused()){showToast(radarFsWaitMessage());return;}
+  const rows=pjGameVisible.slice(0,5),seq=pjGameSeq,owner=currentPanelPlayer;
+  pjScoreBusy=true;pjUpdateScoreButton();
+  try{
+    const {doc,getDoc}=await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js');
+    for(const p of rows){
+      if(seq!==pjGameSeq||owner!==currentPanelPlayer)break;
+      const id=pjGameId(p);if(!id||pjCachedGameMeta(p)?.score)continue;
+      const hit=pjScoreCache.get(id);if(hit&&Date.now()-hit.time<120000)continue;
+      const snap=await radarFirestoreRead(()=>getDoc(doc(db,'partidos_recientes',id)));
+      pjScoreCache.set(id,{time:Date.now(),pending:false,data:snap.exists()?{...snap.data(),id}:null});
+      while(pjScoreCache.size>20)pjScoreCache.delete(pjScoreCache.keys().next().value);
     }
+  }catch(error){showToast(radarIsQuotaError(error)?radarFsWaitMessage():'No se pudieron consultar todos los marcadores.');}
+  finally{
+    pjScoreBusy=false;
+    if(seq===pjGameSeq&&owner===currentPanelPlayer&&document.getElementById('pj-page')?.classList.contains('open')){
+      for(const p of rows){
+        const id=pjGameId(p),meta=pjCachedGameMeta(p);if(!id||!meta)continue;
+        for(const node of document.querySelectorAll('#pj-recent-grid [data-pj-game-meta],#pj-stats-gamelog [data-pj-game-meta]')){
+          if(node.dataset.pjGameMeta!==id)continue;
+          if(node.classList.contains('pj-match-line')){
+            node.querySelector('.pj-match-location').textContent=meta.local?'vs ':'@ ';
+            node.querySelector('.pj-match-result-inline').textContent=meta.score?(meta.result?meta.result+' · ':'')+meta.score:'';
+          }else{node.innerHTML=pjResultMarkup(meta);const loc=node.closest('.pj-recent-card')?.querySelector('.pj-recent-location');if(loc)loc.textContent=meta.local?'vs':'@';}
+        }
+      }
+    }
+    pjUpdateScoreButton();
   }
 }
 function pjResultMarkup(meta){
@@ -1120,7 +1125,7 @@ function pjApplyGameFilter(){
     else{pjGameObserver?.disconnect();pjGameObserver=null;}
   };
   if(details.open)pjBuildGameLog();
-  pjLoadRecentScores(recent,seq);
+  pjUpdateScoreButton();
 }
 function pjOpenGameLog(){
   const details=document.getElementById('pj-game-log-details');

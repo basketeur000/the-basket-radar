@@ -1,4 +1,8 @@
 const gameMonths=new Map();
+function radarCachedPublicGame(id,date){
+ const hit=gameMonths.get(String(date||'').slice(0,7));
+ return hit?.byId?.get(id)||homeGames.find(m=>m.id===id)||null;
+}
 async function gamesBetween(from,to,direct=false){
  const end=to<getTodayYMD()?to:getTodayYMD();
  if(from>end)return [];
@@ -7,37 +11,43 @@ async function gamesBetween(from,to,direct=false){
   months.push(day);
   day=new Date(Date.UTC(+day.slice(0,4),+day.slice(5),1)).toISOString().slice(0,7);
  }
+ // Solo el administrador puede elegir una lectura directa para ver un acta
+ // recién publicada; para el visitante se conserva la caché compartida.
+ direct=Boolean(direct&&isAdmin());
  async function read(month){
-  const cached=gameMonths.get(month);
-  if(!direct&&cached&&Date.now()-cached.time<120000)return cached.data;
+  const cached=gameMonths.get(month),ttl=month<getTodayYMD().slice(0,7)?1800000:300000;
+  if(cached?.pending||(!direct&&cached&&Date.now()-cached.time<ttl))return cached.data;
+  if(cached?.byId&&radarFsPaused())return cached.data;
+  radarRequireFirestore();
+  const entry={time:Date.now(),pending:true,data:null,byId:null};
   const data=(async()=>{
    if(!direct){
     try{
-     const response=await fetch('/api/mes?m='+month,{signal:AbortSignal.timeout(10000)});
-     if(!response.ok)throw Error();
+     const response=await radarFirestoreFetch('/api/mes?m='+month,{signal:AbortSignal.timeout(10000)});
+     if(!response.ok)throw Error('Consulta no disponible');
      const {games}=await response.json();
      return games.map(m=>({...m,compact:true}));
-    }catch{}
+    }catch(error){if(radarIsQuotaError(error))throw error;}
    }
    const {getDocs,collection,query,where}=await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js');
-   const page=await getDocs(query(collection(db,'partidos_recientes'),where('date','>=',month+'-01'),where('date','<=',month+'-31')));
+   const page=await radarFirestoreRead(()=>getDocs(query(collection(db,'partidos_recientes'),where('date','>=',month+'-01'),where('date','<=',month+'-31'))));
    return page.docs.map(d=>({...d.data(),id:d.id})).filter(m=>m.date?.startsWith(month));
   })();
   if(gameMonths.size>=15)gameMonths.delete(gameMonths.keys().next().value);
-  gameMonths.set(month,{time:Date.now(),data});
-  data.catch(()=>{if(gameMonths.get(month)?.data===data)gameMonths.delete(month)});
-  return data;
+  entry.data=data;gameMonths.set(month,entry);
+  data.then(rows=>{entry.pending=false;entry.byId=new Map(rows.map(m=>[m.id,m]));},()=>{entry.pending=false;if(gameMonths.get(month)===entry){if(cached?.byId)gameMonths.set(month,cached);else gameMonths.delete(month);}});
+  try{return await data;}catch(error){if(radarIsQuotaError(error)&&cached?.byId)return cached.data;throw error;}
  }
  const matches=[];
- for(let i=0;i<months.length;i+=3){
-  for(const rows of await Promise.all(months.slice(i,i+3).map(read)))matches.push(...rows);
- }
+ // Consultas de meses secuenciales: si Firestore señala una cuota, no
+ // arrancamos otros meses innecesarios contra el mismo proyecto.
+ for(const month of months)matches.push(...await read(month));
  return matches.filter(m=>m.date>=from&&m.date<=end);
 }
 // Portada. Solo se consulta el bloque reciente cuando se abre Inicio o Favoritos.
 const homeId=id=>document.getElementById(id);
 let starTimer,starIndex=0,stars=[],starPaused=matchMedia('(prefers-reduced-motion: reduce)').matches;
-let homeGames=[],homeTime=0,homeRequest=0,homeBusy=false,homeError=false;
+let homeGames=[],homeTime=0,homeRequest=0,homeBusy=false,homeError=false,homeRetryAfter=0,homeNeedsFresh=false,homeDataVersion=0;
 function homeGo(tab){
  const el=[...document.querySelectorAll('.tab')].find(b=>b.getAttribute('onclick')?.includes("'"+tab+"'"));
  if(el)setTab(tab,el);
@@ -130,12 +140,12 @@ function monthStart(){
 let recentQuery;
 function monthGames(force=false){
  const today=getTodayYMD(),from=monthStart();
- if(!force&&recentQuery?.day===today&&Date.now()-recentQuery.time<120000)return recentQuery.data;
+ if(recentQuery?.day===today&&(recentQuery.pending||!force&&Date.now()-recentQuery.time<300000))return recentQuery.data;
  const data=(async()=>{
   return (await gamesBetween(from,today,force)).filter(m=>m.date>=from&&m.date<=today&&Number.isFinite(m.homeScore)&&Number.isFinite(m.awayScore)&&m.homeScore!==m.awayScore).sort((a,b)=>(b.date+(b.hora||'')).localeCompare(a.date+(a.hora||'')));
  })();
- recentQuery={day:today,time:Date.now(),data};
- data.catch(()=>{if(recentQuery?.data===data)recentQuery=null});
+ recentQuery={day:today,time:Date.now(),data,pending:true};
+ data.then(()=>{if(recentQuery?.data===data)recentQuery.pending=false;},()=>{if(recentQuery?.data===data)recentQuery=null});
  return data;
 }
 let tickerObserver,tickerResizeObserver,tickerFrame,tickerPaused=matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -182,15 +192,19 @@ function runScores(root,games){
  });
  tickerObserver.observe(root);
 }
+function homeInvalidateAfterMatch(){homeDataVersion++;homeTime=0;recentQuery=null;homeNeedsFresh=true;}
 async function homeLoad(force=false){
- if(!db||(!force&&(homeBusy||Date.now()-homeTime<120000)))return;
- const seq=++homeRequest;homeBusy=true;homeError=false;
+ if(!db||homeBusy)return;
+ if(radarFsPaused()){homeError=true;drawHomeGames();return;}
+ if(!force&&!homeNeedsFresh&&(Date.now()-homeTime<300000||Date.now()<homeRetryAfter))return;
+ if(Date.now()<homeRetryAfter&&!force)return;
+ const seq=++homeRequest,version=homeDataVersion;homeBusy=true;homeError=false;
  try{
-  const games=await monthGames(force);
+  const games=await monthGames(force||homeNeedsFresh);
   if(seq!==homeRequest)return;
   homeGames=games;
-  homeTime=Date.now();
- }catch{if(seq===homeRequest)homeError=true}
+  homeTime=Date.now();homeNeedsFresh=version!==homeDataVersion;
+ }catch(error){if(seq===homeRequest){homeError=true;homeRetryAfter=radarIsQuotaError(error)?radarFsUntil():Date.now()+60000;}}
  finally{if(seq===homeRequest){homeBusy=false;drawHomeGames();drawFavorites()}}
 }
 function homeMatch(m){
@@ -203,12 +217,12 @@ function homeMatch(m){
   try{
    if(m.compact){
     const {getDoc,doc}=await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js');
-    const snap=await getDoc(doc(db,'partidos_recientes',m.id));
+    const snap=await radarFirestoreRead(()=>getDoc(doc(db,'partidos_recientes',m.id)));
     if(!snap.exists())throw Error();
     _partidosCacheById[m.id]={...snap.data(),id:m.id};
    }else _partidosCacheById[m.id]=m;
    if(b.isConnected)viewMatchStats(m.id);
-  }catch{showToast('No se pudo abrir el acta. Inténtalo otra vez.')}
+  }catch(error){showToast(radarIsQuotaError(error)?radarFsWaitMessage():'No se pudo abrir el acta. Inténtalo otra vez.')}
   finally{b.disabled=false}
  });
  return b;
@@ -220,9 +234,9 @@ function drawHomeGames(){
  const games=homeGames.filter(m=>!sel.value||m.competition===sel.value);
  root.replaceChildren(...games.slice(0,30).map(homeMatch));root.scrollLeft=0;form.replaceChildren();
  if(!games.length){
-  root.textContent=homeError?'No se han podido consultar los resultados.':homeTime?'Aún no hay resultados publicados.':'Consultando resultados…';
+  root.textContent=homeError?(radarFsPaused()?radarFsWaitMessage():'No se han podido consultar los resultados.'):homeTime?'Aún no hay resultados publicados.':'Consultando resultados…';
   if(!homeError&&!homeTime)root.innerHTML='<div class="score-wait" role="status" aria-label="Consultando resultados">'+ '<i></i>'.repeat(6)+'</div>';
-  if(homeError){const retry=document.createElement('button');retry.textContent='Reintentar';retry.onclick=()=>homeLoad(true);root.append(retry)}
+  if(homeError){const retry=document.createElement('button');retry.textContent='Reintentar';retry.onclick=()=>radarFsPaused()?showToast(radarFsWaitMessage()):homeLoad(true);root.append(retry)}
  }
  runScores(root,games);
  const stats=new Map();

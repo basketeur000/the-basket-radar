@@ -166,7 +166,7 @@ const elImport=(()=>{
   const remove=async(id,m)=>{await commit(await sdk(),id,m,true);published.delete(m.elSource);if(typeof brRefreshGames==='function')brRefreshGames();if(by('filter'))drawQueue()};
   const esc=v=>radarEsc(v).replaceAll('"','&quot;');
   const inputStyle='style="max-width:100%;padding:9px;background:var(--bg-main,#101115);border:1px solid var(--border);border-radius:8px;color:var(--text-main)"';
-  let queue=[],published=new Set(),queueLimit=25,selected=null,knownAliases=new Map();
+  let queue=[],published=new Set(),queueLimit=25,selected=null,knownAliases=new Map(),queueRegistryTime=0;
   const compName=c=>competitions[c]?.name||c;
   async function open(){
     if(!isAdmin()||by('year'))return;
@@ -247,17 +247,21 @@ const elImport=(()=>{
   }
   async function loadQueue(live){
     if(!isAdmin()||!db)return;
+    if(radarFsPaused()){by('queue-status').textContent=radarFsWaitMessage();return;}
     const b=by('refresh');if(b.disabled)return;b.disabled=true;
     by('queue-status').textContent='Buscando resultados finales…';
     try{
       const {collection,getDocs}=await sdk();
-      const [markers,aliases,manifest]=await Promise.all([
-        getDocs(collection(db,'resultados_historicos','el_imports','games')),
-        getDocs(collection(db,'resultados_historicos','el_imports','aliases')),
-        !queue.length?Promise.all(['actas-finalizadas','ligas-oficiales'].map(name=>fetch('/datos/'+name+'.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null))).then(arr=>({games:arr.flatMap(x=>x?.games||[])})):Promise.resolve(null)
-      ]);
-      published=new Set(markers.docs.map(d=>d.id));
-      knownAliases=new Map(aliases.docs.map(d=>[d.id,d.data().name]));
+      const manifest=!queue.length?await Promise.all(['actas-finalizadas','ligas-oficiales'].map(name=>fetch('/datos/'+name+'.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null))).then(arr=>({games:arr.flatMap(x=>x?.games||[])})):null;
+      // Evita volver a leer cientos de registros y alias en cada clic.
+      // Las transacciones siguen comprobando los duplicados al publicar.
+      if(Date.now()-queueRegistryTime>=300000){
+        const markers=await radarFirestoreRead(()=>getDocs(collection(db,'resultados_historicos','el_imports','games')));
+        const aliases=await radarFirestoreRead(()=>getDocs(collection(db,'resultados_historicos','el_imports','aliases')));
+        published=new Set(markers.docs.map(d=>d.id));
+        knownAliases=new Map(aliases.docs.map(d=>[d.id,d.data().name]));
+        queueRegistryTime=Date.now();
+      }
       if(!queue.length&&Array.isArray(manifest?.games))queue=manifest.games.filter(g=>g&&Object.hasOwn(competitions,g.comp)).sort((a,b)=>b.date.localeCompare(a.date));
       const errors=[];
       if(queue.length)drawQueue();
@@ -266,17 +270,13 @@ const elImport=(()=>{
         const headers=await adminAuthHeaders();
         const filter=by('filter').value;
         const targets=live?(filter?[filter]:comps):comps.filter(comp=>!queue.some(g=>g.comp===comp&&g.year===year));
-        const results=await Promise.allSettled(targets.map(async comp=>{
-          const r=await fetch('/api/acta?mode=calendar&comp='+comp+'&year='+year,{headers,cache:'no-store'});
-          const d=await r.json();if(!r.ok||!Array.isArray(d.games))throw Error(d.error||'Calendario no disponible');
-          return {comp,games:d.games};
-        }));
-        results.forEach((result,i)=>{
-          if(result.status==='fulfilled'){
-            const {comp,games}=result.value;
-            queue=queue.filter(g=>g.year!==year||['FEB','GBL','LBA'].includes(comp)||!(g.comp===comp||(comp==='ACB'&&g.comp==='ACBP'))).concat(games);
-          }else errors.push(compName(targets[i])+': '+result.reason.message);
-        });
+        for(const comp of targets){
+          try{
+            const r=await radarFirestoreFetch('/api/acta?mode=calendar&comp='+comp+'&year='+year,{headers,cache:'no-store'});
+            const d=await r.json();if(!r.ok||!Array.isArray(d.games))throw Error(d.error||'Calendario no disponible');
+            queue=queue.filter(g=>g.year!==year||['FEB','GBL','LBA'].includes(comp)||!(g.comp===comp||(comp==='ACB'&&g.comp==='ACBP'))).concat(d.games);
+          }catch(error){errors.push(compName(comp)+': '+error.message);if(radarIsQuotaError(error))break;}
+        }
       }
       queue=queue.filter(g=>g&&Object.hasOwn(competitions,g.comp)&&Number.isInteger(g.year)&&gameOK(g.comp,g.game)&&g.id===g.comp+g.year+'_'+g.game&&typeof g.date==='string');
       queue=[...new Map(queue.map(g=>[g.id,g])).values()].sort((a,b)=>b.date.localeCompare(a.date)||String(b.hora||'').localeCompare(String(a.hora||''))||a.id.localeCompare(b.id));
@@ -299,13 +299,13 @@ const elImport=(()=>{
       let data;
       if(file&&['ABA','FEB','LBA','GBL'].includes(comp)&&/\.html?$/i.test(file.name)){
         check(file.size<2000000,'El HTML supera los 2 MB.');
-        const response=await fetch('/api/acta?year='+year+'&game='+game+'&comp='+comp,{method:'POST',headers:{...await adminAuthHeaders(),'Content-Type':'application/json'},body:JSON.stringify({html:await file.text()})});
+        const response=await radarFirestoreFetch('/api/acta?year='+year+'&game='+game+'&comp='+comp,{method:'POST',headers:{...await adminAuthHeaders(),'Content-Type':'application/json'},body:JSON.stringify({html:await file.text()})});
         data=await response.json();check(response.ok,data.error);
       }else if(file){
         check(file.size<2000000,'El JSON debe pesar menos de 2 MB.');
         data=JSON.parse(await file.text());
       }else{
-        const r=await fetch('/api/acta?year='+year+'&game='+game+'&comp='+comp+(fresh?'&fresh=1':''),{headers:await adminAuthHeaders(),cache:'no-store'});
+        const r=await radarFirestoreFetch('/api/acta?year='+year+'&game='+game+'&comp='+comp+(fresh?'&fresh=1':''),{headers:await adminAuthHeaders(),cache:'no-store'});
         data=await r.json();
         check(r.ok,data.error||'Acta no disponible.');
       }
@@ -316,7 +316,7 @@ const elImport=(()=>{
       }
       if(comp==='ACB'&&data.teamBoxscores){
         if(data.Meta){const m=data.Meta;check(m.id===comp+year+'_'+game&&m.comp===comp&&m.year===year&&m.game===game,'Metadatos ACB incorrectos.');candidate=m;}
-        if(!candidate){const {games}=await (await fetch('/api/acta?mode=calendar&comp=ACB&year='+year,{headers:await adminAuthHeaders()})).json();candidate=games?.find(g=>g.game===game);}
+        if(!candidate){const {games}=await (await radarFirestoreFetch('/api/acta?mode=calendar&comp=ACB&year='+year,{headers:await adminAuthHeaders()})).json();candidate=games?.find(g=>g.game===game);}
         data=parseAcb(data,candidate);
       }
       const sides=parse(data,year,game,comp);
@@ -457,7 +457,7 @@ const elImport=(()=>{
         }
         drawQueue();by('review').replaceChildren();by('pending').open=true;
         by('status').textContent='Publicado · '+m.homeTeam+' '+m.homeScore+' – '+m.awayScore+' '+m.awayTeam;
-        loadLatestMatches();if(_allPartidosCache)loadAllPartidosIfNeeded(true);
+        loadLatestMatches();if(_allPartidosCache)invalidatePartidosFeed();
       }catch(e){(by('error')||by('status')).textContent=e.message}
       finally{by('form').disabled=false;if(by('sheet'))by('sheet').disabled=false}
     };

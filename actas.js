@@ -146,7 +146,17 @@ async function deleteMatch(matchId) {
   }
 }
 
-function loadLatestMatches(){return homeLoad(true)}
+function loadLatestMatches(){
+ homeInvalidateAfterMatch();
+ // Guardar diez actas en Admin no implica diez consultas a todo el mes.
+ if((currentTab==='inicio'&&!history.state?.page)||currentTab==='favoritos')return homeLoad();
+ return Promise.resolve();
+}
+function invalidatePartidosFeed(){
+ feedKey='';feedSeq++;feedObserver?.disconnect();feedBusy=false;
+ if(currentTab==='partidos'&&!document.querySelector('.modal-bg.active'))return loadAllPartidosIfNeeded(true);
+}
+
 function populatePartidosCompSelect() {
   const sel = document.getElementById('fpt-comp');
   if (!sel || sel.dataset.filled) return;
@@ -178,16 +188,17 @@ async function feedNext(seq,[comp,date,team,role,month]){
  try{
   const {collection,query,where,orderBy,limit,startAfter,getDocs}=await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js');
   const ref=collection(db,'partidos_recientes');
+  const readDocs=q=>radarFirestoreRead(()=>getDocs(q));
   let pages;
   // Consultas de un campo para no exigir índices compuestos.
   if(month){
-   pages=[await getDocs(query(ref,where('date','>=',month+'-01'),where('date','<=',month+'-31')))];
+   pages=[await readDocs(query(ref,where('date','>=',month+'-01'),where('date','<=',month+'-31')))];
   }else if(date||comp){
-   pages=[await getDocs(query(ref,date?where('date','==',date):where('competition','==',comp)))];
+   pages=[await readDocs(query(ref,date?where('date','==',date):where('competition','==',comp)))];
   }else if(team&&Object.prototype.hasOwnProperty.call(TEAM_LOGOS,team)){
-   pages=await Promise.all((role==='local'?['homeTeam']:role==='visitante'?['awayTeam']:['homeTeam','awayTeam']).map(field=>getDocs(query(ref,where(field,'==',team)))));
+   pages=await Promise.all((role==='local'?['homeTeam']:role==='visitante'?['awayTeam']:['homeTeam','awayTeam']).map(field=>readDocs(query(ref,where(field,'==',team)))));
   }else{
-   const page=await getDocs(query(ref,orderBy('date','desc'),...(matchCursor?[startAfter(matchCursor)]:[]),limit(30)));
+   const page=await readDocs(query(ref,orderBy('date','desc'),...(matchCursor?[startAfter(matchCursor)]:[]),limit(30)));
    if(seq!==feedSeq)return;
    matchCursor=page.docs.at(-1);pages=[page];
   }

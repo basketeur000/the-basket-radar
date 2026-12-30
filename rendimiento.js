@@ -71,9 +71,13 @@ let moreMatches=false,matchCursor;
 const radarStatCache=new Map();
 async function readSeasons(name,collection,getDocs){
   const hit=radarStatCache.get(name);
-  if(hit && Date.now()-hit.time<120000) return hit.value;
+  if(hit?.pending)return hit.promise;
+  if(hit&&(Date.now()-hit.time<300000||radarFsPaused()))return hit.value;
+  radarRequireFirestore();
+  const entry={time:Date.now(),pending:true,promise:null,value:null};
+  const promise=(async()=>{
   const names=new Set([name,...(PLAYER_INFO[name.toLowerCase()]?.prevNames||[])]);
-  const pages=await Promise.all([...names].map(n=>getDocs(collection(db,'jugadores_stats',n.replaceAll('/','_'),'stats_temporadas'))));
+  const pages=[];for(const n of names)pages.push(await radarFirestoreRead(()=>getDocs(collection(db,'jugadores_stats',n.replaceAll('/','_'),'stats_temporadas'))));
   const groups=new Map();
   for(const page of pages) page.forEach(d=>{
     const data=d.data();
@@ -91,8 +95,12 @@ async function readSeasons(name,collection,getDocs){
     }
   });
   const value=[...groups.values()].sort((a,b)=>String(b.temporada).localeCompare(String(a.temporada)));
-  if(radarStatCache.size>=24) radarStatCache.delete(radarStatCache.keys().next().value);
-  radarStatCache.set(name,{time:Date.now(),value});return value;
+  return value;
+  })();
+  entry.promise=promise;
+  if(radarStatCache.size>=24)radarStatCache.delete(radarStatCache.keys().next().value);
+  radarStatCache.set(name,entry);
+  try{const value=await promise;entry.pending=false;entry.value=value;entry.time=Date.now();return value;}catch(error){if(radarStatCache.get(name)===entry){if(hit?.value)radarStatCache.set(name,hit);else radarStatCache.delete(name);}throw error;}
 }
 function radarMetrics(rows){
   const played=rows.filter(p=>!p.dnp);
@@ -314,7 +322,7 @@ async function comparePlayer(selected){
     sel.hidden=false;byRadarId('vs-season-label').hidden=false;
     byRadarId('vs-search').hidden=true;byRadarId('vs-change').hidden=false;
     drawComparison();sel.focus({preventScroll:true});
-  }catch(e){if(seq===compareSeq&&owner===currentPanelPlayer)out.textContent='No se pudieron consultar las actas. Puedes volver a intentarlo.'}
+  }catch(e){if(seq===compareSeq&&owner===currentPanelPlayer)out.textContent=radarIsQuotaError(e)?radarFsWaitMessage():'No se pudieron consultar las actas. Puedes volver a intentarlo.'}
 }
 function compareNumeric(value){
   if(value===null||value===undefined||value===''||value==='—')return null;
@@ -394,12 +402,12 @@ async function fetchMatchPage(id){
   if(!db)return;
   try{
     const {getDoc,doc}=await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js');
-    const snap=await getDoc(doc(db,'partidos_recientes',id));
+    const snap=await radarFirestoreRead(()=>getDoc(doc(db,'partidos_recientes',id)));
     if(location.hash!=='#partido-'+id)return;
     if(!snap.exists())throw Error('Acta ausente');
     _partidosCacheById[id]={...snap.data(),id};
     viewMatchStats(id);
-  }catch{showToast('No se pudo consultar el acta seleccionada.')}
+  }catch(error){showToast(radarIsQuotaError(error)?radarFsWaitMessage():'No se pudo consultar el acta seleccionada.')}
 }
 
 // Relación por club y curso, con el mismo convenio de años que las fichas de liga.

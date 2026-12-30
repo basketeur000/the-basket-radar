@@ -31,15 +31,16 @@ function csNormalize(rows,team,year){
 }
 async function csFetch(team,year){
   const key=JSON.stringify([team,year]),hit=clubStatsCache.get(key);
-  if(hit&&Date.now()-hit.time<120000)return hit.promise;
+  if(hit&&Date.now()-hit.time<300000)return hit.promise;
   const promise=(async()=>{
     const {collection,getDocs,query,where}=await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js');
     const ref=collection(db,'partidos_recientes'),names=csNames(team),variants=csSeasonVariants(year),tasks=[];
+    const readDocs=q=>radarFirestoreRead(()=>getDocs(q));
     for(const field of ['homeTeam','awayTeam'])for(let i=0;i<names.length;i+=5){
       const teamFilter=where(field,'in',names.slice(i,i+5));
-      tasks.push(getDocs(query(ref,teamFilter,where('season','in',variants))).catch(e=>{
+      tasks.push(readDocs(query(ref,teamFilter,where('season','in',variants))).catch(e=>{
         if(e.code!=='failed-precondition'&&e.code!=='invalid-argument')throw e;
-        return getDocs(query(ref,teamFilter));
+        return readDocs(query(ref,teamFilter));
       }));
     }
     const docs=await Promise.all(tasks),rows=new Map();

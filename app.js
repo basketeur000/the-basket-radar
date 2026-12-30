@@ -1,10 +1,56 @@
 // Basket Radar · Carga por sección. Cada archivo se pide una sola vez por página.
 const featureTasks=new Map(), readyFeatures=new Set();
+// Pausa compartida entre pestañas tras una limitación de Firestore.
+// Solo se guarda el instante de reintento; jamás identidad, tokens o permisos.
+const RADAR_FIRESTORE_WAIT_KEY='em_firestore_wait_until_v26';
+let radarFsLocalUntil=0;
+function radarFsUntil(){
+  let stored=0;try{stored=Number(localStorage.getItem(RADAR_FIRESTORE_WAIT_KEY))||0;}catch{}
+  return Math.max(radarFsLocalUntil,Math.min(stored,Date.now()+86400000));
+}
+function radarFsPaused(){return radarFsUntil()>Date.now();}
+function radarFsWaitMessage(){
+  const mins=Math.max(1,Math.ceil((radarFsUntil()-Date.now())/60000));
+  return 'Firestore está limitando solicitudes (429). Espera '+mins+' min antes de intentar otra vez. Si se agotó la cuota diaria, revisa Firebase → Uso.';
+}
+function radarIsQuotaError(error){
+  return error?.code==='radar-fs-paused'||error?.code==='firestore-rate-limit'||error?.status===429||
+    /resource[-_ ]exhausted|quota exceeded|Firestore respondió 429|Firestore está limitando|HTTP 429/i.test(String(error?.code||'')+' '+String(error?.message||''));
+}
+function radarFsWaitError(){
+  return Object.assign(new Error(radarFsWaitMessage()),{code:'radar-fs-paused',status:429});
+}
+function radarNoteFsQuota(seconds=300){
+  const duration=Number.isFinite(Number(seconds))&&Number(seconds)>0?Math.min(86400,Math.max(60,Number(seconds))):300;
+  radarFsLocalUntil=Math.max(radarFsUntil(),Date.now()+duration*1000);
+  try{localStorage.setItem(RADAR_FIRESTORE_WAIT_KEY,String(radarFsLocalUntil));}catch{}
+  return radarFsWaitError();
+}
+function radarRequireFirestore(){if(radarFsPaused())throw radarFsWaitError();}
+function radarReportFsError(e){
+  if(e?.code==='radar-fs-paused')return e;
+  return radarIsQuotaError(e)?radarNoteFsQuota():e;
+}
+async function radarFirestoreRead(read){
+  radarRequireFirestore();
+  try{return await read();}catch(e){throw radarReportFsError(e);}
+}
+async function radarFirestoreFetch(url,options){
+  radarRequireFirestore();
+  const response=await fetch(url,options);
+  if(response.status===429){
+    const raw=response.headers?.get?.('Retry-After');
+    const seconds=raw&&/^\d+$/.test(raw)?Number(raw):raw?(Date.parse(raw)-Date.now())/1000:NaN;
+    throw radarNoteFsQuota(seconds);
+  }
+  return response;
+}
+
 function loadFeature(name){
   if(featureTasks.has(name))return featureTasks.get(name);
   const task=new Promise((resolve,reject)=>{
     const el=document.createElement('script');
-    el.src='/'+name+'.js?v='+(name==='estadisticas'?'20261230aba':name==='fichas'?'20261231v25':name==='edicion'?'20261230v23':name==='graficos'?'20261230v21':name==='mapas'?'20261230v23':name==='clasificaciones'?'20261230v21':name==='actas'?'20261227c11':['estadisticas','edicion','fichas','graficos'].includes(name)?'20261227c10':['equipo-stats','alta-acta'].includes(name)?'20261226s4':'20261226r5');
+    el.src='/'+name+'.js?v='+(name==='estadisticas'?'20261231v26':name==='fichas'?'20261231v26':name==='edicion'?'20261231v26':name==='graficos'?'20261230v21':name==='mapas'?'20261230v23':name==='clasificaciones'?'20261230v21':name==='actas'?'20261231v26':['estadisticas','edicion','fichas','graficos'].includes(name)?'20261227c10':name==='equipo-stats'?'20261231v26':name==='alta-acta'?'20261226s4':'20261226r5');
     el.onload=()=>{
       if(!readyFeatures.has(name)){reject(Error('Módulo incompleto: '+name));return;}
       resolve();
@@ -683,7 +729,7 @@ async function loadSalaryVault() {
   try {
     const { getFirestore, doc, getDocFromServer: getDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
     const owner=currentAuthUser;
-    const snap = await getDoc(doc(getFirestore(firebaseApp), VAULT_COLLECTION, VAULT_DOC));
+    const snap = await radarFirestoreRead(()=>getDoc(doc(getFirestore(firebaseApp), VAULT_COLLECTION, VAULT_DOC)));
     if(owner!==currentAuthUser || !isPremiumUser()) return;
     _vaultLoadError = '';
     const admin = isAdmin();
@@ -941,13 +987,13 @@ const firebaseConfig = {
   if(authModule) authModule.getAuth(app);
   db = getFirestore(app);
   isFirebaseInitialized = true;
-  onSnapshot(doc(db,'mercado','apoyo_publico'),snap=>{if(!snap.metadata?.hasPendingWrites)brSupport(snap.data())},()=>brSupport());
+  onSnapshot(doc(db,'mercado','apoyo_publico'),snap=>{if(!snap.metadata?.hasPendingWrites)brSupport(snap.data())},error=>{radarReportFsError(error);brSupport()});
 
   if (_dirtyShards.size === 0) {
     getDoc(doc(db, "mercado", "datos_globales")).then(legacySnap => {
       if (!_initialShardsLoaded.size && legacySnap.exists()) applyFirestoreShardData(legacySnap.data());
     }).catch(e => {
-      console.error('No se pudo leer el documento antiguo de Firebase:', e);
+      radarReportFsError(e);console.error('No se pudo leer el documento antiguo de Firebase:', e);
     });
   }
 
@@ -968,7 +1014,7 @@ const firebaseConfig = {
       } else {
         maybeFirstFullRepaint();
       }
-    });
+    },error=>{radarReportFsError(error);console.warn('Sincronización no disponible:',error?.code);});
   });
 
   initPremiumAuth();
@@ -989,19 +1035,27 @@ function isPremiumUser() {
 
 let accessSeq=0, accessIssue='', retryAccess=null;
 async function readRadarRoles(user,read,ref,force=false){
+  radarRequireFirestore();
   const token=await user.getIdTokenResult(force);
   const email=token.claims.email;
   if (!email || token.claims.email_verified!==true) {
     if(!force) return readRadarRoles(user,read,ref,true);
     return {admin:false,premium:false,issue:'Comprueba el correo de tu cuenta de Google'};
   }
-  const [a,p]=await Promise.allSettled([read(ref('admin_probe')),read(ref(email.toLowerCase()))]);
-  const admin=a.status==='fulfilled';
-  const premium=p.status==='fulfilled' && p.value.exists() && p.value.data().activo===true;
-
-  const failed=!admin && (p.status==='rejected' || a.reason?.code!=='permission-denied');
-  if(failed && !force) return readRadarRoles(user,read,ref,true);
-  return {admin,premium,issue:failed?'No se pudieron comprobar todos los permisos':''};
+  let adminError=null;
+  try{
+    // Una sola lectura para un admin: el acceso Premium ya está incluido.
+    await radarFirestoreRead(()=>read(ref('admin_probe')));
+    return {admin:true,premium:false,issue:''};
+  }catch(error){adminError=error;if(radarIsQuotaError(error))return {admin:false,premium:false,issue:radarFsWaitMessage()};}
+  let premium=false,premiumError=null;
+  try{
+    const snap=await radarFirestoreRead(()=>read(ref(email.toLowerCase())));
+    premium=snap.exists()&&snap.data().activo===true;
+  }catch(error){premiumError=error;if(radarIsQuotaError(error))return {admin:false,premium:false,issue:radarFsWaitMessage()};}
+  const failed=Boolean(premiumError||adminError?.code!=='permission-denied');
+  if(failed&&!force)return readRadarRoles(user,read,ref,true);
+  return {admin:false,premium,issue:failed?'No se pudieron comprobar todos los permisos':''};
 }
 async function initPremiumAuth() {
   if (!firebaseApp) return;
@@ -1041,7 +1095,7 @@ async function initPremiumAuth() {
           accessIssue=role.issue;
         }catch(error){
           if(seq!==accessSeq)return;
-          accessIssue='Error de conexión con Firebase';
+          accessIssue=radarIsQuotaError(error)?radarFsWaitMessage():'Error de conexión con Firebase';
           console.error('Comprobación de sesión',error.code);
         }
         indeterminate=!!accessIssue;
@@ -1146,9 +1200,11 @@ async function adminAuthHeaders(extra) {
 async function handlePremiumButtonClick() {
   if(currentAuthUser && !premiumCheckDone){showToast('Comprobando la sesión…');return;}
   if(currentAuthUser && retryAccess && (accessIssue || !isPremiumUser())){
+    if(radarFsPaused()){showToast(radarFsWaitMessage());return;}
     await retryAccess();
     if(!currentAuthUser)return;
     if(accessIssue){
+      if(radarFsPaused()){showToast(radarFsWaitMessage());return;}
       if(confirm(accessIssue+'. ¿Cerrar sesión para probar con otra cuenta?')) await window._premiumSignOut();
       return;
     }

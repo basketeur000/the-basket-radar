@@ -2342,7 +2342,7 @@ async function backfillTeamCompHistoryFromResultados() {
   if (statusEl) statusEl.innerHTML = 'Revisando temporadas ya importadas...';
   try {
     const { collection, getDocs } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
-    const snap = await getDocs(collection(db, "resultados_historicos"));
+    const snap = await radarFirestoreRead(()=>getDocs(collection(db, "resultados_historicos")));
     let docsCount = 0;
     let teamsTouchedTotal = 0;
     snap.forEach(docSnap => {
@@ -4631,7 +4631,7 @@ async function mirrorPhotos(keys, progress) {
       let d;
       try {
         const token = await user.getIdToken();   // se renueva solo si ha caducado
-        const r = await fetch(MIRROR_API, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token }, body: JSON.stringify({ items: batch }) });
+        const r = await radarFirestoreFetch(MIRROR_API, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token }, body: JSON.stringify({ items: batch }) });
         d = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
       } catch (e) { fatal = e.message; break; }
@@ -4780,7 +4780,7 @@ async function mirrorLogos(team, progress) {
       let d;
       try {
         const token = await user.getIdToken();
-        const r = await fetch(MIRROR_API, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token }, body: JSON.stringify({ kind: 'logo', items: batch }) });
+        const r = await radarFirestoreFetch(MIRROR_API, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token }, body: JSON.stringify({ kind: 'logo', items: batch }) });
         d = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
       } catch (e) { fatal = e.message; break; }
@@ -5441,7 +5441,7 @@ async function syncTeamRenameInMatches(oldName, newName) {
   if (!isFirebaseInitialized || !db || !oldName || !newName || oldName === newName) return;
   try {
     const { collection, getDocs, doc, setDoc, deleteDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
-    const snap = await getDocs(collection(db, 'partidos_recientes'));
+    const snap = await radarFirestoreRead(()=>getDocs(collection(db, 'partidos_recientes')));
     for (const d of snap.docs) {
       const data = d.data();
       if(data.elSource) continue;
@@ -5462,7 +5462,7 @@ async function syncPlayerRenameInMatches(oldName, newName) {
   if (!isFirebaseInitialized || !db || !oldName || !newName || oldName === newName) return;
   try {
     const { collection, getDocs, doc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
-    const snap = await getDocs(collection(db, 'partidos_recientes'));
+    const snap = await radarFirestoreRead(()=>getDocs(collection(db, 'partidos_recientes')));
     for (const d of snap.docs) {
       const data = d.data();
       if(data.elSource) continue;
@@ -5491,7 +5491,7 @@ async function resyncMatchNamesWithDatabase() {
     const { collection, getDocs, doc, setDoc, deleteDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
 
     // 1) Fuente de verdad de las estadísticas por jugador.
-    const rhSnap = await getDocs(collection(db, 'resultados_historicos'));
+    const rhSnap = await radarFirestoreRead(()=>getDocs(collection(db, 'resultados_historicos')));
     for (const d of rhSnap.docs) {
       const data = d.data();
       if(data.elSource) continue;
@@ -5524,7 +5524,7 @@ async function resyncMatchNamesWithDatabase() {
     }
 
     // 2) Índice rápido de "Últimos partidos" en Inicio.
-    const prSnap = await getDocs(collection(db, 'partidos_recientes'));
+    const prSnap = await radarFirestoreRead(()=>getDocs(collection(db, 'partidos_recientes')));
     for (const d of prSnap.docs) {
       const data = d.data();
       if(data.elSource) continue;
@@ -5582,7 +5582,7 @@ async function fixMatchPointsInDatabase() {
     const { collection, getDocs, doc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
 
     // 1) Histórico completo de partidos (no se toca jugadores_stats aquí).
-    const rhSnap = await getDocs(collection(db, 'resultados_historicos'));
+    const rhSnap = await radarFirestoreRead(()=>getDocs(collection(db, 'resultados_historicos')));
     for (const d of rhSnap.docs) {
       const data = d.data();
       if(data.elSource) continue;
@@ -5604,7 +5604,7 @@ async function fixMatchPointsInDatabase() {
     }
 
     // 2) Índice rápido de "Últimos partidos" en Inicio.
-    const prSnap = await getDocs(collection(db, 'partidos_recientes'));
+    const prSnap = await radarFirestoreRead(()=>getDocs(collection(db, 'partidos_recientes')));
     for (const d of prSnap.docs) {
       const data = d.data();
       if(data.elSource) continue;
@@ -5700,7 +5700,7 @@ async function importBoxscoreFromPhoto(file) {
   });
 
   // Llamada al backend que acabamos de crear
-  const response = await fetch('/api/extract-boxscore', {
+  const response = await radarFirestoreFetch('/api/extract-boxscore', {
     method: 'POST', 
     headers: await adminAuthHeaders({ 'content-type': 'application/json' }),
     body: JSON.stringify({ base64, mediaType: file.type, knownPlayers: getKnownPlayerNames() })
@@ -5889,7 +5889,7 @@ async function regenerateBoxscoreAnalysis() {
   if (statusEl) statusEl.textContent = '';
 
   try {
-    const response = await fetch('/api/extract-boxscore', {
+    const response = await radarFirestoreFetch('/api/extract-boxscore', {
       method: 'POST',
       headers: await adminAuthHeaders({ 'content-type': 'application/json' }),
       body: JSON.stringify({ base64: s._base64, mediaType: s._mediaType, knownPlayers: getKnownPlayerNames() })
@@ -6003,7 +6003,7 @@ async function confirmBoxscoreImport() {
     });
     if(typeof brRefreshGames==='function')brRefreshGames();
     loadLatestMatches();
-    if (_allPartidosCache) loadAllPartidosIfNeeded(true); // refresca el listado completo de Partidos si ya se había abierto
+    if (_allPartidosCache) invalidatePartidosFeed(); // refresca el listado completo de Partidos si ya se había abierto
 
     showToast(matchKind === 'oficial' ? 'Partido oficial importado correctamente' : 'Amistoso importado correctamente');
     document.getElementById('boxscore-review').style.display = 'none';
@@ -6267,6 +6267,7 @@ async function careerUploadFiles(files,primary=false){
  const user=firebaseAuth?.currentUser;
  if(!careerPhotoCanWrite()||!user||!currentPanelPlayer)return;
  if(!files.length)return;
+ if(radarFsPaused()){careerPhotoStatus(radarFsWaitMessage());showToast(radarFsWaitMessage());return;}
  if(careerPhotoUploadBusy){showToast('Espera a que termine la subida anterior');return;}
  if(files.length>20){showToast('Selecciona como máximo 20 fotos por tanda');return;}
  const player=currentPanelPlayer,key=player.toLowerCase(),uid=user.uid;
@@ -6285,10 +6286,10 @@ async function careerUploadFiles(files,primary=false){
   let response,answer;
   try{
    const token=await user.getIdToken();
-   response=await fetch(MIRROR_API,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({items:batch})});
+   response=await radarFirestoreFetch(MIRROR_API,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({items:batch})});
    answer=await response.json().catch(()=>({}));
    if(!response.ok)throw Error(answer.error||'HTTP '+response.status);
-  }catch(e){batch.forEach(b=>failed.push(b.key+': '+e.message));return;}
+  }catch(e){if(radarIsQuotaError(e))throw e;batch.forEach(b=>failed.push(b.key+': '+e.message));return;}
   if(!sameSession())throw Error('La sesión cambió durante la subida; vuelve a entrar como admin para registrar las fotos');
   for(const item of batch){
    const result=(answer.results||[]).find(x=>x.key===item.key);
@@ -6309,9 +6310,9 @@ async function careerUploadFiles(files,primary=false){
     const url=await careerPhotoData(files[i]);
     const photoKey=await careerPhotoKey(key,url);
     if(items.some(b=>b.key===photoKey))continue; // mismo archivo dos veces en la tanda
-    if(items.length>=4||size+url.length>2500000)await sendBatch();
+    if(items.length>=10||size+url.length>2500000)await sendBatch();
     items.push({key:photoKey,url});size+=url.length;
-   }catch(e){failed.push((files[i].name||'Imagen')+': '+e.message);}
+   }catch(e){if(radarIsQuotaError(e))throw e;failed.push((files[i].name||'Imagen')+': '+e.message);}
   }
   await sendBatch();
  }catch(e){failed.push(e.message);}

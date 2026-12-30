@@ -4,7 +4,7 @@ function loadFeature(name){
   if(featureTasks.has(name))return featureTasks.get(name);
   const task=new Promise((resolve,reject)=>{
     const el=document.createElement('script');
-    el.src='/'+name+'.js?v='+(name==='estadisticas'?'20261230aba':name==='fichas'?'20261230v21':name==='edicion'?'20261230v20':name==='graficos'?'20261230v21':name==='mapas'?'20261230v21':name==='clasificaciones'?'20261230v21':name==='actas'?'20261227c11':['estadisticas','edicion','fichas','graficos'].includes(name)?'20261227c10':['equipo-stats','alta-acta'].includes(name)?'20261226s4':'20261226r5');
+    el.src='/'+name+'.js?v='+(name==='estadisticas'?'20261230aba':name==='fichas'?'20261230v21':name==='edicion'?'20261230v23':name==='graficos'?'20261230v21':name==='mapas'?'20261230v23':name==='clasificaciones'?'20261230v21':name==='actas'?'20261227c11':['estadisticas','edicion','fichas','graficos'].includes(name)?'20261227c10':['equipo-stats','alta-acta'].includes(name)?'20261226s4':'20261226r5');
     el.onload=()=>{
       if(!readyFeatures.has(name)){reject(Error('Módulo incompleto: '+name));return;}
       resolve();
@@ -1914,7 +1914,7 @@ function prepareRumorChoices(){
 function updateTeamControls(){
   if (currentTab==='stats' && typeof renderQuickCompSelects === 'function') renderQuickCompSelects();
   if(currentTab==='plantillas')populateFpTemporadaSelect();
-  if(isAdmin())refreshNacionalidadList();
+  refreshNacionalidadList();
   if (currentTab==='stats'||currentTab==='movimientos') populateStatsLigaSelect();
 }
 
@@ -3272,15 +3272,13 @@ function getPlayerNationalities(name) {
   return [info.nacionalidad, info.nacionalidad2].filter(Boolean);
 }
 
-function refreshNacionalidadList() {
-  const dl = document.getElementById('nacionalidad-list');
-  if (!dl) return;
-  const set = new Set();
-  Object.values(PLAYER_INFO).forEach(info => {
-    if (info.nacionalidad) set.add(info.nacionalidad.trim());
-    if (info.nacionalidad2) set.add(info.nacionalidad2.trim());
-  });
-  setHtmlIfChanged(dl, [...set].sort().map(n => `<option value="${n}">`).join(''));
+function refreshNacionalidadList(){
+ const dl=document.getElementById('nacionalidad-list');if(!dl)return;
+ const set=new Set(radarCountryIndex().options);
+ const remember=v=>{if(typeof v==='string'&&v.trim())set.add(radarCountryName(v));};
+ if(isAdmin())for(const info of Object.values(PLAYER_INFO)){remember(info?.nacionalidad);remember(info?.nacionalidad2);}
+ for(const info of Object.values(TEAM_INFO))remember(info?.pais);
+ setHtmlIfChanged(dl,[...set].sort((a,b)=>a.localeCompare(b,'es')).map(n=>'<option value="'+mEsc(n)+'"></option>').join(''));
 }
 
 // Solo miniaturas de la colección de retratos propia. No se modifican los originales.
@@ -3563,17 +3561,15 @@ function selectFaYear(btn) {
   renderAgentes();
 }
 
-function populateFaNacionalidadSelect() {
-  const sel = document.getElementById('fa-nacionalidad');
-  if (!sel) return;
-  const cur = sel.value;
-  const set = new Set();
-  Object.values(PLAYER_INFO).forEach(info => {
-    if (info.nacionalidad) set.add(info.nacionalidad.trim());
-    if (info.nacionalidad2) set.add(info.nacionalidad2.trim());
-  });
-  sel.innerHTML = `<option value="">Todas las nacionalidades</option>` + [...set].sort().map(n => `<option value="${n}">${n}</option>`).join('');
-  if ([...set].includes(cur)) sel.value = cur;
+function populateFaNacionalidadSelect(){
+ const sel=document.getElementById('fa-nacionalidad');if(!sel)return;
+ const cur=radarCountryName(sel.value),set=new Set();
+ for(const info of Object.values(PLAYER_INFO)){
+  if(info?.nacionalidad)set.add(radarCountryName(info.nacionalidad));
+  if(info?.nacionalidad2)set.add(radarCountryName(info.nacionalidad2));
+ }
+ sel.innerHTML='<option value="">Todas las nacionalidades</option>'+[...set].sort((a,b)=>a.localeCompare(b,'es')).map(n=>'<option value="'+mEsc(n)+'">'+mEsc(n)+'</option>').join('');
+ if(set.has(cur))sel.value=cur;
 }
 
 function playerMatchesYear(p, year) {
@@ -3657,7 +3653,7 @@ function renderAgentes() {
       if (fpos && info.posicion !== fpos) return false;
       if (fnac) {
         const nacs = [info.nacionalidad, info.nacionalidad2].filter(Boolean);
-        if (!nacs.includes(fnac)) return false;
+        if (!nacs.some(n=>radarCountrySame(n,fnac))) return false;
       }
       return true;
     });
@@ -4404,19 +4400,421 @@ const COUNTRY_INFO = {
   'Guinea':{code:'GUI',flag:'🇬🇳'}, 'República Democrática del Congo':{code:'COD',flag:'🇨🇩'},
   'Corea del Sur':{code:'KOR',flag:'🇰🇷'}, 'Filipinas':{code:'PHI',flag:'🇵🇭'}
 };
-function flagEmoji(nat){
- const entry=COUNTRY_INFO[nat]||Object.values(COUNTRY_INFO).find(c=>c.code===nat);
- if(!entry)return '';
- const iso=({ENG:'gb-eng',SCO:'gb-sct'})[entry.code]||Array.from(entry.flag,c=>String.fromCharCode(c.codePointAt(0)-127462+97)).join('');
- if(!/^[a-z]{2}(-[a-z]{3})?$/.test(iso))return '';
- return '<img class="br-flag" width="21" height="14" loading="lazy" decoding="async" referrerpolicy="no-referrer" src="https://flagcdn.com/w40/'+iso+'.png" alt="'+entry.code+'" title="'+mEsc(nat)+'" onerror="this.replaceWith(this.alt)">';
+// Catálogo estable, integrado en el código y sin una consulta de red adicional.
+// ISO 3166-1 (249 entradas) + Kosovo y las cuatro naciones británicas que
+// admite FlagCDN. No se modifican los textos guardados en la base de datos.
+const RADAR_COUNTRY_ROWS=[
+  ["ad","AND","Andorra","Andorra","Principality of Andorra"],
+  ["ae","ARE","Emiratos Árabes Unidos","United Arab Emirates"],
+  ["af","AFG","Afganistán","Afghanistan","Islamic Republic of Afghanistan"],
+  ["ag","ATG","Antigua y Barbuda","Antigua & Barbuda","Antigua and Barbuda"],
+  ["ai","AIA","Anguila","Anguilla"],
+  ["al","ALB","Albania","Albania","Republic of Albania"],
+  ["am","ARM","Armenia","Armenia","Republic of Armenia"],
+  ["ao","AGO","Angola","Angola","Republic of Angola"],
+  ["aq","ATA","Antártida","Antarctica"],
+  ["ar","ARG","Argentina","Argentina","Argentine Republic"],
+  ["as","ASM","Samoa Americana","American Samoa"],
+  ["at","AUT","Austria","Austria","Republic of Austria"],
+  ["au","AUS","Australia","Australia"],
+  ["aw","ABW","Aruba","Aruba"],
+  ["ax","ALA","Islas Aland","Åland Islands"],
+  ["az","AZE","Azerbaiyán","Azerbaijan","Republic of Azerbaijan"],
+  ["ba","BIH","Bosnia y Herzegovina","Bosnia & Herzegovina","Bosnia and Herzegovina","Republic of Bosnia and Herzegovina"],
+  ["bb","BRB","Barbados","Barbados"],
+  ["bd","BGD","Bangladés","Bangladesh","People's Republic of Bangladesh"],
+  ["be","BEL","Bélgica","Belgium","Kingdom of Belgium"],
+  ["bf","BFA","Burkina Faso","Burkina Faso"],
+  ["bg","BGR","Bulgaria","Bulgaria","Republic of Bulgaria"],
+  ["bh","BHR","Baréin","Bahrain","Kingdom of Bahrain"],
+  ["bi","BDI","Burundi","Burundi","Republic of Burundi"],
+  ["bj","BEN","Benín","Benin","Republic of Benin"],
+  ["bl","BLM","San Bartolomé","St. Barthélemy","Saint Barthélemy"],
+  ["bm","BMU","Bermudas","Bermuda"],
+  ["bn","BRN","Brunéi","Brunei","Brunei Darussalam"],
+  ["bo","BOL","Bolivia","Bolivia","Bolivia, Plurinational State of","Plurinational State of Bolivia"],
+  ["bq","BES","Caribe neerlandés","Caribbean Netherlands","Bonaire, Sint Eustatius and Saba"],
+  ["br","BRA","Brasil","Brazil","Federative Republic of Brazil"],
+  ["bs","BHS","Bahamas","Bahamas","Commonwealth of the Bahamas"],
+  ["bt","BTN","Bután","Bhutan","Kingdom of Bhutan"],
+  ["bv","BVT","Isla Bouvet","Bouvet Island"],
+  ["bw","BWA","Botsuana","Botswana","Republic of Botswana"],
+  ["by","BLR","Bielorrusia","Belarus","Republic of Belarus"],
+  ["bz","BLZ","Belice","Belize"],
+  ["ca","CAN","Canadá","Canada"],
+  ["cc","CCK","Islas Cocos","Cocos (Keeling) Islands"],
+  ["cd","COD","República Democrática del Congo","Congo - Kinshasa","Congo, The Democratic Republic of the"],
+  ["cf","CAF","República Centroafricana","Central African Republic"],
+  ["cg","COG","República del Congo","Congo - Brazzaville","Congo","Republic of the Congo"],
+  ["ch","CHE","Suiza","Switzerland","Swiss Confederation"],
+  ["ci","CIV","Costa de Marfil","Côte d’Ivoire","Côte d'Ivoire","Republic of Côte d'Ivoire"],
+  ["ck","COK","Islas Cook","Cook Islands"],
+  ["cl","CHL","Chile","Chile","Republic of Chile"],
+  ["cm","CMR","Camerún","Cameroon","Republic of Cameroon"],
+  ["cn","CHN","China","China","People's Republic of China"],
+  ["co","COL","Colombia","Colombia","Republic of Colombia"],
+  ["cr","CRI","Costa Rica","Costa Rica","Republic of Costa Rica"],
+  ["cu","CUB","Cuba","Cuba","Republic of Cuba"],
+  ["cv","CPV","Cabo Verde","Cape Verde","Cabo Verde","Republic of Cabo Verde"],
+  ["cw","CUW","Curazao","Curaçao"],
+  ["cx","CXR","Isla de Navidad","Christmas Island"],
+  ["cy","CYP","Chipre","Cyprus","Republic of Cyprus"],
+  ["cz","CZE","República Checa","Czechia","Czech Republic"],
+  ["de","DEU","Alemania","Germany","Federal Republic of Germany"],
+  ["dj","DJI","Yibuti","Djibouti","Republic of Djibouti"],
+  ["dk","DNK","Dinamarca","Denmark","Kingdom of Denmark"],
+  ["dm","DMA","Dominica","Dominica","Commonwealth of Dominica"],
+  ["do","DOM","República Dominicana","Dominican Republic"],
+  ["dz","DZA","Argelia","Algeria","People's Democratic Republic of Algeria"],
+  ["ec","ECU","Ecuador","Ecuador","Republic of Ecuador"],
+  ["ee","EST","Estonia","Estonia","Republic of Estonia"],
+  ["eg","EGY","Egipto","Egypt","Arab Republic of Egypt"],
+  ["eh","ESH","Sáhara Occidental","Western Sahara"],
+  ["er","ERI","Eritrea","Eritrea","the State of Eritrea"],
+  ["es","ESP","España","Spain","Kingdom of Spain"],
+  ["et","ETH","Etiopía","Ethiopia","Federal Democratic Republic of Ethiopia"],
+  ["fi","FIN","Finlandia","Finland","Republic of Finland"],
+  ["fj","FJI","Fiyi","Fiji","Republic of Fiji"],
+  ["fk","FLK","Islas Malvinas","Falkland Islands","Falkland Islands (Malvinas)"],
+  ["fm","FSM","Micronesia","Micronesia","Micronesia, Federated States of","Federated States of Micronesia"],
+  ["fo","FRO","Islas Feroe","Faroe Islands"],
+  ["fr","FRA","Francia","France","French Republic"],
+  ["ga","GAB","Gabón","Gabon","Gabonese Republic"],
+  ["gb","GBR","Reino Unido","United Kingdom","United Kingdom of Great Britain and Northern Ireland"],
+  ["gb-eng","ENG","Inglaterra","England"],
+  ["gb-nir","NIR","Irlanda del Norte","Northern Ireland"],
+  ["gb-sct","SCO","Escocia","Scotland"],
+  ["gb-wls","WAL","Gales","Wales"],
+  ["gd","GRD","Granada","Grenada"],
+  ["ge","GEO","Georgia","Georgia"],
+  ["gf","GUF","Guayana Francesa","French Guiana"],
+  ["gg","GGY","Guernesey","Guernsey"],
+  ["gh","GHA","Ghana","Ghana","Republic of Ghana"],
+  ["gi","GIB","Gibraltar","Gibraltar"],
+  ["gl","GRL","Groenlandia","Greenland"],
+  ["gm","GMB","Gambia","Gambia","Republic of the Gambia"],
+  ["gn","GIN","Guinea","Guinea","Republic of Guinea"],
+  ["gp","GLP","Guadalupe","Guadeloupe"],
+  ["gq","GNQ","Guinea Ecuatorial","Equatorial Guinea","Republic of Equatorial Guinea"],
+  ["gr","GRC","Grecia","Greece","Hellenic Republic"],
+  ["gs","SGS","Islas Georgia del Sur y Sandwich del Sur","South Georgia & South Sandwich Islands","South Georgia and the South Sandwich Islands"],
+  ["gt","GTM","Guatemala","Guatemala","Republic of Guatemala"],
+  ["gu","GUM","Guam","Guam"],
+  ["gw","GNB","Guinea-Bisáu","Guinea-Bissau","Republic of Guinea-Bissau"],
+  ["gy","GUY","Guyana","Guyana","Republic of Guyana"],
+  ["hk","HKG","RAE de Hong Kong (China)","Hong Kong SAR China","Hong Kong","Hong Kong Special Administrative Region of China"],
+  ["hm","HMD","Islas Heard y McDonald","Heard & McDonald Islands","Heard Island and McDonald Islands"],
+  ["hn","HND","Honduras","Honduras","Republic of Honduras"],
+  ["hr","HRV","Croacia","Croatia","Republic of Croatia"],
+  ["ht","HTI","Haití","Haiti","Republic of Haiti"],
+  ["hu","HUN","Hungría","Hungary"],
+  ["id","IDN","Indonesia","Indonesia","Republic of Indonesia"],
+  ["ie","IRL","Irlanda","Ireland"],
+  ["il","ISR","Israel","Israel","State of Israel"],
+  ["im","IMN","Isla de Man","Isle of Man"],
+  ["in","IND","India","India","Republic of India"],
+  ["io","IOT","Territorio Británico del Océano Índico","British Indian Ocean Territory"],
+  ["iq","IRQ","Irak","Iraq","Republic of Iraq"],
+  ["ir","IRN","Irán","Iran","Iran, Islamic Republic of","Islamic Republic of Iran"],
+  ["is","ISL","Islandia","Iceland","Republic of Iceland"],
+  ["it","ITA","Italia","Italy","Italian Republic"],
+  ["je","JEY","Jersey","Jersey"],
+  ["jm","JAM","Jamaica","Jamaica"],
+  ["jo","JOR","Jordania","Jordan","Hashemite Kingdom of Jordan"],
+  ["jp","JPN","Japón","Japan"],
+  ["ke","KEN","Kenia","Kenya","Republic of Kenya"],
+  ["kg","KGZ","Kirguistán","Kyrgyzstan","Kyrgyz Republic"],
+  ["kh","KHM","Camboya","Cambodia","Kingdom of Cambodia"],
+  ["ki","KIR","Kiribati","Kiribati","Republic of Kiribati"],
+  ["km","COM","Comoras","Comoros","Union of the Comoros"],
+  ["kn","KNA","San Cristóbal y Nieves","St. Kitts & Nevis","Saint Kitts and Nevis"],
+  ["kp","PRK","Corea del Norte","North Korea","Korea, Democratic People's Republic of","Democratic People's Republic of Korea"],
+  ["kr","KOR","Corea del Sur","South Korea","Korea, Republic of"],
+  ["kw","KWT","Kuwait","Kuwait","State of Kuwait"],
+  ["ky","CYM","Islas Caimán","Cayman Islands"],
+  ["kz","KAZ","Kazajistán","Kazakhstan","Republic of Kazakhstan"],
+  ["la","LAO","Laos","Laos","Lao People's Democratic Republic"],
+  ["lb","LBN","Líbano","Lebanon","Lebanese Republic"],
+  ["lc","LCA","Santa Lucía","St. Lucia","Saint Lucia"],
+  ["li","LIE","Liechtenstein","Liechtenstein","Principality of Liechtenstein"],
+  ["lk","LKA","Sri Lanka","Sri Lanka","Democratic Socialist Republic of Sri Lanka"],
+  ["lr","LBR","Liberia","Liberia","Republic of Liberia"],
+  ["ls","LSO","Lesoto","Lesotho","Kingdom of Lesotho"],
+  ["lt","LTU","Lituania","Lithuania","Republic of Lithuania"],
+  ["lu","LUX","Luxemburgo","Luxembourg","Grand Duchy of Luxembourg"],
+  ["lv","LVA","Letonia","Latvia","Republic of Latvia"],
+  ["ly","LBY","Libia","Libya"],
+  ["ma","MAR","Marruecos","Morocco","Kingdom of Morocco"],
+  ["mc","MCO","Mónaco","Monaco","Principality of Monaco"],
+  ["md","MDA","Moldavia","Moldova","Moldova, Republic of","Republic of Moldova"],
+  ["me","MNE","Montenegro","Montenegro"],
+  ["mf","MAF","San Martín","St. Martin","Saint Martin (French part)"],
+  ["mg","MDG","Madagascar","Madagascar","Republic of Madagascar"],
+  ["mh","MHL","Islas Marshall","Marshall Islands","Republic of the Marshall Islands"],
+  ["mk","MKD","Macedonia del Norte","North Macedonia","Republic of North Macedonia"],
+  ["ml","MLI","Mali","Mali","Republic of Mali"],
+  ["mm","MMR","Myanmar","Myanmar (Burma)","Myanmar","Republic of Myanmar"],
+  ["mn","MNG","Mongolia","Mongolia"],
+  ["mo","MAC","RAE de Macao (China)","Macao SAR China","Macao","Macao Special Administrative Region of China"],
+  ["mp","MNP","Islas Marianas del Norte","Northern Mariana Islands","Commonwealth of the Northern Mariana Islands"],
+  ["mq","MTQ","Martinica","Martinique"],
+  ["mr","MRT","Mauritania","Mauritania","Islamic Republic of Mauritania"],
+  ["ms","MSR","Montserrat","Montserrat"],
+  ["mt","MLT","Malta","Malta","Republic of Malta"],
+  ["mu","MUS","Mauricio","Mauritius","Republic of Mauritius"],
+  ["mv","MDV","Maldivas","Maldives","Republic of Maldives"],
+  ["mw","MWI","Malaui","Malawi","Republic of Malawi"],
+  ["mx","MEX","México","Mexico","United Mexican States"],
+  ["my","MYS","Malasia","Malaysia"],
+  ["mz","MOZ","Mozambique","Mozambique","Republic of Mozambique"],
+  ["na","NAM","Namibia","Namibia","Republic of Namibia"],
+  ["nc","NCL","Nueva Caledonia","New Caledonia"],
+  ["ne","NER","Níger","Niger","Republic of the Niger"],
+  ["nf","NFK","Isla Norfolk","Norfolk Island"],
+  ["ng","NGA","Nigeria","Nigeria","Federal Republic of Nigeria"],
+  ["ni","NIC","Nicaragua","Nicaragua","Republic of Nicaragua"],
+  ["nl","NLD","Países Bajos","Netherlands","Kingdom of the Netherlands"],
+  ["no","NOR","Noruega","Norway","Kingdom of Norway"],
+  ["np","NPL","Nepal","Nepal","Federal Democratic Republic of Nepal"],
+  ["nr","NRU","Nauru","Nauru","Republic of Nauru"],
+  ["nu","NIU","Niue","Niue"],
+  ["nz","NZL","Nueva Zelanda","New Zealand"],
+  ["om","OMN","Omán","Oman","Sultanate of Oman"],
+  ["pa","PAN","Panamá","Panama","Republic of Panama"],
+  ["pe","PER","Perú","Peru","Republic of Peru"],
+  ["pf","PYF","Polinesia Francesa","French Polynesia"],
+  ["pg","PNG","Papúa Nueva Guinea","Papua New Guinea","Independent State of Papua New Guinea"],
+  ["ph","PHL","Filipinas","Philippines","Republic of the Philippines"],
+  ["pk","PAK","Pakistán","Pakistan","Islamic Republic of Pakistan"],
+  ["pl","POL","Polonia","Poland","Republic of Poland"],
+  ["pm","SPM","San Pedro y Miquelón","St. Pierre & Miquelon","Saint Pierre and Miquelon"],
+  ["pn","PCN","Islas Pitcairn","Pitcairn Islands","Pitcairn"],
+  ["pr","PRI","Puerto Rico","Puerto Rico"],
+  ["ps","PSE","Palestina","Palestinian Territories","Palestine, State of","the State of Palestine"],
+  ["pt","PRT","Portugal","Portugal","Portuguese Republic"],
+  ["pw","PLW","Palaos","Palau","Republic of Palau"],
+  ["py","PRY","Paraguay","Paraguay","Republic of Paraguay"],
+  ["qa","QAT","Catar","Qatar","State of Qatar"],
+  ["re","REU","Reunión","Réunion"],
+  ["ro","ROU","Rumanía","Romania"],
+  ["rs","SRB","Serbia","Serbia","Republic of Serbia"],
+  ["ru","RUS","Rusia","Russia","Russian Federation"],
+  ["rw","RWA","Ruanda","Rwanda","Rwandese Republic"],
+  ["sa","SAU","Arabia Saudí","Saudi Arabia","Kingdom of Saudi Arabia"],
+  ["sb","SLB","Islas Salomón","Solomon Islands"],
+  ["sc","SYC","Seychelles","Seychelles","Republic of Seychelles"],
+  ["sd","SDN","Sudán","Sudan","Republic of the Sudan"],
+  ["se","SWE","Suecia","Sweden","Kingdom of Sweden"],
+  ["sg","SGP","Singapur","Singapore","Republic of Singapore"],
+  ["sh","SHN","Santa Elena","St. Helena","Saint Helena, Ascension and Tristan da Cunha"],
+  ["si","SVN","Eslovenia","Slovenia","Republic of Slovenia"],
+  ["sj","SJM","Svalbard y Jan Mayen","Svalbard & Jan Mayen","Svalbard and Jan Mayen"],
+  ["sk","SVK","Eslovaquia","Slovakia","Slovak Republic"],
+  ["sl","SLE","Sierra Leona","Sierra Leone","Republic of Sierra Leone"],
+  ["sm","SMR","San Marino","San Marino","Republic of San Marino"],
+  ["sn","SEN","Senegal","Senegal","Republic of Senegal"],
+  ["so","SOM","Somalia","Somalia","Federal Republic of Somalia"],
+  ["sr","SUR","Surinam","Suriname","Republic of Suriname"],
+  ["ss","SSD","Sudán del Sur","South Sudan","Republic of South Sudan"],
+  ["st","STP","Santo Tomé y Príncipe","São Tomé & Príncipe","Sao Tome and Principe","Democratic Republic of Sao Tome and Principe"],
+  ["sv","SLV","El Salvador","El Salvador","Republic of El Salvador"],
+  ["sx","SXM","Sint Maarten","Sint Maarten","Sint Maarten (Dutch part)"],
+  ["sy","SYR","Siria","Syria","Syrian Arab Republic"],
+  ["sz","SWZ","Esuatini","Eswatini","Kingdom of Eswatini"],
+  ["tc","TCA","Islas Turcas y Caicos","Turks & Caicos Islands","Turks and Caicos Islands"],
+  ["td","TCD","Chad","Chad","Republic of Chad"],
+  ["tf","ATF","Territorios Australes Franceses","French Southern Territories"],
+  ["tg","TGO","Togo","Togo","Togolese Republic"],
+  ["th","THA","Tailandia","Thailand","Kingdom of Thailand"],
+  ["tj","TJK","Tayikistán","Tajikistan","Republic of Tajikistan"],
+  ["tk","TKL","Tokelau","Tokelau"],
+  ["tl","TLS","Timor-Leste","Timor-Leste","Democratic Republic of Timor-Leste"],
+  ["tm","TKM","Turkmenistán","Turkmenistan"],
+  ["tn","TUN","Túnez","Tunisia","Republic of Tunisia"],
+  ["to","TON","Tonga","Tonga","Kingdom of Tonga"],
+  ["tr","TUR","Turquía","Türkiye","Republic of Türkiye"],
+  ["tt","TTO","Trinidad y Tobago","Trinidad & Tobago","Trinidad and Tobago","Republic of Trinidad and Tobago"],
+  ["tv","TUV","Tuvalu","Tuvalu"],
+  ["tw","TWN","Taiwán","Taiwan","Taiwan, Province of China"],
+  ["tz","TZA","Tanzania","Tanzania","Tanzania, United Republic of","United Republic of Tanzania"],
+  ["ua","UKR","Ucrania","Ukraine"],
+  ["ug","UGA","Uganda","Uganda","Republic of Uganda"],
+  ["um","UMI","Islas menores alejadas de EE. UU.","U.S. Outlying Islands","United States Minor Outlying Islands"],
+  ["us","USA","Estados Unidos","United States","United States of America"],
+  ["uy","URY","Uruguay","Uruguay","Eastern Republic of Uruguay"],
+  ["uz","UZB","Uzbekistán","Uzbekistan","Republic of Uzbekistan"],
+  ["va","VAT","Ciudad del Vaticano","Vatican City","Holy See (Vatican City State)"],
+  ["vc","VCT","San Vicente y las Granadinas","St. Vincent & Grenadines","Saint Vincent and the Grenadines"],
+  ["ve","VEN","Venezuela","Venezuela","Venezuela, Bolivarian Republic of","Bolivarian Republic of Venezuela"],
+  ["vg","VGB","Islas Vírgenes Británicas","British Virgin Islands","Virgin Islands, British"],
+  ["vi","VIR","Islas Vírgenes de EE. UU.","U.S. Virgin Islands","Virgin Islands, U.S.","Virgin Islands of the United States"],
+  ["vn","VNM","Vietnam","Vietnam","Viet Nam","Socialist Republic of Viet Nam"],
+  ["vu","VUT","Vanuatu","Vanuatu","Republic of Vanuatu"],
+  ["wf","WLF","Wallis y Futuna","Wallis & Futuna","Wallis and Futuna"],
+  ["ws","WSM","Samoa","Samoa","Independent State of Samoa"],
+  ["xk","XKX","Kosovo","Kosovo"],
+  ["ye","YEM","Yemen","Yemen","Republic of Yemen"],
+  ["yt","MYT","Mayotte","Mayotte"],
+  ["za","ZAF","Sudáfrica","South Africa","Republic of South Africa"],
+  ["zm","ZMB","Zambia","Zambia","Republic of Zambia"],
+  ["zw","ZWE","Zimbabue","Zimbabwe","Republic of Zimbabwe"]
+];
+// Códigos deportivos que no coinciden con ISO alfa-3 (directorio oficial FIBA).
+// Se mantienen también los códigos históricos de COUNTRY_INFO.
+const RADAR_FIBA_CODES={
+ 'dz':'ALG','as':'ASA','ao':'ANG','ag':'ANT','aw':'ARU','bs':'BAH','bh':'BRN','bd':'BAN','bb':'BAR','bz':'BIZ','bt':'BHU','bw':'BOT','bn':'BRU','bf':'BUR','kh':'CAM','ky':'CAY','td':'CHA','cl':'CHI','tw':'TPE','cg':'CGO','cr':'CRC','hr':'CRO','dk':'DEN','sv':'ESA','gq':'GEQ','gm':'GAM','de':'GER','gr':'GRE','gd':'GRN','gu':'GUM','gt':'GUA','gn':'GUI','gw':'GBS','ht':'HAI','hn':'HON','id':'INA','ir':'IRI','xk':'KOS','kw':'KUW','lv':'LAT','ls':'LES','ly':'LBA','mg':'MAD','mw':'MAW','my':'MAS','mr':'MTN','mu':'MRI','mc':'MON','mn':'MGL','ms':'MAT','mm':'MYA','np':'NEP','nc':'CAL','ni':'NCA','ne':'NIG','ng':'NGR','nf':'NIS','mp':'NMI','ps':'PLE','py':'PAR','ph':'PHI','pt':'POR','pr':'PUR','ws':'SAM','sa':'KSA','sc':'SEY','sl':'SLE','si':'SLO','sb':'SOL','za':'RSA','es':'ESP','lk':'SRI','kn':'SKN','vc':'VIN','sd':'SUD','ch':'SUI','tz':'TAN','tg':'TOG','to':'TGA','ae':'UAE','vu':'VAN','vn':'VIE','vi':'ISV','vg':'IVB','zm':'ZAM','zw':'ZIM','sz':'SWZ','sn':'SEN','nl':'NED','au':'AUS','gb':'GBR','pf':'TAH','kr':'KOR','kp':'PRK','tr':'TUR'
+};
+// Variantes frecuentes en plantillas, actas, fichajes y prensa deportiva.
+const RADAR_COUNTRY_EXTRA={
+ 'dk':['Dinam','Danish','Danés','Danesa','Danmark'],
+ 'lt':['Litua','Lietuva','Lithuanian'],
+ 'es':['ESP','España','Spanish','Español','Española'],
+ 'us':['EE. UU.','EEUU','U.S.A.','United States of America','estadounidense'],
+ 'gb':['UK','Great Britain','Gran Bretaña','British','británico','británica'],
+ 'gb-eng':['English','inglés','inglesa'],'gb-sct':['Scottish','escocés','escocesa'],
+ 'gb-wls':['Welsh','galés','galesa'],'gb-nir':['Northern Irish','norirlandés','norirlandesa'],
+ 'rs':['Srbija','Србија','Serbian','serbio'],'hr':['Hrvatska','Croatian'],
+ 'ba':['Bosnia','Bosnian','Bosnia-Herzegovina','Bosna i Hercegovina','bosnioherzegovino'],
+ 'gr':['Hellas','Ellada','Ελλάδα'],'de':['Deutschland','German'],
+ 'mk':['Macedonia','North Macedonian','República de Macedonia'],
+ 'cz':['Chequia','Czech Republic','Czechia','checo','checa'],
+ 'nl':['Holanda','Holland','Dutch','neerlandés'],'tr':['Türkiye','Turkey','turco','turca'],
+ 'ua':['Ukraine','Ukrainian','Україна'],'by':['Belarus','Bielorrusia'],
+ 'md':['Moldova','Moldavia','Moldovan'],'me':['Crna Gora','Montenegrin'],
+ 'az':['Azerbaijan','Azerbaiyán','Azerbaijani','azerí'],'am':['Armenian','armenio','armenia'],
+ 'kz':['Kazakh','kazajo','kazaja'],'ge':['Sakartvelo','Georgian','georgiano'],
+ 'cy':['Cypriot','chipriota'],'xk':['Kosovar','Kosovan','XKX','KOS'],
+ 'ae':['UAE','Emiratos Arabes','Emiratos Árabes','United Arab Emirates','Emirati','emiratí'],
+ 'sa':['Saudi','Saudi Arabian','Arabia Saudita','saudí'],'qa':['Qatari','catarí','qatarí'],
+ 'bh':['Bahraini','bareiní'],'kw':['Kuwaiti','kuwaití'],'om':['Omani','omaní'],
+ 'jo':['Jordanian','jordano','jordana'],'sy':['Syrian','sirio','siria'],
+ 'iq':['Iraqi','iraquí'],'ir':['Iranian','iraní'],'lb':['Lebanese','libanés','libanesa','LBN'],
+ 'ps':['Palestinian','palestino','palestina'],'ye':['Yemeni','yemení'],
+ 'tw':['Taiwan','Chinese Taipei','China Taipéi','Taiwanese'],
+ 'hk':['Hong Kong, China','Hong Kong Chinese','hongkonés'],'mo':['Macau','Macao','Macanese'],
+ 'kr':['Republic of Korea','Korea Republic','South Korean','surcoreano','surcoreana'],
+ 'kp':['DPR Korea','North Korean','norcoreano','norcoreana'],
+ 'cn':['People’s Republic of China','PR China','China PR','Chinese','chino','china'],
+ 'jp':['Japanese','japonés','japonesa'],'ph':['Filipino','filipina','Philippine'],
+ 'in':['Indian','indio','india'],'id':['Indonesian','indonesio'],
+ 'th':['Thai','tailandés','tailandesa'],'vn':['Vietnamese','vietnamita'],
+ 'my':['Malaysian','malasio','malasia'],'pk':['Pakistani','pakistaní'],
+ 'bd':['Bangladeshi','bangladesí'],'lk':['Sri Lankan','ceilanés','esrilanqués'],
+ 'uz':['Uzbek','uzbeko'],'kg':['Kyrgyz','kirguís'],'mn':['Mongolian','mongol'],
+ 'dz':['Algeria','Algerian','argelino','argelina'],'ma':['Moroccan','marroquí'],
+ 'tn':['Tunisian','tunecino','tunecina'],'ly':['Libyan','libio','libia'],
+ 'eg':['Egyptian','egipcio','egipcia'],'cf':['Central African Rep.','Central African Republic','centroafricano','centroafricana','Rep. Centroafricana'],
+ 'cd':['DR Congo','Congo DR','DRC','RD Congo','R. D. Congo','DR Congo (Kinshasa)','Congo-Kinshasa','Zaire'],
+ 'cg':['Congo-Brazzaville','Congo Brazzaville','Republic of Congo','Republic of the Congo','República del Congo'],
+ 'ci':['Côte d’Ivoire','Cote d Ivoire','Ivory Coast','Ivorian','marfileño','marfileña'],
+ 'cv':['Cape Verde','Cape Verdean','caboverdiano','caboverdiana'],
+ 'gm':['The Gambia','Gambian','gambiano'],'ga':['Gabonese','gabonés','gabonesa'],
+ 'gh':['Ghanaian','ghanés','ghanesa'],'gn':['Guinean','guineano','guineana'],
+ 'gw':['Guinea Bissau','Guinea-Bissau','bisauguineano','bisauguineana'],
+ 'gq':['Equatorial Guinean','ecuatoguineano','ecuatoguineana'],
+ 'ke':['Kenyan','keniano','keniana'],'ug':['Ugandan','ugandés','ugandesa'],
+ 'rw':['Rwandan','ruandés','ruandesa'],'bi':['Burundian','burundés'],
+ 'ss':['South Sudanese','sursudanés','sursudanesa'],'sd':['Sudanese','sudanés','sudanesa'],
+ 'za':['South African','sudafricano','sudafricana'],'zw':['Zimbabwean','zimbabuense'],
+ 'zm':['Zambian','zambiano','zambiana'],'mz':['Mozambican','mozambiqueño'],
+ 'tz':['Tanzanian','tanzano','tanzana'],'td':['Chadian','chadiano'],
+ 'bf':['Burkinabé','Burkinabe','burkinés'],'bj':['Beninese','beninés'],
+ 'ne':['Nigerien','nigerino','nigerina'],'ng':['Nigerian','nigeriano','nigeriana'],
+ 'ml':['Malí','Malian','maliense'],'cm':['Cameroon','Cameroonian','camerunés'],
+ 'bs':['The Bahamas','Bahamian','bahameño','bahameña'],
+ 'jm':['Jamaican','jamaicano','jamaicana'],'ht':['Haitian','haitiano','haitiana'],
+ 'tt':['Trinidad & Tobago','Trinidadian','trinitense'],
+ 'do':['Dominican Republic','Dominican','dominicano','dominicana'],
+ 'dm':['Dominica','Dominican (Dominica)','dominiqués'],
+ 'pr':['Puerto Rican','puertorriqueño','puertorriqueña'],
+ 'vi':['US Virgin Islands','U.S. Virgin Islands','Virgin Islands','Islas Vírgenes Estadounidenses'],
+ 'vg':['British Virgin Islands','Islas Vírgenes Británicas'],
+ 'cw':['Curazao','Curaçao','Curacao'],'aw':['Aruban','arubeño'],
+ 'ag':['Antigua & Barbuda','Antiguan','antiguano'],
+ 'kn':['St Kitts and Nevis','Saint Kitts and Nevis','San Cristóbal y Nieves'],
+ 'lc':['St Lucia','Saint Lucia','santalucense'],'vc':['St Vincent and the Grenadines','Saint Vincent and the Grenadines'],
+ 'ky':['Cayman Islands','caimanés'],'tc':['Turks and Caicos','Turcas y Caicos'],
+ 'mx':['Mexican','mexicano','mexicana'],'br':['Brazilian','brasileño','brasileña','Brasil'],
+ 'ar':['Argentine','Argentinian','argentino','argentina'],'cl':['Chilean','chileno','chilena'],
+ 'co':['Colombian','colombiano','colombiana'],'ve':['Venezuelan','venezolano','venezolana'],
+ 'pe':['Peruvian','peruano','peruana'],'ec':['Ecuadorian','ecuatoriano','ecuatoriana'],
+ 'bo':['Bolivian','boliviano','boliviana'],'py':['Paraguayan','paraguayo','paraguaya'],
+ 'uy':['Uruguayan','uruguayo','uruguaya'],'cr':['Costa Rican','costarricense'],
+ 'gt':['Guatemalan','guatemalteco'],'sv':['Salvadoran','salvadoreño'],'hn':['Honduran','hondureño'],
+ 'ni':['Nicaraguan','nicaragüense'],'pa':['Panamanian','panameño'],
+ 'au':['Australian','australiano','australiana'],'nz':['New Zealander','neozelandés'],
+ 'as':['American Samoan','Samoa Americana'],'ws':['Samoan','samoano'],
+ 'fj':['Fijian','fiyiano'],'to':['Tongan','tongano'],'gu':['Guamanian','guameño'],
+ 'pf':['Tahiti','Tahití','Tahitian','tahitiano'],'nc':['New Caledonian','neocaledonio'],
+ 'sm':['Sammarinese','sanmarinense'],'ad':['Andorran','andorrano','andorrana'],
+ 'mc':['Monegasque','monegasco','monegasca'],'li':['Liechtensteiner','liechtensteiniano'],
+ 'va':['Vatican City','Holy See','Santa Sede'],'fo':['Faroese','Islas Feroe'],
+ 'gi':['Gibraltarian','gibraltareño'],'gg':['Guernsey'],'je':['Jersey'],'im':['Isle of Man']
+};
+let radarCountryCache=null;
+function radarCountryKey(value){
+ return String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/&/g,' and ').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
 }
-function playerFlags(name){return getPlayerNationalities(name).map(flagEmoji).join(' ')}
-
-
-function countryAbbrev(team) {
-  const pais = ((TEAM_INFO[(team || '').toLowerCase()] || {}).pais || '').trim();
-  return (COUNTRY_INFO[pais] && COUNTRY_INFO[pais].code) || null;
+function radarCountryIndex(){
+ if(radarCountryCache)return radarCountryCache;
+ const legacyByIso=new Map();
+ const legacyIso=e=>({ENG:'gb-eng',SCO:'gb-sct'})[e.code]||Array.from(e.flag,c=>String.fromCharCode(c.codePointAt(0)-127462+97)).join('');
+ for(const entry of Object.values(COUNTRY_INFO)){const iso=legacyIso(entry);if(!legacyByIso.has(iso))legacyByIso.set(iso,entry);}
+ const byIso=new Map(),aliases=new Map();
+ const add=(name,entry,force=false)=>{const key=radarCountryKey(name);if(key&&entry&&(force||!aliases.has(key)))aliases.set(key,entry);};
+ for(const [iso,iso3,name,en,...other] of RADAR_COUNTRY_ROWS){
+  const legacy=legacyByIso.get(iso);
+  const entry={iso,iso3,name,code:legacy?.code||RADAR_FIBA_CODES[iso]||iso3};
+  byIso.set(iso,entry);
+  for(const key of [iso,iso3,entry.code,name,en,...other])add(key,entry);
+ }
+ // Las claves y los códigos originales mantienen su comportamiento exacto
+ // (incluido «Congo»). Las denominaciones inequívocas de ambos Congos se añaden aparte.
+ for(const [name,legacy] of Object.entries(COUNTRY_INFO)){
+  const entry=byIso.get(legacyIso(legacy));add(name,entry,true);add(legacy.code,entry,true);
+ }
+ for(const [iso,list] of Object.entries(RADAR_COUNTRY_EXTRA))for(const alias of list)add(alias,byIso.get(iso));
+ // Compartir los gentilicios ya conocidos por el importador, sin modificarlo
+ // retroactivamente ni sustituir variantes de datos existentes.
+ for(const [name,keys] of WC_NAT_RAW){
+  const entry=aliases.get(radarCountryKey(name));
+  if(entry)for(const alias of keys.split('|'))add(alias,entry);
+ }
+ radarCountryCache={byIso,aliases,options:[...byIso.values()].map(e=>e.name).sort((a,b)=>a.localeCompare(b,'es'))};
+ return radarCountryCache;
+}
+function radarCountryInfo(value){return radarCountryIndex().aliases.get(radarCountryKey(value))||null;}
+function radarCountryName(value){return radarCountryInfo(value)?.name||String(value??'').trim();}
+function radarCountrySame(a,b){
+ if(!a||!b)return false;
+ const aa=radarCountryInfo(a),bb=radarCountryInfo(b);
+ return aa&&bb?aa.iso===bb.iso:radarCountryKey(a)===radarCountryKey(b);
+}
+function radarCountryMatches(value,query){
+ if(!String(query??'').trim())return true;
+ if(!String(value??'').trim())return false;
+ const target=radarCountryInfo(query);
+ if(target)return radarCountryInfo(value)?.iso===target.iso;
+ const q=radarCountryKey(query);
+ return radarCountryKey(value).includes(q)||radarCountryKey(radarCountryName(value)).includes(q);
+}
+function radarCountryAliasEntries(){return radarCountryIndex().aliases.entries();}
+function flagEmoji(nat){
+ const entry=radarCountryInfo(nat);
+ if(!entry||! /^[a-z]{2}(?:-[a-z]{3})?$/.test(entry.iso))return '';
+ return '<img class="br-flag" width="21" height="14" loading="lazy" decoding="async" referrerpolicy="no-referrer" src="https://flagcdn.com/w40/'+entry.iso+'.png" alt="'+mEsc(entry.code)+'" title="'+mEsc(entry.name)+'" onerror="this.replaceWith(this.alt)">';
+}
+function playerFlags(name){
+ const seen=new Set(),out=[];
+ for(const nat of getPlayerNationalities(name)){
+  const entry=radarCountryInfo(nat);if(!entry||seen.has(entry.iso))continue;
+  seen.add(entry.iso);out.push(flagEmoji(nat));
+ }
+ return out.join(' ');
+}
+function countryAbbrev(team){
+ const pais=((TEAM_INFO[(team||'').toLowerCase()]||{}).pais||'').trim();
+ return radarCountryInfo(pais)?.code||null;
 }
 
 let _rhTeamResolveCache = null;

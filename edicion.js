@@ -3451,27 +3451,34 @@ function wcParseYears(label) {
   return null;
 }
 
-function wcNatMap() {
-  if (_wcNatMap) return _wcNatMap;
-  _wcNatMap = new Map();
-  WC_NAT_RAW.forEach(([es, keys]) => keys.split('|').forEach(k => { if (!_wcNatMap.has(k)) _wcNatMap.set(k, es); }));
-  return _wcNatMap;
+function wcNatMap(){
+ if(_wcNatMap)return _wcNatMap;
+ _wcNatMap=new Map();
+ for(const [es,keys] of WC_NAT_RAW)for(const k of keys.split('|'))if(!_wcNatMap.has(k))_wcNatMap.set(k,es);
+ for(const [alias,entry] of radarCountryAliasEntries()){
+  const key=wcNorm(alias);if(key&&!_wcNatMap.has(key))_wcNatMap.set(key,entry.name);
+ }
+ return _wcNatMap;
 }
-
-function wcMapNationalities(lines) {
-  const map = wcNatMap(), out = [];
-  const add = es => { if (es && !out.includes(es)) out.push(es); };
-  (Array.isArray(lines) ? lines : [lines]).forEach(line => {
-    String(line || '').replace(/\[[^\]]*\]/g, '').split(/[\/,;&]| and (?=[a-z])|\bo\b|\by\b/i).forEach(part => {
-      const p = part.replace(/\([^)]*\)/g, ' ').trim();
-      if (!p) return;
-      const k = wcNorm(p);
-      if (map.has(k)) { add(map.get(k)); return; }
-      if (/[-–—]/.test(p)) { p.split(/[-–—]/).forEach(x => add(map.get(wcNorm(x)))); return; }
-      if (/\s/.test(p)) p.split(/\s+/).forEach(x => add(map.get(wcNorm(x))));   // "Greek American"
-    });
-  });
-  return out.slice(0, 2);
+function wcMapNationalities(lines){
+ const map=wcNatMap(),out=[];
+ const add=es=>{if(es&&!out.some(n=>radarCountrySame(n,es)))out.push(es);};
+ const match=value=>map.get(wcNorm(value))||radarCountryInfo(value)?.name;
+ function parse(text){
+  const raw=String(text||'').replace(/\[[^\]]*\]/g,'').trim();
+  if(!raw)return;
+  const rawMatch=match(raw);if(rawMatch){add(rawMatch);return;}
+  const p=raw.replace(/\([^)]*\)/g,' ').trim();
+  if(!p)return;
+  const full=match(p);
+  if(full){add(full);return;}
+  const pieces=p.split(/[\/,;&]|\s+(?:and|o|y)\s+/i);
+  if(pieces.length>1){pieces.forEach(parse);return;}
+  if(/[-–—]/.test(p)){p.split(/[-–—]/).forEach(parse);return;}
+  if(/\s/.test(p))p.split(/\s+/).forEach(x=>add(match(x)));
+ }
+ (Array.isArray(lines)?lines:[lines]).forEach(parse);
+ return out.slice(0,2);
 }
 
 function wcProfileFill(prof, cur) {

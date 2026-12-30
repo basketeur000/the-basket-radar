@@ -148,7 +148,7 @@ function renderMapaView() {
   setTimeout(() => mapaLeafletMap.invalidateSize(), 50);
 
   const compFilter = document.getElementById('fm-comp').value;
-  const paisFilter = normText(document.getElementById('fm-pais').value.trim());
+  const paisFilter = document.getElementById('fm-pais').value.trim();
 
   const teams = getAllTeams().filter(team => {
     // Los equipos disueltos nunca aparecen en el Mapa, sea quien sea el usuario.
@@ -157,7 +157,7 @@ function renderMapaView() {
     if (compFilter && !comps.includes(compFilter)) return false;
     if (paisFilter) {
       const tinfo = TEAM_INFO[team.toLowerCase()] || {};
-      if (!normText(tinfo.pais || '').includes(paisFilter)) return false;
+      if (!radarCountryMatches(tinfo.pais,paisFilter)) return false;
     }
     return true;
   });

@@ -1,5 +1,5 @@
 // Adaptadores de las tres competiciones. Solo URLs oficiales de origen fijo.
-const comps=['FEB','LBA','GBL'], validComp=c=>comps.includes(c);
+const comps=['ABA','FEB','LBA','GBL'], validComp=c=>comps.includes(c);
 const FEB='https://www.feb.es/competiciones/',ITA='https://www.legabasket.it/',GRE='https://www.esake.gr/el/action/';
 const check=(v,m='Formato de acta no reconocido.')=>{if(!v)throw Error(m)};
 const pad=n=>String(n).padStart(2,'0');
@@ -174,6 +174,7 @@ async function rounds(ids,handler){
 }
 async function fetchSeason(comp,year,full=false){
  check(validComp(comp)&&Number.isInteger(year)&&year>=2000&&year<=2099);
+ if(comp==='ABA')return abaCalendar(await get(abaBase+'calendar/'+(year-2000)+'/1/'),year);
  if(comp==='FEB')return febCalendar(await get(FEB+'calendario/primerafeb/1/'+year),year);
  if(comp==='LBA'){
   const url=ITA+'api/championships/get-championships';
@@ -200,6 +201,14 @@ async function fetchSeason(comp,year,full=false){
 }
 async function fetchActa(comp,year,game,fixture){
  check(validComp(comp)&&Number.isInteger(year)&&year>=2000&&year<=2099&&Number.isSafeInteger(game)&&game>0&&game<=9999999999);
+ if(comp==='ABA'){
+  const m=fixture||(await fetchSeason(comp,year)).find(g=>g.game===game);
+  check(m,'Partido sin resultado final en el calendario ABA.');
+  const endpoint=abaBase+'match/'+game+'/'+(year-2000)+'/1/';
+  let html;
+  try{html=await get(endpoint+'Boxscore')}catch{html=await get(endpoint+'Overview')}
+  return abaBox(html,year,game,m);
+ }
  if(comp==='LBA')return italianBox(await get(ITA+'game/'+game),year,game);
  if(comp==='GBL'){
   const html=await get(GRE+'EsakegameView?idgame='+toHex(game)+'&mode=3');
@@ -216,4 +225,56 @@ async function fetchActa(comp,year,game,fixture){
  }
  return febBox(await get(FEB+'partido/'+game),year,game,fixture);
 }
-module.exports={comps,validComp,fetchSeason,fetchActa,greekCalendar,greekBox,italianCalendar,italianBox,febCalendar,febBox};
+const abaBase='https://www.aba-liga.com/';
+function abaCalendar(html,year){
+ const games=new Map(),season=year-2000;
+ for(const panel of html.split('class="panel-heading"').slice(1)){
+  const round=text(panel.match(/<h4[^>]*>([\s\S]*?)<\/h4>/i)?.[1]).replace(/[^a-z0-9 .-]+$/i,'').replace(/^ROUND /i,'Jornada ').trim();
+  for(const row of rows(panel)){
+   const link=row.match(/\/match\/(\d+)\/(\d+)\/1\//);
+   const [,result,when]=cells(row);
+   const score=result?.match(/^(\d+)\s*:\s*(\d+)$/);
+   const date=when?.match(/(\d\d)\.(\d\d)\.(\d{4})(?:\s+(\d\d:\d\d))?/);
+   if(!link||+link[2]!==season||!score||!date||+score[1]===+score[2])continue;
+   const pair=cls=>text(row.match(new RegExp('<p class="'+cls+'">([\\s\\S]*?)</p>'))?.[1]).split(/\s+:\s+/);
+   const [home,away]=pair('hidden-xs'),[hc,ac]=pair('visible-xs');
+   if(!home||!away||!hc||!ac)continue;
+   const game=+link[1];
+   games.set(game,meta('ABA',year,game,date[3]+'-'+date[2]+'-'+date[1],date[4]||'',round,home,away,+score[1],+score[2],{homeCode:'ABA'+hc,awayCode:'ABA'+ac}));
+  }
+ }
+ check(games.size,'Sin resultados finalizados en el calendario ABA.');
+ return [...games.values()];
+}
+function abaBox(html,year,game,m){
+ check(m?.id==='ABA'+year+'_'+game&&html.includes('/match/'+game+'/'+(year-2000)+'/1/'),'El partido no coincide con el calendario ABA.');
+ check(/game finished/i.test(html),'El acta ABA todavía no está cerrada.');
+ const box=html.split('id="Boxscore"')[1]?.split('id="UnofficialBoxscore"')[0]||'';
+ const tables=box.match(/<table\b[^>]*>[\s\S]*?<\/table>/gi)||[];
+ check(tables.length===3,'La ABA aún no ofrece el acta completa.');
+ const totals=rows(tables[1]).map(cells).filter(r=>r.some(v=>/^\d{3}:\d{1,2}$/.test(v)));
+ check(totals.length===2&&totals.every((r,i)=>r.includes(m[i?'away':'home'])&&+r[r.findIndex(v=>/^\d{3}:\d{1,2}$/.test(v))+1]===m[i?'awayScore':'homeScore']),'Marcador o equipos distintos del calendario ABA.');
+ const seen=new Set();
+ return finish(m,[tables[0],tables[2]].map(table=>{
+  const list=[];
+  for(const row of rows(table)){
+   const a=row.match(/\/player\/(\d+)\/(\d+)\/1\/([^/'"<>]+)\//);
+   if(!a)continue;
+   const c=cells(row);
+   check(+a[2]===year-2000&&!seen.has(a[1])&&/^\d{1,2}:\d\d$/.test(c[2]),'Jugador ABA inválido o repetido.');
+   seen.add(a[1]);
+   const slug=a[3].replace(/-/g,' ').replace(/(^| )\p{L}/gu,l=>l.toUpperCase());
+   const surname=c[1].replace(/\s+\p{L}\.\s*\*?$/u,'');
+   const norm=s=>s.toLowerCase().normalize('NFD').replace(/đ/g,'dj').replace(/[^a-z]/g,'');
+   let name=slug;
+   for(let i=slug.indexOf(' ');i>0;i=slug.indexOf(' ',i+1)){
+    if(norm(slug.slice(i))===norm(surname)){name=slug.slice(0,i)+' '+surname;break}
+   }
+   check(c.length===29||c[2]==='00:00','Columnas ABA no reconocidas.');
+   list.push(player(name,'PABA'+a[1],c[2],c[3],[c[5],c[6]],[c[8],c[9]],[c[11],c[12]],c[15],c[14],c[16],c[17],c[19],c[18],c[20],c[22],c[23],c[28]));
+  }
+  return list;
+ }));
+}
+
+module.exports={abaCalendar,abaBox,comps,validComp,fetchSeason,fetchActa,greekCalendar,greekBox,italianCalendar,italianBox,febCalendar,febBox};

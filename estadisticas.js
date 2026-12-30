@@ -1,7 +1,7 @@
 // Importación de actas cerradas. Ninguna consulta externa al visitar la web.
 const elImport=(()=>{
   const by=id=>document.getElementById('el-'+id);
-  const competitions={E:{name:'Euroliga',key:'EuroLeague',prefix:'EL_'},U:{name:'EuroCup',key:'EuroCup',prefix:'EC_'},ACB:{name:'ACB · Liga Endesa',key:'ACB',prefix:'ACB_'},FEB:{name:'Primera FEB',key:'Primera FEB',prefix:'FEB_'},LBA:{name:'LBA · Italia',key:'LBA',prefix:'LBA_'},GBL:{name:'GBL · Grecia',key:'GBL',prefix:'GBL_'}};
+  const competitions={E:{name:'Euroliga',key:'EuroLeague',prefix:'EL_'},U:{name:'EuroCup',key:'EuroCup',prefix:'EC_'},ACB:{name:'ACB · Liga Endesa',key:'ACB',prefix:'ACB_'},FEB:{name:'Primera FEB',key:'Primera FEB',prefix:'FEB_'},LBA:{name:'LBA · Italia',key:'LBA',prefix:'LBA_'},GBL:{name:'GBL · Grecia',key:'GBL',prefix:'GBL_'},ABA:{name:'ABA League',key:'ABA League',prefix:'ABA_'}};
   const comps=Object.keys(competitions),isDomestic=c=>c!=='E'&&c!=='U';
   const aliasKey=(c,t,id)=>t+'_'+(isDomestic(c)?'as_':'')+id;
   const sourceComp=s=>String(s||'').match(/^([A-Z]+)20\d\d_\d+$/)?.[1];
@@ -187,12 +187,12 @@ const elImport=(()=>{
         <fieldset id="el-form" class="acta-lookup">
           <label>Competición<select id="el-comp" class="form-input">${options()}</select></label>
           <label>Año inicial<input class="form-input" type="number" id="el-year" min="2000" max="2099" value="${getCurrentSeasonEndYear()-1}"></label>
-          <label>Código<input class="form-input" type="text" id="el-game" maxlength="10" placeholder="Ej. 25 o 90B23209"></label>
+          <label>Código<input class="form-input" type="text" id="el-game" maxlength="512" placeholder="Código o enlace ABA"></label>
           <button type="button" class="acta-primary" id="el-search">Buscar acta</button>
           <label class="acta-file-label">JSON o acta oficial (.html)<input type="file" accept=".json,application/json,.html,.htm" id="el-file"></label>
         </fieldset>
       </details>
-      <p class="acta-status">Selecciona un resultado para cargar el acta oficial. En Primera FEB la fecha de jornada se sustituye por la del acta al abrirla.</p><p id="el-status" role="status" class="acta-status"></p><div id="el-review"></div>`;
+      <p class="acta-status">Selecciona un resultado o pega un enlace de partido de aba-liga.com en Buscar por código. En Primera FEB la fecha de jornada se sustituye por la del acta al abrirla.</p><p id="el-status" role="status" class="acta-status"></p><div id="el-review"></div>`;
     by('search').onclick=()=>read();
     by('file').onchange=e=>{const file=e.target.files[0];e.target.value='';if(file)read(file)};
     for(const key of ['year','game','comp'])by(key).oninput=()=>{selected=null;by('review').replaceChildren();by('status').textContent=''};
@@ -203,7 +203,7 @@ const elImport=(()=>{
     queueLimit=12;loadQueue(false);
   }
   function clubName(name,comp){
-    const map={LBA:{'BC Roma':'Club Roma SQPR','Virtus Costa Bologna':'Virtus Bologna','Tezenis Verona':'Verona','Nutribullet Treviso Basket':'Treviso','Umana Reyer Venezia':'Reyer Venezia','UNA Hotels Reggio Emilia':'Pallacanestro Reggiana','Bertram Derthona Tortona':'Derthona','Napoli Basketball':'Napoli Basket','Acqua S.Bernardo Cantù':'Pallacanestro Cantù','APU Old Wild West Udine':'APU Udine','Armani Olimpia Milano':'Olimpia Milan','Openjobmetis Varese':'Pallacanestro Varese','Dolomiti Energia Trentino':'Trento','Longobardi Scafati Basket':'Scafati Basket'},FEB:{'ALIMERKA OVIEDO BALONCESTO':'Oviedo','GRUPO ALEGA CANTABRIA':'Cantabria','TALIS MENORCA':'Menorca','BUENO ARENAS ALBACETE BASKET':'Albacete Basket','IBEROLEA PALENCIA':'Palencia Basket','HLA ALICANTE':'Lucentum Alicante','PARTIZÁN DE FUENLABRADA':'Fuenlabrada','PALMER BASKET MALLORCA PALMA':'Palmer Basket','FIBWI MALLORCA BASQUET PALMA':'Bàsquet Palma','CAJASOL COTO CÓRDOBA':'Córdoba CB','CAJA RURAL CB ZAMORA':'Zamora','COVIRAN GRANADA':'Granada','INVEREADY ASKATUAK GIPUZKOA':'Gipuzkoa Basket','MOVISTAR ESTUDIANTES':'Estudiantes','INSOLAC CAJA 87':'Caja 87 Sevilla','CLUB OURENSE BALONCESTO':'Ourense','GRUPO URETA TIZONA BURGOS':'Tizona','CAJASIETE GRAN CANARIA':'Gran Canaria'}};
+    const map={ABA:{"Borac Mozzart": "Borac Čačak", "Bosna BH Telecom": "Bosna Sarajevo", "Budućnost VOLI": "Budućnost Pogdorica", "Cibona": "Cibona Zagreb", "Crvena zvezda Meridianbet": "Crvena Zvezda", "FMP MrBit": "FMP Belgrado", "Igokea m:tel": "Igokea", "Perspektiva Ilirija": "Ilirija", "Mega Superbet": "Mega", "Partizan Mozzart Bet": "Partizan", "HKK Široki TT Kabeli": "Široki TT Kabeli", "Spartak Office Shoes": "Spartak Subotica", "BC Vienna": "Vienna BC"},LBA:{'BC Roma':'Club Roma SQPR','Virtus Costa Bologna':'Virtus Bologna','Tezenis Verona':'Verona','Nutribullet Treviso Basket':'Treviso','Umana Reyer Venezia':'Reyer Venezia','UNA Hotels Reggio Emilia':'Pallacanestro Reggiana','Bertram Derthona Tortona':'Derthona','Napoli Basketball':'Napoli Basket','Acqua S.Bernardo Cantù':'Pallacanestro Cantù','APU Old Wild West Udine':'APU Udine','Armani Olimpia Milano':'Olimpia Milan','Openjobmetis Varese':'Pallacanestro Varese','Dolomiti Energia Trentino':'Trento','Longobardi Scafati Basket':'Scafati Basket'},FEB:{'ALIMERKA OVIEDO BALONCESTO':'Oviedo','GRUPO ALEGA CANTABRIA':'Cantabria','TALIS MENORCA':'Menorca','BUENO ARENAS ALBACETE BASKET':'Albacete Basket','IBEROLEA PALENCIA':'Palencia Basket','HLA ALICANTE':'Lucentum Alicante','PARTIZÁN DE FUENLABRADA':'Fuenlabrada','PALMER BASKET MALLORCA PALMA':'Palmer Basket','FIBWI MALLORCA BASQUET PALMA':'Bàsquet Palma','CAJASOL COTO CÓRDOBA':'Córdoba CB','CAJA RURAL CB ZAMORA':'Zamora','COVIRAN GRANADA':'Granada','INVEREADY ASKATUAK GIPUZKOA':'Gipuzkoa Basket','MOVISTAR ESTUDIANTES':'Estudiantes','INSOLAC CAJA 87':'Caja 87 Sevilla','CLUB OURENSE BALONCESTO':'Ourense','GRUPO URETA TIZONA BURGOS':'Tizona','CAJASIETE GRAN CANARIA':'Gran Canaria'}};
     return resolveTeamAlias(name)?.canonical||map[comp]?.[name]||name;
   }
   function drawQueue(){
@@ -227,6 +227,18 @@ const elImport=(()=>{
         selected=g;by('comp').value=g.comp;by('year').value=g.year;by('game').value=g.officialId||g.game;
         by('pending').open=false;read();by('status').scrollIntoView({block:'center',behavior:'smooth'});
       };
+      if(g.comp==='ABA'){
+        const source=document.createElement('a');
+        source.href='https://www.aba-liga.com/match/'+g.game+'/'+(g.year-2000)+'/1/Boxscore';
+        source.target='_blank';source.rel='noopener noreferrer';source.className='br-link';
+        source.textContent='Acta oficial ↗';
+        text.append(source);
+        if(g.id==='ABA2026_43'){
+          const note=document.createElement('small');
+          note.textContent='Comprobar minutos de Krka. La primera acta no cuadraba.';
+          text.append(note);
+        }
+      }
       row.append(text,button);root.append(row);
     }
     by('more').hidden=pending.length<=queueLimit;
@@ -274,6 +286,8 @@ const elImport=(()=>{
     finally{b.disabled=false}
   }
   async function read(file,fresh=false){
+    const link=by('game').value.trim().match(/^https?:\/\/(?:www\.)?aba-liga\.com\/match\/(\d{1,5})\/(\d{1,2})\/1(?:\/|$)/i);
+    if(link){by('comp').value='ABA';by('year').value=2000+Number(link[2]);by('game').value=link[1]}
     const year=+by('year').value,comp=by('comp').value,raw=by('game').value.trim();
     const game=comp==='GBL'&&/^[a-f0-9]{8}$/i.test(raw)?parseInt(raw,16):Number(raw);
     let candidate=selected?.id===comp+year+'_'+game?selected:null;
@@ -283,7 +297,7 @@ const elImport=(()=>{
     try{
       check(Number.isInteger(year)&&year>=2000&&year<=2099&&Object.hasOwn(competitions,comp)&&gameOK(comp,game),'Introduce un año y un código válidos.');
       let data;
-      if(file&&['FEB','LBA','GBL'].includes(comp)&&/\.html?$/i.test(file.name)){
+      if(file&&['ABA','FEB','LBA','GBL'].includes(comp)&&/\.html?$/i.test(file.name)){
         check(file.size<2000000,'El HTML supera los 2 MB.');
         const response=await fetch('/api/acta?year='+year+'&game='+game+'&comp='+comp,{method:'POST',headers:{...await adminAuthHeaders(),'Content-Type':'application/json'},body:JSON.stringify({html:await file.text()})});
         data=await response.json();check(response.ok,data.error);

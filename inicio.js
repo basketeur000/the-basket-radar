@@ -56,9 +56,12 @@ function marketRows(root,list,mode){
  root.replaceChildren();
  for(const m of list){
   const money=mode==='salary',rumor=mode==='rumor',club=m.destino&&m.destino!=='—'?m.destino:m.origen;
-  const text=money?brClub(club):(m.origen&&m.origen!=='—'?'<span class="route-emblem">'+teamLogoHtml(m.origen,'sm')+'</span>':'')+mEsc([m.origen,m.destino].filter(t=>t&&t!=='—').join(' → '));
-  const end=rumor&&m.fiabilidad?'<span class="trust">'+mEsc(m.fiabilidad)+'</span>':money?(isPremiumUser()?mEsc(m.salario):'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-label="Premium"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 018 0v3"/></svg>'):teamLogoHtml((club||'').split(',')[0].trim(),'sm');
-  homeRow(root,brPhoto(m.jugador),m.jugador,text,end,()=>money&&!isPremiumUser()?homePremium():rumor?viewRumor(m.id):showPlayerPage(m.jugador));
+  const typeClass={Alta:'b-alta',Baja:'b-baja',Renovación:'b-renovacion',Traspaso:'b-traspaso',Cesión:'b-cesion','Retorno cesión':'b-cesion'}[m.tipo]||'b-falta';
+  const ends=[m.origen,m.destino].filter(t=>t&&t!=='—');
+  const route=money?brClub(club):'<span class="home-route">'+ends.map(t=>brClub(t)).join('<span class="home-route-arrow" aria-hidden="true">→</span>')+'</span>';
+  const date=m.fecha?'<time datetime="'+mEsc(m.fecha)+'">'+mEsc(formatDisplayDate(m.fecha))+'</time>':'';
+  const end=rumor?'<span class="trust">'+mEsc(m.fiabilidad||'Sin valorar')+'</span>'+date:money?mEsc(m.salario):'<span class="badge '+typeClass+'">'+mEsc(m.tipo||'Movimiento')+'</span>'+date;
+  homeRow(root,brPhoto(m.jugador,club,getCurrentSeasonEndYear()),m.jugador,route,end,()=>money&&!isPremiumUser()?homePremium():rumor?viewRumor(m.id):showPlayerPage(m.jugador));
  }
  if(!list.length)root.textContent='Sin novedades por ahora.';
 }
@@ -73,8 +76,10 @@ function renderInicio(){
  marketRows(homeId('inicio-movimientos'),active.slice(0,4));
  marketRows(homeId('inicio-rumores'),rumors.slice(0,4),'rumor');
  const paid=isPremiumUser();
- const pool=paid?active.filter(m=>String(m.salario||'').trim()):active.filter(m=>['Alta','Renovación','Traspaso'].includes(m.tipo)&&!m.isDt);
- marketRows(homeId('inicio-salarios'),[...new Map(pool.slice(0,20).reverse().map(m=>[m.jugador,m])).values()].reverse().slice(0,3),'salary');
+ const pool=paid?active.filter(m=>String(m.salario||'').trim()):[];
+ const salaryRoot=homeId('inicio-salarios');
+ if(paid)marketRows(salaryRoot,[...new Map(pool.slice(0,20).reverse().map(m=>[m.jugador,m])).values()].reverse().slice(0,3),'salary');
+ else salaryRoot.innerHTML='<div class="home-premium-summary"><span class="home-premium-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 018 0v3"/></svg></span><strong>El valor detrás de cada fichaje</strong><p>Consulta salarios publicados, históricos por temporada y rankings de inversión donde haya datos.</p></div>';
  document.querySelector('.home-unlock').textContent=paid?'Ver todos los salarios →':'Descubrir Premium →';
  drawFavorites();drawHomeGames();homeLoad();
 }
@@ -89,9 +94,12 @@ function stepStar(delta){
  if(!stars.length){root.textContent='Aún no hay fichajes destacados.';return}
  starIndex=(starIndex+delta+stars.length)%stars.length;
  const m=stars[starIndex],info=getPlayerInfo(m.jugador),age=calcAge(info.fechaNacimiento);
- homeId('star-title').textContent=m.estrella||['Alta','Traspaso'].includes(m.tipo)?'Fichajes estrella':'Mercado destacado';
+ homeId('star-title').textContent='Mercado destacado';
  const clubs=[m.origen,m.destino].filter(t=>t&&t!=='—');
- root.innerHTML=`<button class="star-slide">${brPhoto(m.jugador)}<span class="star-copy"><small>${mEsc(m.tipo)} · ${mEsc(formatDisplayDate(m.fecha))}</small><strong>${mEsc(m.jugador)} ${playerFlags(m.jugador)}</strong><span>${mEsc([info.posicion,age?age+' años':'',m.contrato&&m.contrato!=='—'?'Contrato '+m.contrato:''].filter(Boolean).join(' · '))}</span></span><span class="star-path">${[...new Set(clubs)].map(t=>brClub(t)).join('<em>→</em>')}</span><span class="star-link">Ver ficha →</span></button>`;
+ const photoTeam=m.destino&&m.destino!=='—'?m.destino:m.origen;
+ const photo=radarPortrait(m.jugador,photoTeam,getCurrentSeasonEndYear());
+ const archive=photo.url&&!photo.verified?'<span class="star-archive">'+mEsc(photo.label)+'</span>':'';
+ root.innerHTML=`<button class="star-slide">${brPhoto(m.jugador,photoTeam,getCurrentSeasonEndYear())}<span class="star-copy"><small>${mEsc(m.tipo)} · ${mEsc(formatDisplayDate(m.fecha))}</small><strong>${mEsc(m.jugador)} ${playerFlags(m.jugador)}</strong><span>${mEsc([info.posicion,age?age+' años':'',m.contrato&&m.contrato!=='—'?'Contrato '+m.contrato:''].filter(Boolean).join(' · '))}</span>${archive}</span><span class="star-path">${[...new Set(clubs)].map(t=>brClub(t)).join('<em>→</em>')}</span><span class="star-link">Ver ficha →</span></button>`;
  root.firstChild.onclick=()=>showPlayerPage(m.jugador);
  if(stars.length>1)stars.forEach((s,i)=>{
   const b=document.createElement('button');b.setAttribute('aria-label','Ver '+s.jugador);b.setAttribute('aria-current',String(i===starIndex));b.onclick=()=>{starIndex=i;stepStar(0)};dots.append(b)
@@ -205,7 +213,7 @@ function drawHomeGames(){
  }
  const top=[...stats.values()].filter(v=>v.n>=3).sort((a,b)=>b.total/b.n-a.total/a.n||b.n-a.n).slice(0,3);
  form.innerHTML='<small>PTS por partido · 30 días · Mín. 3 partidos oficiales</small>';
- top.forEach((p,i)=>homeRow(form,'<span class="hr-rank">'+(i+1)+'</span>'+brPhoto(p.name),p.name,brClub(p.team),'<b>'+(p.total/p.n).toFixed(1).replace('.',',')+'</b><small>'+p.n+' PJ</small>',()=>showPlayerPage(p.name)));
+ top.forEach((p,i)=>homeRow(form,'<span class="hr-rank">'+(i+1)+'</span>'+brPhoto(p.name,p.team,getCurrentSeasonEndYear()),p.name,brClub(p.team),'<b>'+(p.total/p.n).toFixed(1).replace('.',',')+'</b><small>'+p.n+' PJ</small>',()=>showPlayerPage(p.name)));
  if(!top.length)form.append(homeBusy?' Calculando…':' Sin jugadores que cumplan el mínimo.');
 }
 function favList(){

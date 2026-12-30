@@ -4,7 +4,7 @@ function loadFeature(name){
   if(featureTasks.has(name))return featureTasks.get(name);
   const task=new Promise((resolve,reject)=>{
     const el=document.createElement('script');
-    el.src='/'+name+'.js?v='+(name==='estadisticas'?'20261230aba':name==='fichas'?'20261230f18':name==='edicion'?'20261230f18':name==='actas'?'20261227c11':['estadisticas','edicion','fichas','graficos'].includes(name)?'20261227c10':['equipo-stats','alta-acta'].includes(name)?'20261226s4':'20261226r5');
+    el.src='/'+name+'.js?v='+(name==='estadisticas'?'20261230aba':name==='fichas'?'20261230v19':name==='edicion'?'20261230v19':name==='actas'?'20261227c11':['estadisticas','edicion','fichas','graficos'].includes(name)?'20261227c10':['equipo-stats','alta-acta'].includes(name)?'20261226s4':'20261226r5');
     el.onload=()=>{
       if(!readyFeatures.has(name)){reject(Error('Módulo incompleto: '+name));return;}
       resolve();
@@ -2144,7 +2144,7 @@ function setTab(t,el){
     if(bar)bar.scrollLeft=el.offsetLeft-(bar.clientWidth-el.offsetWidth)/2;
   }
   ['inicio','rumores','movimientos','plantillas','ligas','partidos','agentes','stats','mapa','favoritos','admin'].forEach(v=>{
-    document.getElementById('view-'+v).style.display=v===t?'block':'none';
+    document.getElementById('view-'+v).style.display=v===t?(v==='inicio'?'':'block'):'none';
   });
   if(t==='inicio') { renderInicio(); }else clearInterval(starTimer);
   if(t==='favoritos'){drawFavorites();homeLoad()}
@@ -2241,6 +2241,7 @@ function renderMov(){
   renderMovImpl();
 }
 function renderMovImpl(){
+  document.getElementById("view-movimientos").classList.toggle("radar-paid-market",isPremiumUser());
   const q=normText(document.getElementById('sm').value);
   const ft=document.getElementById('fm-tipo').value;
   const fe=normText(document.getElementById('fm-equipo').value);
@@ -2284,11 +2285,11 @@ function renderMovImpl(){
   let html = toShow.map(m=>`<tr class="${groupStartIds.has(m.id) ? 'mov-group-start' : ''}" style="${m.compensada ? 'opacity:0.7;' : ''}">
     <td data-label="Jugador"><div class="player-cell">${playerAvatarHtml(m.jugador, ini(m.jugador))}<span style="font-weight:600; cursor:pointer; color:var(--c-blue);" onclick="showPlayerPage('${m.jugador.replace(/'/g,"\\'")}')">${m.jugador}</span> ${m.isDt ? getDtBadgeHtml() : ''}</div></td>
     <td data-label="Tipo"><span class="badge ${bc[m.tipo]||'b-falta'}">${m.tipo}</span>${m.compensada ? ' <span title="Destino pendiente de confirmar" style="font-size:10px;color:var(--text-sub);">·sin destino</span>' : ''}</td>
-    <td data-label="De" style="color:var(--text-sub); font-weight:500;"><div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">${teamLogosMultiHtml(m.origen, 'sm')}<span>${teamNameDisplay(m.origen)}</span></div></td>
-    <td data-label="A" style="color:var(--text-sub); font-weight:500;"><div style="display:flex; align-items:center; gap:5px; flex-wrap:wrap;">${teamLogosMultiHtml(m.destino, 'sm')}<span>${teamNameDisplay(m.destino)}</span></div></td>
+    <td data-label="De" class="radar-move-club"><div class="radar-move-club-inner">${teamLogosMultiHtml(m.origen, 'sm')}<span>${teamNameDisplay(m.origen)}</span></div></td>
+    <td data-label="A" class="radar-move-club"><div class="radar-move-club-inner">${teamLogosMultiHtml(m.destino, 'sm')}<span>${teamNameDisplay(m.destino)}</span></div></td>
     <td data-label="Contrato"><span style="background:var(--c-gray-bg); padding:4px 8px; border-radius:6px; font-size:12px; font-weight:500;">${m.contrato||'—'}</span></td>
-    <td data-label="Salario" style="font-size:12px; font-weight:600; color:var(--c-green);">${m.salario ? maskSalary(m.salario) : '<span style="color:var(--text-sub);font-weight:400">—</span>'}</td>
-    <td data-label="Fecha" style="color:var(--text-sub); font-size:12px;">${formatDisplayDate(m.fecha)}${radarPublicSource(m)}</td>
+    <td data-label="Salario" class="radar-salary-cell">${isPremiumUser()?(m.salario?maskSalary(m.salario):'<span class="salary-na" title="No hay dato salarial registrado">—</span>'):'<span class="salary-na" title="Consulta de salarios con acceso Premium">—</span>'}</td>
+    <td data-label="Fecha" class="radar-move-date">${formatDisplayDate(m.fecha)}${radarPublicSource(m)}</td>
     <td data-label="Acciones">
       <div class="td-actions">
         ${m.tipo === 'Cesión' && (getActiveLoan(m.jugador) || {}).id === m.id ? `<button class="action-btn" onclick="openLoanReturn(${m.id})" title="Registrar retorno de la cesión" aria-label="Registrar retorno de la cesión">↩</button>` : ''}
@@ -3172,12 +3173,33 @@ document.addEventListener('error',e=>{
   img.src=url;
 },true);
 
-function playerAvatarHtml(name, ini, onclickAttr) {
-  const info = getPlayerInfo(name);
+function radarPortrait(name,team,year){
+  const info=getPlayerInfo(name);
+  const canon=t=>normText(resolveTeamAlias(String(t||''))?.canonical||t).trim();
+  const season=v=>{
+    const str=String(v||'').trim();
+    return /^\d{4}$/.test(str)?Number(str):statsSeasonEnd(str);
+  };
+  const photos=(Array.isArray(info.fotosHistoria)?info.fotosHistoria:[])
+    .filter(p=>p&&radarUrl(p.url)&&p.team&&p.season);
+  const matching=team?photos.filter(p=>canon(p.team)===canon(team)&&season(p.season)===Number(year)): [];
+  if(matching.length)return {url:radarUrl(matching[0].url),label:matching[0].team+' · '+matching[0].season,verified:true};
+  const legacy=String(info.foto||'');
+  const main=radarUrl(legacy)||(/^(?:https?:\/\/[^\s]+|data:image\/(?:png|jpeg|jpg|webp|gif);base64,[a-z0-9+/=]+)$/i.test(legacy)?legacy:'');
+  if(main){
+    const tagged=photos.find(p=>radarUrl(p.url)===main);
+    return {url:main,label:tagged?tagged.team+' · '+tagged.season:'Foto de archivo · temporada sin identificar',verified:false};
+  }
+  const fallback=photos.slice().sort((a,b)=>(season(b.season)||0)-(season(a.season)||0))[0];
+  return fallback?{url:radarUrl(fallback.url),label:fallback.team+' · '+fallback.season,verified:false}:{url:'',label:'',verified:false};
+}
+
+function playerAvatarHtml(name, ini, onclickAttr,team,year) {
+  const portrait=radarPortrait(name,team,year);
   const click = onclickAttr || '';
   const cursor = onclickAttr ? 'cursor:pointer;' : '';
-  if (info.foto) {
-    return `<div class="av" style="padding:0; overflow:hidden; ${cursor}" ${click}><img ${photoSrc(info.foto)} alt="${name}" loading="lazy" decoding="async" style="width:100%; height:100%; object-fit:cover; border-radius:inherit;" data-ini="${mEsc(ini)}" onerror="if(this.parentElement)this.parentElement.textContent=this.dataset.ini;"></div>`;
+  if (portrait.url) {
+    return `<div class="av" style="padding:0; overflow:hidden; ${cursor}" ${click}><img ${photoSrc(portrait.url)} alt="${mEsc(name)}" title="${mEsc(portrait.label)}" loading="lazy" decoding="async" style="width:100%; height:100%; object-fit:cover; border-radius:inherit;" data-ini="${mEsc(ini)}" onerror="if(this.parentElement)this.parentElement.textContent=this.dataset.ini;"></div>`;
   }
   return `<div class="av" style="${cursor}" ${click}>${ini}</div>`;
 }
@@ -3192,102 +3214,105 @@ function matchesText(row,text,q){
   }
   return entry.key.includes(q);
 }
-function firstFour(rows,fields,q){
-  const out=[];
-  for(const r of rows){
-    if(matchesText(r,fields(r),q))out.push(r);
-    if(out.length===4)break;
-  }
-  return out;
+// Orden estable: coincidencia exacta, prefijo, palabra y finalmente texto.
+function radarSearchRank(value,q){
+  const n=normText(String(value||'')).trim();
+  if(n===q)return 0;
+  if(n.startsWith(q))return 1;
+  if(n.split(/\s+/).some(t=>t.startsWith(q)))return 2;
+  if(n.includes(q))return 3;
+  return 4;
 }
-function renderGlobalSearch() {
-  const q = normText(document.getElementById('global-search').value).trim();
-  const panel = document.getElementById('global-results');
-  if (!q || q.length < 2) { panel.style.display = 'none'; panel.innerHTML = ''; return; }
-
-  const bc = { Alta:'b-alta', Baja:'b-baja', Renovación:'b-renovacion', Traspaso:'b-traspaso', Cesión:'b-cesion', 'Retorno cesión':'b-cesion', Rumor:'b-rumor' };
-  const E = mEsc;
-
-  const teamHits=[];
-  for(const name of getAllTeams()){
-    const normalized=normText(name);
-    if(!M_SPECIAL_TEAMS.includes(name)&&normalized.includes(q))
-      teamHits.push({name,priority:normalized.startsWith(q)?0:1});
+const radarSearchExpanded=new Map();
+function radarSearchInput(){
+  radarSearchExpanded.clear();
+  radarSearchVisibility(false);
+  debouncedRenderGlobalSearch();
+}
+function radarSearchVisibility(open){
+  const field=document.getElementById('global-search'),panel=document.getElementById('global-results');
+  panel.style.display=open?'block':'none';
+  field.setAttribute('aria-expanded',String(open));
+}
+function renderGlobalSearch(){
+  const field=document.getElementById('global-search'),panel=document.getElementById('global-results');
+  const q=normText(field.value).trim();
+  if(q.length<2){radarSearchVisibility(false);panel.replaceChildren();return;}
+  const E=mEsc;
+  const order=(x,y)=>x.rank-y.rank||x.name.localeCompare(y.name,'es');
+  const clubs=getAllTeams().filter(t=>!M_SPECIAL_TEAMS.includes(t)&&radarSearchRank(t,q)<4)
+    .map(t=>({name:t,rank:radarSearchRank(t,q),team:t,detail:(ROSTERS[t]||[]).length+' en plantilla',kind:'team'})).sort(order);
+  const seen=new Set(),people=[];
+  for(const [team,players] of Object.entries(ROSTERS))for(const p of players){
+    const rank=radarSearchRank(p.n,q),key=normText(p.n);
+    if(rank===4||seen.has(key))continue;
+    seen.add(key);
+    people.push({name:p.n,team,rank,detail:team,tag:p.c||'—',kind:'player'});
   }
-  const tRes=teamHits.sort((a,b)=>a.priority-b.priority||a.name.localeCompare(b.name)).slice(0,4).map(t=>t.name);
-
-  const rRes = firstFour(rumors,r=>r.jugador+r.origen+r.destino+r.desc,q);
-  const mRes = firstFour(movements,m=>m.jugador+m.origen+m.destino,q);
-
-  const pRes = [];
-  const seen = new Set();
-  Object.entries(ROSTERS).forEach(([team, players]) => {
-    players.forEach(p => {
-      const k = p.n.toLowerCase();
-      if (!seen.has(k) && matchesText(p,p.n,q)) { seen.add(k); pRes.push({ name: p.n, team, contrato: p.c, startsWith: normText(p.n).startsWith(q) }); }
-    });
-  });
-  pRes.sort((x, y) => (y.startsWith - x.startsWith));
-  const pResSliced = pRes.slice(0, 5);
-
-  if (!rRes.length && !mRes.length && !pResSliced.length && !tRes.length) {
-    panel.style.display = 'block';
-    panel.innerHTML = `<div class="search-results-panel"><div style="padding:16px; text-align:center; color:var(--text-sub); font-size:14px;">Sin resultados para "${E(q)}"</div></div>`;
+  people.sort(order);
+  const moves=movements.filter(m=>!m.cancelado&&matchesText(m,[m.jugador,m.origen,m.destino].join(' '),q))
+    .map(m=>({name:m.jugador,team:m.destino&&m.destino!=='—'?m.destino:m.origen,rank:radarSearchRank(m.jugador,q),detail:[m.origen,m.destino].filter(t=>t&&t!=='—').join(' → '),tag:m.tipo,kind:'move',date:m.fecha||''}))
+    .sort((a,b)=>a.rank-b.rank||b.date.localeCompare(a.date)||a.name.localeCompare(b.name,'es'));
+  const rums=rumors.filter(m=>matchesText(m,[m.jugador,m.origen,m.destino,m.desc].join(' '),q))
+    .map(m=>({name:m.jugador,team:m.origen,rank:radarSearchRank(m.jugador,q),detail:[m.origen,m.destino].filter(t=>t&&t!=='—').join(' → '),tag:m.fiabilidad||'Sin valorar',id:m.id,kind:'rumor',date:m.fecha||''}))
+    .sort((a,b)=>a.rank-b.rank||b.date.localeCompare(a.date)||a.name.localeCompare(b.name,'es'));
+  const groups=[['Clubes','team',clubs],['Jugadores','player',people],['Movimientos oficiales','move',moves],['Rumores','rumor',rums]];
+  const count=groups.reduce((n,g)=>n+g[2].length,0);
+  let html='<div class="radar-search-summary" role="status">'+count+' '+(count===1?'resultado':'resultados')+'</div><div class="search-results-panel">';
+  const bc={Alta:'b-alta',Baja:'b-baja',Renovación:'b-renovacion',Traspaso:'b-traspaso',Cesión:'b-cesion','Retorno cesión':'b-cesion'};
+  for(const [label,key,items] of groups){
+    if(!items.length)continue;
+    const limit=radarSearchExpanded.get(key)||3;
+    html+='<div class="search-section-title">'+label+' ('+items.length+')</div>';
+    for(const row of items.slice(0,limit)){
+      const team=row.kind==='team';
+      const portrait=team?teamLogoHtml(row.name,'sm'):playerAvatarHtml(row.name,row.name.split(/\s+/).map(w=>w[0]).slice(0,2).join('').toUpperCase(),null,row.team,getCurrentSeasonEndYear());
+      const tag=row.tag?'<span class="sri-tag '+(bc[row.tag]?'badge '+bc[row.tag]:row.kind==='rumor'?'trust':'')+'">'+E(row.tag)+'</span>':'';
+      const emblem=!team&&row.team&&!M_SPECIAL_TEAMS.includes(row.team)?'<span class="sri-club-mark">'+teamLogoHtml(row.team,'sm')+'</span>':'';
+      html+='<button type="button" class="search-result-item" data-search-kind="'+row.kind+'" data-search-name="'+E(row.name)+'" data-search-id="'+E(row.id??'')+'"><span class="search-portrait">'+portrait+'</span><span class="sri-copy"><span class="sri-main">'+E(row.name)+'</span><span class="sri-sub">'+emblem+'<span>'+E(row.detail||'')+'</span></span></span>'+tag+'<span class="sri-arrow" aria-hidden="true">↗</span></button>';
+    }
+    if(items.length>limit)html+='<button type="button" class="search-show-more" data-search-more="'+key+'">Mostrar más ('+(items.length-limit)+')</button>';
+  }
+  if(!count)html+='<p class="search-empty">Sin resultados. Prueba otro nombre de jugador o club.</p>';
+  panel.innerHTML=html+'</div>';
+  radarSearchVisibility(true);
+}
+document.getElementById('global-results').addEventListener('click',e=>{
+  const more=e.target.closest('[data-search-more]');
+  if(more){
+    const key=more.dataset.searchMore,offset=radarSearchExpanded.get(key)||3;
+    radarSearchExpanded.set(key,offset+12);
+    renderGlobalSearch();
+    document.getElementById('global-results').querySelectorAll('[data-search-kind="'+key+'"]')[offset]?.focus();
     return;
   }
-
-  let html = '<div class="search-results-panel">';
-
-  if (tRes.length) {
-    html += `<div class="search-section-title">Clubes (${tRes.length})</div>`;
-    html += tRes.map(t => `
-      <div class="search-result-item" data-team="${E(t)}" onclick="goToTeamFromSearch(this.dataset.team)">
-        <div class="search-portrait">${teamLogoHtml(t,'sm')}</div>
-        <div style="flex:1"><div class="sri-main">${E(t)}</div><div class="sri-sub">${(ROSTERS[t] || []).length} en plantilla · Abrir ficha del club</div></div>
-      </div>`).join('');
-  }
-
-  if (pResSliced.length) {
-    html += `<div class="search-section-title">Jugadores (${pResSliced.length})</div>`;
-    html += pResSliced.map(p => `
-      <div class="search-result-item" data-player="${E(p.name)}" onclick="goToPlayerFromSearch(this.dataset.player)">
-        <div class="search-portrait">${playerAvatarHtml(p.name, E(p.name.split(' ').map(x=>x[0]).slice(0,2).join('').toUpperCase()))}</div>
-        <div style="flex:1"><div class="sri-main">${E(p.name)}</div><div class="sri-sub">${E(p.team)}</div></div>
-        <span class="sri-tag" style="background:var(--c-gray-bg);color:var(--text-sub);">${E(p.contrato||'—')}</span>
-      </div>`).join('');
-  }
-
-  if (mRes.length) {
-    html += `<div class="search-section-title">Movimientos oficiales (${mRes.length})</div>`;
-    html += mRes.map(m => `
-      <div class="search-result-item" data-player="${E(m.jugador)}" onclick="goToPlayerFromSearch(this.dataset.player)">
-        <div class="search-portrait">${playerAvatarHtml(m.jugador, E((m.jugador||'').slice(0,1).toUpperCase()))}</div>
-        <div style="flex:1"><div class="sri-main">${E(m.jugador)}</div><div class="sri-sub">${E(m.origen)} → ${E(m.destino)}</div></div>
-        <span class="sri-tag badge ${bc[m.tipo]||'b-falta'}">${E(m.tipo)}</span>
-      </div>`).join('');
-  }
-
-  if (rRes.length) {
-    html += `<div class="search-section-title">Rumores (${rRes.length})</div>`;
-    html += rRes.map(r => `
-      <div class="search-result-item" onclick="viewRumor(${r.id}); clearGlobalSearch();">
-        <div class="search-portrait">${playerAvatarHtml(r.jugador, E((r.jugador||'').slice(0,1).toUpperCase()))}</div>
-        <div style="flex:1"><div class="sri-main">${E(r.jugador)}</div><div class="sri-sub">${E(r.origen)} → ${E(r.destino)}</div></div>
-        <span class="sri-tag" style="background:var(--c-amber-bg);color:var(--c-amber);">${E(r.fiabilidad)}</span>
-      </div>`).join('');
-  }
-
-  html += '</div>';
-  panel.innerHTML = html;
-  panel.style.display = 'block';
-}
-
+  const b=e.target.closest('[data-search-kind]');
+  if(!b)return;
+  const kind=b.dataset.searchKind,name=b.dataset.searchName,id=b.dataset.searchId;
+  if(kind==='team')goToTeamFromSearch(name);
+  else if(kind==='rumor'){clearGlobalSearch();viewRumor(Number(id));}
+  else goToPlayerFromSearch(name);
+});
+document.querySelector('.home-bar').addEventListener('keydown',e=>{
+  const input=document.getElementById('global-search'),panel=document.getElementById('global-results');
+  if(panel.style.display==='none')return;
+  const options=[...panel.querySelectorAll('button')];
+  if(!options.length)return;
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+    e.preventDefault();
+    const i=options.indexOf(document.activeElement);
+    const next=i<0?(e.key==='ArrowDown'?0:options.length-1):i+(e.key==='ArrowDown'?1:-1);
+    if(next<0||next>=options.length)input.focus();else options[next].focus();
+  }else if(e.key==='Enter'&&document.activeElement===input){e.preventDefault();options[0].click();}
+  else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();clearGlobalSearch();input.focus();}
+});
 function goToPlayerFromSearch(name) { clearGlobalSearch(); showPlayerPage(name); }
 function goToTeamFromSearch(team) { clearGlobalSearch(); showTeamPage(team); }
 
 function clearGlobalSearch() {
   document.getElementById('global-search').value = '';
-  document.getElementById('global-results').style.display = 'none';
+  radarSearchExpanded.clear();
+  radarSearchVisibility(false);
 }
 
 function goToPlantillaFromSearch(team) {
@@ -3307,7 +3332,7 @@ function goToMovSearch(jugador) {
 
 document.addEventListener('click', e => {
   if (!e.target.closest('.global-search-wrap') && !e.target.closest('#global-results')) {
-    document.getElementById('global-results').style.display = 'none';
+    radarSearchVisibility(false);
   }
 });
 

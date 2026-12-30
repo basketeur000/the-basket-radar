@@ -23,9 +23,9 @@
      fuente (cadena de peticiones que bloquea el primer pintado). Ahora va
      como <link> propio y no bloqueante (display=swap: se ve el texto con la
      fuente del sistema y se cambia cuando llega). -->
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
-<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"></noscript>
-<link rel="stylesheet" href="style.css?v=20261230f18">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..900&display=swap" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..900&display=swap"></noscript>
+<link rel="stylesheet" href="style.css?v=20261230v19">
 <!-- RENDIMIENTO: Leaflet (mapa) y su CSS solo hacen falta en la pestaña
      "Mapa". Antes se cargaban en el <head> de forma síncrona y
      bloqueaban el primer pintado de TODA la web (incluida la pestaña de
@@ -40,9 +40,9 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="" defer></script>
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" defer></script></template>
 <script defer src="radar.js?v=20261226r5"></script>
-<script defer src="rendimiento.js?v=9"></script>
-<script defer src="inicio.js?v=20261229v16"></script>
-<script defer src="app.js?v=20261230f18"></script>
+<script defer src="rendimiento.js?v=20261230v19"></script>
+<script defer src="inicio.js?v=20261230v19"></script>
+<script defer src="app.js?v=20261230v19"></script>
 </head>
 <body>
 <script>
@@ -87,7 +87,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
 <div class="nav">
   <div class="nav-header-group">
     <div class="nav-title-row">
-      <h1 class="nav-title">Basket Radar</h1>
+      <div class="nav-title">Basket Radar</div>
       <button class="theme-toggle" onclick="toggleTheme()" title="Cambiar tema (Claro/Oscuro)">
         <svg class="icon-moon" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
         <svg class="icon-sun" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" style="display:none;"><circle cx="12" cy="12" r="5"></circle><line x1="12" y1="1" x2="12" y2="3"></line><line x1="12" y1="21" x2="12" y2="23"></line><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line><line x1="1" y1="12" x2="3" y2="12"></line><line x1="21" y1="12" x2="23" y2="12"></line><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line></svg>
@@ -99,14 +99,16 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path><polyline points="9 22 9 12 15 12 15 22"></polyline></svg>
       <span>Inicio</span>
     </button>
-    <button class="tab" onclick="setTab('rumores',this)">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
-      <span>Rumores</span>
-    </button>
+    <span class="nav-group-label" aria-hidden="true">Mercado</span>
     <button class="tab" onclick="setTab('movimientos',this)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"></path></svg>
       <span>Mercado</span>
     </button>
+    <button class="tab" onclick="setTab('rumores',this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+      <span>Rumores</span>
+    </button>
+    <span class="nav-group-label" aria-hidden="true">Explorar</span>
     <button class="tab" onclick="setTab('plantillas',this)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>
       <span>Equipos</span>
@@ -115,13 +117,14 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
       <span>Ligas</span>
     </button>
-    <button class="tab" onclick="setTab('partidos',this)">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"></circle><path d="M12 6v6l4 2"></path></svg>
-      <span>Partidos</span>
-    </button>
     <button class="tab" onclick="setTab('agentes',this)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="5"/><path d="M3 21v-2a7 7 0 0 1 14 0v2M21 15l-3-3m0 0l-3 3"/></svg>
       <span>Jugadores</span>
+    </button>
+    <span class="nav-group-label" aria-hidden="true">Competición</span>
+    <button class="tab" onclick="setTab('partidos',this)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"></circle><path d="M12 6v6l4 2"></path></svg>
+      <span>Partidos</span>
     </button>
     <button class="tab" onclick="setTab('stats',this)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>
@@ -131,6 +134,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 6v16l7-4 8 4 7-4V2l-7 4-8-4z"></path><line x1="8" y1="2" x2="8" y2="18"></line><line x1="16" y1="6" x2="16" y2="22"></line></svg>
       <span>Mapa</span>
     </button>
+    <span class="nav-group-label" aria-hidden="true">Mi Radar</span>
     <button class="tab" onclick="setTab('favoritos',this)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z"/></svg><span>Favoritos</span></button>
     <button class="tab admin-only-tab" onclick="setTab('admin',this)">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/><path d="M9 12l2 2 4-4"/></svg>
@@ -152,52 +156,43 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
 <!-- Búsqueda global -->
 <div class="home-bar"><div class="global-search-wrap">
   <svg class="global-search-icon" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"></circle><path d="M21 21l-4.35-4.35"></path></svg>
-  <input class="global-search-input" id="global-search" type="text" placeholder="Buscar en Basket Radar" oninput="debouncedRenderGlobalSearch()" autocomplete="off">
+  <input class="global-search-input" id="global-search" type="text" placeholder="Buscar jugadores, clubes o movimientos" role="combobox" aria-autocomplete="list" aria-haspopup="dialog" aria-label="Buscar en Basket Radar" aria-controls="global-results" aria-expanded="false" oninput="radarSearchInput()" autocomplete="off">
   <span class="global-search-kbd">Ctrl K</span>
 </div>
-<button class="home-pass" onclick="homePremium()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m3 6 5 5 4-8 4 8 5-5-2 12H5zM6 21h12"/></svg>Premium</button><div id="global-results" style="display:none"></div></div>
+<button class="home-pass" onclick="homePremium()"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m3 6 5 5 4-8 4 8 5-5-2 12H5zM6 21h12"/></svg>Premium</button><div id="global-results" role="dialog" aria-modal="false" aria-label="Resultados de búsqueda" style="display:none"></div></div>
 
 <div id="view-favoritos" class="view-section" style="display:none">
 <header class="radar-head"><h2>Favoritos</h2></header><div id="fav-content"></div></div>
 <div id="view-inicio" class="view-section">
+<header class="radar-intro">
+  <div><div class="radar-kicker"><span class="radar-signal"></span> BALONCESTO EUROPEO</div>
+  <h1>El mercado del baloncesto europeo</h1>
+  <p>Fichajes, rumores, plantillas, resultados y estadísticas en un mismo lugar.</p></div>
+  <button type="button" class="radar-cta" onclick="homeGo('movimientos')">Explorar mercado <span aria-hidden="true">→</span></button>
+</header>
 <section class="home-scores">
 <div class="home-head"><h2>Últimos resultados</h2><button id="ticker-toggle" hidden onclick="pauseScores()">Pausar</button><select id="home-league" aria-label="Filtrar resultados" onchange="drawHomeGames()"><option value="">Todas las ligas</option></select><button onclick="homeGo('partidos')">Ver partidos →</button></div>
 <div id="inicio-partidos-ticker" tabindex="0" aria-label="Marcadores recientes"></div></section>
 <div class="home-top">
 <section class="home-box home-star">
-<div class="home-head"><h3 id="star-title">Fichajes estrella</h3><div id="star-nav"><button aria-label="Anterior" onclick="stepStar(-1)">‹</button><button id="star-play" onclick="pauseStar()" aria-label="Pausar carrusel">Ⅱ</button><button aria-label="Siguiente" onclick="stepStar(1)">›</button></div></div>
+<div class="home-head"><h3 id="star-title">Mercado destacado</h3><div id="star-nav"><button aria-label="Anterior" onclick="stepStar(-1)">‹</button><button id="star-play" onclick="pauseStar()" aria-label="Pausar carrusel">Ⅱ</button><button aria-label="Siguiente" onclick="stepStar(1)">›</button></div></div>
 <div id="inicio-estrella"></div><div id="star-dots"></div></section>
-<section class="home-box"><div class="home-head"><h3>Jugadores en forma</h3><button onclick="brExplore()">Ranking →</button></div><div id="home-form"></div></section>
+<section class="home-box home-recent"><div class="home-head"><h3>Últimos movimientos</h3><button onclick="homeGo('movimientos')">Ver todo →</button></div><div id="inicio-movimientos"></div></section>
 </div>
 <div id="home-favs"></div>
 <div class="home-bottom">
-<section class="home-box"><div class="home-head"><h3>Últimos movimientos</h3><button onclick="homeGo('movimientos')">Ver más</button></div><div id="inicio-movimientos"></div></section>
-<section class="home-box"><div class="home-head"><h3>Rumores</h3><button onclick="homeGo('rumores')">Ver más</button></div><div id="inicio-rumores"></div></section>
+<section class="home-box home-rumor-box"><div class="home-head"><h3>Rumores</h3><button onclick="homeGo('rumores')">Ver todo →</button></div><div id="inicio-rumores"></div></section>
+<section class="home-box home-form-box"><div class="home-head"><h3>Jugadores en forma</h3><button onclick="brExplore()">Ranking →</button></div><div id="home-form"></div></section>
 <section class="home-box home-gold"><div class="home-head"><h3>Salarios Premium</h3></div><div id="inicio-salarios"></div><button class="home-unlock" onclick="homePremium()">Descubrir Premium →</button></section>
 </div>
 <div id="stats-row" class="stats-row"></div>
   <footer class="site-footer">
-    <div class="site-footer-badge">🚧 Basket Radar está en fase <strong>beta</strong> — algunos datos pueden estar incompletos o cambiar mientras seguimos mejorando la web.</div>
-    <div class="site-footer-grid">
-      <div class="site-footer-col">
-        <h4>Agradecimientos</h4>
-        <p>Gracias a <a href="http://eskudoteka.jmalmenzar.com/" target="_blank" rel="noopener">Eskudoteka</a> por los escudos de competiciones y equipos españoles, y a todas las demás fuentes de las que hemos podido reunir datos — muchos escudos son realmente difíciles de encontrar.</p>
-      </div>
-      <div class="site-footer-col">
-        <h4>Apoya el proyecto</h4>
-        <p>Comparte una ficha con tu grupo de baloncesto. Así ayudas a que más gente descubra Basket Radar.</p>
-        <a class="site-footer-kofi" data-kofi hidden target="_blank" rel="noopener">☕ Invítame a un café en Ko-fi</a>
-      </div>
-      <div class="site-footer-col">
-        <h4>Salarios Premium</h4>
-        <p>Los salarios detallados son una función premium. Inicia sesión con Google desde el botón de arriba para solicitar acceso.</p>
-      </div>
-      <div class="site-footer-col">
-        <h4>Contacto</h4>
-        <button class="load-more-btn" onclick="if(!radarContact())handlePremiumButtonClick()">Consultar acceso Premium</button>
-      </div>
+    <div class="site-footer-line"><span class="site-beta">BETA</span><span>Basket Radar · 2026 · Algunos datos pueden estar incompletos.</span></div>
+    <div class="site-footer-line site-footer-links">
+      <span>Escudos y datos: <a href="http://eskudoteka.jmalmenzar.com/" target="_blank" rel="noopener noreferrer">Eskudoteka</a> y fuentes deportivas acreditadas.</span>
+      <a class="site-footer-kofi" data-kofi hidden target="_blank" rel="noopener noreferrer">Apoyar en Ko-fi</a>
+      <button type="button" class="home-text-button" onclick="if(!radarContact())handlePremiumButtonClick()">Contacto y acceso Premium</button>
     </div>
-    <div class="site-footer-bottom">Basket Radar - 2026</div>
   </footer>
 </div>
 
@@ -258,7 +253,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
         <th class="sortable" data-col="origen" data-table="mov" onclick="sortTable('mov','origen',this)">De <span class="sort-icon"></span></th>
         <th class="sortable" data-col="destino" data-table="mov" onclick="sortTable('mov','destino',this)">A <span class="sort-icon"></span></th>
         <th class="sortable" data-col="contrato" data-table="mov" onclick="sortTable('mov','contrato',this)">Contrato <span class="sort-icon"></span></th>
-        <th class="sortable" data-col="salario" data-table="mov" onclick="sortTable('mov','salario',this)">Salario <span class="sort-icon"></span></th>
+        <th class="sortable radar-salary-heading" data-col="salario" data-table="mov" onclick="if(isPremiumUser())sortTable('mov','salario',this)"><span class="salary-public-label"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 018 0v3"/></svg> Premium</span><span class="salary-private-label">Salario</span> <span class="sort-icon"></span></th>
         <th class="sortable" data-col="fecha" data-table="mov" onclick="sortTable('mov','fecha',this)">Fecha <span class="sort-icon"></span></th>
         <th></th>
       </tr></thead>
@@ -992,6 +987,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
 
     <div class="pj-section">
       <h2 class="pj-section-title">Información rápida</h2>
+      <div id="pj-season-overview" hidden></div>
       <div class="pj-quickstats" id="pj-quickstats"></div>
     </div>
 

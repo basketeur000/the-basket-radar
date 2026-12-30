@@ -29,10 +29,10 @@ async function brSaveSupport(form){
   }catch{status.textContent='No se han guardado los enlaces. Revisa la conexión y los permisos.'}
   finally{btn.disabled=false}
 }
-function brPhoto(name){
-  const photo=getPlayerInfo(name).foto;
+function brPhoto(name,team,year){
+  const portrait=radarPortrait(name,team,year),photo=portrait.url;
   const letters=(name||'').trim().split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase();
-  return `<span class="br-face" aria-hidden="true">${mEsc(letters||'?')}${photo?`<img ${photoSrc(photo,128)} loading="lazy" decoding="async" alt="" onerror="this.remove()">`:''}</span>`;
+  return `<span class="br-face" aria-hidden="true">${mEsc(letters||'?')}${photo?`<img ${photoSrc(photo,128)} loading="lazy" decoding="async" title="${mEsc(portrait.label)}" alt="" onerror="this.remove()">`:''}</span>`;
 }
 function brClub(name,year){
   if(!name)return '—';

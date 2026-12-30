@@ -2781,7 +2781,7 @@ function renderCareer() {
       </div>
       <div class="pcr-bottom">
         <div class="pcr-years">${years}</div>
-        ${c.vinculo === 'cedido' ? `<span class="comp-badge" style="font-size:10px; background:var(--brand-orange-bg); color:var(--brand-orange);">🔄 Cedido</span>` : ''}
+        ${c.vinculo === 'cedido' ? `<span class="comp-badge" style="font-size:10px; background:var(--brand-orange-bg); color:var(--brand-ink);">🔄 Cedido</span>` : ''}
         ${c.vinculo === 'two_way' ? `<span class="comp-badge" style="font-size:10px; background:var(--brand-purple-bg); color:var(--brand-purple);">⇄ Two-Way</span>` : ''}
         ${c.comp ? compBadgeHtml(c.comp, c.to || c.from, 'font-size:10px;') : ''}
         ${c.contrato ? `<div class="pcr-cont">${c.contrato}</div>` : ''}

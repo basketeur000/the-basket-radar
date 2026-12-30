@@ -1,3 +1,4 @@
+import {firestoreRateLimit,sendFirestoreFailure} from '../scripts/firestore-admin.mjs';
 // Proyección pública para la portada y Datos. No recibe credenciales ni rutas de colección.
 function decode(v){
  if(v?.mapValue)return Object.fromEntries(Object.entries(v.mapValue.fields||{}).map(([k,x])=>[k,decode(x)]));
@@ -21,9 +22,11 @@ export default async function handler(req,res){
   const result=await fetch('https://firestore.googleapis.com/v1/projects/'+project+'/databases/(default)/documents:runQuery',{
    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({structuredQuery}),signal:AbortSignal.timeout(8500)
   });
+  if(result.status===429)return sendFirestoreFailure(res,firestoreRateLimit(result.headers));
   if(!result.ok)throw Error();
   const games=[];
   for(const item of await result.json()){
+   if(item.error?.status==='RESOURCE_EXHAUSTED'||item.error?.code===429)return sendFirestoreFailure(res,firestoreRateLimit(result.headers));
    if(item.error)throw Error();
    if(!item.document)continue;
    const {name,fields:data}=item.document;
@@ -34,7 +37,8 @@ export default async function handler(req,res){
    }
    games.push(game);
   }
-  res.setHeader('Cache-Control','public, max-age=60, s-maxage=180, stale-while-revalidate=120');
+  const historical=month<new Date().toISOString().slice(0,7);
+  res.setHeader('Cache-Control',historical?'public, max-age=120, s-maxage=1800, stale-while-revalidate=600':'public, max-age=60, s-maxage=300, stale-while-revalidate=120');
   return res.status(200).json({games});
- }catch{return res.status(503).json({error:'Consulta no disponible'})}
+ }catch{res.setHeader('Cache-Control','no-store');return res.status(503).json({error:'Consulta no disponible'})}
 }

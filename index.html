@@ -25,7 +25,7 @@
      fuente del sistema y se cambia cuando llega). -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..900&display=swap" media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..900&display=swap"></noscript>
-<link rel="stylesheet" href="style.css?v=20261230v20">
+<link rel="stylesheet" href="style.css?v=20261230v21">
 <!-- RENDIMIENTO: Leaflet (mapa) y su CSS solo hacen falta en la pestaña
      "Mapa". Antes se cargaban en el <head> de forma síncrona y
      bloqueaban el primer pintado de TODA la web (incluida la pestaña de
@@ -40,9 +40,9 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="" defer></script>
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" defer></script></template>
 <script defer src="radar.js?v=20261226r5"></script>
-<script defer src="rendimiento.js?v=20261230v19"></script>
-<script defer src="inicio.js?v=20261230v19"></script>
-<script defer src="app.js?v=20261230v20"></script>
+<script defer src="rendimiento.js?v=20261230v21"></script>
+<script defer src="inicio.js?v=20261230v21"></script>
+<script defer src="app.js?v=20261230v21"></script>
 </head>
 <body>
 <script>
@@ -214,7 +214,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
     </button>
   </div>
   <details class="src-panel" id="rumor-sources">
-    <summary>📊 Fiabilidad de las fuentes <span id="rumor-sources-summary"></span></summary>
+    <summary><svg class="radar-line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16M8 15v2m4-7v7m4-10v10"/></svg> Fiabilidad de las fuentes <span id="rumor-sources-summary"></span></summary>
     <div id="rumor-sources-body"></div>
   </details>
   <div id="rumores-list"></div>

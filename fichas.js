@@ -89,7 +89,7 @@ function renderTeamPage(team) {
     <div class="pj-hero">
       <div class="pj-hero-photo pj-hero-logo">${teamLogoHtml(team, 'xl', eqpSeasonYear || undefined)}</div>
       <div class="pj-hero-info">
-        <div class="pj-hero-flags">${tinfo.pais ? `<span class="pj-flag">${flagEmoji(tinfo.pais)} ${tinfo.pais}</span>` : ''}${tinfo.ciudad ? `<span class="pj-flag">📍 ${tinfo.ciudad}</span>` : ''}</div>
+        <div class="pj-hero-flags">${tinfo.pais ? `<span class="pj-flag">${flagEmoji(tinfo.pais)} ${tinfo.pais}</span>` : ''}${tinfo.ciudad ? `<span class="pj-flag">${radarIcon('location')} ${mEsc(tinfo.ciudad)}</span>` : ''}</div>
         <h1 class="pj-hero-name">${getTeamNameForYear(team,eqpSeasonYear)}</h1>
         <div class="pj-hero-sub">
           ${tinfo.pabellon ? `<span>🏟 ${tinfo.pabellon}</span>` : ''}
@@ -103,7 +103,7 @@ function renderTeamPage(team) {
         </div>
         <div class="pj-hero-contract">
           ${comps.map(c => compBadgeHtml(c, eqpSeasonYear || null)).join('')}
-          ${tinfo.web ? `<a class="pj-badge" href="${tinfo.web}" target="_blank" rel="noopener">🌐 Web oficial</a>` : ''}
+          ${tinfo.web ? `<a class="pj-badge" href="${tinfo.web}" target="_blank" rel="noopener">${radarIcon('globe')} Web oficial</a>` : ''}
         </div>
       </div>
       <div class="pj-hero-actions">
@@ -180,7 +180,7 @@ function renderTeamPage(team) {
     .sort((a, b) => (fiabOrder[a.fiabilidad] ?? 3) - (fiabOrder[b.fiabilidad] ?? 3));
   document.getElementById('eqp-rumors').innerHTML = teamRumors.length ? teamRumors.map(r => `
     <div class="pj-mov-card" style="cursor:pointer;" onclick="closeTeamPage(); viewRumor(${r.id})">
-      <div class="pj-mov-dot" style="background:var(--c-amber-bg); color:var(--c-amber);">💬</div>
+      <div class="pj-mov-dot" style="background:var(--c-amber-bg); color:var(--c-amber);">${radarIcon('comment')}</div>
       <div class="pj-mov-body">
         <div class="pj-mov-title">${r.jugador} — ${r.origen || '—'} → ${r.destino || '—'}</div>
         <div class="pj-mov-sub">Fiabilidad: ${r.fiabilidad} · ${formatDisplayDate(r.fecha)}</div>
@@ -203,12 +203,12 @@ function renderTeamPage(team) {
     .sort((a, b) => b.years.length - a.years.length || a.comp.localeCompare(b.comp));
   document.getElementById('eqp-trophies').innerHTML = grouped.length ? grouped.map(g => `
     <div class="pj-trophy-card">
-      <div class="pj-trophy-icon">${getCompetitionLogo(g.comp) ? compLogoHtml(g.comp, 'lg') : '🏆'}</div>
+      <div class="pj-trophy-icon">${getCompetitionLogo(g.comp) ? compLogoHtml(g.comp, 'lg') : radarIcon('trophy')}</div>
       <div class="pj-trophy-comp">${g.comp}</div>
       <div class="pj-trophy-years">
         ${g.years.map(y => `<span class="trophy-chip">${seasonLabelFromEndYear(y)}</span>`).join('')}
       </div>
-    </div>`).join('') : '<div class="pp-empty">Sin títulos registrados. Añádelos con el botón 🏆 desde Equipos.</div>';
+    </div>`).join('') : '<div class="pp-empty">Sin títulos registrados.'+(isAdmin()?' Añádelos desde Equipos.':'')+'</div>';
 
   // ── ESTADÍSTICAS ──
   const nats = players.map(p => (getPlayerInfo(p.n) || {}).nacionalidad).filter(Boolean);
@@ -299,14 +299,19 @@ function renderRelatedTeams(team, comps) {
 
 function findRelatedPlayers(playerName, pinfo, team) {
   const nameLower = playerName.toLowerCase();
-  const currentYear = new Date().getFullYear() + 1;
+  const currentYear = getCurrentSeasonEndYear();
+  const coaches=new Set();
+  for(const list of Object.values(ROSTERS))for(const p of list){
+    if(p.isCoach||p.isDt||/^DT\b/i.test(p.c||''))coaches.add(p.n.toLowerCase());
+  }
+  const playerStint=s=>s.rol!=='Entrenador'&&!/^DT\b/i.test(s.contrato||'');
 
   // 1. Temporadas (equipo+año) en las que ha jugado el propio jugador, según
   // su historial de carrera guardado en la base de datos.
   const myStints = getPlayerCareerWithIds(playerName);
   const mySeasons = new Set();
   myStints.forEach(s => {
-    if (!s.team || !s.from) return;
+    if (!s.team || !s.from || !playerStint(s)) return;
     const to = s.to || currentYear;
     for (let y = s.from; y < to; y++) mySeasons.add(s.team.toLowerCase() + '|' + y);
   });
@@ -317,10 +322,10 @@ function findRelatedPlayers(playerName, pinfo, team) {
   // temporadas coinciden exactamente (mismo equipo, mismo año) con el jugador actual.
   const careerData = getCareerData();
   Object.entries(careerData).forEach(([lowerKey, stints]) => {
-    if (lowerKey === nameLower || !mySeasons.size) return;
+    if (lowerKey === nameLower || coaches.has(lowerKey) || !mySeasons.size || !(stints||[]).some(playerStint)) return;
     let shared = 0;
     (stints || []).forEach(s => {
-      if (!s.team || !s.from) return;
+      if (!s.team || !s.from || !playerStint(s)) return;
       const to = s.to || currentYear;
       for (let y = s.from; y < to; y++) {
         if (mySeasons.has(s.team.toLowerCase() + '|' + y)) shared++;
@@ -337,7 +342,7 @@ function findRelatedPlayers(playerName, pinfo, team) {
   Object.entries(ROSTERS).forEach(([t, players]) => {
     players.forEach(p => {
       teamByPlayer.set(p.n.toLowerCase(),t);
-      if (p.n.toLowerCase() === nameLower || p.isCoach) return;
+      if (p.n.toLowerCase() === nameLower || coaches.has(p.n.toLowerCase())) return;
       const key = p.n.toLowerCase();
       const pi = getPlayerInfo(p.n);
       let score = 0;
@@ -486,6 +491,40 @@ function renderEqpMovements() {
       <div class="tm-renov-list">${renovs.map(m => `<button type="button" class="tm-renov-chip" data-p="${E(m.jugador)}" onclick="eqpMovOpen(this.dataset.p)" title="${E(formatDisplayDate(m.fecha))}">${E(m.jugador)}<span>${E(formatDisplayDate(m.fecha))}</span></button>`).join('')}</div></div>` : ''}`;
 }
 
+function careerYearsLabel(stint,isCurrent=false){
+ const from=stint.from||'—',to=stint.to;
+ if(isCurrent||!to)return String(from)+'–Act.';
+ if(String(from)===String(to))return String(from);
+ return String(from)+'–'+String(to);
+}
+function radarFriendlyCompetition(value){
+ return /amistos|friendly|exhibici[oó]n|exhibition/i.test(String(value||''));
+}
+function radarCareerCompetitionOrder(a,b){
+ return Number(radarFriendlyCompetition(a.season.competicion))-Number(radarFriendlyCompetition(b.season.competicion))||String(a.season.competicion||'').localeCompare(String(b.season.competicion||''),'es');
+}
+function radarStintStatsUnavailable(label){
+ const timeline=document.getElementById('pj-career-timeline');if(!timeline)return;
+ timeline.querySelectorAll('[data-stint-id]').forEach(root=>{
+  root.classList.add('pj-stint-empty');root.textContent=label;
+ });
+}
+function renderPlayerContext({stints,playerRumors,playerMovs,lastSalary,salaryCurrent},root){
+ root.replaceChildren();
+ const count=(n,singular,plural)=>n?{value:String(n),label:n===1?singular:plural}:null;
+ const teams=new Set(stints.map(s=>s.team).filter(t=>t&&!isNonTeam(t))).size;
+ const titles=stints.filter(s=>s.titulo).length;
+ const items=[count(stints.length,'etapa','etapas'),count(teams,'equipo','equipos'),
+   count(playerMovs.length,'movimiento','movimientos'),count(playerRumors.length,'rumor activo','rumores activos'),count(titles,'título registrado','títulos registrados')];
+ if(isPremiumUser()&&lastSalary)items.push({value:radarSalaryDisplay(lastSalary),label:salaryCurrent?'salario de esta temporada':'último salario publicado'});
+ for(const item of items.filter(Boolean)){
+   const box=document.createElement('span');box.className='pj-context-item';
+   const value=document.createElement('b');value.textContent=item.value;
+   const label=document.createElement('span');label.textContent=item.label;
+   box.append(value,label);root.append(box);
+ }
+ root.hidden=!root.childElementCount;
+}
 function renderPlayerPage(playerName,keepStats=false) {
   const pinfo = getPlayerInfo(playerName);
   const _cur = getPlayerCurrentTeam(playerName);
@@ -503,13 +542,14 @@ function renderPlayerPage(playerName,keepStats=false) {
   const age = calcAge(pinfo.fechaNacimiento);
   const nacionalidades = [pinfo.nacionalidad, pinfo.nacionalidad2].filter(Boolean);
   const isFreeAgent = !team && !isCoach;
-  const lastSalary = playerMovs.find(m => m.salario)?.salario;
+  const currentSalary=isPremiumUser()&&team?getPlayerSalaryAtTeam(playerName,team,getCurrentSeasonEndYear()):null;
+  const lastSalary=isPremiumUser()?(currentSalary||playerMovs.find(m=>m.salario)?.salario):null;
+  const salaryCurrent=!!currentSalary;
 
   // ── CABECERA ──
   const portrait=radarPortrait(playerName,team,getCurrentSeasonEndYear());
-  const avatarHtml=portrait.url
-    ? '<img loading="lazy" decoding="async" '+photoSrc(portrait.url,384)+' alt="'+mEsc(playerName)+'" data-ini="'+mEsc(ini(playerName))+'" onerror="this.parentElement.textContent=this.dataset.ini">'
-    : mEsc(ini(playerName));
+  const avatarHtml='<span class="pj-photo-fallback" aria-hidden="true">'+mEsc(ini(playerName)||'?')+'</span>'+
+    (portrait.url?'<img loading="eager" decoding="async" '+photoSrc(portrait.url,384)+' alt="'+mEsc(playerName)+'" onload="this.classList.add(\'radar-photo-loaded\')" onerror="const c=this.closest(\'.pj-portrait-wrap\')?.querySelector(\'.pj-photo-caption\');if(c)c.textContent=\'Foto no disponible\';this.remove()">':'');
   const portraitCaption=portrait.url&&!portrait.verified?'<small class="pj-photo-caption">'+mEsc(portrait.label)+'</small>':'';
   const flagsHtml = nacionalidades.length
     ? nacionalidades.map(n => `<span class="pj-flag" title="${n}">${flagEmoji(n)} ${n}</span>`).join('')
@@ -537,8 +577,7 @@ function renderPlayerPage(playerName,keepStats=false) {
         </div>
         <div class="pj-hero-team">${teamBlockHtml} ${teamComps.map(c => compBadgeHtml(c)).join('')}</div>
         <div class="pj-hero-contract">
-          ${contrato ? `<span class="pj-badge"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 3h10l4 4v14H5zM9 11h6M9 15h5"/></svg>${contrato}</span>` : ''}
-          ${lastSalary ? `<span class="pj-badge green">💰 ${maskSalary(lastSalary)}</span>` : ''}
+          ${contrato ? `<span class="pj-badge"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 3h10l4 4v14H5zM9 11h6M9 15h5"/></svg>Contrato: ${mEsc(contrato)}</span>` : ''}
         </div>
       </div>
       <div class="pj-hero-actions">
@@ -550,19 +589,7 @@ function renderPlayerPage(playerName,keepStats=false) {
 
   // ── INFO RÁPIDA ──
   renderSeasonOverview(playerName,keepStats&&careerStatsPlayer===playerName?_currentPlayerStatsSeasons:[]);
-  const titulos = stints.filter(s => s.titulo).length;
-  document.getElementById('pj-quickstats').innerHTML = `
-    <div class="pj-qs-card"><div class="pj-qs-n">${stints.length || '—'}</div><div class="pj-qs-l">Etapas / Equipos</div></div>
-    <div class="pj-qs-card"><div class="pj-qs-n">${new Set(stints.map(s => s.team).filter(t => !isNonTeam(t))).size || '—'}</div><div class="pj-qs-l">Equipos distintos</div></div>
-    <div class="pj-qs-card"><div class="pj-qs-n" style="color:var(--brand-purple)">${playerRumors.length}</div><div class="pj-qs-l">Rumores activos</div></div>
-    <div class="pj-qs-card"><div class="pj-qs-n" style="color:var(--brand-ink)">${lastSalary ? maskSalary(lastSalary) : '—'}</div><div class="pj-qs-l">Salario actual</div></div>
-    <div class="pj-qs-card"><div class="pj-qs-n">${playerMovs.length}</div><div class="pj-qs-l">Movimientos oficiales</div></div>
-    <div class="pj-qs-card"><div class="pj-qs-n">${titulos || 0}</div><div class="pj-qs-l">Títulos registrados</div></div>
-  `;
-
-  const strip=document.getElementById('pj-quickstats');
-  strip.querySelectorAll('.pj-qs-card').forEach(c=>{if(['','—','0'].includes(c.querySelector('.pj-qs-n').textContent.trim()))c.remove()});
-  strip.style.display=strip.childElementCount?'':'none';
+  renderPlayerContext({stints,playerRumors,playerMovs,lastSalary,salaryCurrent},document.getElementById('pj-quickstats'));
   const gallery=document.getElementById('career-photo-gallery');
   const photos=(Array.isArray(pinfo.fotosHistoria)?pinfo.fotosHistoria:[]).filter(p=>p&&radarUrl(p.url)&&p.team&&p.season).slice().sort((a,b)=>String(b.season).localeCompare(String(a.season)));
   gallery.innerHTML=photos.length?`<h3>Su trayectoria en imágenes</h3><div class="career-photo-strip">${photos.map(p=>`<figure><img src="${mEsc(p.url)}" loading="lazy" decoding="async" alt="${mEsc(playerName)} · ${mEsc(p.team)}" onerror="this.hidden=true"><figcaption>${teamLogoHtml(p.team,'sm')}<span><b>${mEsc(p.team)}</b><small>${mEsc(p.season)}</small></span></figcaption></figure>`).join('')}</div>`:'';
@@ -590,8 +617,10 @@ function renderPlayerPage(playerName,keepStats=false) {
       prevTeam = s.team;
       return { s, isReturn, isPromotion };
     });
+    const canon=t=>normText(resolveTeamAlias(String(t||''))?.canonical||t).trim();
+    const currentStage=team?stints.slice().reverse().find(s=>canon(s.team)===canon(team)&&(!s.to||Number(s.to)>=getCurrentSeasonEndYear()-1)&&(s.rol==='Entrenador')===!!isCoach):null;
     careerEl.innerHTML = stintsWithReturnFlag.slice().reverse().map(({ s, isReturn, isPromotion }) => {
-      const years = `${s.from || '—'}–${s.to || 'actualidad'}`;
+      const years=careerYearsLabel(s,s===currentStage);
       const isCoachStint = s.rol === 'Entrenador';
       // Nombre y escudo a mostrar: si la etapa se guardó con un nombre
       // anterior del equipo (alias, ver "Nombres anteriores" en el editor de
@@ -615,15 +644,15 @@ function renderPlayerPage(playerName,keepStats=false) {
           <div class="pj-tl-top">
             <span class="pj-tl-team" onclick="closePlayerPage(); showTeamPage('${(s.team||'').replace(/'/g,"\\'")}')" title="${s.aliasNombre ? displayName + ' (hoy: ' + s.team + ')' : displayName}">${displayName}</span>
             ${isCoachStint ? `<span class="pj-badge" style="background:var(--brand-orange-bg); color:var(--brand-ink);"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 21v-2a8 6 0 0116 0v2M12 3a4 4 0 100 8 4 4 0 000-8"/></svg>Entrenador${s.cargo ? ' · ' + s.cargo : ''}</span>` : ''}
-            ${isLoan ? '<span class="pj-badge amber">🔄 Cedido</span>' : ''}
+            ${isLoan ? '<span class="pj-badge amber">'+radarIcon('swap')+' Cedido</span>' : ''}
             ${isTwoWay ? '<span class="pj-badge" style="background:var(--brand-purple-bg); color:var(--brand-purple);">⇄ Two-Way</span>' : ''}
-            ${isReturn ? '<span class="pj-badge amber">🔁 Regreso</span>' : ''}
-            ${isPromotion ? `<span class="pj-badge" style="background:var(--brand-orange-bg); color:var(--brand-ink);">⬆️ Ascenso al primer equipo</span>` : ''}
+            ${isReturn ? '<span class="pj-badge pj-return-badge">Regreso</span>' : ''}
+            ${isPromotion ? `<span class="pj-badge" style="background:var(--brand-orange-bg); color:var(--brand-ink);">${radarIcon('up')} Ascenso al primer equipo</span>` : ''}
             <span class="pj-tl-years">${years}</span>
           </div>
           <div class="pj-tl-meta">
             ${s.comp ? compBadgeHtml(s.comp, s.to || s.from) : ''}
-            ${s.contrato ? `<span>${s.contrato}</span>` : ''}
+            ${s.contrato ? `<span class="pj-contract-label">Contrato: ${mEsc(s.contrato)}</span>` : ''}
           </div>
           <div class="pj-stint-stats" data-stint-id="${radarEsc(s.id).replaceAll('"','&quot;')}"></div>
         </div>
@@ -640,10 +669,10 @@ function renderPlayerPage(playerName,keepStats=false) {
   const movEl = document.getElementById('pj-movements');
   movEl.innerHTML = playerMovs.length ? playerMovs.map(m => `
     <div class="pj-mov-card">
-      <div class="pj-mov-dot" style="background:${bcBg[m.tipo]||'var(--c-gray-bg)'}; color:${bcColors[m.tipo]||'var(--c-gray)'};">${m.tipo === 'Alta' ? '⬆' : m.tipo === 'Baja' ? '⬇' : m.tipo === 'Traspaso' ? '↔' : '🔄'}</div>
+      <div class="pj-mov-dot" style="background:${bcBg[m.tipo]||'var(--c-gray-bg)'}; color:${bcColors[m.tipo]||'var(--c-gray)'};">${radarMovementIcon(m.tipo)}</div>
       <div class="pj-mov-body">
         <div class="pj-mov-title">${m.tipo}: ${m.origen || '—'} → ${m.destino || '—'}</div>
-        <div class="pj-mov-sub">${formatDisplayDate(m.fecha)}${m.contrato && m.contrato !== '—' ? ' · ' + m.contrato : ''}${m.salario ? ' · ' + maskSalary(m.salario) : ''}</div>
+        <div class="pj-mov-sub">${formatDisplayDate(m.fecha)}${m.contrato && m.contrato !== '—' ? ' · ' + m.contrato : ''}${m.salario ? ' · ' + radarSalaryLabel(m.salario) : ''}</div>
       </div>
       <span class="pj-badge ${m.estado === 'Oficial' ? 'green' : ''}">${m.estado || 'Oficial'}</span>
     </div>`).join('') : '<div class="pp-empty">Sin movimientos oficiales registrados.</div>';
@@ -662,7 +691,7 @@ function renderPlayerPage(playerName,keepStats=false) {
     <div class="pj-related-card" onclick="showPlayerPage('${r.name.replace(/'/g,"\\'")}')">
       <div class="pj-related-avatar">${(r.info && r.info.foto) ? `<img loading="lazy" decoding="async" ${photoSrc(r.info.foto)} alt="${r.name}" referrerpolicy="no-referrer" onerror="if(this.parentElement)this.parentElement.textContent='${ini(r.name)}';">` : ini(r.name)}</div>
       <div class="pj-related-name">${r.name}</div>
-      <div class="pj-related-sub">${r.sharedSeasons > 0 ? '🤝 ' + r.sharedSeasons + (r.sharedSeasons === 1 ? ' temporada juntos' : ' temporadas juntos') : (r.team || 'Agente libre') + (r.info.posicion ? ' · ' + r.info.posicion : '')}</div>
+      <div class="pj-related-sub">${r.sharedSeasons > 0 ? r.sharedSeasons + (r.sharedSeasons === 1 ? ' temporada juntos' : ' temporadas juntos') : (r.team || 'Agente libre') + (r.info.posicion ? ' · ' + r.info.posicion : '')}</div>
     </div>`).join('') : '<div class="pp-empty">No se han encontrado jugadores relacionados.</div>';
 
   };
@@ -670,8 +699,9 @@ function renderPlayerPage(playerName,keepStats=false) {
   else setTimeout(showRelated,50);
 
   // ── ESTADÍSTICAS PARTIDO A PARTIDO ── (async: no bloquea el resto de la ficha)
-  if(!keepStats) loadAndRenderPlayerStats(playerName);
+  if(!keepStats) {radarStintStatsUnavailable("Consultando estadísticas…");loadAndRenderPlayerStats(playerName);}
   else if(careerStatsPlayer===playerName)renderCareerSeasonStats(playerName,_currentPlayerStatsSeasons);
+  else radarStintStatsUnavailable('Consultando estadísticas…');
 }
 
 let careerStatsPlayer=null;
@@ -700,8 +730,9 @@ function renderCareerSeasonStats(playerName,seasons){
         const th=document.createElement('th');th.textContent=value;header.append(th);
       }
       const body=table.createTBody();
-      for(const {season:s,index} of group.sort((a,b)=>String(a.season.competicion).localeCompare(String(b.season.competicion),'es'))){
+      for(const {season:s,index} of group.sort(radarCareerCompetitionOrder)){
         const tr=body.insertRow(),metrics=radarMetrics(s.partidos);
+        if(radarFriendlyCompetition(s.competicion))tr.classList.add('pj-friendly-row');
         tr.insertCell().innerHTML=brCompetition(s.competicion,statsSeasonEnd(s.temporada))+(extraTeam?brClub(s.equipo,statsSeasonEnd(s.temporada)):'');
         for(const key of columns)tr.insertCell().textContent=metrics[key]??'—';
         const cell=tr.insertCell(),button=document.createElement('button');
@@ -721,7 +752,8 @@ function renderCareerSeasonStats(playerName,seasons){
   timeline.querySelectorAll('[data-stint-id]').forEach(root=>{
     root.replaceChildren();
     const entries=byStint.get(root.dataset.stintId);
-    if(entries?.length)tableFor(root,entries);
+    root.classList.toggle('pj-stint-empty',!entries?.length);
+    if(entries?.length)tableFor(root,entries);else root.textContent='Sin estadísticas registradas';
   });
   if(unassigned.length){
     const box=document.createElement('div');box.className='pj-tl-card pj-unassigned-stats';
@@ -736,7 +768,7 @@ function renderSeasonOverview(playerName,seasons){
   root.replaceChildren();root.hidden=true;
   const year=getCurrentSeasonEndYear();
   // Una competición y equipo por fila; no sumar partidos de diferentes ligas.
-  const groups=(seasons||[]).filter(s=>statsSeasonEnd(s.temporada)===year&&s.competicion&&!/^amistos/i.test(s.competicion))
+  const groups=(seasons||[]).filter(s=>statsSeasonEnd(s.temporada)===year&&s.competicion&&!radarFriendlyCompetition(s.competicion))
     .map(s=>({s,played:(s.partidos||[]).filter(p=>!p.dnp)})).filter(item=>item.played.length);
   const preferred=groups.sort((a,b)=>b.played.length-a.played.length)[0];
   if(!preferred)return;
@@ -769,7 +801,7 @@ async function loadAndRenderPlayerStats(playerName) {
   document.getElementById("pj-stats-summary").textContent = "Cargando estadísticas…";
   document.getElementById("pj-stats-gamelog").textContent = "";
   document.getElementById("pj-stats-season-filter").innerHTML = '<option value="">Toda la carrera</option>';
-  if (!isFirebaseInitialized || !db) { document.getElementById("pj-stats-summary").textContent = "Estadísticas no disponibles en este momento."; return; }
+  if (!isFirebaseInitialized || !db) { document.getElementById('pj-stats-summary').textContent='Estadísticas no disponibles en este momento.';radarStintStatsUnavailable('Estadísticas no disponibles');return; }
 
   try {
     const { collection, getDocs } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
@@ -781,7 +813,7 @@ async function loadAndRenderPlayerStats(playerName) {
     renderCareerSeasonStats(playerName,seasons);
   } catch (e) {
     console.error('No se pudieron cargar las estadísticas del jugador:', e);
-    if (request === radarStatsRequest) document.getElementById('pj-stats-summary').textContent = 'No se pudieron cargar las estadísticas.';
+    if(request===radarStatsRequest&&currentPanelPlayer===playerName){document.getElementById('pj-stats-summary').textContent='No se pudieron cargar las estadísticas.';radarStintStatsUnavailable('No se pudieron consultar las estadísticas');}
     return;
   }
 
@@ -920,8 +952,8 @@ function renderPlayerSalaryChart(stints) {
     const colX = i * colW;
     const barX = colX + (colW - barW) / 2;
     const y = padTop + (chartH - barH);
-    bars += `<rect x="${barX}" y="${y}" width="${barW}" height="${barH}" rx="6" style="fill:${val ? 'var(--c-blue)' : 'var(--border)'}; opacity:${val ? 0.85 : 0.5};"><title>${r.temporada} · ${r.team}: ${r.salario ? r.salario : 'No disponible'}</title></rect>`;
-    labels += `<text x="${colX + colW / 2}" y="${y - 8}" text-anchor="middle" style="font-size:10px; font-weight:700; fill:var(--text-sub);">${r.salario ? r.salario : 'N/D'}</text>`;
+    bars += `<rect x="${barX}" y="${y}" width="${barW}" height="${barH}" rx="6" style="fill:${val ? 'var(--c-blue)' : 'var(--border)'}; opacity:${val ? 0.85 : 0.5};"><title>${r.temporada} · ${r.team}: ${r.salario ? mEsc(radarSalaryDisplay(r.salario)) : 'No disponible'}</title></rect>`;
+    labels += `<text x="${colX + colW / 2}" y="${y - 8}" text-anchor="middle" style="font-size:10px; font-weight:700; fill:var(--text-sub);">${r.salario ? mEsc(radarSalaryDisplay(r.salario)) : 'N/D'}</text>`;
     labels += `<text x="${colX + colW / 2}" y="${height - 12}" text-anchor="middle" style="font-size:10px; font-weight:600; fill:var(--text-sub);">${r.temporada}</text>`;
     if (val) points.push({ x: barX + barW / 2, y });
   });
@@ -971,12 +1003,12 @@ function renderPlayerTrophies(playerName, stints) {
     .sort((a, b) => b.list.length - a.list.length || a.comp.localeCompare(b.comp));
   el.innerHTML = wonGrouped.length ? wonGrouped.map(g => `
     <div class="pj-trophy-card">
-      <div class="pj-trophy-icon">${getCompetitionLogo(g.comp) ? compLogoHtml(g.comp, 'lg') : '🏆'}</div>
+      <div class="pj-trophy-icon">${getCompetitionLogo(g.comp) ? compLogoHtml(g.comp, 'lg') : radarIcon('trophy')}</div>
       <div class="pj-trophy-comp">${g.comp}</div>
       <div class="pj-trophy-years">
         ${g.list.map(w => `<span class="trophy-chip">${seasonLabelFromEndYear(w.year)}${w.teamName ? ' · ' + w.teamName : ''}</span>`).join('')}
       </div>
-    </div>`).join('') : '<div class="pp-empty">Sin títulos registrados todavía. Los títulos se añaden desde la página del equipo (Editar palmarés).</div>';
+    </div>`).join('') : '<div class="pp-empty">Sin títulos registrados todavía.'+(isAdmin()?' Puedes añadirlos desde la ficha del equipo.':'')+'</div>';
 }
 
 readyFeatures.add('fichas');

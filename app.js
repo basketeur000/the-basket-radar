@@ -4,7 +4,7 @@ function loadFeature(name){
   if(featureTasks.has(name))return featureTasks.get(name);
   const task=new Promise((resolve,reject)=>{
     const el=document.createElement('script');
-    el.src='/'+name+'.js?v='+(name==='estadisticas'?'20261230aba':name==='fichas'?'20261230v19':name==='edicion'?'20261230v20':name==='graficos'?'20261230v20':name==='actas'?'20261227c11':['estadisticas','edicion','fichas','graficos'].includes(name)?'20261227c10':['equipo-stats','alta-acta'].includes(name)?'20261226s4':'20261226r5');
+    el.src='/'+name+'.js?v='+(name==='estadisticas'?'20261230aba':name==='fichas'?'20261230v21':name==='edicion'?'20261230v20':name==='graficos'?'20261230v21':name==='mapas'?'20261230v21':name==='clasificaciones'?'20261230v21':name==='actas'?'20261227c11':['estadisticas','edicion','fichas','graficos'].includes(name)?'20261227c10':['equipo-stats','alta-acta'].includes(name)?'20261226s4':'20261226r5');
     el.onload=()=>{
       if(!readyFeatures.has(name)){reject(Error('Módulo incompleto: '+name));return;}
       resolve();
@@ -1201,10 +1201,59 @@ function refreshSalaryViews() {
   }
 }
 
+// Presentación únicamente. La moneda original se conserva y no se cambia
+// el texto de salario almacenado ni el parser utilizado para cálculos.
+function radarSalaryDisplay(raw){
+  const value=String(raw??'').trim();
+  if(!value||value==='—')return '—';
+  const currency=/USD|\$/i.test(value)?'$':/GBP|£/i.test(value)?'£':'€';
+  let core=value.replace(/EUR|US\$|USD|GBP|[€$£]/gi,'').replace(/\s+/g,'').trim();
+  const match=core.match(/^(\d+(?:[.,]\d+)?)([kKmM])$/);
+  let num,unit='';
+  if(match){num=Number(match[1].replace(',','.'));unit=match[2].toUpperCase()==='M'?'M':'k';}
+  else{
+    if(/^\d{1,3}(?:[.,]\d{3})+$/.test(core))core=core.replace(/[.,]/g,'');
+    if(!/^\d+(?:[.,]\d+)?$/.test(core))return value;
+    num=Number(core.replace(',','.'));
+    if(num>=1e6){num/=1e6;unit='M';}
+    else if(num>=1e3){num/=1e3;unit='k';}
+  }
+  if(!Number.isFinite(num))return value;
+  const amount=new Intl.NumberFormat('es-ES',{maximumFractionDigits:3}).format(num);
+  return amount+' '+unit+currency;
+}
+function radarSalaryLabel(raw){
+  return raw?isPremiumUser()?mEsc(radarSalaryDisplay(raw)):maskSalary(raw):'—';
+}
+// Iconos de línea compartidos por la UI pública (no sustituyen escudos ni banderas).
+function radarIcon(name){
+ const paths={
+  lock:'<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 018 0v3"/>',
+  calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
+  location:'<path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1116 0Z"/><circle cx="12" cy="10" r="2.5"/>',
+  globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18"/>',
+  trophy:'<path d="M8 3h8v6a4 4 0 01-8 0V3ZM8 5H4v2a4 4 0 004 4m8-6h4v2a4 4 0 01-4 4M12 13v5m-4 3h8"/>',
+  archive:'<rect x="4" y="4" width="16" height="4" rx="1"/><path d="M6 8v12h12V8m-8 4h4"/>',
+  comment:'<path d="M4 5h16v12H9l-5 4V5Z"/>',
+  up:'<path d="M12 20V4m-6 6 6-6 6 6"/>',
+  down:'<path d="M12 4v16m-6-6 6 6 6-6"/>',
+  swap:'<path d="M3 8h17m-4-4 4 4-4 4M21 16H4m4-4-4 4 4 4"/>',
+  refresh:'<path d="M20 8a8 8 0 10.1 8M20 3v5h-5"/>',
+  link:'<path d="m10 14 4-4m-5 7-2 2a4 4 0 01-6-6l4-4m6-2 2-2a4 4 0 016 6l-4 4"/>',
+  star:'<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2-5.5-2.9-5.5 2.9 1-6.2L3 9.6l6.2-.9L12 3Z"/>',
+  starOn:'<path fill="currentColor" d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2-5.5-2.9-5.5 2.9 1-6.2L3 9.6l6.2-.9L12 3Z"/>',
+  chart:'<path d="M4 4v16h16M8 15v2m4-7v7m4-10v10"/>',
+  money:'<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="3"/>',
+  clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  check:'<path d="m5 12 4 4L19 6"/>'
+ };
+ return '<svg class="radar-line-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">'+(paths[name]||paths.archive)+'</svg>';
+}
+function radarMovementIcon(type){return radarIcon(type==='Alta'?'up':type==='Baja'?'down':type==='Traspaso'||type==='Cesión'?'swap':'refresh');}
 function maskSalary(rawValue) {
   if (!rawValue) return rawValue;
   if (isPremiumUser()) return rawValue;
-  return `<span class="salary-locked" onclick="handlePremiumButtonClick()" title="Solo para usuarios premium — clic para desbloquear">🔒 Premium</span>`;
+  return `<span class="salary-locked" onclick="handlePremiumButtonClick()" title="Solo para usuarios premium — clic para desbloquear">${radarIcon('lock')} Premium</span>`;
 }
 
 function salaryGateHtml(mensaje) {
@@ -2670,7 +2719,7 @@ function renderPlantillasImpl(appendFrom=0){
         </div>
         <div class="eq-header-right" style="display:flex; align-items:center; gap:10px; flex-shrink:0;">
           <div class="eq-counts">
-            ${isHistorical ? `<span class="count-pill" style="background:var(--c-blue-bg); color:var(--c-blue);">📅 Temporada ${seasonEndYearToLabel(seasonYear)}</span>` : ''}
+            ${isHistorical ? `<span class="count-pill" style="background:var(--c-blue-bg); color:var(--c-blue);">${radarIcon('calendar')} Temporada ${seasonEndYearToLabel(seasonYear)}</span>` : ''}
             ${players.length > 0 ? `<span class="count-pill">${players.length} Jugadores</span>` : '<span class="count-pill">Plantilla Vacía</span>'}
             ${expiring > 0 ? `<span class="count-pill warn">${expiring} Exp. ${contractEnd}</span>` : ''}
             ${teamBajas.length > 0 ? `<span class="count-pill" style="background:var(--c-red-bg); color:var(--c-red)">${teamBajas.length} Bajas</span>` : ''}
@@ -2694,12 +2743,12 @@ function renderPlantillasImpl(appendFrom=0){
       <div class="roster-wrapper">
         <div class="roster-grid">
           ${players.map((p, pIndex)=>{
-            const isCoach = p.c && p.c.startsWith('DT');
+            const isCoach = !!(p.isCoach||p.isDt||/^DT\b/i.test(p.c||''));
             const exp26=p.c&&p.c.includes(contractEnd) && !isCoach;
 
             if (isHistorical) {
               const vinculoTag = p.vinculo === 'cedido'
-                ? `<span class="pc-type" style="color:var(--c-amber); font-weight:700;">🔄 CEDIDO</span>`
+                ? `<span class="pc-type" style="color:var(--c-amber); font-weight:700;">${radarIcon('swap')} CEDIDO</span>`
                 : p.vinculo === 'two_way'
                   ? `<span class="pc-type" style="color:var(--c-blue); font-weight:700;">⇄ TWO-WAY</span>`
                   : '';
@@ -2721,7 +2770,7 @@ function renderPlantillasImpl(appendFrom=0){
             const loanedOut = playerLoans ? playerLoans.find(l => l.origens.includes(t)) : null;
             const isMirror = !!p._mirrorFrom;
             const cardOpacity = (loanedOut || isMirror) ? '0.75' : '1';
-            const dualTag = isMirror ? `<span class="pc-type" style="color:var(--c-purple); font-weight:700;">🔗 DOBLE FICHA (${p._mirrorFrom.toUpperCase()})</span>` : '';
+            const dualTag = isMirror ? `<span class="pc-type" style="color:var(--c-purple); font-weight:700;">${radarIcon('link')} DOBLE FICHA (${p._mirrorFrom.toUpperCase()})</span>` : '';
             const extraTag = loanedOut ? `<span class="pc-type" style="color:var(--c-amber); font-weight:700;">CEDIDO A ${loanedOut.destino.toUpperCase()}</span>` : '';
 
             const editTeam = isMirror ? p._mirrorFrom : t;
@@ -2768,7 +2817,7 @@ function renderPlantillasImpl(appendFrom=0){
                 <div class="player-card" style="border: 1px solid ${isRetiro ? 'var(--border)' : 'var(--c-red-bg)'}; background:var(--bg-app); opacity:0.85;">
                   <div class="pc-info">
                     <span class="pc-name" style="text-decoration: line-through;">${b.jugador} ${b.isDt ? getDtBadgeHtml() : ''}</span>
-                    <span class="pc-type" style="color:var(--text-sub)">${isRetiro ? '🏁 Se retira' : `Destino: ${destinoMostrado}`}</span>
+                    <span class="pc-type" style="color:var(--text-sub)">${isRetiro ? 'Se retira' : `Destino: ${destinoMostrado}`}</span>
                   </div>
                   <div style="font-size:11px; font-weight:600; padding:4px 8px; border-radius:6px; background:${isRetiro ? 'var(--c-gray-bg)' : 'var(--c-red-bg)'}; color:${isRetiro ? 'var(--text-sub)' : 'var(--c-red)'}; white-space:nowrap;">${isRetiro ? 'RETIRO' : 'BAJA'}</div>
                 </div>
@@ -3206,7 +3255,7 @@ function getStintLogoHtml(stint, size) {
 function teamLogosMultiHtml(str, size) {
   if (str && isNonTeam(str)) {
     const ret = /retirad/i.test(str);
-    return `<span title="${ret ? 'Retirado' : 'Agente libre'}" style="display:inline-flex; align-items:center; justify-content:center; width:${size === 'sm' ? '20px' : '28px'}; height:${size === 'sm' ? '20px' : '28px'}; font-size:12px; flex-shrink:0;">${ret ? '🏁' : '🆓'}</span>`;
+    return `<span title="${ret ? 'Retirado' : 'Agente libre'}" style="display:inline-flex; align-items:center; justify-content:center; width:${size === 'sm' ? '20px' : '28px'}; height:${size === 'sm' ? '20px' : '28px'}; font-size:12px; flex-shrink:0;">${ret ? radarIcon('archive') : '<b>AL</b>'}</span>`;
   }
   if (!str || str === '—') return teamLogoHtml(str || '', size);
   const teams = str.split(',').map(t => t.trim()).filter(Boolean);
@@ -3904,7 +3953,7 @@ function renderLigas() {
     const escKey = c.key.replace(/'/g, "\\'");
     return `
     <div class="liga-card${dissolved ? ' liga-card-dissolved' : ''}" onclick="openLigaPage('${escKey}')">
-      ${dissolved ? `<div class="liga-card-dissolved-badge" title="Liga desaparecida">🪦</div>` : ''}
+      ${dissolved ? `<div class="liga-card-dissolved-badge" title="Liga desaparecida">${radarIcon('archive')}</div>` : ''}
       <div class="liga-card-logo-wrap">${logoHtml}</div>
       <div class="liga-card-name">${c.label || c.key}</div>
       <div class="liga-card-sub">${teamCount} equipo${teamCount === 1 ? '' : 's'}${dissolved ? ` · Desapareció en ${COMPETITION_DISSOLUTION[c.key]}` : ''}</div>
@@ -4205,7 +4254,7 @@ function renderLigaPage(compKey) {
         ${logo ? `<img loading="lazy" decoding="async" class="comp-logo-xl" src="${mEsc(logo)}" alt="${mEsc(displayName)}">` : `<div class="comp-logo-placeholder">${displayName[0]}</div>`}
       </div>
       <div class="pj-hero-info">
-        <div class="pj-hero-flags">${isHistorical ? `<span class="pj-flag">📅 Temporada ${seasonEndYearToLabel(lgpSeasonYear)}</span>` : `<span class="pj-flag">📅 Temporada actual</span>`}</div>
+        <div class="pj-hero-flags">${isHistorical ? `<span class="pj-flag">${radarIcon('calendar')} Temporada ${seasonEndYearToLabel(lgpSeasonYear)}</span>` : `<span class="pj-flag">Temporada actual</span>`}</div>
         <h1 class="pj-hero-name">${displayName}</h1>
         <div class="pj-hero-sub">${teams.length} equipo${teams.length === 1 ? '' : 's'}${countries.size ? ` · ${countries.size} país${countries.size === 1 ? '' : 'es'}` : ''}</div>
       </div>
@@ -4434,7 +4483,7 @@ function getPlayerCurrentTeam(playerName) {
   let team = null, contrato = null, isCoach = false;
   Object.entries(ROSTERS).forEach(([t, players]) => {
     const found = players.find(p => p.n.toLowerCase() === playerName.toLowerCase());
-    if (found) { team = t; contrato = found.c; isCoach = !!found.isCoach; }
+    if (found) { team = t; contrato = found.c; isCoach = !!(found.isCoach||found.isDt||/^DT\b/i.test(found.c||'')); }
   });
   return { team, contrato, isCoach };
 }
@@ -4918,7 +4967,16 @@ function getSortedMovements(rows) {
 
 function getSortedAgentes(rows) {
   const { col, dir } = sortState.fa;
-  if (!col) return rows;
+  if (!col){
+    const rank=r=>{
+      const active=r.status==='expira'&&!isNonTeam(r.team)&&r.team&&r.team!=='—';
+      const info=getPlayerInfo(r.name);
+      const photo=!!info.foto||(Array.isArray(info.fotosHistoria)&&info.fotosHistoria.some(p=>p?.url&&p.team&&p.season));
+      // Active players first, then active coaches, free agents, retired.
+      return (active?(r.isCoach?2:photo?0:1):r.status==='fa'?3:4);
+    };
+    return rows.map((r,i)=>({r,i,rank:rank(r)})).sort((a,b)=>a.rank-b.rank||a.r.name.localeCompare(b.r.name,'es')||a.i-b.i).map(v=>v.r);
+  }
   return [...rows].sort((a, b) => {
     let av, bv;
     if (col === 'rumores') { av = a.rumores.length; bv = b.rumores.length; return (av - bv) * dir; }

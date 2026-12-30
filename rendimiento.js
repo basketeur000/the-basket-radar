@@ -32,7 +32,7 @@ async function brSaveSupport(form){
 function brPhoto(name,team,year){
   const portrait=radarPortrait(name,team,year),photo=portrait.url;
   const letters=(name||'').trim().split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase();
-  return `<span class="br-face" aria-hidden="true">${mEsc(letters||'?')}${photo?`<img ${photoSrc(photo,128)} loading="lazy" decoding="async" title="${mEsc(portrait.label)}" alt="" onerror="this.remove()">`:''}</span>`;
+  return `<span class="br-face" aria-hidden="true">${mEsc(letters||'?')}${photo?`<img ${photoSrc(photo,128)} loading="lazy" decoding="async" title="${mEsc(portrait.label)}" alt="" onload="this.classList.add('radar-photo-loaded')" onerror="this.remove()">`:''}</span>`;
 }
 function brClub(name,year){
   if(!name)return '—';

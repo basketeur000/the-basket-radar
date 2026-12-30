@@ -60,7 +60,7 @@ function marketRows(root,list,mode){
   const ends=[m.origen,m.destino].filter(t=>t&&t!=='—');
   const route=money?brClub(club):'<span class="home-route">'+ends.map(t=>brClub(t)).join('<span class="home-route-arrow" aria-hidden="true">→</span>')+'</span>';
   const date=m.fecha?'<time datetime="'+mEsc(m.fecha)+'">'+mEsc(formatDisplayDate(m.fecha))+'</time>':'';
-  const end=rumor?'<span class="trust">'+mEsc(m.fiabilidad||'Sin valorar')+'</span>'+date:money?mEsc(m.salario):'<span class="badge '+typeClass+'">'+mEsc(m.tipo||'Movimiento')+'</span>'+date;
+  const end=rumor?'<span class="trust">'+mEsc(m.fiabilidad||'Sin valorar')+'</span>'+date:money?mEsc(radarSalaryDisplay(m.salario)):'<span class="badge '+typeClass+'">'+mEsc(m.tipo||'Movimiento')+'</span>'+date;
   homeRow(root,brPhoto(m.jugador,club,getCurrentSeasonEndYear()),m.jugador,route,end,()=>money&&!isPremiumUser()?homePremium():rumor?viewRumor(m.id):showPlayerPage(m.jugador));
  }
  if(!list.length)root.textContent='Sin novedades por ahora.';
@@ -121,7 +121,7 @@ function monthGames(force=false){
  data.catch(()=>{if(recentQuery?.data===data)recentQuery=null});
  return data;
 }
-let tickerObserver,tickerFrame,tickerPaused=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let tickerObserver,tickerResizeObserver,tickerFrame,tickerPaused=matchMedia('(prefers-reduced-motion: reduce)').matches;
 function pauseScores(){
  tickerPaused=!tickerPaused;
  homeId('ticker-toggle').textContent=tickerPaused?'Reanudar':'Pausar';
@@ -130,6 +130,10 @@ function runScores(root,games){
  let next=root.children.length;
  cancelAnimationFrame(tickerFrame);
  tickerObserver?.disconnect();
+ tickerResizeObserver?.disconnect();
+ const fade=()=>root.classList.toggle('radar-ticker-overflow',games.length>1&&root.scrollWidth>root.clientWidth+2);
+ fade();
+ if(typeof ResizeObserver!=='undefined'){tickerResizeObserver=new ResizeObserver(fade);tickerResizeObserver.observe(root);}
  const control=homeId('ticker-toggle');
  control.textContent=tickerPaused?'Reanudar':'Pausar';
  control.hidden=root.children.length<2;
@@ -221,7 +225,7 @@ function favList(){
 }
 function favButton(type,name){
  const on=favList().some(v=>v.type===type&&v.name===name);
- return `<button class="pj-share-btn hr-fav" data-type="${type}" data-name="${mEsc(name)}" aria-pressed="${on}" onclick="toggleFav(this)">${on?'★ Siguiendo':'☆ Seguir'}</button>`;
+ return `<button class="pj-share-btn hr-fav" data-type="${type}" data-name="${mEsc(name)}" aria-pressed="${on}" onclick="toggleFav(this)">${radarIcon(on?'starOn':'star')} ${on?'Siguiendo':'Seguir'}</button>`;
 }
 function toggleFav(b){
  const {type,name}=b.dataset,all=favList(),items=all.filter(v=>v.name!==name||v.type!==type);
@@ -232,7 +236,7 @@ function toggleFav(b){
 function drawFavorites(){
  const list=favList(),home=homeId('home-favs'),root=homeId('fav-content');
  root.replaceChildren();home.replaceChildren();
- if(!list.length){root.textContent='Pulsa ☆ Seguir en la ficha de un jugador o equipo. Tus favoritos se guardan en este navegador.';return}
+ if(!list.length){root.textContent='Pulsa Seguir en la ficha de un jugador o equipo. Tus favoritos se guardan en este navegador.';return}
  const chips=document.createElement('div');chips.className='home-chips';
  for(const {name,type} of list){
   const b=document.createElement('button');b.innerHTML=(type==='jugador'?brPhoto(name):teamLogoHtml(name,'sm'))+mEsc(name);b.onclick=()=>type==='jugador'?showPlayerPage(name):showTeamPage(name);chips.append(b);

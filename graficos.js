@@ -947,7 +947,7 @@ function openTeamMovsDetail(team) {
   const list = (window._actividadTeamDetails && window._actividadTeamDetails[team]) || [];
   const bcColors = { Alta:'var(--c-green)', Baja:'var(--c-red)', Renovación:'var(--c-blue)', Traspaso:'var(--c-purple)', 'Cesión':'var(--c-amber)' };
   const bcBg = { Alta:'var(--c-green-bg)', Baja:'var(--c-red-bg)', Renovación:'var(--c-blue-bg)', Traspaso:'var(--c-purple-bg)', 'Cesión':'var(--c-amber-bg)' };
-  const bcEmoji = { Alta:'⬆', Baja:'⬇', Renovación:'🔄', Traspaso:'↔', 'Cesión':'🔁' };
+  const bcEmoji=Object.fromEntries(['Alta','Baja','Renovación','Traspaso','Cesión','Retorno cesión'].map(t=>[t,radarMovementIcon(t)]));
 
   document.getElementById('tmd-team').innerHTML = `${teamLogoHtml(team, 'sm')} ${team}`;
   document.getElementById('tmd-count').textContent = list.length + (list.length === 1 ? ' movimiento' : ' movimientos');

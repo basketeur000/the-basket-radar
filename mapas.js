@@ -229,8 +229,8 @@ function renderMapaView() {
 }
 
 function updateMapaStatus(located, geocoding, missing) {
-  const parts = [`📍 ${located} equipo${located === 1 ? '' : 's'} en el mapa`];
-  if (geocoding > 0) parts.push(`🔄 localizando ${geocoding}…`);
+  const parts = [`${located} equipo${located === 1 ? '' : 's'} en el mapa`];
+  if (geocoding > 0) parts.push(`Localizando ${geocoding}…`);
   const statusEl = document.getElementById('mapa-status');
   statusEl.textContent = parts.join(' · ');
   if (isAdmin() && missing > 0) {
@@ -395,8 +395,8 @@ function addLigaMapMarker(team, lat, lng, tinfo, comps, seasonYear) {
 function updateLgpStatus(located, geocoding, total) {
   const el = document.getElementById('lgp-status');
   if (!el) return;
-  const parts = [`📍 ${located} de ${total} equipo${total === 1 ? '' : 's'} en el mapa`];
-  if (geocoding > 0) parts.push(`🔄 localizando ${geocoding}…`);
+  const parts = [`${located} de ${total} equipo${total === 1 ? '' : 's'} en el mapa`];
+  if (geocoding > 0) parts.push(`Localizando ${geocoding}…`);
   el.textContent = parts.join(' · ');
 }
 

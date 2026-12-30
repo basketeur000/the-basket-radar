@@ -560,6 +560,9 @@ function renderPlayerPage(playerName,keepStats=false) {
   const strip=document.getElementById('pj-quickstats');
   strip.querySelectorAll('.pj-qs-card').forEach(c=>{if(['','—','0'].includes(c.querySelector('.pj-qs-n').textContent.trim()))c.remove()});
   strip.style.display=strip.childElementCount?'':'none';
+  const gallery=document.getElementById('career-photo-gallery');
+  const photos=(Array.isArray(pinfo.fotosHistoria)?pinfo.fotosHistoria:[]).filter(p=>p&&radarUrl(p.url)&&p.team&&p.season).slice().sort((a,b)=>String(b.season).localeCompare(String(a.season)));
+  gallery.innerHTML=photos.length?`<h3>Su trayectoria en imágenes</h3><div class="career-photo-strip">${photos.map(p=>`<figure><img src="${mEsc(p.url)}" loading="lazy" decoding="async" alt="${mEsc(playerName)} · ${mEsc(p.team)}" onerror="this.hidden=true"><figcaption>${teamLogoHtml(p.team,'sm')}<span><b>${mEsc(p.team)}</b><small>${mEsc(p.season)}</small></span></figcaption></figure>`).join('')}</div>`:'';
   // ── TIMELINE DE CARRERA ──
   const careerEl = document.getElementById('pj-career-timeline');
   if (!stints.length) {

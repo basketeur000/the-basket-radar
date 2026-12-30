@@ -2017,6 +2017,7 @@ function openPlayerEditPanel(playerName) {
   const manoEl = document.getElementById('pp-mano'); if (manoEl) manoEl.value = pinfo.mano || '';
   const dorsalEl = document.getElementById('pp-dorsal'); if (dorsalEl) dorsalEl.value = pinfo.dorsal || '';
   previewPlayerPhoto();
+  renderCareerPhotoEditor();
   const nacionalidadesLabel = [pinfo.nacionalidad, pinfo.nacionalidad2].filter(Boolean).join(' / ');
   const profileBits = [pinfo.posicion, pinfo.altura ? `${pinfo.altura} cm` : '', nacionalidadesLabel].filter(Boolean);
   if (profileBits.length) {
@@ -6205,3 +6206,24 @@ async function saveBoxscoreEdit(){
 }
 
 readyFeatures.add('edicion');
+
+function renderCareerPhotoEditor(){
+ const el=document.getElementById('photo-history-editor');if(!el||!currentPanelPlayer)return;
+ const list=PLAYER_INFO[currentPanelPlayer.toLowerCase()]?.fotosHistoria||[];
+ el.innerHTML=list.map((p,i)=>`<div class="photo-editor-row"><img src="${mEsc(p.url)}" alt="" onerror="this.hidden=true"><span>${mEsc(p.team)} · ${mEsc(p.season)}</span><button type="button" class="btn-secondary" onclick="removeCareerPhoto(${i})" aria-label="Eliminar foto">Eliminar</button></div>`).join('');
+}
+function addCareerPhoto(){
+ if(!isAdmin()||!currentPanelPlayer)return;
+ const team=document.getElementById('photo-team').value.trim(),season=document.getElementById('photo-year').value.trim(),url=radarUrl(document.getElementById('photo-url').value.trim());
+ if(!team||!season||!url){alert('Indica el equipo, la temporada y una URL HTTPS válida.');return}
+ const key=currentPanelPlayer.toLowerCase(),info=PLAYER_INFO[key]||{},list=Array.isArray(info.fotosHistoria)?info.fotosHistoria:[];
+ if(list.some(x=>x.url===url&&x.team===team&&x.season===season)){alert('Esta foto ya está añadida.');return}
+ PLAYER_INFO[key]={...info,fotosHistoria:[...list,{team,season,url}]};
+ for(const id of ['photo-team','photo-year','photo-url'])document.getElementById(id).value='';
+ renderCareerPhotoEditor();saveDataDebounced();
+}
+function removeCareerPhoto(i){
+ if(!isAdmin()||!currentPanelPlayer||!confirm('¿Eliminar esta foto de la trayectoria?'))return;
+ const key=currentPanelPlayer.toLowerCase(),info=PLAYER_INFO[key];if(!info||!Array.isArray(info.fotosHistoria))return;
+ PLAYER_INFO[key]={...info,fotosHistoria:info.fotosHistoria.filter((_,n)=>n!==i)};renderCareerPhotoEditor();saveDataDebounced();
+}

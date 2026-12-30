@@ -4,7 +4,7 @@ function loadFeature(name){
   if(featureTasks.has(name))return featureTasks.get(name);
   const task=new Promise((resolve,reject)=>{
     const el=document.createElement('script');
-    el.src='/'+name+'.js?v='+(name==='estadisticas'?'20261230aba':name==='fichas'?'20261229v16':name==='edicion'?'20261229p14':name==='actas'?'20261227c11':['estadisticas','edicion','fichas','graficos'].includes(name)?'20261227c10':['equipo-stats','alta-acta'].includes(name)?'20261226s4':'20261226r5');
+    el.src='/'+name+'.js?v='+(name==='estadisticas'?'20261230aba':name==='fichas'?'20261230f18':name==='edicion'?'20261230f18':name==='actas'?'20261227c11':['estadisticas','edicion','fichas','graficos'].includes(name)?'20261227c10':['equipo-stats','alta-acta'].includes(name)?'20261226s4':'20261226r5');
     el.onload=()=>{
       if(!readyFeatures.has(name)){reject(Error('Módulo incompleto: '+name));return;}
       resolve();
@@ -3242,7 +3242,7 @@ function renderGlobalSearch() {
     html += `<div class="search-section-title">Clubes (${tRes.length})</div>`;
     html += tRes.map(t => `
       <div class="search-result-item" data-team="${E(t)}" onclick="goToTeamFromSearch(this.dataset.team)">
-        <div class="sri-icon mov"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 21h18M5 21V8l7-5 7 5v13M9 21v-6h6v6"/></svg></div>
+        <div class="search-portrait">${teamLogoHtml(t,'sm')}</div>
         <div style="flex:1"><div class="sri-main">${E(t)}</div><div class="sri-sub">${(ROSTERS[t] || []).length} en plantilla · Abrir ficha del club</div></div>
       </div>`).join('');
   }
@@ -3251,7 +3251,7 @@ function renderGlobalSearch() {
     html += `<div class="search-section-title">Jugadores (${pResSliced.length})</div>`;
     html += pResSliced.map(p => `
       <div class="search-result-item" data-player="${E(p.name)}" onclick="goToPlayerFromSearch(this.dataset.player)">
-        <div class="sri-icon player"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg></div>
+        <div class="search-portrait">${playerAvatarHtml(p.name, E(p.name.split(' ').map(x=>x[0]).slice(0,2).join('').toUpperCase()))}</div>
         <div style="flex:1"><div class="sri-main">${E(p.name)}</div><div class="sri-sub">${E(p.team)}</div></div>
         <span class="sri-tag" style="background:var(--c-gray-bg);color:var(--text-sub);">${E(p.contrato||'—')}</span>
       </div>`).join('');
@@ -3261,7 +3261,7 @@ function renderGlobalSearch() {
     html += `<div class="search-section-title">Movimientos oficiales (${mRes.length})</div>`;
     html += mRes.map(m => `
       <div class="search-result-item" data-player="${E(m.jugador)}" onclick="goToPlayerFromSearch(this.dataset.player)">
-        <div class="sri-icon mov"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M5 12h14M12 5l7 7-7 7"/></svg></div>
+        <div class="search-portrait">${playerAvatarHtml(m.jugador, E((m.jugador||'').slice(0,1).toUpperCase()))}</div>
         <div style="flex:1"><div class="sri-main">${E(m.jugador)}</div><div class="sri-sub">${E(m.origen)} → ${E(m.destino)}</div></div>
         <span class="sri-tag badge ${bc[m.tipo]||'b-falta'}">${E(m.tipo)}</span>
       </div>`).join('');
@@ -3271,7 +3271,7 @@ function renderGlobalSearch() {
     html += `<div class="search-section-title">Rumores (${rRes.length})</div>`;
     html += rRes.map(r => `
       <div class="search-result-item" onclick="viewRumor(${r.id}); clearGlobalSearch();">
-        <div class="sri-icon rumor"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg></div>
+        <div class="search-portrait">${playerAvatarHtml(r.jugador, E((r.jugador||'').slice(0,1).toUpperCase()))}</div>
         <div style="flex:1"><div class="sri-main">${E(r.jugador)}</div><div class="sri-sub">${E(r.origen)} → ${E(r.destino)}</div></div>
         <span class="sri-tag" style="background:var(--c-amber-bg);color:var(--c-amber);">${E(r.fiabilidad)}</span>
       </div>`).join('');
@@ -4732,12 +4732,14 @@ function savePlayerInfo() {
   const mano = manoEl ? manoEl.value : '';
   const dorsal = dorsalEl ? dorsalEl.value.trim() : '';
 
-  const prevNames = (PLAYER_INFO[key] && PLAYER_INFO[key].prevNames) || null;
+  const previousInfo = PLAYER_INFO[key] || {};
+  const prevNames = previousInfo.prevNames || null;
+  const fotosHistoria = Array.isArray(previousInfo.fotosHistoria) ? previousInfo.fotosHistoria : [];
   if (!posicion && !altura && !nacionalidad && !nacionalidad2 && !foto && !fechaNacimiento && !peso && !mano && !dorsal) {
-    if (prevNames) PLAYER_INFO[key] = { prevNames };
+    if (prevNames || fotosHistoria.length) PLAYER_INFO[key] = { ...(prevNames ? { prevNames } : {}), fotosHistoria };
     else delete PLAYER_INFO[key];
   } else {
-    PLAYER_INFO[key] = { posicion, altura, nacionalidad, nacionalidad2, foto, fechaNacimiento, peso, mano, dorsal };
+    PLAYER_INFO[key] = { ...previousInfo, posicion, altura, nacionalidad, nacionalidad2, foto, fechaNacimiento, peso, mano, dorsal, fotosHistoria };
     if (prevNames) PLAYER_INFO[key].prevNames = prevNames;
   }
   refreshNacionalidadList();

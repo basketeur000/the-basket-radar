@@ -25,7 +25,7 @@
      fuente del sistema y se cambia cuando llega). -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"></noscript>
-<link rel="stylesheet" href="style.css?v=20261229v16">
+<link rel="stylesheet" href="style.css?v=20261230f18">
 <!-- RENDIMIENTO: Leaflet (mapa) y su CSS solo hacen falta en la pestaña
      "Mapa". Antes se cargaban en el <head> de forma síncrona y
      bloqueaban el primer pintado de TODA la web (incluida la pestaña de
@@ -42,7 +42,7 @@
 <script defer src="radar.js?v=20261226r5"></script>
 <script defer src="rendimiento.js?v=9"></script>
 <script defer src="inicio.js?v=20261229v16"></script>
-<script defer src="app.js?v=20261230aba"></script>
+<script defer src="app.js?v=20261230f18"></script>
 </head>
 <body>
 <script>
@@ -997,7 +997,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
 
     <div class="pj-section">
       <h2 class="pj-section-title">Trayectoria y estadísticas por temporada</h2>
-      <div class="pj-timeline" id="pj-career-timeline"></div>
+      <div class="pj-timeline" id="pj-career-timeline"></div><div id="career-photo-gallery"></div>
     </div>
 
     <section class="pj-section" id="pj-stats-section"><h2 class="pj-section-title">Estadísticas de carrera</h2><div class="br-who" id="br-player-summary"></div><label for="pj-stats-season-filter">Temporada, competición y equipo</label><select id="pj-stats-season-filter" onchange="renderPlayerStatsFiltered()"><option value="">Toda la carrera</option></select><div class="pj-quickstats" id="pj-stats-summary"></div><div id="stage-rows" class="stage-grid"></div>
@@ -1182,6 +1182,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
           </div>
         </div>
       </div>
+      <div class="photo-editor"><h4>Fotos por equipo y temporada</h4><div id="photo-history-editor"></div><div class="photo-entry"><input id="photo-team" class="form-input" list="team-list" placeholder="Equipo"><input id="photo-year" class="form-input" placeholder="Temporada, ej. 2025-26" maxlength="20"><input id="photo-url" class="form-input" placeholder="https://... foto"><button type="button" class="btn-secondary" onclick="addCareerPhoto()">Añadir foto</button></div><small>Pega una URL de imagen y añade el equipo y la temporada. La foto principal sigue disponible arriba.</small></div>
       <div class="form-row" style="margin-bottom:0;">
         <div>
           <label>Posición</label>

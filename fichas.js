@@ -528,6 +528,77 @@ function renderPlayerContext({stints,playerRumors,playerMovs,lastSalary,salaryCu
  }
  root.hidden=!root.childElementCount;
 }
+const PJ_MOVEMENT_BADGES=Object.freeze({
+  Alta:['b-alta','alta'],Baja:['b-baja','baja'],Renovación:['b-renovacion','renovacion'],
+  Traspaso:['b-traspaso','traspaso'],Cesión:['b-cesion','cesion'],'Retorno cesión':['b-cesion','cesion']
+});
+function pjMovementDate(raw){
+  const value=String(raw??'').trim();
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return {label:value&&value!=='—'?value:'Sin fecha',iso:''};
+  const date=new Date(value+'T12:00:00Z');
+  if(!Number.isFinite(date.getTime())||date.toISOString().slice(0,10)!==value)return {label:'Fecha sin confirmar',iso:''};
+  const parts=new Intl.DateTimeFormat('es-ES',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).formatToParts(date);
+  const get=key=>parts.find(p=>p.type===key)?.value||'';
+  return {label:[get('day'),get('month').replace(/\.$/,''),get('year')].join(' '),iso:value};
+}
+function pjMovementClubName(value){
+  const name=String(value??'').trim();
+  return /^(?:[-–—]+|null|undefined|n\/?d|sin datos|desconocido)$/i.test(name)?'':name;
+}
+function pjMovementClub(value,year,missingLabel,missingNote=''){
+  const name=pjMovementClubName(value);
+  if(!name)return `<span class="pj-move-no-club"${missingNote?' title="'+mEsc(missingNote)+'"':''}>${mEsc(missingLabel)}</span>`;
+  if(isNonTeam(name)||/^(sin equipo|sin club|sin destino|agente libre|retirad[oa])$/i.test(name)){
+    return '<span class="pj-move-no-club">'+mEsc(teamNameDisplay(name))+'</span>';
+  }
+  const canonical=resolveTeamAlias(name)?.canonical||name;
+  return `<a class="pj-move-club" href="/equipo/${mEsc(encodeURIComponent(canonical))}" data-team="${mEsc(canonical)}" onclick="return pjMovementFollowClub(event,this)">
+    <span class="pj-move-crest">${teamLogoHtml(canonical,undefined,year)}</span><span class="pj-move-club-name">${mEsc(name)}</span>
+  </a>`;
+}
+function pjMovementFollowClub(event,link){
+  if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||event.button!==0)return true;
+  if(!link.dataset.team)return false;
+  event.preventDefault();closePlayerPage();showTeamPage(link.dataset.team);return false;
+}
+function pjMovementSource(m){
+  const url=[m.radarUrl,m.url,m.urlFuente,m.sourceUrl].map(radarUrl).find(Boolean);
+  if(!url)return '';
+  return `<a class="pj-move-source" href="${mEsc(url)}" target="_blank" rel="noopener noreferrer" title="${mEsc(m.radarFuente||m.fuente||'Fuente del movimiento')}">Fuente <span aria-hidden="true">↗</span></a>`;
+}
+function pjMovementCard(m,premium){
+  const type=String(m.tipo||'Movimiento'),definition=Object.prototype.hasOwnProperty.call(PJ_MOVEMENT_BADGES,type)?PJ_MOVEMENT_BADGES[type]:['b-falta','otro'];
+  const [badgeClass,tone]=definition, date=pjMovementDate(m.fecha),year=date.iso?statsSeasonEnd(eqpMovSeasonOf(m)):undefined;
+  const contract=pjMovementClubName(m.contrato);
+  const renewal=type==='Renovación';
+  const origin=pjMovementClubName(m.origen),dest=pjMovementClubName(m.destino);
+  const clubRoute=renewal?
+    `<div class="pj-move-route is-renewal">${pjMovementClub(dest&&!isNonTeam(dest)?dest:origin,year,'Club sin identificar')}<span class="pj-move-renewal-note">${contract?'Amplía contrato':'Renovación'}</span></div>`:
+    `<div class="pj-move-route">${pjMovementClub(origin,year,type==='Alta'?'Agente libre':'Origen sin registrar',type==='Alta'?'Sin club de origen registrado':'')}
+      <span class="pj-move-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></span>
+      ${pjMovementClub(dest,year,m.retiro?'Retirado':'Sin destino')}</div>`;
+  const status=String(m.estado||'').trim();
+  const statusHtml=status&&!/^(oficial|confirmad[oa])$/i.test(status)?`<span class="pj-move-status">${mEsc(status)}</span>`:'';
+  const salaryValue=String(m.salario??'').trim();
+  const hasSalary=Boolean(pjMovementClubName(salaryValue));
+  // La etiqueta pública no depende de la existencia del salario: el dato
+  // solo se formatea cuando el usuario tiene acceso Premium.
+  const salary=premium?(hasSalary?`<span class="pj-move-salary"><small>Salario</small><b>${mEsc(radarSalaryDisplay(salaryValue))}</b></span>`:''):
+    type==='Baja'?'':`<button type="button" class="pj-move-premium" onclick="handlePremiumButtonClick()" title="Consulta salarial Premium, donde existan datos">${radarIcon('lock')} Premium</button>`;
+  const source=pjMovementSource(m);
+  return `<article class="pj-mov-card pj-market-movement pj-move-${tone}">
+    <div class="pj-move-when"><span class="badge ${badgeClass}">${mEsc(type)}</span>
+      ${date.iso?`<time datetime="${date.iso}">${mEsc(date.label)}</time>`:`<span class="pj-move-date">${mEsc(date.label)}</span>`}</div>
+    <div class="pj-move-content">${clubRoute}${m.compensada?'<small class="pj-move-pending-note">Destino pendiente de confirmar</small>':''}${statusHtml}</div>
+    <div class="pj-move-detail">${contract?`<span class="pj-move-contract"><small>Contrato</small><b>${mEsc(contract)}</b></span>`:''}${salary}</div>
+    ${source||'<span class="pj-move-no-source"></span>'}
+  </article>`;
+}
+function renderPlayerMovements(rows,root){
+  const premium=isPremiumUser();
+  root.innerHTML=rows.length?rows.map(m=>pjMovementCard(m,premium)).join(''):'<div class="pp-empty">Sin movimientos oficiales registrados.</div>';
+}
+
 function renderPlayerPage(playerName,keepStats=false) {
   const pinfo = getPlayerInfo(playerName);
   const _cur = getPlayerCurrentTeam(playerName);
@@ -675,18 +746,7 @@ function renderPlayerPage(playerName,keepStats=false) {
   renderPlayerSalaryChart(stints);
 
   // ── MOVIMIENTOS OFICIALES ──
-  const bcColors = { Alta:'var(--c-green)', Baja:'var(--c-red)', Renovación:'var(--c-blue)', Traspaso:'var(--c-purple)', 'Cesión':'var(--c-amber)' };
-  const bcBg = { Alta:'var(--c-green-bg)', Baja:'var(--c-red-bg)', Renovación:'var(--c-blue-bg)', Traspaso:'var(--c-purple-bg)', 'Cesión':'var(--c-amber-bg)' };
-  const movEl = document.getElementById('pj-movements');
-  movEl.innerHTML = playerMovs.length ? playerMovs.map(m => `
-    <div class="pj-mov-card">
-      <div class="pj-mov-dot" style="background:${bcBg[m.tipo]||'var(--c-gray-bg)'}; color:${bcColors[m.tipo]||'var(--c-gray)'};">${radarMovementIcon(m.tipo)}</div>
-      <div class="pj-mov-body">
-        <div class="pj-mov-title">${m.tipo}: ${m.origen || '—'} → ${m.destino || '—'}</div>
-        <div class="pj-mov-sub">${formatDisplayDate(m.fecha)}${m.contrato && m.contrato !== '—' ? ' · ' + m.contrato : ''}${m.salario ? ' · ' + radarSalaryLabel(m.salario) : ''}</div>
-      </div>
-      <span class="pj-badge ${m.estado === 'Oficial' ? 'green' : ''}">${m.estado || 'Oficial'}</span>
-    </div>`).join('') : '<div class="pp-empty">Sin movimientos oficiales registrados.</div>';
+  renderPlayerMovements(playerMovs,document.getElementById('pj-movements'));
 
   // ── PALMARÉS ──
   renderPlayerTrophies(playerName, stints);

@@ -25,7 +25,7 @@
      fuente del sistema y se cambia cuando llega). -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..900&display=swap" media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..900&display=swap"></noscript>
-<link rel="stylesheet" href="style.css?v=20261230v24">
+<link rel="stylesheet" href="style.css?v=20261231v25">
 <!-- RENDIMIENTO: Leaflet (mapa) y su CSS solo hacen falta en la pestaña
      "Mapa". Antes se cargaban en el <head> de forma síncrona y
      bloqueaban el primer pintado de TODA la web (incluida la pestaña de
@@ -40,9 +40,9 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="" defer></script>
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" defer></script></template>
 <script defer src="radar.js?v=20261226r5"></script>
-<script defer src="rendimiento.js?v=20261230v24"></script>
+<script defer src="rendimiento.js?v=20261231v25"></script>
 <script defer src="inicio.js?v=20261230v22"></script>
-<script defer src="app.js?v=20261230v24"></script>
+<script defer src="app.js?v=20261231v25"></script>
 </head>
 <body>
 <script>
@@ -1022,7 +1022,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
             <div class="pj-vs-search" id="vs-search">
               <label for="vs-name">Buscar jugador</label>
               <form id="vs-form" onsubmit="event.preventDefault();comparePlayer()">
-                <input id="vs-name" role="combobox" aria-controls="vs-options" aria-expanded="false" aria-autocomplete="list" aria-label="Buscar segundo jugador" placeholder="Escribe 2 letras…" autocomplete="off" oninput="suggestPlayers()" onkeydown="compareSearchKey(event)">
+                <input id="vs-name" role="combobox" aria-controls="vs-options" aria-expanded="false" aria-autocomplete="list" aria-label="Buscar segundo jugador" placeholder="Nombre o apellido…" title="Puedes escribir el apellido primero, iniciales o sin tildes" autocomplete="off" oninput="suggestPlayers()" onkeydown="compareSearchKey(event)">
                 <button type="submit" class="pj-vs-submit" aria-label="Comparar jugador">Comparar</button>
               </form>
               <div id="vs-options" class="pj-vs-options" role="listbox" aria-label="Jugadores encontrados" hidden></div>

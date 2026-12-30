@@ -162,6 +162,39 @@ function clearComparePlayer(){
   byRadarId('vs-result').replaceChildren();closeCompareSuggestions();
   byRadarId('vs-name').focus();
 }
+// Búsqueda flexible: la identidad de la ficha no cambia, solo normalizamos
+// las consultas. Admite nombres invertidos, iniciales, tildes y separadores.
+function compareNameKey(value){
+  const special={'ł':'l','ø':'o','đ':'d','ð':'d','ß':'ss','æ':'ae','œ':'oe','þ':'th'};
+  return String(value??'').normalize('NFKD').toLowerCase().replace(/\p{M}+/gu,'')
+    .replace(/[łøđðßæœþ]/g,c=>special[c]).replace(/['’ʼ]/g,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+}
+function compareOneEdit(a,b){
+  if(a===b)return true;
+  if(Math.abs(a.length-b.length)>1)return false;
+  if(a.length===b.length){
+    const diffs=[];for(let i=0;i<a.length;i++){if(a[i]!==b[i])diffs.push(i);if(diffs.length>2)return false;}
+    return diffs.length===1||(diffs.length===2&&diffs[1]===diffs[0]+1&&a[diffs[0]]===b[diffs[1]]&&a[diffs[1]]===b[diffs[0]]);
+  }
+  if(a.length>b.length)[a,b]=[b,a];
+  let i=0,j=0,skip=0;
+  while(i<a.length&&j<b.length){if(a[i]===b[j]){i++;j++;}else if(++skip>1)return false;else j++;}
+  return true;
+}
+function compareNameRank(key,query,fuzzy=false){
+  if(!key||!query)return Infinity;
+  if(key===query)return 0;
+  const words=key.split(' '),tokens=query.split(' ');
+  if(tokens.length===words.length&&tokens.slice().sort().join(' ')===words.slice().sort().join(' '))return 1;
+  if(key.startsWith(query))return 2;
+  if(tokens.every(t=>words.some(w=>w===t)))return 3;
+  if(tokens.every(t=>words.some(w=>w.startsWith(t))))return 4;
+  if(tokens.every(t=>words.some(w=>t.length===1?w.startsWith(t):w.includes(t))))return 5;
+  // También tolerar espacios dentro de apellidos con apóstrofo y guiones.
+  if(query.replaceAll(' ','').length>=2&&key.replaceAll(' ','').includes(query.replaceAll(' ','')))return 5;
+  if(fuzzy&&tokens.every(t=>words.some(w=>w.startsWith(t)||t.length>=2&&w.includes(t)||t.length>=4&&w.length>=4&&compareOneEdit(t,w))))return 8;
+  return Infinity;
+}
 function buildCompareIndex(){
   // Un índice por ficha, no se recorre el directorio por cada sugerencia.
   const roster=new Map();
@@ -173,20 +206,42 @@ function buildCompareIndex(){
   }
   const seen=new Set(),out=[];
   for(const name of getAllPlayerNamesGlobal()){
-    const norm=normText(name).trim(),current=roster.get(norm);
-    if(!norm||norm===normText(currentPanelPlayer)||seen.has(norm)||current?.coach)continue;
-    seen.add(norm);out.push({name,norm,team:current?.team||''});
+    const norm=normText(name).trim(),current=roster.get(norm),key=compareNameKey(name);
+    if(!norm||!key||norm===normText(currentPanelPlayer)||seen.has(norm)||current?.coach)continue;
+    const prev=PLAYER_INFO[name.toLowerCase()]?.prevNames;
+    const aliases=[...new Set((Array.isArray(prev)?prev:[]).map(compareNameKey).filter(k=>k&&k!==key))];
+    seen.add(norm);out.push({name,norm,key,aliases,team:current?.team||''});
   }
   return out;
 }
+function compareFindPlayers(raw){
+  const query=compareNameKey(raw);
+  if(query.replaceAll(' ','').length<2)return [];
+  if(!compareIndex)compareIndex=buildCompareIndex();
+  const candidates=fuzzy=>compareIndex.map(p=>({p,rank:Math.min(compareNameRank(p.key,query,fuzzy),...(p.aliases||[]).map(k=>compareNameRank(k,query,fuzzy)+.25))})).filter(x=>Number.isFinite(x.rank));
+  let found=candidates(false);
+  // Solo buscar errores de una letra si no hay ninguna coincidencia normal.
+  if(!found.length&&query.split(' ').some(t=>t.length>=4))found=candidates(true);
+  return found.sort((a,b)=>a.rank-b.rank||a.p.name.localeCompare(b.p.name,'es'));
+}
+function compareResolvePlayer(raw,explicit=false){
+  if(!compareIndex)compareIndex=buildCompareIndex();
+  const exact=compareIndex.filter(p=>p.name===raw||p.norm===normText(raw).trim());
+  if(exact.length===1)return exact[0].name;
+  if(explicit)return '';
+  const found=compareFindPlayers(raw);
+  // La consulta parcial no elige a un homónimo sin que el usuario lo indique.
+  const perfect=found.filter(x=>x.rank<2);
+  if(perfect.length===1)return perfect[0].p.name;
+  if(found.length===1&&found[0].rank<8)return found[0].p.name;
+  return '';
+}
 function suggestPlayers(){
-  const input=byRadarId('vs-name'),box=byRadarId('vs-options'),q=normText(input.value).trim();
+  const input=byRadarId('vs-name'),box=byRadarId('vs-options'),q=compareNameKey(input.value);
   compareSeq++;compareRows=[];compareName='';compareActive=-1;compareSuggestions=[];
   byRadarId('vs-result').replaceChildren();
-  if(q.length<2){box.replaceChildren();closeCompareSuggestions();return;}
-  if(!compareIndex)compareIndex=buildCompareIndex();
-  const rank=n=>n===q?0:n.startsWith(q)?1:n.split(/\s+/).some(t=>t.startsWith(q))?2:3;
-  compareSuggestions=compareIndex.filter(p=>p.norm.includes(q)).sort((a,b)=>rank(a.norm)-rank(b.norm)||a.name.localeCompare(b.name,'es')).slice(0,10);
+  if(q.replaceAll(' ','').length<2){box.replaceChildren();closeCompareSuggestions();return;}
+  compareSuggestions=compareFindPlayers(input.value).slice(0,12).map(x=>x.p);
   box.replaceChildren();
   if(!compareSuggestions.length){const empty=document.createElement('span');empty.className='pj-vs-no-results';empty.textContent='Sin coincidencias';box.append(empty);}
   compareSuggestions.forEach(({name,team},i)=>{
@@ -245,8 +300,8 @@ function changeCompareFirst(){
 async function comparePlayer(selected){
   const seq=++compareSeq,owner=currentPanelPlayer,input=byRadarId('vs-name'),out=byRadarId('vs-result');
   if(!compareIndex)compareIndex=buildCompareIndex();
-  const canonical=compareIndex.find(n=>n.norm===normText(selected||input.value.trim()))?.name;
-  if(!canonical){out.textContent='Selecciona un jugador de las sugerencias.';return;}
+  const canonical=compareResolvePlayer(selected||input.value.trim(),Boolean(selected));
+  if(!canonical){suggestPlayers();out.textContent='Elige la coincidencia correcta de las sugerencias.';return;}
   closeCompareSuggestions();out.textContent='Consultando actas…';
   try{
     const {collection,getDocs}=await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js');
@@ -276,6 +331,15 @@ function comparisonMetricRows(a,b){
 function compareSample(rows,idx){
   const stage=idx===''?null:rows[Number(idx)];
   return {stage,metrics:radarMetrics(stage?stage.partidos:idx===''?rows.flatMap(s=>s.partidos||[]):[])};
+}
+function compareBarMarkup(side,r,name){
+  const value=side==='a'?r.av:r.bv,w=side==='a'?r.widthA:r.widthB,on=r.winner===side;
+  const missing=value===null,shown=missing?'—':value.toFixed(1).replace('.',',')+(r.key.endsWith('%')?'%':'');
+  const width=Number.isFinite(w)?Math.min(100,Math.max(0,w)):0;
+  const marker=!missing&&width===0;
+  return `<div class="pj-vs-stat-side pj-vs-side-${side}${on?' is-leading':''}${missing?' is-missing':''}${marker?' is-minimum':''}">
+    <strong aria-label="${mEsc(name)}: ${shown}${on?', valor superior':''}">${shown}</strong>
+    <span class="pj-vs-track" aria-hidden="true">${missing?'':`<span class="pj-vs-fill${marker?' pj-vs-marker':''}" style="--vs-width:${width.toFixed(2)}%"></span>`}</span></div>`;
 }
 function drawComparison(){
   const aSel=byRadarId('vs-first-season'),global=byRadarId('pj-stats-season-filter').value;
@@ -310,13 +374,12 @@ function drawComparison(){
     return ratio(y)-ratio(x);
   }).slice(0,3);
   return `<div class="pj-vs-advantage"><b>${mEsc(name)}</b><span>${winners.length?winners.map(r=>mEsc(r.key)+' +'+format(r.gap)+(r.key.endsWith('%')?' pp':'')).join(' · '):'Sin ventajas en métricas comparables'}</span></div>`;};
-  const bar=(side,r)=>{const value=side==='a'?r.av:r.bv,w=side==='a'?r.widthA:r.widthB,on=r.winner===side;
-    return `<div class="pj-vs-stat-side ${on?'is-leading':''} ${value===null?'is-missing':''}"><strong>${format(value)}${value!==null&&r.key.endsWith('%')?'%':''}</strong><span class="pj-vs-track" aria-hidden="true"><i style="width:${w.toFixed(2)}%"></i></span></div>`;};
   byRadarId('vs-result').innerHTML=`<div class="pj-vs-samples"><span>${a.metrics.PJ} PJ · ${mEsc(a.stage?stageLabel(a.stage):'Toda la carrera')}</span><span>${b.metrics.PJ} PJ · ${mEsc(b.stage?stageLabel(b.stage):'Toda la carrera')}</span></div>
   <div class="pj-vs-context ${same?'':'is-different'}">${same?'Mismo curso y competición':'Muestras distintas: la comparación mezcla contextos deportivos.'} Los datos son medias por partido registrado.</div>
   <div class="pj-vs-advantages">${advantages('a',currentPanelPlayer)}${advantages('b',compareName)}</div>
-  <div class="pj-vs-bars">${rows.map(r=>`<div class="pj-vs-stat"><span class="pj-vs-stat-label">${mEsc(r.key)}</span><div class="pj-vs-stat-row">${bar('a',r)}${bar('b',r)}</div></div>`).join('')||'<p class="pp-empty">No hay métricas disponibles.</p>'}</div>
-  <p class="sample-note">Naranja: valor superior. Guion: sin datos. pp: puntos porcentuales.${rows.some(r=>(r.av??0)<0||(r.bv??0)<0)?' Para valores negativos se usa una escala común desde el mínimo.':''}</p>`;
+  <div class="pj-vs-legend"><span>${mEsc(currentPanelPlayer)}</span><span>${mEsc(compareName)}</span></div>
+  <div class="pj-vs-bars">${rows.map(r=>`<div class="pj-vs-stat"><span class="pj-vs-stat-label">${mEsc(r.key)}</span><div class="pj-vs-stat-row">${compareBarMarkup('a',r,currentPanelPlayer)}${compareBarMarkup('b',r,compareName)}</div></div>`).join('')||'<p class="pp-empty">No hay métricas disponibles.</p>'}</div>
+  <p class="sample-note">Naranja: valor superior; gris: otro jugador o empate. El punto marca el valor mínimo de la escala (incluido cero); guion y trazo discontinuo: sin datos. pp: puntos porcentuales.${rows.some(r=>(r.av??0)<0||(r.bv??0)<0)?' Para valores negativos se usa una escala común desde el mínimo.':''}</p>`;
 }
 
 function radarEsc(value){

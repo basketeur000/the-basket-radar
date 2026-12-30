@@ -3789,3 +3789,90 @@ body:not(.dark-theme) .pj-result-badge.pj-loss{color:#991b1b}
 .pj-compare-cta span{font-size:10px;font-weight:800;letter-spacing:-.03em}
 .pj-compare-cta:hover{background:var(--brand-orange-bg);border-color:var(--brand-ink)}
 #pj-stats-section #vs-box{scroll-margin-top:85px}
+
+/* V25 · los movimientos comparten las señales semánticas de Mercado. */
+#pj-movements .pj-market-movement{
+  --pj-move-tone:var(--border-hover);
+  display:grid;grid-template-columns:minmax(104px,125px) minmax(0,1fr) minmax(85px,auto) auto;
+  grid-template-areas:"when route detail source";align-items:center;
+  gap:12px 15px;padding:12px 14px;border:1px solid var(--border);
+  border-left:3px solid var(--pj-move-tone);border-radius:10px;
+  background:var(--bg-card);box-shadow:none;min-width:0;
+}
+#pj-movements .pj-move-alta{--pj-move-tone:var(--c-green)}
+#pj-movements .pj-move-baja{--pj-move-tone:var(--c-red)}
+#pj-movements .pj-move-renovacion{--pj-move-tone:var(--c-cyan)}
+#pj-movements .pj-move-traspaso{--pj-move-tone:var(--c-purple)}
+#pj-movements .pj-move-cesion{--pj-move-tone:var(--c-amber)}
+#pj-movements .pj-market-movement:hover{border-left-color:var(--pj-move-tone);border-top-color:var(--border-hover);border-right-color:var(--border-hover);border-bottom-color:var(--border-hover)}
+.pj-move-when{grid-area:when;display:flex;flex-direction:column;align-items:flex-start;gap:5px;min-width:0}
+.pj-move-when .badge{padding:3px 8px;font-size:11px;font-weight:700;line-height:1.35;max-width:100%;white-space:normal;text-align:center;border-radius:6px}
+.pj-move-when :is(time,.pj-move-date){order:-1;color:var(--text-sub);font-size:11px;line-height:1.35;font-variant-numeric:tabular-nums}
+.pj-move-content{grid-area:route;min-width:0;display:grid;gap:5px}
+.pj-move-route{display:grid;grid-template-columns:minmax(0,1fr) 20px minmax(0,1fr);align-items:center;gap:8px;min-width:0}
+.pj-move-route.is-renewal{display:flex;align-items:center;flex-wrap:wrap;gap:5px 10px}
+.pj-move-club{display:flex;align-items:center;gap:8px;min-width:0;text-decoration:none;color:var(--text-main);font-size:13px;font-weight:700;line-height:1.35;border-radius:6px}
+.pj-move-club-name{min-width:0;overflow-wrap:anywhere}
+.pj-move-club:hover .pj-move-club-name{color:var(--brand-ink);text-decoration:underline}
+.pj-move-crest{display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:7px;background:transparent}
+.pj-move-crest img{width:28px;height:28px;max-width:28px;max-height:28px;object-fit:contain;object-position:center;background:transparent;border:0;padding:0}
+.pj-move-crest .team-logo-placeholder{max-width:28px;max-height:28px;border-radius:6px}
+body.dark-theme #pj-movements .pj-move-crest:has(img:is([alt*="ASVEL" i],[alt*="Paris Basketball" i],[alt*="Virtus Bologna" i],[alt*="Académica" i])){background:#dde2e8}
+body.dark-theme #pj-movements .pj-move-crest:has(img:is([alt*="ASVEL" i],[alt*="Paris Basketball" i],[alt*="Virtus Bologna" i],[alt*="Académica" i])) img{filter:none}
+.pj-move-arrow{display:grid;place-items:center;color:var(--brand-ink);width:20px;height:20px}
+.pj-move-arrow svg{width:18px;height:18px}
+.pj-move-no-club,.pj-move-renewal-note{font-size:12px;color:var(--text-sub);font-weight:500;line-height:1.4;overflow-wrap:anywhere}
+.pj-move-status,.pj-move-pending-note{width:fit-content;color:var(--text-sub);font-size:11px}
+.pj-move-status{background:var(--bg-app);border:1px solid var(--border);border-radius:5px;padding:2px 6px;font-weight:600}
+.pj-move-detail{grid-area:detail;display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:7px 12px;min-width:0}
+.pj-move-contract,.pj-move-salary{display:grid;gap:2px;text-align:right;font-variant-numeric:tabular-nums;white-space:normal}
+.pj-move-detail small{font-size:10px;color:var(--text-sub)}
+.pj-move-detail b{font-size:13px;font-weight:700;color:var(--text-main)}
+.pj-move-premium{appearance:none;display:inline-flex;align-items:center;gap:4px;padding:4px 7px;border:1px solid var(--border);border-radius:6px;background:var(--bg-app);color:var(--text-sub);font:inherit;font-size:10px;font-weight:600;cursor:pointer;white-space:nowrap;min-height:26px}
+.pj-move-premium .radar-line-icon{width:12px;height:12px}
+.pj-move-premium:hover{color:var(--brand-ink);border-color:var(--brand-ink)}
+.pj-move-source,.pj-move-no-source{grid-area:source;justify-self:end}
+.pj-move-source{white-space:nowrap;color:var(--brand-ink);font-weight:700;font-size:12px;text-decoration:none;min-height:30px;display:inline-flex;gap:4px;align-items:center}
+.pj-move-source:hover{text-decoration:underline}
+#pj-movements :is(.pj-move-club,.pj-move-source,.pj-move-premium):focus-visible{outline:2px solid var(--brand-ink);outline-offset:3px}
+/* Dos mitades con sus propias pistas: no dependen de flex/order ni del ancho
+   de un <i>. La marca de cero/mínimo y el trazo de dato ausente se distinguen. */
+.pj-vs-legend{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin:14px 0 3px;color:var(--text-main);font-size:12px;font-weight:700;line-height:1.3}
+.pj-vs-legend span:last-child{text-align:right}
+.pj-vs-bars{margin:5px 0 12px}
+.pj-vs-stat-label{margin-bottom:3px}
+.pj-vs-stat-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px}
+.pj-vs-stat-side{display:grid;align-items:center;gap:8px;min-width:0;grid-template-columns:52px minmax(0,1fr);grid-template-areas:"value track"}
+.pj-vs-stat-side.pj-vs-side-b{grid-template-columns:minmax(0,1fr) 52px;grid-template-areas:"track value"}
+.pj-vs-stat-side strong{grid-area:value;order:0;color:var(--text-main);font-size:clamp(13px,1.4vw,16px);min-width:0;white-space:nowrap;line-height:1.2}
+.pj-vs-stat-side.pj-vs-side-b strong{order:0;text-align:right}
+.pj-vs-stat-side.is-leading strong{color:var(--brand-ink)}
+.pj-vs-stat-side .pj-vs-track{grid-area:track;position:relative;display:block;width:100%;height:12px;min-width:0;border-radius:6px;overflow:hidden;background:var(--border);opacity:1}
+.pj-vs-track .pj-vs-fill{position:absolute;inset-block:0;width:var(--vs-width,0%);max-width:100%;min-width:2px;background:#64748b;border-radius:6px;display:block}
+.pj-vs-side-a .pj-vs-fill{right:0}
+.pj-vs-side-b .pj-vs-fill{left:0}
+body.dark-theme .pj-vs-track .pj-vs-fill{background:#b4bdcb}
+.pj-vs-stat-side.is-leading .pj-vs-fill,body.dark-theme .pj-vs-stat-side.is-leading .pj-vs-fill{background:var(--brand-orange)}
+.pj-vs-stat-side .pj-vs-marker{inset-block:3px;width:6px;min-width:6px;border-radius:50%}
+.pj-vs-stat-side.is-missing .pj-vs-track{opacity:1;background:transparent;border:1px dashed var(--border-hover)}
+.pj-vs-stat-side.is-missing strong{color:var(--text-sub);font-weight:500}
+@media(max-width:980px){
+  #pj-movements .pj-market-movement{grid-template-columns:minmax(93px,108px) minmax(0,1fr) auto;grid-template-areas:"when route detail" "when route source";gap:5px 12px}
+}
+@media(max-width:650px){
+  #pj-movements .pj-market-movement{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"badge detail" "route route" "date source";align-items:start;gap:10px 8px;padding:11px 12px}
+  .pj-move-when{display:contents}
+  .pj-move-when .badge{grid-area:badge;justify-self:start;align-self:start;max-width:100%}
+  .pj-move-when :is(time,.pj-move-date){grid-area:date;order:0;align-self:center}
+  .pj-move-detail{justify-self:end;align-self:start;gap:4px 8px}
+  .pj-move-source{min-height:28px}
+  .pj-move-route{grid-template-columns:minmax(0,1fr);justify-items:start;gap:3px}
+  .pj-move-route:not(.is-renewal) .pj-move-arrow{transform:rotate(90deg);height:13px;margin-left:6px}
+  .pj-move-route.is-renewal{display:flex}
+  .pj-move-club{min-height:32px}
+  .pj-vs-stat-row{gap:10px}
+  .pj-vs-stat-side,.pj-vs-stat-side.pj-vs-side-b{grid-template-columns:minmax(0,1fr);grid-template-areas:"value" "track";gap:5px}
+  .pj-vs-stat-side strong{font-size:14px}
+  .pj-vs-stat-side .pj-vs-track{height:12px}
+  .pj-vs-legend{font-size:11px;gap:8px}
+}

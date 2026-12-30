@@ -52,13 +52,28 @@ function homeRow(root,visual,name,detail,end,click){
  b.innerHTML=visual+`<span class="hr-main"><b>${mEsc(name)}</b><small>${detail}</small></span><span class="hr-end">${end}</span>`;
  b.onclick=click;root.append(b);
 }
+// Los destinos de rumor se almacenan separados por comas. Cada club se
+// resuelve por separado para que no se convierta todo en una sola inicial.
+function homeClubNames(value){
+ return [...new Set(String(value||'').split(',').map(t=>t.trim()).filter(t=>t&&t!=='—'))];
+}
+function homeClubGroup(names,side='',hasOrigin=false,year){
+ if(!names.length)return '';
+ const cls='home-route-group'+(names.length>1?' is-multi':'')+(side?' home-route-'+side:'')+(hasOrigin?' has-origin':'');
+ return '<span class="'+cls+'">'+names.map(t=>brClub(t,year)).join('')+'</span>';
+}
+function homeMarketRoute(origin,destination,year){
+ const from=homeClubNames(origin),to=homeClubNames(destination);
+ const same=from.length===1&&to.length===1&&from[0]===to[0];
+ return '<span class="home-route">'+homeClubGroup(from,'origin',false,year)+(same?'':homeClubGroup(to,'destination',from.length>0,year))+'</span>';
+}
 function marketRows(root,list,mode){
  root.replaceChildren();
  for(const m of list){
-  const money=mode==='salary',rumor=mode==='rumor',club=m.destino&&m.destino!=='—'?m.destino:m.origen;
+  const money=mode==='salary',rumor=mode==='rumor';
+  const from=homeClubNames(m.origen),to=homeClubNames(m.destino),club=(rumor?from[0]:to[0])||from[0]||to[0]||'';
   const typeClass={Alta:'b-alta',Baja:'b-baja',Renovación:'b-renovacion',Traspaso:'b-traspaso',Cesión:'b-cesion','Retorno cesión':'b-cesion'}[m.tipo]||'b-falta';
-  const ends=[m.origen,m.destino].filter(t=>t&&t!=='—');
-  const route=money?brClub(club):'<span class="home-route">'+ends.map(t=>brClub(t)).join('<span class="home-route-arrow" aria-hidden="true">→</span>')+'</span>';
+  const route=money?homeClubGroup(to.length?to:from):homeMarketRoute(m.origen,m.destino);
   const date=m.fecha?'<time datetime="'+mEsc(m.fecha)+'">'+mEsc(formatDisplayDate(m.fecha))+'</time>':'';
   const end=rumor?'<span class="trust">'+mEsc(m.fiabilidad||'Sin valorar')+'</span>'+date:money?mEsc(radarSalaryDisplay(m.salario)):'<span class="badge '+typeClass+'">'+mEsc(m.tipo||'Movimiento')+'</span>'+date;
   homeRow(root,brPhoto(m.jugador,club,getCurrentSeasonEndYear()),m.jugador,route,end,()=>money&&!isPremiumUser()?homePremium():rumor?viewRumor(m.id):showPlayerPage(m.jugador));
@@ -95,11 +110,13 @@ function stepStar(delta){
  starIndex=(starIndex+delta+stars.length)%stars.length;
  const m=stars[starIndex],info=getPlayerInfo(m.jugador),age=calcAge(info.fechaNacimiento);
  homeId('star-title').textContent='Mercado destacado';
- const clubs=[m.origen,m.destino].filter(t=>t&&t!=='—');
- const photoTeam=m.destino&&m.destino!=='—'?m.destino:m.origen;
+ const from=homeClubNames(m.origen),to=homeClubNames(m.destino);
+ const photoTeam=to[0]||from[0]||'';
+ const same=from.length===1&&to.length===1&&from[0]===to[0];
+ const clubs=homeClubGroup(from,'origin')+(same?'':(from.length&&to.length?'<em aria-hidden="true">→</em>':'')+homeClubGroup(to,'destination',from.length>0));
  const photo=radarPortrait(m.jugador,photoTeam,getCurrentSeasonEndYear());
  const archive=photo.url&&!photo.verified?'<span class="star-archive">'+mEsc(photo.label)+'</span>':'';
- root.innerHTML=`<button class="star-slide">${brPhoto(m.jugador,photoTeam,getCurrentSeasonEndYear())}<span class="star-copy"><small>${mEsc(m.tipo)} · ${mEsc(formatDisplayDate(m.fecha))}</small><strong>${mEsc(m.jugador)} ${playerFlags(m.jugador)}</strong><span>${mEsc([info.posicion,age?age+' años':'',m.contrato&&m.contrato!=='—'?'Contrato '+m.contrato:''].filter(Boolean).join(' · '))}</span>${archive}</span><span class="star-path">${[...new Set(clubs)].map(t=>brClub(t)).join('<em>→</em>')}</span><span class="star-link">Ver ficha →</span></button>`;
+ root.innerHTML=`<button class="star-slide">${brPhoto(m.jugador,photoTeam,getCurrentSeasonEndYear())}<span class="star-copy"><small>${mEsc(m.tipo)} · ${mEsc(formatDisplayDate(m.fecha))}</small><strong>${mEsc(m.jugador)} ${playerFlags(m.jugador)}</strong><span>${mEsc([info.posicion,age?age+' años':'',m.contrato&&m.contrato!=='—'?'Contrato '+m.contrato:''].filter(Boolean).join(' · '))}</span>${archive}</span><span class="star-path">${clubs}</span><span class="star-link">Ver ficha →</span></button>`;
  root.firstChild.onclick=()=>showPlayerPage(m.jugador);
  if(stars.length>1)stars.forEach((s,i)=>{
   const b=document.createElement('button');b.setAttribute('aria-label','Ver '+s.jugador);b.setAttribute('aria-current',String(i===starIndex));b.onclick=()=>{starIndex=i;stepStar(0)};dots.append(b)

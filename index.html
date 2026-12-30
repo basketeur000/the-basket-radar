@@ -25,7 +25,7 @@
      fuente del sistema y se cambia cuando llega). -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..900&display=swap" media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..900&display=swap"></noscript>
-<link rel="stylesheet" href="style.css?v=20261230v22">
+<link rel="stylesheet" href="style.css?v=20261230v24">
 <!-- RENDIMIENTO: Leaflet (mapa) y su CSS solo hacen falta en la pestaña
      "Mapa". Antes se cargaban en el <head> de forma síncrona y
      bloqueaban el primer pintado de TODA la web (incluida la pestaña de
@@ -40,9 +40,9 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="" defer></script>
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" defer></script></template>
 <script defer src="radar.js?v=20261226r5"></script>
-<script defer src="rendimiento.js?v=20261230v21"></script>
+<script defer src="rendimiento.js?v=20261230v24"></script>
 <script defer src="inicio.js?v=20261230v22"></script>
-<script defer src="app.js?v=20261230v23"></script>
+<script defer src="app.js?v=20261230v24"></script>
 </head>
 <body>
 <script>
@@ -991,20 +991,50 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
       <div class="pj-quickstats" id="pj-quickstats"></div>
     </div>
 
+      <section id="pj-recent-games" class="pj-section pj-games-module" hidden aria-labelledby="pj-recent-title">
+        <div class="pj-module-heading"><div><h2 class="pj-section-title" id="pj-recent-title">Últimos partidos</h2><p id="pj-recent-caption"></p></div><button type="button" class="pj-text-button" onclick="pjOpenGameLog()">Ver historial completo →</button></div>
+        <div class="pj-game-filters" id="pj-game-filters" role="group" aria-label="Filtrar por competición"></div>
+        <div class="pj-recent-grid" id="pj-recent-grid" aria-label="Últimos cinco partidos"></div>
+        <details id="pj-game-log-details" class="pj-game-log-details"><summary>Historial completo <span id="pj-game-total"></span></summary>
+          <div class="pj-log-tools"><span id="pj-game-count" aria-live="polite"></span><button type="button" id="pj-log-extra-toggle" class="pj-text-button" aria-pressed="false" onclick="pjToggleGameColumns()">Más estadísticas</button></div>
+          <div id="pj-stats-gamelog"></div><div class="pj-game-pager" id="pj-game-pager"></div>
+        </details>
+      </section>
+
     <div class="pj-section">
       <h2 class="pj-section-title">Trayectoria y estadísticas por temporada</h2>
       <div class="pj-timeline" id="pj-career-timeline"></div><div id="career-photo-gallery"></div>
     </div>
 
-    <section class="pj-section" id="pj-stats-section"><h2 class="pj-section-title">Estadísticas de carrera</h2><div class="br-who" id="br-player-summary"></div><label for="pj-stats-season-filter">Temporada, competición y equipo</label><select id="pj-stats-season-filter" onchange="renderPlayerStatsFiltered()"><option value="">Toda la carrera</option></select><div class="pj-quickstats" id="pj-stats-summary"></div><div id="stage-rows" class="stage-grid"></div>
-<details id="vs-box" hidden><summary>Comparar con otro jugador</summary>
-<form onsubmit="event.preventDefault();comparePlayer()">
-<input id="vs-name" aria-label="Segundo jugador" list="vs-options" placeholder="Nombre del jugador" required autocomplete="off" oninput="suggestPlayers()"><datalist id="vs-options"></datalist>
-<button type="submit" class="load-more-btn">Comparar</button>
-<select hidden id="vs-season" aria-label="Etapa del segundo jugador" onchange="drawComparison()"></select></form>
-<div id="vs-result" aria-live="polite" class="stage-grid"></div></details>
-<p class="sample-note">Medias por partido jugado con datos disponibles. Los porcentajes se calculan sobre los tiros intentados. Un guion indica que falta el dato.</p>
-<details><summary>Partido a partido</summary><div id="pj-stats-gamelog"></div></details></section>
+    <section class="pj-section" id="pj-stats-section">
+      <h2 class="pj-section-title">Estadísticas de carrera</h2>
+      <div class="br-who" id="br-player-summary"></div>
+      <label class="pj-filter-label" for="pj-stats-season-filter">Temporada, competición y equipo</label>
+      <select id="pj-stats-season-filter" onchange="renderPlayerStatsFiltered()"><option value="">Toda la carrera</option></select>
+      <div class="pj-quickstats" id="pj-stats-summary"></div>
+      <details class="pj-stage-overview" id="pj-stage-overview" hidden><summary>Medias por temporada y competición</summary><div id="stage-rows" class="stage-grid"></div></details>
+      <details id="vs-box" hidden>
+        <summary>Cara a cara <span class="pj-vs-summary-note">Compara dos jugadores</span></summary>
+        <div class="pj-vs-deck">
+          <div class="pj-vs-side"><div id="vs-first-identity" class="pj-vs-identity"></div><label for="vs-first-season">Etapa del jugador</label><select id="vs-first-season" onchange="changeCompareFirst()"></select></div>
+          <div class="pj-vs-mark" aria-hidden="true">VS</div>
+          <div class="pj-vs-side"><div id="vs-second-identity" class="pj-vs-identity"><span class="pj-vs-empty-face" aria-hidden="true">?</span><span><b>Elige un rival</b><small>Busca por nombre</small></span></div>
+            <div class="pj-vs-search" id="vs-search">
+              <label for="vs-name">Buscar jugador</label>
+              <form id="vs-form" onsubmit="event.preventDefault();comparePlayer()">
+                <input id="vs-name" role="combobox" aria-controls="vs-options" aria-expanded="false" aria-autocomplete="list" aria-label="Buscar segundo jugador" placeholder="Escribe 2 letras…" autocomplete="off" oninput="suggestPlayers()" onkeydown="compareSearchKey(event)">
+                <button type="submit" class="pj-vs-submit" aria-label="Comparar jugador">Comparar</button>
+              </form>
+              <div id="vs-options" class="pj-vs-options" role="listbox" aria-label="Jugadores encontrados" hidden></div>
+            </div>
+            <label id="vs-season-label" for="vs-season" hidden>Etapa del rival</label><select hidden id="vs-season" onchange="drawComparison()"></select>
+            <button type="button" id="vs-change" class="pj-text-button" hidden onclick="clearComparePlayer()">Cambiar jugador ×</button>
+          </div>
+        </div>
+        <div id="vs-result" aria-live="polite" class="pj-vs-result"></div>
+      </details>
+      <p class="sample-note">Medias por partido jugado con datos disponibles. Los porcentajes se calculan sobre los tiros intentados. Un guion indica que falta el dato.</p>
+    </section>
 
     <div class="pj-section">
       <h2 class="pj-section-title">Evolución salarial</h2>

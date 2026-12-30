@@ -126,48 +126,199 @@ function radarTable(root,entries){
   }
   root.append(table);
 }
-let compareRows=[],compareSeq=0,compareName='';
+let compareRows=[],compareSeq=0,compareName='',compareIndex=null,compareSuggestions=[],compareActive=-1,compareGlobalValue=null;
+const PJ_COMPARE_METRICS=['PTS','REB','AST','ROB','TAP','VAL','T2 %','T3 %','TL %','MIN'];
+function compareIdentity(name,stage){
+  const cur=getPlayerCurrentTeam(name), team=stage?.equipo||cur.team;
+  const validTeam=team&&!isNonTeam(team);
+  const year=stage?statsSeasonEnd(stage.temporada):getCurrentSeasonEndYear();
+  return `${brPhoto(name,validTeam?team:'',year)}<span><b>${mEsc(name)}</b><small>${validTeam?brClub(team,year):mEsc(teamNameDisplay(team)||'Sin equipo registrado')}</small></span>`;
+}
+function closeCompareSuggestions(){
+  const input=byRadarId('vs-name'),box=byRadarId('vs-options');
+  if(!input||!box)return;
+  input.setAttribute('aria-expanded','false');input.removeAttribute('aria-activedescendant');
+  box.hidden=true;compareActive=-1;
+}
+function pjOpenCompare(){
+  const details=byRadarId('vs-box');if(details.hidden)return;
+  details.open=true;details.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
+  (byRadarId('vs-search').hidden?byRadarId('vs-season'):byRadarId('vs-name')).focus({preventScroll:true});
+}
 function resetCompare(){
-  compareSeq++;compareRows=[];compareName='';
-  byRadarId('vs-name').value='';byRadarId('vs-season').hidden=true;
-  for(const id of ['stage-rows','vs-result','vs-options']) byRadarId(id).replaceChildren();
-  byRadarId('vs-box').hidden=true;
+  compareSeq++;compareRows=[];compareName='';compareIndex=null;compareSuggestions=[];compareGlobalValue=null;
+  byRadarId('vs-name').value='';
+  for(const id of ['vs-season','vs-season-label','vs-change','pj-stage-overview','vs-box'])byRadarId(id).hidden=true;
+  byRadarId('vs-search').hidden=false;byRadarId('vs-box').open=false;
+  for(const id of ['stage-rows','vs-result','vs-options','vs-first-season','vs-season','vs-first-identity'])byRadarId(id).replaceChildren();
+  byRadarId('vs-second-identity').innerHTML='<span class="pj-vs-empty-face" aria-hidden="true">?</span><span><b>Elige un rival</b><small>Busca por nombre</small></span>';
+  closeCompareSuggestions();
+}
+function clearComparePlayer(){
+  compareSeq++;compareRows=[];compareName='';compareSuggestions=[];
+  byRadarId('vs-name').value='';byRadarId('vs-search').hidden=false;
+  for(const id of ['vs-season','vs-season-label','vs-change'])byRadarId(id).hidden=true;
+  byRadarId('vs-second-identity').innerHTML='<span class="pj-vs-empty-face" aria-hidden="true">?</span><span><b>Elige un rival</b><small>Busca por nombre</small></span>';
+  byRadarId('vs-result').replaceChildren();closeCompareSuggestions();
+  byRadarId('vs-name').focus();
+}
+function buildCompareIndex(){
+  // Un índice por ficha, no se recorre el directorio por cada sugerencia.
+  const roster=new Map();
+  for(const [team,list] of Object.entries(ROSTERS)){
+    for(const p of list||[]){if(!p?.n)continue;const key=normText(p.n);
+      const coach=!!(p.isCoach||p.isDt||/^DT\b/i.test(p.c||''));
+      if(!roster.has(key)||(!coach&&!isNonTeam(team)))roster.set(key,{team,coach});
+    }
+  }
+  const seen=new Set(),out=[];
+  for(const name of getAllPlayerNamesGlobal()){
+    const norm=normText(name).trim(),current=roster.get(norm);
+    if(!norm||norm===normText(currentPanelPlayer)||seen.has(norm)||current?.coach)continue;
+    seen.add(norm);out.push({name,norm,team:current?.team||''});
+  }
+  return out;
 }
 function suggestPlayers(){
-  const q=normText(byRadarId('vs-name').value.trim());
-  compareSeq++;compareRows=[];byRadarId('vs-result').replaceChildren();byRadarId('vs-season').hidden=true;
-  byRadarId('vs-options').replaceChildren(...(q.length<2?[]:getAllPlayerNamesGlobal().filter(n=>n!==currentPanelPlayer && normText(n).includes(q)).slice(0,12).map(n=>new Option(n,n))));
+  const input=byRadarId('vs-name'),box=byRadarId('vs-options'),q=normText(input.value).trim();
+  compareSeq++;compareRows=[];compareName='';compareActive=-1;compareSuggestions=[];
+  byRadarId('vs-result').replaceChildren();
+  if(q.length<2){box.replaceChildren();closeCompareSuggestions();return;}
+  if(!compareIndex)compareIndex=buildCompareIndex();
+  const rank=n=>n===q?0:n.startsWith(q)?1:n.split(/\s+/).some(t=>t.startsWith(q))?2:3;
+  compareSuggestions=compareIndex.filter(p=>p.norm.includes(q)).sort((a,b)=>rank(a.norm)-rank(b.norm)||a.name.localeCompare(b.name,'es')).slice(0,10);
+  box.replaceChildren();
+  if(!compareSuggestions.length){const empty=document.createElement('span');empty.className='pj-vs-no-results';empty.textContent='Sin coincidencias';box.append(empty);}
+  compareSuggestions.forEach(({name,team},i)=>{
+    const option=document.createElement('div');option.id='vs-option-'+i;option.className='pj-vs-option';option.setAttribute('role','option');option.setAttribute('aria-selected','false');
+    option.innerHTML=`${brPhoto(name,isNonTeam(team)?'':team,getCurrentSeasonEndYear())}<span><b>${mEsc(name)}</b><small>${team&&!isNonTeam(team)?brClub(team,getCurrentSeasonEndYear()):mEsc(teamNameDisplay(team)||'Sin equipo registrado')}</small></span>`;
+    option.addEventListener('pointerdown',e=>e.preventDefault());
+    option.addEventListener('click',()=>selectCompareSuggestion(i));box.append(option);
+  });
+  box.hidden=false;input.setAttribute('aria-expanded','true');input.removeAttribute('aria-activedescendant');
+}
+function compareSearchKey(event){
+  const input=byRadarId('vs-name'),box=byRadarId('vs-options');
+  if(event.key==='Escape'){event.preventDefault();closeCompareSuggestions();return;}
+  if(event.key==='ArrowDown'||event.key==='ArrowUp'){
+    if(box.hidden)suggestPlayers();
+    if(!compareSuggestions.length)return;
+    event.preventDefault();
+    compareActive=event.key==='ArrowDown'?(compareActive+1)%compareSuggestions.length:(compareActive<=0?compareSuggestions.length-1:compareActive-1);
+    const options=box.querySelectorAll('[role=option]');
+    options.forEach((op,i)=>op.setAttribute('aria-selected',String(i===compareActive)));
+    const chosen=options[compareActive];input.setAttribute('aria-activedescendant',chosen.id);chosen.scrollIntoView({block:'nearest'});
+  }else if(event.key==='Enter'&&!box.hidden&&compareActive>=0){
+    event.preventDefault();selectCompareSuggestion(compareActive);
+  }else if(event.key==='Tab')closeCompareSuggestions();
+}
+document.addEventListener('pointerdown',e=>{
+  if(!byRadarId('vs-search')?.contains(e.target))closeCompareSuggestions();
+});
+function selectCompareSuggestion(i){
+  const chosen=compareSuggestions[i];if(!chosen)return;
+  byRadarId('vs-name').value=chosen.name;closeCompareSuggestions();comparePlayer(chosen.name);
 }
 const stageLabel=s=>[s.temporada,s.competicion,s.equipo].filter(Boolean).join(' · ');
-async function comparePlayer(){
-  const seq=++compareSeq;
-  const name=byRadarId('vs-name').value.trim(),out=byRadarId('vs-result');
-  const canonical=getAllPlayerNamesGlobal().find(n=>normText(n)===normText(name));
-  if(!canonical || canonical===currentPanelPlayer){out.textContent='Selecciona otro jugador de las sugerencias.';return}
-  out.textContent='Consultando actas…';
+function compareStageOrder(rows){
+  return rows.map((s,i)=>({s,i,played:(s.partidos||[]).filter(p=>!p.dnp).length}))
+    .filter(x=>x.played).sort((a,b)=>(statsSeasonEnd(b.s.temporada)||0)-(statsSeasonEnd(a.s.temporada)||0)||
+    Number(radarFriendlyCompetition(a.s.competicion))-Number(radarFriendlyCompetition(b.s.competicion))||b.played-a.played);
+}
+function setCompareStageOptions(sel,rows){
+  sel.replaceChildren(new Option('Toda la carrera (todas las competiciones)',''),...compareStageOrder(rows).map(({s,i})=>new Option(stageLabel(s),i)));
+}
+function matchCompareStage(first,rows){
+  if(!first)return '';
+  const c=s=>normText(s.competicion||'').trim();
+  const ordered=compareStageOrder(rows);
+  const exact=ordered.find(({s})=>statsSeasonEnd(s.temporada)===statsSeasonEnd(first.temporada)&&c(s)===c(first));
+  const league=ordered.find(({s})=>c(s)===c(first));
+  // Si no comparte competición, no simular comparabilidad; el aviso lo explica.
+  const chosen=exact||league||ordered[0];
+  return chosen?String(chosen.i):'';
+}
+function changeCompareFirst(){
+  if(compareRows.length)byRadarId('vs-season').value=matchCompareStage(_currentPlayerStatsSeasons[byRadarId('vs-first-season').value],compareRows);
+  drawComparison();
+}
+async function comparePlayer(selected){
+  const seq=++compareSeq,owner=currentPanelPlayer,input=byRadarId('vs-name'),out=byRadarId('vs-result');
+  if(!compareIndex)compareIndex=buildCompareIndex();
+  const canonical=compareIndex.find(n=>n.norm===normText(selected||input.value.trim()))?.name;
+  if(!canonical){out.textContent='Selecciona un jugador de las sugerencias.';return;}
+  closeCompareSuggestions();out.textContent='Consultando actas…';
   try{
     const {collection,getDocs}=await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js');
     const rows=await readSeasons(canonical,collection,getDocs);
-    if(seq!==compareSeq)return;
-    if(!rows.length){out.textContent='Sin actas registradas para este jugador.';return}
+    if(seq!==compareSeq||owner!==currentPanelPlayer||!byRadarId('pj-page')?.classList.contains('open'))return;
+    if(!compareStageOrder(rows).length){out.textContent='Sin partidos jugados registrados para '+canonical+'.';return}
     compareName=canonical;compareRows=rows;
     const sel=byRadarId('vs-season');
-    sel.replaceChildren(new Option('Toda la carrera',''),...rows.map((s,i)=>new Option(stageLabel(s),i)));
-    const ref=_currentPlayerStatsSeasons[byRadarId('pj-stats-season-filter').value];
-    const idx=ref?rows.findIndex(s=>s.temporada===ref.temporada && s.competicion===ref.competicion):-1;
-    sel.value=idx<0?'':String(idx);sel.hidden=false;drawComparison();
-  }catch(e){if(seq===compareSeq)out.textContent='No se pudieron consultar las actas.'}
+    setCompareStageOptions(sel,rows);sel.value=matchCompareStage(_currentPlayerStatsSeasons[byRadarId('vs-first-season').value],rows);
+    sel.hidden=false;byRadarId('vs-season-label').hidden=false;
+    byRadarId('vs-search').hidden=true;byRadarId('vs-change').hidden=false;
+    drawComparison();sel.focus({preventScroll:true});
+  }catch(e){if(seq===compareSeq&&owner===currentPanelPlayer)out.textContent='No se pudieron consultar las actas. Puedes volver a intentarlo.'}
+}
+function compareNumeric(value){
+  if(value===null||value===undefined||value===''||value==='—')return null;
+  const n=Number(String(value).replace(',','.'));return Number.isFinite(n)?n:null;
+}
+function comparisonMetricRows(a,b){
+  return PJ_COMPARE_METRICS.map(key=>{
+    const av=compareNumeric(a[key]),bv=compareNumeric(b[key]),both=av!==null&&bv!==null;
+    const lo=Math.min(0,av??0,bv??0),hi=key.endsWith('%')?Math.max(100,av??0,bv??0):Math.max(0,av??0,bv??0);
+    const width=n=>n===null||hi===lo?0:Math.min(100,Math.max(0,100*(n-lo)/(hi-lo)));
+    return {key,av,bv,widthA:width(av),widthB:width(bv),winner:both&&av!==bv?(av>bv?'a':'b'):'',gap:both?Math.abs(av-bv):null};
+  }).filter(x=>x.av!==null||x.bv!==null);
+}
+function compareSample(rows,idx){
+  const stage=idx===''?null:rows[Number(idx)];
+  return {stage,metrics:radarMetrics(stage?stage.partidos:idx===''?rows.flatMap(s=>s.partidos||[]):[])};
 }
 function drawComparison(){
-  const a=byRadarId('pj-stats-season-filter').value;
-  const first=a===''?_currentPlayerStatsSeasons:[_currentPlayerStatsSeasons[a]];
-  radarTable(byRadarId('stage-rows'),first.map(s=>[stageLabel(s),radarMetrics(s.partidos),s]));
-  byRadarId('vs-box').hidden=false;
+  const aSel=byRadarId('vs-first-season'),global=byRadarId('pj-stats-season-filter').value;
+  const all=_currentPlayerStatsSeasons;
+  const first=global===''?all:[all[Number(global)]].filter(Boolean);
+  byRadarId('pj-stage-overview').hidden=!first.length;
+  // La tabla detallada anterior se conserva, pero solo se construye al abrirla.
+  const stageOverview=byRadarId('pj-stage-overview');
+  const paintStages=()=>radarTable(byRadarId('stage-rows'),first.map(s=>[stageLabel(s),radarMetrics(s.partidos),s]));
+  stageOverview.ontoggle=()=>{if(stageOverview.open)paintStages();};
+  if(stageOverview.open)paintStages();else byRadarId('stage-rows').replaceChildren();
+  const ordered=compareStageOrder(all);
+  byRadarId('vs-box').hidden=!ordered.length;
+  const cta=byRadarId('pj-compare-cta');if(cta)cta.hidden=!ordered.length;
+  if(!ordered.length)return;
+  if(compareGlobalValue!==global||!aSel.options.length){
+    setCompareStageOptions(aSel,all);
+    aSel.value=global!==''&&ordered.some(x=>String(x.i)===global)?global:String(ordered[0].i);
+    compareGlobalValue=global;
+    if(compareRows.length)byRadarId('vs-season').value=matchCompareStage(all[aSel.value],compareRows);
+  }
+  const a=compareSample(all,aSel.value);
+  byRadarId('vs-first-identity').innerHTML=compareIdentity(currentPanelPlayer,a.stage);
   if(!compareRows.length)return;
-  const b=byRadarId('vs-season').value;
-  const entry=(n,rows,idx)=>[n+' · '+(idx===''?'Toda la carrera':stageLabel(rows[idx])),radarMetrics(idx===''?rows.flatMap(s=>s.partidos):rows[idx].partidos),{...rows[idx],player:n}];
-  radarTable(byRadarId('vs-result'),[entry(currentPanelPlayer,_currentPlayerStatsSeasons,a),entry(compareName,compareRows,b)]);
+  const b=compareSample(compareRows,byRadarId('vs-season').value);
+  byRadarId('vs-second-identity').innerHTML=compareIdentity(compareName,b.stage);
+  const rows=comparisonMetricRows(a.metrics,b.metrics);
+  const same=!!(a.stage&&b.stage&&statsSeasonEnd(a.stage.temporada)===statsSeasonEnd(b.stage.temporada)&&normText(a.stage.competicion)===normText(b.stage.competicion));
+  const format=n=>n===null?'—':n.toFixed(1).replace('.',',');
+  const advantages=(side,name)=>{const winners=rows.filter(r=>r.winner===side).sort((x,y)=>{
+    const ratio=r=>r.gap/(r.key.endsWith('%')?100:Math.max(1,Math.abs(r.av),Math.abs(r.bv)));
+    return ratio(y)-ratio(x);
+  }).slice(0,3);
+  return `<div class="pj-vs-advantage"><b>${mEsc(name)}</b><span>${winners.length?winners.map(r=>mEsc(r.key)+' +'+format(r.gap)+(r.key.endsWith('%')?' pp':'')).join(' · '):'Sin ventajas en métricas comparables'}</span></div>`;};
+  const bar=(side,r)=>{const value=side==='a'?r.av:r.bv,w=side==='a'?r.widthA:r.widthB,on=r.winner===side;
+    return `<div class="pj-vs-stat-side ${on?'is-leading':''} ${value===null?'is-missing':''}"><strong>${format(value)}${value!==null&&r.key.endsWith('%')?'%':''}</strong><span class="pj-vs-track" aria-hidden="true"><i style="width:${w.toFixed(2)}%"></i></span></div>`;};
+  byRadarId('vs-result').innerHTML=`<div class="pj-vs-samples"><span>${a.metrics.PJ} PJ · ${mEsc(a.stage?stageLabel(a.stage):'Toda la carrera')}</span><span>${b.metrics.PJ} PJ · ${mEsc(b.stage?stageLabel(b.stage):'Toda la carrera')}</span></div>
+  <div class="pj-vs-context ${same?'':'is-different'}">${same?'Mismo curso y competición':'Muestras distintas: la comparación mezcla contextos deportivos.'} Los datos son medias por partido registrado.</div>
+  <div class="pj-vs-advantages">${advantages('a',currentPanelPlayer)}${advantages('b',compareName)}</div>
+  <div class="pj-vs-bars">${rows.map(r=>`<div class="pj-vs-stat"><span class="pj-vs-stat-label">${mEsc(r.key)}</span><div class="pj-vs-stat-row">${bar('a',r)}${bar('b',r)}</div></div>`).join('')||'<p class="pp-empty">No hay métricas disponibles.</p>'}</div>
+  <p class="sample-note">Naranja: valor superior. Guion: sin datos. pp: puntos porcentuales.${rows.some(r=>(r.av??0)<0||(r.bv??0)<0)?' Para valores negativos se usa una escala común desde el mínimo.':''}</p>`;
 }
+
 function radarEsc(value){
   const node=document.createElement('span');node.textContent=value??'';return node.innerHTML;
 }

@@ -493,7 +493,8 @@ function renderEqpMovements() {
 
 function careerYearsLabel(stint,isCurrent=false){
  const from=stint.from||'—',to=stint.to;
- if(isCurrent||!to)return String(from)+'–Act.';
+ if(isCurrent)return String(from)+'–Act.';
+ if(!to)return String(from)+' · fin sin fecha';
  if(String(from)===String(to))return String(from);
  return String(from)+'–'+String(to);
 }
@@ -506,7 +507,9 @@ function radarCareerCompetitionOrder(a,b){
 function radarStintStatsUnavailable(label){
  const timeline=document.getElementById('pj-career-timeline');if(!timeline)return;
  timeline.querySelectorAll('[data-stint-id]').forEach(root=>{
-  root.classList.add('pj-stint-empty');root.textContent=label;
+  root.replaceChildren();root.hidden=true;
+  const summary=root.closest('.pj-tl-card')?.querySelector('.pj-stint-preview');
+  if(summary)summary.textContent=label;
  });
 }
 function renderPlayerContext({stints,playerRumors,playerMovs,lastSalary,salaryCurrent},root){
@@ -582,6 +585,7 @@ function renderPlayerPage(playerName,keepStats=false) {
       </div>
       <div class="pj-hero-actions">
         ${favButton('jugador',playerName)}
+        <button type="button" class="pj-compare-cta" id="pj-compare-cta" onclick="pjOpenCompare()" ${keepStats&&careerStatsPlayer===playerName&&_currentPlayerStatsSeasons.some(s=>(s.partidos||[]).some(p=>!p.dnp))?'':'hidden'}><span aria-hidden="true">VS</span> Comparar</button>
         <button class="pj-share-btn" onclick="copyPlayerLink('${playerName.replace(/'/g,"\\'")}')" title="Copiar enlace"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 14l4-4M7 11l-2 2a4 4 0 006 6l3-3M17 13l2-2a4 4 0 00-6-6l-3 3"/></svg>Compartir</button>
         <button class="btn-secondary admin-only-tab" onclick="closePlayerPage(); openPlayerEditPanel('${playerName.replace(/'/g,"\\'")}')" title="Editar ficha">✏️ Editar</button>
       </div>
@@ -628,7 +632,7 @@ function renderPlayerPage(playerName,keepStats=false) {
       // aunque por debajo cuente como el mismo club (s.team) a efectos de
       // estadísticas y del enlace al equipo.
       const displayName = s.aliasNombre || s.team || '—';
-      const displayLogo = getStintLogoHtml(s, 'sm');
+      const displayLogo = getStintLogoHtml({...s,team:s.team||'—'}, 'lg');
       // Las etapas "Cedido" y "Two-Way" se muestran ligeramente desplazadas
       // hacia la derecha en la línea de tiempo, como si colgaran del equipo
       // "principal" de esa etapa (el que cede al jugador, o el equipo NBA
@@ -638,23 +642,30 @@ function renderPlayerPage(playerName,keepStats=false) {
       const isTwoWay = s.vinculo === 'two_way';
       const isNested = isLoan || isTwoWay;
       return `
-      <div class="pj-tl-item ${isCoachStint ? 'pj-tl-coach' : ''} ${isNested ? 'pj-tl-loan' : ''}">
-        <div class="pj-tl-dot">${displayLogo}</div>
+      <div class="pj-tl-item ${isCoachStint ? 'pj-tl-coach' : ''} ${isNested ? 'pj-tl-loan' : ''} ${s===currentStage?'pj-tl-current':''}">
         <div class="pj-tl-card">
-          <div class="pj-tl-top">
-            <span class="pj-tl-team" onclick="closePlayerPage(); showTeamPage('${(s.team||'').replace(/'/g,"\\'")}')" title="${s.aliasNombre ? displayName + ' (hoy: ' + s.team + ')' : displayName}">${displayName}</span>
-            ${isCoachStint ? `<span class="pj-badge" style="background:var(--brand-orange-bg); color:var(--brand-ink);"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 21v-2a8 6 0 0116 0v2M12 3a4 4 0 100 8 4 4 0 000-8"/></svg>Entrenador${s.cargo ? ' · ' + s.cargo : ''}</span>` : ''}
+          <div class="pj-tl-heading">
+            <div class="pj-tl-crest">${displayLogo}</div>
+            <div class="pj-tl-club">
+              <div class="pj-tl-top">
+                ${s.team&&!isNonTeam(s.team)?`<button type="button" class="pj-tl-team" data-team="${mEsc(s.team)}" onclick="closePlayerPage();showTeamPage(this.dataset.team)" title="${mEsc(s.aliasNombre ? displayName + ' (hoy: ' + s.team + ')' : displayName)}">${mEsc(displayName)}</button>`:`<span class="pj-tl-team-static">${mEsc(displayName)}</span>`}
+            ${isCoachStint ? `<span class="pj-badge" style="background:var(--brand-orange-bg); color:var(--brand-ink);"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 21v-2a8 6 0 0116 0v2M12 3a4 4 0 100 8 4 4 0 000-8"/></svg>Entrenador${s.cargo ? ' · ' + mEsc(s.cargo) : ''}</span>` : ''}
             ${isLoan ? '<span class="pj-badge amber">'+radarIcon('swap')+' Cedido</span>' : ''}
             ${isTwoWay ? '<span class="pj-badge" style="background:var(--brand-purple-bg); color:var(--brand-purple);">⇄ Two-Way</span>' : ''}
             ${isReturn ? '<span class="pj-badge pj-return-badge">Regreso</span>' : ''}
             ${isPromotion ? `<span class="pj-badge" style="background:var(--brand-orange-bg); color:var(--brand-ink);">${radarIcon('up')} Ascenso al primer equipo</span>` : ''}
-            <span class="pj-tl-years">${years}</span>
-          </div>
-          <div class="pj-tl-meta">
+              </div>
+              <div class="pj-tl-meta">
             ${s.comp ? compBadgeHtml(s.comp, s.to || s.from) : ''}
             ${s.contrato ? `<span class="pj-contract-label">Contrato: ${mEsc(s.contrato)}</span>` : ''}
+              </div>
+            </div>
+            <div class="pj-tl-period">
+              <span class="pj-tl-years">${mEsc(years)}</span>
+              <span class="pj-stint-preview"></span>
+            </div>
           </div>
-          <div class="pj-stint-stats" data-stint-id="${radarEsc(s.id).replaceAll('"','&quot;')}"></div>
+          <div class="pj-stint-stats" data-stint-id="${mEsc(s.id)}" hidden></div>
         </div>
       </div>`;
     }).join('');
@@ -741,8 +752,7 @@ function renderCareerSeasonStats(playerName,seasons){
           if(currentPanelPlayer!==playerName)return;
           const sel=document.getElementById('pj-stats-season-filter');
           sel.value=String(index);renderPlayerStatsFiltered();
-          const log=document.getElementById('pj-stats-gamelog');if(log.parentElement.tagName==='DETAILS')log.parentElement.open=true;
-          document.getElementById('pj-stats-section').scrollIntoView({behavior:'smooth',block:'start'});
+          pjOpenGameLog();
         };
         cell.append(button);
       }
@@ -750,10 +760,29 @@ function renderCareerSeasonStats(playerName,seasons){
     }
   };
   timeline.querySelectorAll('[data-stint-id]').forEach(root=>{
-    root.replaceChildren();
-    const entries=byStint.get(root.dataset.stintId);
-    root.classList.toggle('pj-stint-empty',!entries?.length);
-    if(entries?.length)tableFor(root,entries);else root.textContent='Sin estadísticas registradas';
+    root.replaceChildren();root.hidden=true;
+    const entries=byStint.get(root.dataset.stintId)||[];
+    const preview=root.closest('.pj-tl-card')?.querySelector('.pj-stint-preview');
+    const played=entries.filter(e=>(e.season.partidos||[]).some(p=>!p.dnp));
+    if(!played.length){if(preview)preview.textContent=entries.length?'Sin participación registrada':'Sin actas cargadas';return;}
+    // No mezclar ligas en una media. El resumen tiene su curso y competición explícitos.
+    const preferred=played.slice().sort((a,b)=>Number(radarFriendlyCompetition(a.season.competicion))-Number(radarFriendlyCompetition(b.season.competicion))||(b.year||0)-(a.year||0)||
+      b.season.partidos.filter(p=>!p.dnp).length-a.season.partidos.filter(p=>!p.dnp).length)[0];
+    const m=radarMetrics(preferred.season.partidos);
+    if(preview){
+      const metric=document.createElement('b');
+      metric.textContent=[m.PJ+' PJ',m.PTS!=='—'?m.PTS+' PTS':'',m.VAL!=='—'?m.VAL+' VAL':''].filter(Boolean).join(' · ');
+      const caption=document.createElement('small');caption.textContent=[preferred.season.temporada,preferred.season.competicion].filter(Boolean).join(' · ');
+      preview.replaceChildren(metric,caption);
+    }
+    const details=document.createElement('details');details.className='pj-stint-details';
+    const head=document.createElement('summary');head.textContent='Estadísticas por temporada';
+    const content=document.createElement('div');content.className='pj-stint-content';
+    details.append(head,content);
+    details.ontoggle=()=>{if(details.open&&!content.childElementCount)tableFor(content,entries);};
+    root.hidden=false;root.append(details);
+    if(root.closest('.pj-tl-current')){details.open=true;tableFor(content,entries);}
+
   });
   if(unassigned.length){
     const box=document.createElement('div');box.className='pj-tl-card pj-unassigned-stats';
@@ -793,6 +822,7 @@ async function loadAndRenderPlayerStats(playerName) {
   const request = ++radarStatsRequest;
   careerStatsPlayer=null;
   resetCompare();
+  pjResetGames();
   _currentPlayerStatsSeasons = [];
   renderSeasonOverview(playerName,[]);
   section.style.display = "";
@@ -873,38 +903,234 @@ function renderPlayerStatsFiltered() {
     document.getElementById('br-player-summary').append(summary);
   }
 
-  // ── Log de partidos ──
-  const logEl = document.getElementById('pj-stats-gamelog');
-  if (!jugados.length) {
-    logEl.innerHTML = '<div class="pp-empty">No hay partidos jugados registrados en este filtro (puede que solo haya partidos "no jugó").</div>';
-    return;
+  // Forma reciente y actas, sin dibujar de golpe toda la carrera.
+  pjRenderGames(jugados);
+}
+
+let pjGameRows=[],pjGameVisible=[],pjGameComp='',pjGameStage=null,pjGameSeq=0,pjGameLimit=0,pjGameObserver=null,pjShowExtra=false;
+const pjScoreCache=new Map();
+const pjGameId=p=>/^[a-z0-9_-]{1,180}$/i.test(p?.matchId||'')&&!['__proto__','constructor','prototype'].includes(String(p.matchId))?String(p.matchId):'';
+const pjGameCanon=name=>normText(resolveTeamAlias(String(name||''))?.canonical||name).trim();
+const pjGameCompKey=p=>String(p.competicion||'Sin competición');
+function pjStopGameLog(){
+  pjGameSeq++;
+  pjGameObserver?.disconnect();pjGameObserver=null;
+}
+function pjResetGames(){
+  pjStopGameLog();pjGameRows=[];pjGameVisible=[];pjGameStage=null;pjGameComp='';pjGameLimit=0;pjShowExtra=false;
+  const root=document.getElementById('pj-recent-games');if(!root)return;
+  root.hidden=true;document.getElementById('pj-game-log-details').open=false;
+  ['pj-game-filters','pj-recent-grid','pj-stats-gamelog','pj-game-pager'].forEach(id=>document.getElementById(id).replaceChildren());
+}
+function pjGameMeta(p,m){
+  if(!m)return null;
+  const team=pjGameCanon(p.equipo),rival=pjGameCanon(p.rival),home=pjGameCanon(m.homeTeam),away=pjGameCanon(m.awayTeam);
+  if(!team||!home||!away||home===away)return null;
+  let local=null;
+  if(team===home&&(!rival||rival===away))local=true;
+  else if(team===away&&(!rival||rival===home))local=false;
+  if(local===null)return null;
+  const h=compareNumeric(m.homeScore),a=compareNumeric(m.awayScore);
+  const own=local?h:a,other=local?a:h;
+  const valid=own!==null&&other!==null&&own>=0&&other>=0;
+  return {local,score:valid?own+'–'+other:'',result:valid&&own!==other?(own>other?'V':'D'):''};
+}
+function pjCachedGameMeta(p){
+  const id=pjGameId(p);if(!id)return null;
+  const entry=pjScoreCache.get(id);
+  const cached=Object.prototype.hasOwnProperty.call(_partidosCacheById,id)?_partidosCacheById[id]:entry&&Date.now()-entry.time<120000?entry.data:null;
+  return pjGameMeta(p,cached);
+}
+async function pjLoadRecentScores(rows,seq){
+  // Solo cinco actas como máximo por selección, nunca una lectura por cada fila del historial.
+  const owner=currentPanelPlayer;
+  if(!isFirebaseInitialized||!db)return;
+  const ids=[...new Set(rows.map(pjGameId).filter(Boolean))].filter(id=>{const hit=pjScoreCache.get(id);return !Object.prototype.hasOwnProperty.call(_partidosCacheById,id)&&(!hit||!hit.pending&&Date.now()-hit.time>=120000);});
+  if(!ids.length&&!rows.some(p=>pjScoreCache.get(pjGameId(p))?.pending))return;
+  for(const id of ids){
+    const entry={pending:true,data:null,time:Date.now()};
+    pjScoreCache.set(id,entry);
+    entry.promise=(async()=>{
+      try{
+        const {doc,getDoc}=await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js');
+        const snap=await getDoc(doc(db,'partidos_recientes',id));
+        if(snap.exists()){
+          const m=snap.data();
+          // Reutilizar la misma lectura al abrir una de estas actas. Caché acotada.
+          entry.data={...m,id};
+        }
+      }catch{ /* Sin resultado disponible: no inferimos el marcador. */ }
+      finally{entry.pending=false;}
+    })();
   }
-  // "min" es texto ("MM:SS"), no number, así que no puede exigirse
-  // typeof === 'number' para decidir si la columna tiene datos — con eso
-  // nunca se le mostraría. Basta con que el valor no sea null/undefined.
-  const activeFields = PLAYER_STAT_FIELDS.filter(({ key }) => jugados.some(p => p[key] != null));
-  logEl.innerHTML = `
-    <div class="pj-stats-table-wrap" tabindex="0" role="region" aria-label="Historial de partidos">
-      <table class="pj-stats-table" style="width:100%; border-collapse:collapse; font-size:12px;">
-        <thead>
-          <tr style="text-align:left; color:var(--text-sub); border-bottom:1px solid var(--border);">
-            <th style="padding:6px 8px;">Fecha</th>
-            <th style="padding:6px 8px;">Competición</th>
-            <th style="padding:6px 8px;">Equipo</th><th style="padding:6px 8px;">Rival</th>
-            ${activeFields.map(f => `<th style="padding:6px 8px; text-align:right;">${f.label}</th>`).join('')}
-          </tr>
-        </thead>
-        <tbody>
-          ${jugados.map(p => `
-            <tr style="border-bottom:1px solid var(--border);">
-              <td style="padding:6px 8px; white-space:nowrap;">${/^[a-z0-9_-]+$/i.test(p.matchId||'') ? '<a href="/#partido-'+p.matchId+'" title="Abrir acta">'+radarEsc(formatDisplayDate(p.fecha))+' ↗</a>' : p.fecha && p.fecha !== 'Desconocida' ? radarEsc(formatDisplayDate(p.fecha)) : '—'}</td>
-              <td style="padding:6px 8px;">${brCompetition(p.competicion,statsSeasonEnd(p.temporada),p.ronda)}</td>
-              <td style="padding:6px 8px;">${brClub(p.equipo,statsSeasonEnd(p.temporada))}</td><td style="padding:6px 8px;">${brClub(p.rival,statsSeasonEnd(p.temporada))}</td>
-              ${activeFields.map(f => `<td style="padding:6px 8px; text-align:right; font-weight:600;">${p[f.key] != null ? radarEsc(p[f.key]) : '—'}</td>`).join('')}
-            </tr>`).join('')}
-        </tbody>
-      </table>
-    </div>`;
+  await Promise.all(rows.map(p=>pjScoreCache.get(pjGameId(p))?.promise).filter(Boolean));
+  for(const [key,entry] of pjScoreCache){if(pjScoreCache.size<=20)break;if(!entry.pending)pjScoreCache.delete(key);}
+  if(seq!==pjGameSeq||owner!==currentPanelPlayer||!document.getElementById('pj-page')?.classList.contains('open'))return;
+  for(const p of rows){
+    const id=pjGameId(p),meta=pjCachedGameMeta(p);if(!id||!meta)continue;
+    for(const node of document.querySelectorAll('#pj-recent-grid [data-pj-game-meta],#pj-stats-gamelog [data-pj-game-meta]')){
+      if(node.dataset.pjGameMeta!==id)continue;
+      if(node.classList.contains('pj-match-line')){
+        node.querySelector('.pj-match-location').textContent=meta.local?'vs ':'@ ';
+        node.querySelector('.pj-match-result-inline').textContent=meta.score?(meta.result?meta.result+' · ':'')+meta.score:'';
+      }else{node.innerHTML=pjResultMarkup(meta);const loc=node.closest('.pj-recent-card')?.querySelector('.pj-recent-location');if(loc)loc.textContent=meta.local?'vs':'@';}
+    }
+  }
+}
+function pjResultMarkup(meta){
+  const result=meta?.result;
+  return result?`<span class="pj-result-badge ${result==='V'?'pj-win':'pj-loss'}" aria-label="${result==='V'?'Victoria':'Derrota'}">${result}</span><b>${mEsc(meta.score)}</b>`:
+    meta?.score?`<b>${mEsc(meta.score)}</b>`:'<span class="pj-result-unknown">Sin marcador</span>';
+}
+function pjGameDate(date){
+  const value=String(date||'');
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return value&&value!=='Desconocida'?value:'Sin fecha';
+  const d=new Date(value+'T12:00:00Z');
+  return isNaN(d.getTime())||d.toISOString().slice(0,10)!==value?formatDisplayDate(value):new Intl.DateTimeFormat('es-ES',{day:'numeric',month:'short',year:'2-digit',timeZone:'UTC'}).format(d);
+}
+const pjStatValue=v=>v==null||v===''?'—':typeof v==='number'&&!Number.isFinite(v)?'—':String(v).replace(/^(-?\d+)\.(\d+)$/,'$1,$2');
+function pjFollowMatch(event,id){
+  if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||event.button!==0)return true;
+  if(!/^[a-z0-9_-]+$/i.test(id||''))return true;
+  event.preventDefault();
+  navPush({type:'partido',id});
+  whenReady('actas',()=>{
+    if(history.state?.page?.type!=='partido'||history.state?.page?.id!==id)return;
+    const cached=pjScoreCache.get(id);
+    if(!Object.prototype.hasOwnProperty.call(_partidosCacheById,id)&&cached?.data&&Date.now()-cached.time<120000)_partidosCacheById[id]=cached.data;
+    if(Object.prototype.hasOwnProperty.call(_partidosCacheById,id))viewMatchStats(id);else fetchMatchPage(id);
+  });
+  return false;
+}
+function pjGameClub(p,size='sm'){
+  if(!p.rival)return '<span class="pj-game-rival-name">Rival sin identificar</span>';
+  const canonical=resolveTeamAlias(p.rival)?.canonical||p.rival;
+  return teamLogoHtml(canonical,size,statsSeasonEnd(p.temporada))+'<span class="pj-game-rival-name">'+mEsc(p.rival)+'</span>';
+}
+function pjGameCard(p){
+  const id=pjGameId(p),meta=pjCachedGameMeta(p);
+  const tag=id?'a':'div',href=id?` href="/#partido-${id}" data-match-id="${id}" onclick="return pjFollowMatch(event,this.dataset.matchId)" aria-label="${mEsc('Abrir acta contra '+(p.rival||'rival sin identificar')+' · '+pjGameDate(p.fecha))}"`:'';
+  return `<${tag} class="pj-recent-card${id?' is-clickable':''}"${href}>
+    <div class="pj-recent-meta"><span>${mEsc(pjGameDate(p.fecha))}</span><span class="pj-game-comp">${mEsc(pjGameCompKey(p))}</span></div>
+    <div class="pj-recent-opponent"><span class="pj-recent-location">${meta?.local===true?'vs':meta?.local===false?'@':''}</span>${pjGameClub(p,'lg')}</div>
+    <div class="pj-recent-result" data-pj-game-meta="${id}">${pjResultMarkup(meta)}</div>
+    <div class="pj-recent-stats"><span><strong>${mEsc(pjStatValue(p.puntos))}</strong><small>PTS</small></span><span><strong>${mEsc(pjStatValue(p.reb))}<i>/</i>${mEsc(pjStatValue(p.ast))}</strong><small>REB / AST</small></span><span><strong>${mEsc(pjStatValue(p.val))}</strong><small>VAL</small></span></div>
+    <span class="pj-recent-link">${id?'Ver acta →':'Acta no enlazada'}</span>
+  </${tag}>`;
+}
+function pjRenderGames(rows){
+  const section=document.getElementById('pj-recent-games');
+  section.hidden=false;
+  const stage=document.getElementById('pj-stats-season-filter').value;
+  if(stage!==pjGameStage){pjGameStage=stage;pjGameComp='';}
+  // No repetir un partido si aparece en dos documentos de estadísticas.
+  const seen=new Set();
+  pjGameRows=rows.filter(p=>{const id=pjGameId(p);if(!id)return true;if(seen.has(id))return false;seen.add(id);return true;});
+  const counts=new Map();
+  pjGameRows.forEach(p=>{const c=pjGameCompKey(p);counts.set(c,(counts.get(c)||0)+1);});
+  if(pjGameComp&&!counts.has(pjGameComp))pjGameComp='';
+  const labels=[['','Todas',pjGameRows.length],...[...counts].sort((a,b)=>Number(radarFriendlyCompetition(a[0]))-Number(radarFriendlyCompetition(b[0]))||a[0].localeCompare(b[0],'es')).map(([k,n])=>[k,k,n])];
+  const pills=document.getElementById('pj-game-filters');
+  pills.replaceChildren();
+  for(const [key,label,count] of labels){
+    const button=document.createElement('button');button.type='button';button.className='pj-game-pill';button.dataset.comp=key;
+    button.textContent=label+' · '+count;
+    button.setAttribute('aria-pressed',String(key===pjGameComp));
+    button.onclick=()=>{pjGameComp=key;pjApplyGameFilter();};pills.append(button);
+  }
+  pjApplyGameFilter();
+}
+function pjApplyGameFilter(){
+  pjStopGameLog();const seq=pjGameSeq;
+  const all=pjGameRows.filter(p=>!pjGameComp||pjGameCompKey(p)===pjGameComp);
+  pjGameVisible=all;
+  document.querySelectorAll('#pj-game-filters button').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.comp===pjGameComp)));
+  const recent=all.slice(0,5);
+  document.getElementById('pj-recent-title').textContent=recent.length===1?'Último partido':'Últimos '+(recent.length||5)+' partidos';
+  const stage=pjGameStage!==''?_currentPlayerStatsSeasons[Number(pjGameStage)]:null;
+  document.getElementById('pj-recent-caption').textContent=all.length?(stage?stageLabel(stage)+' · ':'')+'Partidos jugados registrados':'No hay actas con participación en este filtro.';
+  const grid=document.getElementById('pj-recent-grid');
+  grid.innerHTML=recent.length?recent.map(pjGameCard).join(''):'<p class="pp-empty">Sin partidos jugados registrados.</p>';
+  document.getElementById('pj-game-total').textContent=all.length+' PJ';
+  pjGameLimit=0;
+  document.getElementById('pj-stats-gamelog').replaceChildren();document.getElementById('pj-game-pager').replaceChildren();
+  const details=document.getElementById('pj-game-log-details');
+  details.ontoggle=()=>{
+    if(details.open){if(!pjGameLimit)pjBuildGameLog();else pjArmGamePager();}
+    else{pjGameObserver?.disconnect();pjGameObserver=null;}
+  };
+  if(details.open)pjBuildGameLog();
+  pjLoadRecentScores(recent,seq);
+}
+function pjOpenGameLog(){
+  const details=document.getElementById('pj-game-log-details');
+  details.open=true;
+  if(!pjGameLimit)pjBuildGameLog();
+  details.scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
+  details.querySelector('summary')?.focus({preventScroll:true});
+}
+function pjShotCell(p,key){
+  const c=p[key+'c'],i=p[key+'i'];
+  return c!=null&&i!=null?mEsc(pjStatValue(c))+'/'+mEsc(pjStatValue(i)):'—';
+}
+const PJ_LOG_BASIC=[['min','MIN'],['puntos','PTS'],['reb','REB'],['ast','AST'],['val','VAL']];
+const PJ_LOG_EXTRA=[['rob','ROB'],['tap','TAP'],['rebO','RO'],['rebD','RD'],['per','PÉR'],['pf','FC'],['fr','FR']];
+function pjGameLogRow(p){
+  const id=pjGameId(p),meta=pjCachedGameMeta(p),date=mEsc(pjGameDate(p.fecha));
+  const title=`<span class="pj-match-line" data-pj-game-meta="${id}"><span class="pj-match-location">${meta?.local===true?'vs ':meta?.local===false?'@ ':''}</span>${pjGameClub(p)}<small class="pj-match-result-inline">${meta?.score?mEsc((meta.result?meta.result+' · ':'')+meta.score):''}</small></span>`;
+  return `<tr${id?' class="pj-log-clickable"':''}>
+    <td class="pj-log-date"><b>${date}</b><small>${mEsc(pjGameCompKey(p))}</small></td>
+    <td class="pj-log-match">${id?`<a href="/#partido-${id}" data-match-id="${id}" onclick="return pjFollowMatch(event,this.dataset.matchId)">${title}<span class="pj-log-open" aria-hidden="true">↗</span></a>`:title}<small>${mEsc(p.equipo||'Equipo sin identificar')}${p.ronda?' · '+mEsc(p.ronda):''}</small></td>
+    ${PJ_LOG_BASIC.map(([k])=>`<td class="${k==='puntos'?'pj-log-points':''}">${mEsc(pjStatValue(p[k]))}</td>`).join('')}
+    ${['t2','t3','tl'].map(key=>`<td class="pj-log-shot">${pjShotCell(p,key)}</td>`).join('')}
+    ${PJ_LOG_EXTRA.map(([k])=>`<td class="pj-log-extra">${mEsc(pjStatValue(p[k]))}</td>`).join('')}
+  </tr>`;
+}
+function pjToggleGameColumns(){
+  pjShowExtra=!pjShowExtra;pjUpdateGameColumns();
+}
+function pjUpdateGameColumns(){
+  const button=document.getElementById('pj-log-extra-toggle'),root=document.getElementById('pj-stats-gamelog');
+  button.setAttribute('aria-pressed',String(pjShowExtra));button.textContent=pjShowExtra?'Menos estadísticas':'Más estadísticas';root.classList.toggle('pj-log-expanded',pjShowExtra);
+}
+function pjBuildGameLog(){
+  const root=document.getElementById('pj-stats-gamelog');
+  if(!pjGameVisible.length){root.innerHTML='<div class="pp-empty">Sin partidos jugados en este filtro.</div>';document.getElementById('pj-game-count').textContent='0 partidos';return;}
+  root.innerHTML=`<div class="pj-stats-table-wrap pj-log-wrap" tabindex="0" role="region" aria-label="Historial de partidos">
+    <table class="pj-stats-table pj-game-table"><thead><tr><th scope="col">Fecha / liga</th><th scope="col">Partido</th>
+    ${PJ_LOG_BASIC.map(([k,label])=>`<th scope="col">${label}</th>`).join('')}
+    ${['T2','T3','TL'].map(label=>`<th scope="col" class="pj-log-shot">${label}</th>`).join('')}
+    ${PJ_LOG_EXTRA.map(([k,label])=>`<th scope="col" class="pj-log-extra">${label}</th>`).join('')}</tr></thead><tbody></tbody></table>
+  </div>`;
+  root.onclick=event=>{
+    if(event.target.closest('a,button')||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+    const link=event.target.closest('tr.pj-log-clickable')?.querySelector('a');
+    if(link&&window.getSelection()?.isCollapsed!==false)link.click();
+  };
+  pjGameLimit=0;pjUpdateGameColumns();pjAppendGameRows();
+}
+function pjAppendGameRows(){
+  const tbody=document.querySelector('#pj-stats-gamelog tbody');if(!tbody)return;
+  const next=Math.min(pjGameLimit+30,pjGameVisible.length);
+  if(next>pjGameLimit)tbody.insertAdjacentHTML('beforeend',pjGameVisible.slice(pjGameLimit,next).map(pjGameLogRow).join(''));
+  pjGameLimit=next;
+  document.getElementById('pj-game-count').textContent='Mostrados '+pjGameLimit+' de '+pjGameVisible.length+' partidos';
+  const tail=document.getElementById('pj-game-pager');tail.replaceChildren();
+  pjGameObserver?.disconnect();pjGameObserver=null;
+  if(next<pjGameVisible.length){
+    const b=document.createElement('button');b.type='button';b.className='pj-game-more';b.textContent='Cargar más partidos';b.onclick=pjAppendGameRows;tail.append(b);
+    pjArmGamePager();
+  }
+}
+function pjArmGamePager(){
+  pjGameObserver?.disconnect();pjGameObserver=null;
+  if(typeof IntersectionObserver==='undefined'||!document.getElementById('pj-game-log-details').open||pjGameLimit>=pjGameVisible.length)return;
+  const tail=document.getElementById('pj-game-pager'),seq=pjGameSeq;
+  pjGameObserver=new IntersectionObserver((entries,observer)=>{
+    if(observer!==pjGameObserver||seq!==pjGameSeq||!entries.some(e=>e.isIntersecting)||!document.getElementById('pj-game-log-details').open||!document.getElementById('pj-page').classList.contains('open'))return;
+    observer.disconnect();pjAppendGameRows();
+  },{rootMargin:'180px 0px',threshold:0});
+  pjGameObserver.observe(tail);
 }
 
 function renderPlayerSalaryChart(stints) {

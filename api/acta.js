@@ -27,9 +27,9 @@ async function verifyAdmin(req) {
 import feed from "../scripts/actas-feed.cjs";
 export default async function handler(req,res) {
   res.setHeader('Cache-Control','private, no-store');
-  if(req.method!=='GET'&&!(req.method==='POST'&&['FEB','LBA','GBL'].includes(req.query.comp)))return res.status(405).end();
+  if(req.method!=='GET'&&!(req.method==='POST'&&['ABA','FEB','LBA','GBL'].includes(req.query.comp)))return res.status(405).end();
   const {year,game,comp='E',mode}=req.query;
-  if(typeof year!=='string'||!/^20\d\d$/.test(year)||!['E','U','ACB','FEB','LBA','GBL'].includes(comp)||(mode!=='calendar'&&(typeof game!=='string'||! (['E','U'].includes(comp)?/^[1-9]\d{0,3}$/:/^[1-9]\d{0,9}$/).test(game))))
+  if(typeof year!=='string'||!/^20\d\d$/.test(year)||!['E','U','ACB','ABA','FEB','LBA','GBL'].includes(comp)||(mode!=='calendar'&&(typeof game!=='string'||! (['E','U'].includes(comp)?/^[1-9]\d{0,3}$/:/^[1-9]\d{0,9}$/).test(game))))
     return res.status(400).json({error:'Revisa el año y el código de partido.'});
   const auth=await verifyAdmin(req);
   if(!auth.ok)return res.status(auth.status).json({error:auth.error});
@@ -53,6 +53,10 @@ export default async function handler(req,res) {
         if(req.method==='POST'){
           const html=req.body?.html;
           if(typeof html!=='string'||html.length>2000000)return res.status(400).json({error:'Selecciona un acta HTML oficial de menos de 2 MB.'});
+          if(comp==='ABA'){
+            const m=saved.find(g=>g.game===+game)||(await domestic.fetchSeason(comp,+year)).find(g=>g.game===+game);
+            return res.status(200).json(domestic.abaBox(html,+year,+game,m));
+          }
           return res.status(200).json(({FEB:domestic.febBox,LBA:domestic.italianBox,GBL:domestic.greekBox})[comp](html,+year,+game,saved.find(g=>g.game===+game)));
         }
         if(mode==='calendar'){

@@ -149,6 +149,7 @@ function brDraw(){
   brFilter();
 }
 function brFilter(){
+  radarStopPager("rankings");
   const root=brEl('results'),teams=brSection==='teams',cols=teams?brTeamCols:brPlayerCols;
   const q=normText(brEl('query').value.trim());
   const rows=brRows.slice().sort((a,b)=>{
@@ -170,9 +171,8 @@ function brFilter(){
     b.onclick=()=>{brDesc=key===brSort?!brDesc:true;brSort=key;brFilter()};th.append(b);head.append(th);
   }
   root.append(table);
-  let count=0;
-  function show(){
-    for(const r of rows.slice(count,count+40)){
+  function show(from,to){
+    for(const r of rows.slice(from,to)){
       const tr=body.insertRow(),btn=document.createElement('button');
       tr.insertCell().textContent=r.pos;btn.className='br-who';
       btn.innerHTML=`${teams?teamLogoHtml(r.name,'',brState.year):brPhoto(r.name)}<span><b>${mEsc(r.name)}</b><small>${teams?(r.comp?brCompetition(r.comp,brState.year):'Varias ligas'):brClub(r.team,brState.year)}</small></span>`;
@@ -182,13 +182,11 @@ function brFilter(){
         c.textContent=k==='run'?(r.run>0?'V':'D')+Math.abs(r.run):k==='pj'||k==='wins'?r[k]:brVal(r[k])+(k==='win'?'%':'');
       }
     }
-    count+=40;
-    if(count<rows.length){
-      const next=document.createElement('button');next.className='load-more-btn';next.textContent='Ver más puestos';
-      next.onclick=()=>{next.remove();show()};root.append(next);
-    }
   }
-  show();root.scrollTop=0;
+  show(0,40);
+  radarScrollPager({key:'rankings',view:'stats',host:root,shown:Math.min(40,rows.length),total:rows.length,step:40,label:'puestos',
+    append:(from,to)=>show(from,to)});
+  root.scrollTop=0;
 }
 function renderKPIs(){
   const filter=getFilteredTeams(),ok=t=>t&&t!=='—'&&!isNonTeam(t)&&(!filter||filter.has(t));

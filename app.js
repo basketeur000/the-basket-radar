@@ -4,7 +4,7 @@ function loadFeature(name){
   if(featureTasks.has(name))return featureTasks.get(name);
   const task=new Promise((resolve,reject)=>{
     const el=document.createElement('script');
-    el.src='/'+name+'.js?v='+(name==='estadisticas'?'20261230aba':name==='fichas'?'20261230v19':name==='edicion'?'20261230v19':name==='actas'?'20261227c11':['estadisticas','edicion','fichas','graficos'].includes(name)?'20261227c10':['equipo-stats','alta-acta'].includes(name)?'20261226s4':'20261226r5');
+    el.src='/'+name+'.js?v='+(name==='estadisticas'?'20261230aba':name==='fichas'?'20261230v19':name==='edicion'?'20261230v20':name==='graficos'?'20261230v20':name==='actas'?'20261227c11':['estadisticas','edicion','fichas','graficos'].includes(name)?'20261227c10':['equipo-stats','alta-acta'].includes(name)?'20261226s4':'20261226r5');
     el.onload=()=>{
       if(!readyFeatures.has(name)){reject(Error('Módulo incompleto: '+name));return;}
       resolve();
@@ -2127,6 +2127,14 @@ async function brExplore(){
 function setTab(t,el){
 
   if (t === 'admin' && !isAdmin()) return;
+  radarStopAllPagers();
+  if(currentTab!==t){
+    if(t==='rumores')window.rumorLimit=20;
+    if(t==='movimientos')window.movLimit=20;
+    if(t==='plantillas')window.plantillasLimit=20;
+    if(t==='agentes')window.faLimit=20;
+    if(t==='ligas')window.ligasLimit=24;
+  }
   document.title=el.textContent.trim()+' · Basket Radar';
   currentTab=t;
 
@@ -2165,6 +2173,84 @@ function getDtBadgeHtml() {
   return '<span class="badge" style="background:var(--c-gray-bg);color:var(--text-sub);padding:2px 6px;font-size:10px;margin-left:4px;border:1px solid var(--border);">DT</span>';
 }
 
+// Carga progresiva compartida por las listas públicas. Un observador por lista,
+ // sin listeners de scroll continuos. El botón permite cargar manualmente con teclado.
+const radarListPagers=new Map();
+function radarStopPager(key){
+  const old=radarListPagers.get(key);
+  if(!old)return;
+  radarListPagers.delete(key);
+  old.observer?.disconnect();
+  old.tail?.remove();
+}
+function radarStopAllPagers(){
+  for(const key of [...radarListPagers.keys()])radarStopPager(key);
+}
+function radarScrollPager({key,view,host,shown,total,step=20,append,update,label='registros',tableCols=0}){
+  radarStopPager(key);
+  if(shown>=total||!host)return;
+  const tail=document.createElement(tableCols?'tr':'div');
+  tail.className='radar-scroll-tail';
+  const inner=tableCols?document.createElement('td'):tail;
+  if(tableCols){inner.colSpan=tableCols;tail.append(inner);}
+  const button=document.createElement('button');
+  button.type='button';button.className='radar-scroll-more';
+  inner.append(button);host.append(tail);
+  let count=shown,busy=false;
+  const state={tail,observer:null,view};
+  radarListPagers.set(key,state);
+  const active=()=>radarListPagers.get(key)===state&&tail.isConnected&&currentTab===view&&tail.getClientRects().length>0;
+  const text=()=>{button.textContent='Mostrados '+count+' de '+total+' '+label+' · Cargar más';button.disabled=false;};
+  const arm=()=>{
+    if(typeof IntersectionObserver==='undefined'||!active())return;
+    state.observer?.disconnect();
+    state.observer=new IntersectionObserver((entries,observer)=>{
+      if(observer!==state.observer||!entries.some(e=>e.isIntersecting)||!active()||busy)return;
+      load();
+    },{root:null,rootMargin:'380px 0px',threshold:0});
+    state.observer.observe(tail);
+  };
+  function load(){
+    if(!active()||busy||count>=total)return;
+    busy=true;button.disabled=true;state.observer?.disconnect();state.observer=null;
+    const next=Math.min(total,count+step);
+    try{
+      append(count,next,tail);
+      if(radarListPagers.get(key)!==state)return; // la vista se ha vuelto a dibujar
+      count=next;
+      if(update)update(count);
+      if(count>=total){radarStopPager(key);return;}
+      text();
+    }catch(error){
+      console.error('Error cargando más '+label,error);
+      button.textContent='No se pudo cargar más · Reintentar';button.disabled=false;
+      return; // si falla, no se reintenta automáticamente
+    }finally{busy=false;}
+    requestAnimationFrame(arm);
+  }
+  button.addEventListener('click',load);
+  text();arm();
+}
+function radarPagedHTML({key,view,host,rows,limit,render,step=20,label,tableCols=0}){
+  radarStopPager(key);
+  const shown=Math.min(rows.length,Math.max(step,Number(window[limit])||step));
+  host.innerHTML=render(rows.slice(0,shown));
+  radarScrollPager({key,view,host,shown,total:rows.length,step,label,tableCols,
+    append:(from,to,tail)=>tail.insertAdjacentHTML('beforebegin',render(rows.slice(from,to))),
+    update:count=>{window[limit]=count;}});
+}
+// Una búsqueda pendiente de debounce no debe activar una página de la lista antigua.
+for(const type of ['input','change'])document.addEventListener(type,event=>{
+  const id=event.target?.id;
+  const filters={
+    sr:'rumores','fr-equipo':'rumores','fr-fiab':'rumores',
+    sm:'movimientos','fm-tipo':'movimientos','fm-equipo':'movimientos','fm-liga':'movimientos',
+    sp:'plantillas','sp-equipo':'plantillas','fp-comp':'plantillas','fp-temporada':'plantillas','radar-team-mode':'plantillas',
+    'fa-search':'agentes','fa-equipo-search':'agentes','fa-posicion':'agentes','fa-nacionalidad':'agentes',
+    'lg-search':'ligas','br-query':'rankings'
+  };
+  if(filters[id])radarStopPager(filters[id]);
+},true);
 window.rumorLimit = 20;
 
 let _rumoresDirty = true;
@@ -2174,6 +2260,7 @@ function renderRumores(){
   renderRumoresImpl();
 }
 function renderRumoresImpl(){
+  radarStopPager("rumores");
   prepareRumorChoices();
   renderRumorSourcesPanel();
   const q=normText(document.getElementById('sr').value);
@@ -2189,8 +2276,7 @@ function renderRumoresImpl(){
   document.getElementById('rumor-count').textContent=`(${list.length})`;
   const el=document.getElementById('rumores-list');
   if(!list.length){el.innerHTML='<div class="empty">No hay rumores que coincidan con la búsqueda</div>';return;}
-  const toShow = list.slice(0, window.rumorLimit);  
-  let html=toShow.map(r=>`
+  const renderBatch=items=>items.map(r=>`
     <div class="rumor-card" onclick="viewRumor(${r.id})">
       <div class="card-actions">
         <button class="card-action-btn edit" onclick="event.stopPropagation(); editRumor(${r.id})" title="Editar Rumor"><svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg></button>
@@ -2222,13 +2308,7 @@ function renderRumoresImpl(){
     </div>
   `).join('');
 
-  if (list.length > window.rumorLimit) {
-    html += `<button class="load-more-btn" style="margin:10px auto 0; width:auto; padding:0 20px;" onclick="window.rumorLimit += 20; renderRumores()">
-      ⬇ Cargar más rumores (${list.length - window.rumorLimit} restantes)
-    </button>`;
-  }
-
-  el.innerHTML = html;
+  radarPagedHTML({key:'rumores',view:'rumores',host:el,rows:list,limit:'rumorLimit',render:renderBatch,label:'rumores'});
 }
 
 window.movLimit = 20;  
@@ -2241,6 +2321,7 @@ function renderMov(){
   renderMovImpl();
 }
 function renderMovImpl(){
+  radarStopPager("movimientos");
   document.getElementById("view-movimientos").classList.toggle("radar-paid-market",isPremiumUser());
   const q=normText(document.getElementById('sm').value);
   const ft=document.getElementById('fm-tipo').value;
@@ -2278,11 +2359,10 @@ function renderMovImpl(){
     sorted = [];
     groups.forEach(list => { groupStartIds.add(list[0].id); sorted.push(...list); });
   }
-  const toShow = sorted.slice(0, window.movLimit);  
   const bc={Alta:'b-alta',Baja:'b-baja',Renovación:'b-renovacion',Traspaso:'b-traspaso',Cesión:'b-cesion','Retorno cesión':'b-cesion'};
   const ini=s=>s.split(' ').slice(0,2).map(w=>w[0]||'').join('').toUpperCase();
 
-  let html = toShow.map(m=>`<tr class="${groupStartIds.has(m.id) ? 'mov-group-start' : ''}" style="${m.compensada ? 'opacity:0.7;' : ''}">
+  const renderBatch=items=>items.map(m=>`<tr class="${groupStartIds.has(m.id) ? 'mov-group-start' : ''}" style="${m.compensada ? 'opacity:0.7;' : ''}">
     <td data-label="Jugador"><div class="player-cell">${playerAvatarHtml(m.jugador, ini(m.jugador))}<span style="font-weight:600; cursor:pointer; color:var(--c-blue);" onclick="showPlayerPage('${m.jugador.replace(/'/g,"\\'")}')">${m.jugador}</span> ${m.isDt ? getDtBadgeHtml() : ''}</div></td>
     <td data-label="Tipo"><span class="badge ${bc[m.tipo]||'b-falta'}">${m.tipo}</span>${m.compensada ? ' <span title="Destino pendiente de confirmar" style="font-size:10px;color:var(--text-sub);">·sin destino</span>' : ''}</td>
     <td data-label="De" class="radar-move-club"><div class="radar-move-club-inner">${teamLogosMultiHtml(m.origen, 'sm')}<span>${teamNameDisplay(m.origen)}</span></div></td>
@@ -2299,14 +2379,7 @@ function renderMovImpl(){
     </td>
   </tr>`).join('');
 
-  if(sorted.length > window.movLimit) {
-      html += `<tr><td colspan="8" style="text-align:center; padding:20px; border-bottom:none;">
-        <button class="load-more-btn" style="margin:0 auto; width:auto; padding:0 20px;" onclick="window.movLimit += 20; renderMov()">
-          ⬇ Cargar más movimientos (${sorted.length - window.movLimit} restantes)
-        </button>
-      </td></tr>`;
-  }
-  tb.innerHTML = html;
+  radarPagedHTML({key:'movimientos',view:'movimientos',host:tb,rows:sorted,limit:'movLimit',render:renderBatch,label:'movimientos',tableCols:8});
 }
 
 function openAddPlayerModal(team) {
@@ -2455,7 +2528,8 @@ function teamHistoryLookup(year){
   }
   return name=>entries.get(name.trim().toLowerCase())?.find(e=>compHistoryEntryCoversYear(e,year))?.comps||[];
 }
-function renderPlantillasImpl(){
+function renderPlantillasImpl(appendFrom=0){
+  radarStopPager("plantillas");
   const mode = document.getElementById('radar-team-mode');
   if (mode && mode.value === 'directory' && !document.getElementById('sp').value.trim()) {
     const q = normText(document.getElementById('sp-equipo').value).trim();
@@ -2477,7 +2551,8 @@ function renderPlantillasImpl(){
     root.replaceChildren();
     const count = document.createElement('p'); count.className='radar-directory-count'; count.textContent=teams.length ? 'Mostrando '+Math.min(limit,teams.length)+' de '+teams.length+' equipos' : 'Sin coincidencias. Prueba otra competición o limpia los filtros.'; root.append(count);
     const grid=document.createElement('div'); grid.className='radar-team-grid'; root.append(grid);
-    for (const t of teams.slice(0,limit)) {
+    const addCards=(from,to)=>{
+    for (const t of teams.slice(from,to)) {
       const a=document.createElement('a'); a.className='radar-team-card'; a.href=navPageUrl({type:'equipo',id:t,season:year});
       const logo=document.createElement('div'); logo.innerHTML=teamLogoHtml(t,'lg',year); a.append(logo);
       const body=document.createElement('div'); const title=document.createElement('strong'); title.textContent=year ? getTeamNameForYear(t,year) : t; body.append(title);
@@ -2485,15 +2560,11 @@ function renderPlantillasImpl(){
       const arrow=document.createElement('span');arrow.textContent='›';a.append(arrow);
       a.addEventListener('click',e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button!==0)return;e.preventDefault();showTeamPage(t,year);}); grid.append(a);
     }
-    if(teams.length>limit){
-      const b=document.createElement('button');
-      b.type='button';
-      b.className='load-more-btn';
-      b.style.cssText='margin:16px auto 28px;min-height:44px;padding:0 20px;font-weight:600';
-      b.textContent='Cargar más equipos ('+(teams.length-limit)+' restantes)';
-      b.onclick=()=>{window.plantillasLimit=limit+20;renderPlantillasImpl();};
-      root.append(b);
-    }
+    };
+    const displayed=Math.min(limit,teams.length);
+    addCards(0,displayed);
+    radarScrollPager({key:'plantillas',view:'plantillas',host:root,shown:displayed,total:teams.length,label:'equipos',
+      append:(from,to)=>addCards(from,to),update:n=>{window.plantillasLimit=n;count.textContent='Mostrando '+n+' de '+teams.length+' equipos';}});
     return;
   }
 
@@ -2524,6 +2595,7 @@ function renderPlantillasImpl(){
   let html = '';
   let shownTeamsCount = 0;
   let hiddenTeamsCount = 0;
+  const prefixTeams=[];
 
   const histRosterIndex = isHistorical ? buildHistoricalRosterIndex(seasonYear) : null;
   const loanMovementsByPlayer = isHistorical ? null : (() => {
@@ -2572,6 +2644,7 @@ function renderPlantillasImpl(){
 
     if (shownTeamsCount >= window.plantillasLimit) { hiddenTeamsCount++; return; }
     shownTeamsCount++;
+    if(shownTeamsCount<=appendFrom){prefixTeams.push(t);return;}
     if (!qPlayer) { players = _buildPlayers(); teamRumors = _buildRumors(); teamBajas = _buildBajas(); }
 
     const contractEnd=String(seasonYear||getCurrentSeasonEndYear());
@@ -2584,7 +2657,7 @@ function renderPlantillasImpl(){
     const compBadgesHtml = teamComps.map(c => compBadgeHtml(c, isHistorical ? seasonYear : null)).join('');
 
     html+=`
-    <details class="eq-section" ${isOpen}>
+    <details class="eq-section" data-radar-team="${mEsc(t)}" ${isOpen}>
       <summary class="eq-header" title="Pulsa para desplegar o plegar la plantilla">
         <div class="eq-title-group">
           <svg class="chevron" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M19 9l-7 7-7-7"></path></svg>
@@ -2749,13 +2822,16 @@ function renderPlantillasImpl(){
     </details>`;
   });
 
-  if (hiddenTeamsCount > 0) {
-    html += `<button class="load-more-btn" style="margin:10px auto 0; width:auto; padding:0 20px;" onclick="window.plantillasLimit += 20; renderPlantillas()">
-      ⬇ Cargar más equipos (${hiddenTeamsCount} restantes)
-    </button>`;
-  }
+  if(appendFrom){
+    const existing=[...el.querySelectorAll(':scope > .eq-section')].map(e=>e.dataset.radarTeam);
+    if(existing.length!==appendFrom||prefixTeams.length!==appendFrom||existing.some((t,i)=>t!==prefixTeams[i])){
+      renderPlantillasImpl(0);return;
+    }
+    el.insertAdjacentHTML('beforeend',html);
+  }else el.innerHTML=html||'<div class="empty">No se encontraron equipos ni jugadores que coincidan con la búsqueda.</div>';
+  if(hiddenTeamsCount>0)radarScrollPager({key:'plantillas',view:'plantillas',host:el,shown:shownTeamsCount,total:shownTeamsCount+hiddenTeamsCount,label:'equipos',
+    append:(from,to)=>{window.plantillasLimit=to;renderPlantillasImpl(from);}});
 
-  el.innerHTML=html||'<div class="empty">No se encontraron equipos ni jugadores que coincidan con la búsqueda.</div>';
 }
 
 let _modalSnapshots = {};
@@ -3458,6 +3534,7 @@ function playerMatchesYear(p, year) {
 }
 
 function renderAgentes() {
+  radarStopPager("agentes");
   const expiry=getCurrentSeasonEndYear();
   document.querySelectorAll('.fa-year-btn[data-offset]').forEach(b=>{
     b.textContent=b.dataset.year=String(expiry+Number(b.dataset.offset));
@@ -3556,9 +3633,8 @@ function renderAgentes() {
   }
 
   const sortedRows = getSortedAgentes(rows2);
-  const toShow = sortedRows.slice(0, window.faLimit);  
   const ini = s => s.split(' ').slice(0,2).map(w=>w[0]||'').join('').toUpperCase();
-  let html = toShow.map(r => {
+  const renderBatch=items=>items.map(r => {
     const info=getPlayerInfo(r.name),age=calcAge(info.fechaNacimiento);
     let contClass, contLabel;
     if (r.status === 'ret') {
@@ -3603,14 +3679,7 @@ function renderAgentes() {
     </tr>`;
   }).join('');
 
-  if (sortedRows.length > window.faLimit) {
-    html += `<tr><td colspan="7" style="text-align:center; padding:20px; border-bottom:none;">
-      <button class="load-more-btn" style="margin:0 auto; width:auto; padding:0 20px;" onclick="window.faLimit += 20; renderAgentes()">
-        ⬇ Cargar más jugadores (${sortedRows.length - window.faLimit} restantes)
-      </button>
-    </td></tr>`;
-  }
-  tb.innerHTML = html;
+  radarPagedHTML({key:'agentes',view:'agentes',host:tb,rows:sortedRows,limit:'faLimit',render:renderBatch,label:'jugadores',tableCols:7});
 }
 
 let currentChart = 'actividad';
@@ -3810,7 +3879,9 @@ function getTeamsForComp(compKey, seasonYear) {
 
 const HIDDEN_LIGA_KEYS = ['amistosos', 'amistoso'];
 
+window.ligasLimit=24;
 function renderLigas() {
+  radarStopPager("ligas");
   const el = document.getElementById('ligas-list');
   if (!el) return;
   const q = normText(document.getElementById('lg-search') ? document.getElementById('lg-search').value : '').trim();
@@ -3840,12 +3911,9 @@ function renderLigas() {
     </div>`;
   };
 
-  let html = activeComps.map(c => renderCard(c, false)).join('');
-  if (dissolvedComps.length) {
-    html += `<div class="ligas-section-divider" style="grid-column:1/-1;">🪦 Ligas desaparecidas</div>`;
-    html += dissolvedComps.map(c => renderCard(c, true)).join('');
-  }
-  el.innerHTML = html;
+  const rows=[...activeComps.map(c=>({c,dissolved:false})),...dissolvedComps.map((c,i)=>({c,dissolved:true,divider:i===0}))];
+  const renderBatch=items=>items.map(r=>(r.divider?'<div class="ligas-section-divider" style="grid-column:1/-1;">Ligas desaparecidas</div>':'')+renderCard(r.c,r.dissolved)).join('');
+  radarPagedHTML({key:'ligas',view:'ligas',host:el,rows,limit:'ligasLimit',step:24,render:renderBatch,label:'ligas'});
 }
 
 function slugifyCompForResultados(s) {
@@ -4682,23 +4750,24 @@ const PH_BAD_FILE_RE = /(logo|crest|badge|escudo|emblem|flag|bandera|\bmap\b|map
 
 document.addEventListener('paste', async (e) => {
   const panel = document.getElementById('player-panel');
-  if (!panel || !panel.classList.contains('open') || !currentPanelPlayer) return;
+  if (!isAdmin() || !panel || !panel.classList.contains('open') || !currentPanelPlayer) return;
   const t = e.target;
   const inField = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
   const img = [...((e.clipboardData && e.clipboardData.items) || [])].find(i => i.type.startsWith('image/'));
-  if (img) { e.preventDefault(); try { ppSetPhoto(await photoFileToSmallDataUrl(img.getAsFile())); showToast('📷 Imagen pegada'); } catch (err) { showToast('No se pudo leer la imagen'); } return; }
+  if (img) { e.preventDefault(); const f=img.getAsFile();if(f)await careerUploadFiles([f],!e.target.closest?.('.photo-editor'));return; }
   if (!inField) {
     const txt = ((e.clipboardData && e.clipboardData.getData('text')) || '').trim();
     if (/^https?:\/\/\S+$/i.test(txt) && (/\.(png|jpe?g|webp|gif|avif)(\?\S*)?$/i.test(txt) || /upload\.wikimedia\.org/i.test(txt))) { e.preventDefault(); ppSetPhoto(txt); showToast('📷 Enlace de foto pegado'); }
   }
 });
 
-document.addEventListener('dragover', (e) => { if (e.target.closest && e.target.closest('#player-panel .eq-logo-edit')) e.preventDefault(); });
+document.addEventListener('dragover', (e) => { if (isAdmin()&&e.target.closest?.('#player-panel .eq-logo-edit,#career-photo-drop')) e.preventDefault(); });
 document.addEventListener('drop', async (e) => {
-  if (!(e.target.closest && e.target.closest('#player-panel .eq-logo-edit'))) return;
+  if (!isAdmin()||!e.target.closest?.('#player-panel .eq-logo-edit,#career-photo-drop')) return;
   e.preventDefault();
-  const f = [...(e.dataTransfer.files || [])].find(x => x.type.startsWith('image/'));
-  if (f) { try { ppSetPhoto(await photoFileToSmallDataUrl(f)); } catch (err) { showToast('No se pudo leer la imagen'); } return; }
+  const files=[...(e.dataTransfer.files||[])];
+  if(files.length){const history=!!e.target.closest('#career-photo-drop');await careerUploadFiles(history?files:files.slice(0,1),!history);return;}
+  if(e.target.closest('#career-photo-drop'))return;
   const url = (e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text') || '').trim();
   if (/^https?:\/\//i.test(url)) ppSetPhoto(url);
 });
@@ -4833,8 +4902,8 @@ function sortTable(table, col, thEl) {
   });
   thEl.classList.add(state.dir === 1 ? 'asc' : 'desc');
 
-  if (table === 'mov') renderMov();
-  else renderAgentes();
+  if (table === 'mov') {window.movLimit=20;renderMov();}
+  else {window.faLimit=20;renderAgentes();}
 }
 
 function getSortedMovements(rows) {

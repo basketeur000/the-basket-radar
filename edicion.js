@@ -2017,6 +2017,7 @@ function openPlayerEditPanel(playerName) {
   const manoEl = document.getElementById('pp-mano'); if (manoEl) manoEl.value = pinfo.mano || '';
   const dorsalEl = document.getElementById('pp-dorsal'); if (dorsalEl) dorsalEl.value = pinfo.dorsal || '';
   previewPlayerPhoto();
+  careerPhotoStatus('');
   renderCareerPhotoEditor();
   const nacionalidadesLabel = [pinfo.nacionalidad, pinfo.nacionalidad2].filter(Boolean).join(' / ');
   const profileBits = [pinfo.posicion, pinfo.altura ? `${pinfo.altura} cm` : '', nacionalidadesLabel].filter(Boolean);
@@ -4855,12 +4856,9 @@ function previewPlayerPhoto() {
   }
 }
 
-async function handlePlayerPhotoUpload(event) {
-  const file = event.target.files[0];
-  event.target.value = '';
-  if (!file) return;
-  try { ppSetPhoto(await photoFileToSmallDataUrl(file)); }
-  catch (e) { showToast('No se pudo leer esa imagen'); }
+async function handlePlayerPhotoUpload(event){
+ const files=[...event.target.files].slice(0,1);event.target.value='';
+ await careerUploadFiles(files,true);
 }
 
 function editMovFromPanel(id) {
@@ -6207,23 +6205,185 @@ async function saveBoxscoreEdit(){
 
 readyFeatures.add('edicion');
 
+// Biblioteca de retratos: los ficheros llegan a GitHub mediante la API existente
+// autenticada con el ID token de Firebase. Nunca se guarda el base64 en Firestore.
+let careerPhotoUploadBusy=false;
+function careerPhotoStatus(text){
+ const el=document.getElementById('career-photo-status');if(el)el.textContent=text;
+}
+function careerPhotoList(key){
+ const list=PLAYER_INFO[key]?.fotosHistoria;
+ return Array.isArray(list)?list.filter(p=>p&&typeof p==='object'):[];
+}
+function careerPhotoCanWrite(){
+ if(!isAdmin()||!firebaseAuth?.currentUser){showToast('Necesitas una sesión de administrador');return false;}
+ if(!isFirebaseInitialized||!allShardsSeen()){showToast('Espera a que termine la sincronización de datos antes de editar las fotos');return false;}
+ return true;
+}
+function careerPhotoSeason(value){
+ const year=statsSeasonEnd(String(value||'').trim());
+ return year&&year>=1900&&year<=2100?seasonEndYearToLabel(year):'';
+}
+async function careerPhotoData(file){
+ const mime=String(file.type||'').toLowerCase();
+ if(!/^image\/(jpeg|png|webp|avif)$/.test(mime)&&!(mime===''&&/\.(?:jpe?g|png|webp|avif)$/i.test(file.name||'')))throw Error('Formato no admitido (JPG, PNG, WebP o AVIF)');
+ if(file.size>20*1024*1024)throw Error('Supera el límite de 20 MB');
+ const bmp=await createImageBitmap(file);
+ try{
+  const c=document.createElement('canvas'),ratio=Math.min(1,1100/Math.max(bmp.width,bmp.height));
+  if(!bmp.width||!bmp.height)throw Error('Imagen vacía');
+  c.width=Math.max(1,Math.round(bmp.width*ratio));c.height=Math.max(1,Math.round(bmp.height*ratio));
+  const ctx=c.getContext('2d');if(!ctx)throw Error('No se pudo preparar la imagen');
+  ctx.drawImage(bmp,0,0,c.width,c.height);
+  // WebP mantiene la transparencia y evita fotos de varios MB. PNG es un fallback.
+  let url=c.toDataURL('image/webp',.86);
+  if(url.length>1700000){
+   const ratio2=Math.min(1,760/Math.max(bmp.width,bmp.height));
+   c.width=Math.max(1,Math.round(bmp.width*ratio2));c.height=Math.max(1,Math.round(bmp.height*ratio2));
+   c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);url=c.toDataURL('image/webp',.78);
+  }
+  if(!/^data:image\/(webp|png|jpeg);base64,/.test(url)||url.length>2200000)throw Error('No se pudo comprimir la imagen');
+  return url;
+ }finally{bmp.close?.();}
+}
+async function careerPhotoKey(player,data){
+ const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(data));
+ const hash=[...new Uint8Array(bytes)].map(x=>x.toString(16).padStart(2,'0')).join('').slice(0,28);
+ // La huella precede al nombre: el servidor limita el slug a 50 caracteres.
+ return 'hist-'+hash+'-'+player.slice(0,68);
+}
+async function handleCareerPhotoUpload(event){
+ const files=[...event.target.files];event.target.value='';
+ await careerUploadFiles(files,false);
+}
+async function careerUploadFiles(files,primary=false){
+ const user=firebaseAuth?.currentUser;
+ if(!careerPhotoCanWrite()||!user||!currentPanelPlayer)return;
+ if(!files.length)return;
+ if(careerPhotoUploadBusy){showToast('Espera a que termine la subida anterior');return;}
+ if(files.length>20){showToast('Selecciona como máximo 20 fotos por tanda');return;}
+ const player=currentPanelPlayer,key=player.toLowerCase(),uid=user.uid;
+ const sameSession=()=>isAdmin()&&isFirebaseInitialized&&allShardsSeen()&&firebaseAuth?.currentUser?.uid===uid;
+ const samePlayer=()=>currentPanelPlayer?.toLowerCase()===key;
+ const uploadBtn=document.getElementById('career-photo-upload');
+ const input=document.getElementById('career-photo-files');
+ careerPhotoUploadBusy=true;if(uploadBtn)uploadBtn.disabled=true;if(input)input.disabled=true;
+ if(samePlayer())careerPhotoStatus('Preparando '+files.length+' foto(s)…');
+ let ok=0,failed=[],items=[],size=0,changed=false,uploaded=[];
+ const updateStatus=t=>{if(samePlayer())careerPhotoStatus(t);};
+ async function sendBatch(){
+  if(!items.length)return;
+  if(!sameSession())throw Error('La sesión de administrador ha cambiado');
+  const batch=items;items=[];size=0;
+  let response,answer;
+  try{
+   const token=await user.getIdToken();
+   response=await fetch(MIRROR_API,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({items:batch})});
+   answer=await response.json().catch(()=>({}));
+   if(!response.ok)throw Error(answer.error||'HTTP '+response.status);
+  }catch(e){batch.forEach(b=>failed.push(b.key+': '+e.message));return;}
+  if(!sameSession())throw Error('La sesión cambió durante la subida; vuelve a entrar como admin para registrar las fotos');
+  for(const item of batch){
+   const result=(answer.results||[]).find(x=>x.key===item.key);
+   const url=result?.ok?radarUrl(result.url):'';
+   if(!url){failed.push(result?.error||'GitHub no confirmó la foto');continue;}
+   uploaded.push(url);
+   changed=true;ok++;
+  }
+  updateStatus('Guardadas en GitHub: '+ok+' / '+files.length+(failed.length?' · errores: '+failed.length:''));
+ }
+ try{
+  const cfg=await mirrorConfig();
+  if(!cfg.configured)throw Error('GitHub no está configurado en Vercel: '+(cfg.missing||[]).join(', '));
+  for(let i=0;i<files.length;i++){
+   if(!sameSession())throw Error('La sesión de administrador ha cambiado');
+   updateStatus('Preparando '+(i+1)+' de '+files.length+' · '+ok+' guardadas');
+   try{
+    const url=await careerPhotoData(files[i]);
+    const photoKey=await careerPhotoKey(key,url);
+    if(items.some(b=>b.key===photoKey))continue; // mismo archivo dos veces en la tanda
+    if(items.length>=4||size+url.length>2500000)await sendBatch();
+    items.push({key:photoKey,url});size+=url.length;
+   }catch(e){failed.push((files[i].name||'Imagen')+': '+e.message);}
+  }
+  await sendBatch();
+ }catch(e){failed.push(e.message);}
+ finally{
+  if(changed&&sameSession()){
+   // Aplicar una sola vez al estado más reciente: una sincronización de
+   // Firestore durante la subida no puede borrar las fotos de la tanda.
+   const info=PLAYER_INFO[key]||{},list=careerPhotoList(key).slice();
+   for(const url of uploaded)if(!list.some(p=>p.url===url))list.push({team:'',season:'',url});
+   PLAYER_INFO[key]={...info,fotosHistoria:list,...(primary?{foto:uploaded[uploaded.length-1]}:{})};
+   if(primary&&samePlayer()){
+     document.getElementById('pp-foto-url').value=PLAYER_INFO[key].foto||'';previewPlayerPhoto();
+     const avatar=document.getElementById('pp-avatar');if(avatar){const img=document.createElement('img');img.src=PLAYER_INFO[key].foto;img.alt=player;img.style.cssText='width:100%;height:100%;object-fit:cover;border-radius:inherit';avatar.replaceChildren(img);}
+   }
+   if(samePlayer())renderCareerPhotoEditor();
+   updateStatus('Guardando la biblioteca del jugador…');
+   let synced=false;
+   try{synced=await saveData();}catch(e){failed.push('Error guardando la ficha: '+e.message);}
+   updateStatus(ok+' foto(s) en GitHub · '+(synced?'ficha guardada':'ficha local: reintenta Guardar datos')+(failed.length?' · '+failed.length+' error(es): '+failed.slice(0,2).join(' / '):''));
+   showToast(ok+' foto(s) subidas a GitHub para '+player+(synced?'. Ficha guardada.':'. Sincronización pendiente.'));
+  }else if(failed.length){updateStatus(failed.slice(0,2).join(' / '));showToast('No se pudo completar la subida: '+failed[0]);}
+  careerPhotoUploadBusy=false;if(uploadBtn)uploadBtn.disabled=false;if(input)input.disabled=false;
+  if(samePlayer()&&changed)renderCareerPhotoEditor();
+ }
+}
 function renderCareerPhotoEditor(){
- const el=document.getElementById('photo-history-editor');if(!el||!currentPanelPlayer)return;
- const list=PLAYER_INFO[currentPanelPlayer.toLowerCase()]?.fotosHistoria||[];
- el.innerHTML=list.map((p,i)=>`<div class="photo-editor-row"><img src="${mEsc(p.url)}" alt="" onerror="this.hidden=true"><span>${mEsc(p.team)} · ${mEsc(p.season)}</span><button type="button" class="btn-secondary" onclick="removeCareerPhoto(${i})" aria-label="Eliminar foto">Eliminar</button></div>`).join('');
+ const el=document.getElementById('photo-history-editor');if(!el)return;
+ el.replaceChildren();
+ if(!isAdmin()||!currentPanelPlayer)return;
+ const key=currentPanelPlayer.toLowerCase(),list=careerPhotoList(key);
+ const pending=list.filter(p=>!p.team||!p.season).length;
+ const summary=document.createElement('p');summary.className='photo-library-count';
+ summary.textContent=list.length+' fotos registradas · '+pending+' por asignar';
+ el.append(summary);
+ for(const [i,p] of list.entries()){
+  const url=radarUrl(p.url);
+  if(!url)continue;
+  const card=document.createElement('div');card.className='photo-library-card';
+  const img=document.createElement('img');img.src=url;img.loading='lazy';img.decoding='async';img.alt='Foto '+(i+1);img.onerror=()=>{img.hidden=true;};
+  const fields=document.createElement('div');fields.className='photo-library-fields';
+  const status=document.createElement('span');status.className='photo-assign-state'+(p.team&&p.season?' assigned':' pending');
+  status.textContent=p.team&&p.season?'Asignada':'Por asignar';
+  const teamLabel=document.createElement('label');teamLabel.textContent='Equipo';
+  const team=document.createElement('input');team.className='form-input';team.setAttribute('list','team-list');team.placeholder='Buscar o escribir equipo';team.value=p.team||'';teamLabel.append(team);
+  const yearLabel=document.createElement('label');yearLabel.textContent='Temporada';
+  const year=document.createElement('input');year.className='form-input';year.placeholder='2026-27';year.maxLength=20;year.value=p.season||'';yearLabel.append(year);
+  const actions=document.createElement('div');actions.className='photo-library-actions';
+  const save=document.createElement('button');save.type='button';save.className='btn-secondary';save.textContent='Guardar asignación';
+  save.onclick=()=>assignCareerPhoto(key,i,url,team.value,year.value);
+  const main=document.createElement('button');main.type='button';main.className='btn-secondary';main.textContent='Usar como principal';
+  main.onclick=()=>{if(!careerPhotoCanWrite()||currentPanelPlayer?.toLowerCase()!==key)return;ppSetPhoto(url);showToast('Foto principal actualizada');};
+  const remove=document.createElement('button');remove.type='button';remove.className='photo-remove-link';remove.textContent='Quitar';
+  remove.onclick=()=>removeCareerPhoto(i);
+  actions.append(save,main,remove);fields.append(status,teamLabel,yearLabel,actions);card.append(img,fields);el.append(card);
+ }
+}
+function assignCareerPhoto(key,i,url,team,season){
+ if(!careerPhotoCanWrite()||currentPanelPlayer?.toLowerCase()!==key)return;
+ team=String(team||'').trim();season=careerPhotoSeason(season);
+ if(!team||!season){showToast('Indica un equipo y una temporada válida (2026-27)');return;}
+ const info=PLAYER_INFO[key],list=careerPhotoList(key);
+ if(!info||radarUrl(list[i]?.url)!==url)return;
+ const canonical=resolveTeamAlias(team)?.canonical||getAllTeams().find(t=>normText(t)===normText(team))||team;
+ if(list.some((x,n)=>n!==i&&x.url===url&&normText(x.team)===normText(canonical)&&careerPhotoSeason(x.season)===season)){showToast('Esa foto ya está asignada a ese equipo y temporada');return;}
+ PLAYER_INFO[key]={...info,fotosHistoria:list.map((p,n)=>n===i?{...p,team:canonical,season}:p)};
+ renderCareerPhotoEditor();saveDataDebounced();showToast('Asignación guardada · sincronizando');
 }
 function addCareerPhoto(){
- if(!isAdmin()||!currentPanelPlayer)return;
- const team=document.getElementById('photo-team').value.trim(),season=document.getElementById('photo-year').value.trim(),url=radarUrl(document.getElementById('photo-url').value.trim());
- if(!team||!season||!url){alert('Indica el equipo, la temporada y una URL HTTPS válida.');return}
- const key=currentPanelPlayer.toLowerCase(),info=PLAYER_INFO[key]||{},list=Array.isArray(info.fotosHistoria)?info.fotosHistoria:[];
- if(list.some(x=>x.url===url&&x.team===team&&x.season===season)){alert('Esta foto ya está añadida.');return}
+ if(!careerPhotoCanWrite()||!currentPanelPlayer)return;
+ const team=document.getElementById('photo-team').value.trim(),season=careerPhotoSeason(document.getElementById('photo-year').value),url=radarUrl(document.getElementById('photo-url').value.trim());
+ if(!team||!season||!url){showToast('Indica equipo, temporada válida y URL HTTPS');return;}
+ const key=currentPanelPlayer.toLowerCase(),info=PLAYER_INFO[key]||{},list=careerPhotoList(key);
+ if(list.some(x=>x.url===url&&normText(x.team)===normText(team)&&careerPhotoSeason(x.season)===season)){showToast('Esta foto ya está añadida');return;}
  PLAYER_INFO[key]={...info,fotosHistoria:[...list,{team,season,url}]};
  for(const id of ['photo-team','photo-year','photo-url'])document.getElementById(id).value='';
  renderCareerPhotoEditor();saveDataDebounced();
 }
 function removeCareerPhoto(i){
- if(!isAdmin()||!currentPanelPlayer||!confirm('¿Eliminar esta foto de la trayectoria?'))return;
+ if(!careerPhotoCanWrite()||!currentPanelPlayer||!confirm('¿Quitar esta foto de la ficha? El archivo de GitHub no se borrará.'))return;
  const key=currentPanelPlayer.toLowerCase(),info=PLAYER_INFO[key];if(!info||!Array.isArray(info.fotosHistoria))return;
- PLAYER_INFO[key]={...info,fotosHistoria:info.fotosHistoria.filter((_,n)=>n!==i)};renderCareerPhotoEditor();saveDataDebounced();
+ PLAYER_INFO[key]={...info,fotosHistoria:careerPhotoList(key).filter((_,n)=>n!==i)};renderCareerPhotoEditor();saveDataDebounced();
 }

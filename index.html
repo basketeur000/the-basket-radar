@@ -25,7 +25,7 @@
      fuente del sistema y se cambia cuando llega). -->
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..900&display=swap" media="print" onload="this.media='all'">
 <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..900&display=swap"></noscript>
-<link rel="stylesheet" href="style.css?v=20261230v19">
+<link rel="stylesheet" href="style.css?v=20261230v20">
 <!-- RENDIMIENTO: Leaflet (mapa) y su CSS solo hacen falta en la pestaña
      "Mapa". Antes se cargaban en el <head> de forma síncrona y
      bloqueaban el primer pintado de TODA la web (incluida la pestaña de
@@ -42,7 +42,7 @@
 <script defer src="radar.js?v=20261226r5"></script>
 <script defer src="rendimiento.js?v=20261230v19"></script>
 <script defer src="inicio.js?v=20261230v19"></script>
-<script defer src="app.js?v=20261230v19"></script>
+<script defer src="app.js?v=20261230v20"></script>
 </head>
 <body>
 <script>
@@ -263,7 +263,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
 </div>
 
 <div id="view-plantillas" class="view-section" style="display:none"><header class="radar-head"><h2>Equipos</h2></header>  <div class="filters">
-    <input type="text" id="sp" data-search="true" placeholder="Buscar jugador..." oninput="debouncedRenderPlantillas()">
+    <input type="text" id="sp" data-search="true" placeholder="Buscar jugador..." oninput="window.plantillasLimit=20; debouncedRenderPlantillas()">
     <input type="text" id="sp-equipo" data-search="true" placeholder="Buscar equipo..." oninput="window.plantillasLimit=20; debouncedRenderPlantillas()">
     <select id="fp-comp" onchange="window.plantillasLimit=20; renderPlantillas(); onCompFilterChange(this.value)">
       <option value="">Todas las competiciones</option>
@@ -290,7 +290,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
       <option value="Liga Leumit">Liga Leumit (Israel, 2ª)</option>
       <option value="ABA League 2">ABA League 2 (2ª)</option>
     </select>
-    <select id="fp-temporada" onchange="renderPlantillas()" title="Consulta cómo era la plantilla en una temporada concreta, usando los datos del historial de cada jugador">
+    <select id="fp-temporada" onchange="window.plantillasLimit=20; renderPlantillas()" title="Consulta cómo era la plantilla en una temporada concreta, usando los datos del historial de cada jugador">
       <option value="">Temporada actual</option>
     </select>
   </div>
@@ -322,7 +322,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
     <span style="font-size:13px; font-weight:400; color:var(--text-sub); flex:1;">Pincha en una liga para ver sus equipos en el mapa, filtrando por temporada</span>
   </div>
   <div class="filters">
-    <input type="text" id="lg-search" data-search="true" placeholder="Buscar liga..." oninput="debouncedRenderLigas()">
+    <input type="text" id="lg-search" data-search="true" placeholder="Buscar liga..." oninput="window.ligasLimit=24; debouncedRenderLigas()">
   </div>
   <div class="ligas-grid" id="ligas-list"></div>
 </div>
@@ -1169,16 +1169,35 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
         <img id="pp-foto-preview-img" class="eq-logo-preview" style="display:none;">
         <div id="pp-foto-placeholder" class="eq-logo-placeholder">Sin<br>foto</div>
         <div style="flex:1;">
-          <label>Foto del jugador <span class="mv-opt">(🔎 buscar, pegar enlace o imagen con Ctrl+V, o arrastrar)</span></label>
+          <label>Foto principal <span class="mv-opt">(buscar, pegar enlace o subir imagen)</span></label>
           <div style="display:flex; gap:8px;">
             <input class="form-input" id="pp-foto-url" placeholder="https://...foto.jpg" oninput="previewPlayerPhoto(); savePlayerInfo();" style="flex:1;">
             <button class="btn-secondary" id="pp-foto-find" onclick="ppFindPhoto()" title="Buscar la foto automáticamente en Wikipedia" style="height:40px;">🔎</button>
-            <button class="btn-secondary" onclick="document.getElementById('pp-foto-file').click()" title="Subir imagen" style="height:40px;">📁</button>
-            <input type="file" id="pp-foto-file" accept="image/*" style="display:none" onchange="handlePlayerPhotoUpload(event)">
+            <button class="btn-secondary" onclick="document.getElementById('pp-foto-file').click()" title="Subir foto principal a GitHub" style="height:40px;">📁</button>
+            <input type="file" id="pp-foto-file" accept="image/jpeg,image/png,image/webp,image/avif" style="display:none" onchange="handlePlayerPhotoUpload(event)">
           </div>
         </div>
       </div>
-      <div class="photo-editor"><h4>Fotos por equipo y temporada</h4><div id="photo-history-editor"></div><div class="photo-entry"><input id="photo-team" class="form-input" list="team-list" placeholder="Equipo"><input id="photo-year" class="form-input" placeholder="Temporada, ej. 2025-26" maxlength="20"><input id="photo-url" class="form-input" placeholder="https://... foto"><button type="button" class="btn-secondary" onclick="addCareerPhoto()">Añadir foto</button></div><small>Pega una URL de imagen y añade el equipo y la temporada. La foto principal sigue disponible arriba.</small></div>
+      <section class="photo-editor" aria-label="Archivo de fotografías del jugador">
+        <h4>Archivo de fotos · Admin</h4>
+        <p class="photo-editor-note">Sube varias imágenes a tu repositorio de fotos. Después puedes indicar el equipo y la temporada de cada una.</p>
+        <div class="photo-dropzone" id="career-photo-drop">
+          <button type="button" class="radar-cta" id="career-photo-upload" onclick="document.getElementById('career-photo-files').click()"><svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/></svg>Subir fotos a GitHub</button>
+          <input type="file" id="career-photo-files" accept="image/jpeg,image/png,image/webp,image/avif" multiple hidden onchange="handleCareerPhotoUpload(event)">
+          <small>Selecciona, arrastra o pega imágenes · hasta 20 MB por archivo.</small>
+        </div>
+        <p id="career-photo-status" role="status" aria-live="polite" class="photo-upload-status"></p>
+        <div id="photo-history-editor"></div>
+        <details class="photo-external"><summary>Añadir foto mediante URL externa</summary>
+          <div class="photo-entry">
+            <label>Equipo<input id="photo-team" class="form-input" list="team-list" placeholder="Equipo"></label>
+            <label>Temporada<input id="photo-year" class="form-input" placeholder="2025-26" maxlength="20"></label>
+            <label class="photo-link-label">URL de la foto<input id="photo-url" class="form-input" placeholder="https://... foto"></label>
+            <button type="button" class="btn-secondary" onclick="addCareerPhoto()">Añadir enlace externo</button>
+          </div>
+          <small>Los enlaces externos no se copian automáticamente a GitHub.</small>
+        </details>
+      </section>
       <div class="form-row" style="margin-bottom:0;">
         <div>
           <label>Posición</label>

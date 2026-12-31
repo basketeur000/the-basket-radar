@@ -33,7 +33,7 @@ import { createHash } from 'crypto';
 //   · 200 / 404 → las reglas permiten leer (404 = el documento no existe, pero el acceso está permitido) → es admin
 //   · 403 → las reglas lo deniegan → no es admin   ·   401 → token no válido o caducado
 // Variable de entorno opcional: FIREBASE_PROJECT_ID (por defecto el de la app; el id de un proyecto no es un secreto).
-import {verifyAdmin,sendFirestoreFailure} from '../scripts/firestore-admin.mjs';
+
 
 const MAX_ITEMS = 20;
 const MAX_IMAGE_BYTES = 2.5 * 1024 * 1024;
@@ -41,7 +41,7 @@ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 function config() {
-  const token = process.env.GITHUB_TOKEN || '';
+  const token = (process.env.GITHUB_TOKEN || '').trim();
   const repo = (process.env.GITHUB_REPO || '').trim();
   const branch = (process.env.GITHUB_BRANCH || 'main').trim();
   const dir = (process.env.PHOTOS_DIR || 'fotos').replace(/^\/+|\/+$/g, '');
@@ -180,6 +180,12 @@ export default async function handler(req, res) {
   if (req.method === 'GET') return res.status(200).json({ configured: cfg.missing.length === 0, missing: cfg.missing, base: cfg.base, logosBase: cfg.logosBase, repo: cfg.repo });
   if (req.method !== 'POST') return res.status(405).json({ error: 'Método no permitido' });
 
+  let verifyAdmin,sendFirestoreFailure;
+  try { ({verifyAdmin,sendFirestoreFailure}=await import('../scripts/firestore-admin.mjs')); }
+  catch(e) {
+    console.error('save-photo: no se pudo cargar firestore-admin',e.code);
+    return res.status(503).json({error:'Comprueba el despliegue de scripts/firestore-admin.mjs en Vercel.'});
+  }
   const auth = await verifyAdmin(req);
   if (!auth.ok) return sendFirestoreFailure(res,auth);
   if (cfg.missing.length) return res.status(500).json({ error: 'Falta configurar en Vercel: ' + cfg.missing.join(', ') });

@@ -16,10 +16,17 @@ export default async function handler(req,res) {
   const auth=await verifyAdmin(req);
   if(!auth.ok)return sendFirestoreFailure(res,auth);
   try {
+    let archived=[];
+    if(['E','U','ACB'].includes(comp)&&+year>=2020&&+year<=2025){
+      const {readFile}=await import('node:fs/promises');
+      archived=await readFile(process.cwd()+'/datos/historico-'+year+'.json','utf8')
+        .then(s=>JSON.parse(s).games.filter(g=>g.comp===comp&&g.year===+year)).catch(()=>[]);
+      if(archived.length&&mode==='calendar')return res.status(200).json({games:archived});
+    }
     if(comp==='ACB'){
       const acb=(await import('../scripts/actas-acb.cjs')).default;
       try{
-        const games=await acb.fetchCalendar(+year);
+        const games=archived.length?archived:await acb.fetchCalendar(+year);
         if(mode==='calendar')return res.status(200).json({games});
         const meta=games.find(g=>g.game===+game);
         if(!meta)return res.status(404).json({error:'Este partido no figura como finalizado en ACB.'});

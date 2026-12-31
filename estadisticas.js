@@ -176,6 +176,7 @@ const elImport=(()=>{
     by('import').innerHTML=`
       <details class="acta-pending-panel" id="el-pending" open><summary><span>Partidos pendientes</span><span class="acta-count-badge" id="el-queue-count">…</span></summary>
         <div class="acta-queue-toolbar">
+          <label>Temporada<select id="el-course" class="form-input"><option value="">Índice actual</option>${[2025,2024,2023,2022,2021,2020].map(y=>`<option value="${y}">${seasonEndYearToLabel(y+1)}</option>`).join('')}</select></label>
           <label>Competición<select id="el-filter" class="form-input"><option value="">Todas</option>${options()}</select></label>
           <label>Buscar equipo<input id="el-query" class="form-input" type="search" placeholder="Nombre del equipo"></label>
           <button type="button" class="btn-secondary" id="el-refresh">Actualizar resultados</button>
@@ -196,6 +197,15 @@ const elImport=(()=>{
     by('search').onclick=()=>read();
     by('file').onchange=e=>{const file=e.target.files[0];e.target.value='';if(file)read(file)};
     for(const key of ['year','game','comp'])by(key).oninput=()=>{selected=null;by('review').replaceChildren();by('status').textContent=''};
+    by('course').onchange=()=>{
+      const past=!!by('course').value;
+      for(const opt of by('filter').options)opt.disabled=past&&!!opt.value&&!['E','U','ACB'].includes(opt.value);
+      if(by('filter').selectedOptions[0]?.disabled)by('filter').value='';
+      by('year').value=by('course').value||getCurrentSeasonEndYear()-1;
+      by('game').value='';selected=null;queueLimit=12;
+      by('query').value='';by('queue').replaceChildren();by('more').hidden=true;
+      loadQueue(false);
+    };
     by('refresh').onclick=()=>loadQueue(true);
     by('filter').onchange=()=>{queueLimit=12;drawQueue()};
     by('query').oninput=()=>{queueLimit=12;drawQueue()};
@@ -208,14 +218,16 @@ const elImport=(()=>{
   }
   function drawQueue(){
     const filter=by('filter').value,q=normText(by('query').value).trim();
-    const available=queue.filter(g=>!published.has(g.id));
-    const pending=available.filter(g=>(!filter||g.comp===filter)&&(!q||normText([g.home,g.away,clubName(g.home,g.comp),clubName(g.away,g.comp),g.officialId,g.game].join(' ')).includes(q)));
+    const course=Number(by('course').value);
+    const visible=queue.filter(g=>course?g.year===course&&['E','U','ACB'].includes(g.comp):!g.archived);
+    const available=visible.filter(g=>!published.has(g.id));
+    const pending=available.filter(g=>(!filter||g.comp===filter)&&(!q||normText([g.home,g.away,clubName(g.home,g.comp),clubName(g.away,g.comp),g.date,g.round,g.officialId,g.game].join(' ')).includes(q)));
     const root=by('queue');root.replaceChildren();
     by('queue-count').textContent=available.length;
     for(const g of pending.slice(0,queueLimit)){
       const row=document.createElement('div');row.className='acta-queue-row';
       const text=document.createElement('div');text.className='acta-queue-info';
-      const meta=document.createElement('small');meta.innerHTML=compLogoHtml(competitions[g.comp].key,'sm');meta.append(compName(g.comp)+' · '+(g.roundDate?'Jornada del ':'')+formatDisplayDate(g.date)+(g.hora?' '+g.hora:'')+' · '+g.round);
+      const meta=document.createElement('small');meta.innerHTML=compLogoHtml(competitions[g.comp].key,'sm');meta.append(seasonEndYearToLabel(g.year+1)+' · '+compName(g.comp)+' · '+(g.roundDate?'Jornada del ':'')+formatDisplayDate(g.date)+(g.hora?' '+g.hora:'')+' · '+g.round);
       const name=document.createElement('div');name.className='acta-queue-score';
       const team=(n)=>{const span=document.createElement('span');const alias=clubName(n,g.comp);span.innerHTML=teamLogoHtml(alias,'sm',g.year+1);span.append(alias);return span};
       const score=document.createElement('strong');score.textContent=g.homeScore+'–'+g.awayScore;
@@ -243,16 +255,25 @@ const elImport=(()=>{
     }
     by('more').hidden=pending.length<=queueLimit;
     if(!pending.length)root.textContent='No hay partidos pendientes con estos filtros.';
-    by('queue-status').textContent=pending.length+' pendientes · '+queue.filter(g=>published.has(g.id)).length+' publicados';
+    by('queue-status').textContent=pending.length+' pendientes · '+visible.filter(g=>published.has(g.id)).length+' publicados'+(course?' · Estadísticas al pulsar Revisar':'');
   }
   async function loadQueue(live){
     if(!isAdmin()||!db)return;
     if(radarFsPaused()){by('queue-status').textContent=radarFsWaitMessage();return;}
     const b=by('refresh');if(b.disabled)return;b.disabled=true;
+    const course=Number(by('course').value);
+    by('course').disabled=true;
     by('queue-status').textContent='Buscando resultados finales…';
     try{
       const {collection,getDocs}=await sdk();
-      const manifest=!queue.length?await Promise.all(['actas-finalizadas','ligas-oficiales'].map(name=>fetch('/datos/'+name+'.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null))).then(arr=>({games:arr.flatMap(x=>x?.games||[])})):null;
+      if(course&&(!queue.some(g=>g.archived&&g.year===course)||live)){
+        const res=await fetch('/datos/historico-'+course+'.json',{cache:live?'reload':'default'});
+        check(res.ok,'No se pudo leer el archivo de la temporada '+course);
+        const {games}=await res.json();
+        check(games?.length&&games.every(g=>g.year===course&&['E','U','ACB'].includes(g.comp)&&g.id===g.comp+course+'_'+g.game),'Calendario histórico incorrecto.');
+        queue=queue.filter(g=>g.year!==course||!['E','U','ACB'].includes(g.comp)).concat(games.map(g=>({...g,archived:true})));
+      }
+      const manifest=!course&&!queue.some(g=>!g.archived)?await Promise.all(['actas-finalizadas','ligas-oficiales'].map(name=>fetch('/datos/'+name+'.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null))).then(arr=>({games:arr.flatMap(x=>x?.games||[])})):null;
       // Evita volver a leer cientos de registros y alias en cada clic.
       // Las transacciones siguen comprobando los duplicados al publicar.
       if(Date.now()-queueRegistryTime>=300000){
@@ -262,10 +283,10 @@ const elImport=(()=>{
         knownAliases=new Map(aliases.docs.map(d=>[d.id,d.data().name]));
         queueRegistryTime=Date.now();
       }
-      if(!queue.length&&Array.isArray(manifest?.games))queue=manifest.games.filter(g=>g&&Object.hasOwn(competitions,g.comp)).sort((a,b)=>b.date.localeCompare(a.date));
+      if(Array.isArray(manifest?.games))queue=queue.concat(manifest.games).filter(g=>g&&Object.hasOwn(competitions,g.comp)).sort((a,b)=>b.date.localeCompare(a.date));
       const errors=[];
       if(queue.length)drawQueue();
-      if(live||!queue.length||comps.some(c=>!queue.some(g=>g.comp===c&&g.year===getCurrentSeasonEndYear()-1))){
+      if(!course&&(live||!queue.length||comps.some(c=>!queue.some(g=>g.comp===c&&g.year===getCurrentSeasonEndYear()-1)))){
         const year=getCurrentSeasonEndYear()-1;
         const headers=await adminAuthHeaders();
         const filter=by('filter').value;
@@ -283,7 +304,7 @@ const elImport=(()=>{
       drawQueue();
       if(errors.length)by('queue-status').textContent+=' · No se pudo actualizar '+errors.join(' y ')+'. Se conservan los resultados anteriores.';
     }catch(e){by('queue-status').textContent='No se pudo consultar la lista: '+e.message}
-    finally{b.disabled=false}
+    finally{b.disabled=false;by('course').disabled=false}
   }
   async function read(file,fresh=false){
     const link=by('game').value.trim().match(/^https?:\/\/(?:www\.)?aba-liga\.com\/match\/(\d{1,5})\/(\d{1,2})\/1(?:\/|$)/i);
@@ -306,6 +327,7 @@ const elImport=(()=>{
         data=JSON.parse(await file.text());
       }else{
         const r=await radarFirestoreFetch('/api/acta?year='+year+'&game='+game+'&comp='+comp+(fresh?'&fresh=1':''),{headers:await adminAuthHeaders(),cache:'no-store'});
+        check((r.headers.get('content-type')||'').includes('json'),'El servidor de actas respondió HTTP '+r.status+'. Revisa /api/acta en Vercel.');
         data=await r.json();
         check(r.ok,data.error||'Acta no disponible.');
       }

@@ -6,7 +6,7 @@
         {
           "type": "query",
           "key": "v",
-          "value": "20261231v31"
+          "value": "20261231v32"
         }
       ],
       "headers": [
@@ -38,7 +38,7 @@
         {
           "type": "query",
           "key": "v",
-          "value": "20261230f18"
+          "value": "20261231v32"
         }
       ],
       "headers": [
@@ -150,7 +150,7 @@
         {
           "type": "query",
           "key": "v",
-          "value": "20261230aba"
+          "value": "20261231v32"
         }
       ],
       "headers": [
@@ -248,11 +248,12 @@
       "maxDuration": 30
     },
     "api/save-photo.js": {
+      "includeFiles": "scripts/firestore-admin.mjs",
       "maxDuration": 30
     },
     "api/acta.js": {
       "maxDuration": 60,
-      "includeFiles": "datos/{ligas-oficiales.json,actas-oficiales.json.gz}"
+      "includeFiles": "datos/{ligas-oficiales.json,actas-oficiales.json.gz,historico-*.json}"
     }
   },
   "rewrites": [

@@ -4568,7 +4568,7 @@ async function mirrorConfig(force) {
   const m = window._mirror;
   if (m.cfg && !force) return m.cfg;
   try {
-    const r = await fetch(MIRROR_API);
+    const r = await fetch(MIRROR_API,{cache:'no-store'});
     if (!r.ok) {
       // Se añade el texto de la respuesta: así se distingue "la función se rompe al arrancar" (Vercel: FUNCTION_INVOCATION_FAILED)
       // de un error propio de la función, y no hace falta abrir los registros de Vercel para saber por dónde ir.
@@ -4577,7 +4577,7 @@ async function mirrorConfig(force) {
     }
     m.cfg = await r.json();
   } catch (e) {
-    m.cfg = { configured: false, missing: ['el servidor no responde (' + e.message + ')'], base: '' };
+    m.cfg = { configured: false, missing: [], serverError: 'Error en /api/save-photo · '+e.message, base: '' };
   }
   return m.cfg;
 }
@@ -4609,7 +4609,7 @@ async function mirrorPhotos(keys, progress) {
   const m = window._mirror;
   if (m.running) return { ok: 0, failed: [], error: 'Ya hay una copia en curso', total: 0 };
   const cfg = await mirrorConfig();
-  if (!cfg.configured) return { ok: 0, failed: [], error: 'Falta configurar en Vercel: ' + cfg.missing.join(', '), total: 0 };
+  if (!cfg.configured) return { ok: 0, failed: [], error: cfg.serverError || 'Falta configurar en Vercel: ' + cfg.missing.join(', '), total: 0 };
   const user = firebaseAuth && firebaseAuth.currentUser;
   if (!user) return { ok: 0, failed: [], error: 'Inicia sesión con tu cuenta de administrador para guardar copias', total: 0 };
 
@@ -4656,7 +4656,7 @@ async function mirrorPhotos(keys, progress) {
 
 async function mirrorSelected(keys) {
   const cfg = await mirrorConfig();
-  if (!cfg.configured) { showToast('💾 Copia en GitHub sin configurar: falta ' + cfg.missing.join(', '), null, 9000); return; }
+  if (!cfg.configured) { showToast(cfg.serverError || '💾 Copia en GitHub sin configurar: falta ' + cfg.missing.join(', '), null, 9000); return; }
   showToast('💾 Copiando ' + keys.length + ' fotos a GitHub…', null, 4000);
   const r = await mirrorPhotos(keys);
   if (r.error) showToast('⚠️ ' + r.error, null, 12000);
@@ -4668,7 +4668,7 @@ async function mirrorRewrite() {
   const st = document.getElementById('ph-mirror-status');
   if (window._mirror.running) return;
   const cfg = await mirrorConfig(true);
-  if (!cfg.configured) { st.textContent = '⚠️ Falta configurar en Vercel: ' + cfg.missing.join(', '); return; }
+  if (!cfg.configured) { st.textContent = cfg.serverError || '⚠️ Falta configurar en Vercel: ' + cfg.missing.join(', '); return; }
   const dir = cfg.base.split('/').pop();   // p. ej. "fotos"
   const re = new RegExp('^https://raw\\.githubusercontent\\.com/[^/]+/[^/]+/[^/]+/(?:.*/)?' + dir.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '/([^/?#]+)(\\?[^#]*)?$');
   const keys = Object.keys(PLAYER_INFO).filter(k => { const f = PLAYER_INFO[k] && PLAYER_INFO[k].foto; return f && !mirrorIsCopy(f, cfg.base) && re.test(f); });
@@ -4696,7 +4696,7 @@ async function mirrorAll() {
   const st = document.getElementById('ph-mirror-status');
   const btn = document.getElementById('ph-mirror-btn'), stop = document.getElementById('ph-mirror-stop');
   const cfg = await mirrorConfig(true);
-  if (!cfg.configured) { st.textContent = '⚠️ Falta configurar en Vercel: ' + cfg.missing.join(', '); return; }
+  if (!cfg.configured) { st.textContent = cfg.serverError || '⚠️ Falta configurar en Vercel: ' + cfg.missing.join(', '); return; }
   const pending = mirrorPending(cfg.base);
   if (!pending.length) { st.textContent = '✅ Todas las fotos ya tienen copia en GitHub.'; return; }
   if (!confirm('Se van a copiar ' + pending.length + ' fotos a tu repositorio de GitHub (en tandas de 12). Las que no se puedan descargar conservan su enlace actual.\n\n¿Continuar?')) return;
@@ -4725,7 +4725,7 @@ function mirrorRefreshStatus() {
     if (!m.loading) { m.loading = true; mirrorConfig().then(() => { m.loading = false; mirrorRefreshStatus(); }); }
     return;
   }
-  if (!m.cfg.configured) { el.textContent = '⚠️ Copias en GitHub sin configurar (falta en Vercel: ' + m.cfg.missing.join(', ') + ')'; return; }
+  if (!m.cfg.configured) { el.textContent = m.cfg.serverError || '⚠️ Copias en GitHub sin configurar (falta en Vercel: ' + m.cfg.missing.join(', ') + ')'; return; }
   const all = Object.keys(PLAYER_INFO).filter(k => PLAYER_INFO[k] && PLAYER_INFO[k].foto);
   const pending = mirrorPending(m.cfg.base).length;
   const old = all.filter(k => mirrorIsOldCopy(PLAYER_INFO[k].foto, m.cfg.base)).length;
@@ -4758,7 +4758,7 @@ async function mirrorLogos(team, progress) {
   const m = window._mirror;
   if (m.running) return { ok: 0, failed: [], error: 'Ya hay una copia en curso', total: 0 };
   const cfg = await mirrorConfig();
-  if (!cfg.configured) return { ok: 0, failed: [], error: 'Falta configurar en Vercel: ' + cfg.missing.join(', '), total: 0 };
+  if (!cfg.configured) return { ok: 0, failed: [], error: cfg.serverError || 'Falta configurar en Vercel: ' + cfg.missing.join(', '), total: 0 };
   if (!cfg.logosBase) return { ok: 0, failed: [], error: 'Falta desplegar la versión nueva de api/save-photo.js', total: 0 };
   const user = firebaseAuth && firebaseAuth.currentUser;
   if (!user) return { ok: 0, failed: [], error: 'Inicia sesión con tu cuenta de administrador para guardar copias', total: 0 };
@@ -4823,7 +4823,7 @@ async function mirrorAllLogos() {
   const st = document.getElementById('logo-mirror-status');
   const btn = document.getElementById('logo-mirror-btn'), stop = document.getElementById('logo-mirror-stop');
   const cfg = await mirrorConfig(true);
-  if (!cfg.configured) { st.textContent = '⚠️ Falta configurar en Vercel: ' + cfg.missing.join(', '); return; }
+  if (!cfg.configured) { st.textContent = cfg.serverError || '⚠️ Falta configurar en Vercel: ' + cfg.missing.join(', '); return; }
   const total = logoPending(cfg).size;
   if (!total) { st.textContent = '✅ Todos los escudos ya tienen copia en GitHub.'; return; }
   if (!confirm('Se van a copiar ' + total + ' escudos (actuales y antiguos) a tu repositorio de GitHub. Los que no se puedan descargar conservan su enlace actual.\n\n¿Continuar?')) return;
@@ -4842,7 +4842,7 @@ function logoRefreshStatus() {
   const el = document.getElementById('logo-mirror-status');
   const cfg = window._mirror.cfg;
   if (!el || !cfg || window._mirror.running) return;
-  if (!cfg.configured) { el.textContent = '⚠️ Copias de escudos sin configurar'; return; }
+  if (!cfg.configured) { el.textContent = cfg.serverError || '⚠️ Copias de escudos sin configurar'; return; }
   const pending = logoPending(cfg).size;
   el.textContent = pending ? '🛡️ ' + pending + ' escudos (actuales o antiguos) aún dependen de una web externa' : '🛡️ Todos los escudos a salvo ✅';
 }
@@ -6302,7 +6302,7 @@ async function careerUploadFiles(files,primary=false){
  }
  try{
   const cfg=await mirrorConfig();
-  if(!cfg.configured)throw Error('GitHub no está configurado en Vercel: '+(cfg.missing||[]).join(', '));
+  if(!cfg.configured)throw Error(cfg.serverError || 'GitHub no está configurado en Vercel: '+(cfg.missing||[]).join(', '));
   for(let i=0;i<files.length;i++){
    if(!sameSession())throw Error('La sesión de administrador ha cambiado');
    updateStatus('Preparando '+(i+1)+' de '+files.length+' · '+ok+' guardadas');

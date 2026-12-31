@@ -38,7 +38,7 @@ export default async function handler(req,res){
    games.push(game);
   }
   const historical=month<new Date().toISOString().slice(0,7);
-  res.setHeader('Cache-Control',historical?'public, max-age=120, s-maxage=1800, stale-while-revalidate=600':'public, max-age=60, s-maxage=300, stale-while-revalidate=120');
+  res.setHeader('Cache-Control',historical?'public, max-age=300, s-maxage=21600, stale-while-revalidate=600':'public, max-age=120, s-maxage=1800, stale-while-revalidate=120');
   return res.status(200).json({games});
  }catch{res.setHeader('Cache-Control','no-store');return res.status(503).json({error:'Consulta no disponible'})}
 }

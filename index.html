@@ -42,7 +42,7 @@
 <script defer src="radar.js?v=20261226r5"></script>
 <script defer src="rendimiento.js?v=20261231v30"></script>
 <script defer src="inicio.js?v=20261231v35"></script>
-<script defer src="app.js?v=20261231v35"></script>
+<script defer src="app.js?v=20261231v37"></script>
 <style>#pj-load-scores[hidden]{display:none}#pj-load-scores:disabled{opacity:.55;cursor:default}</style>
 </head>
 <body>
@@ -566,6 +566,14 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
 </div>
 
 <div id="view-admin" class="view-section" style="display:none">
+  <section class="chart-card" style="border-left:4px solid var(--accent,#FA5500);margin-bottom:18px">
+    <h4>Recuperación de datos</h4>
+    <p id="br37-status" role="status" style="line-height:1.55;margin-bottom:12px">Comprobando los datos del servidor…</p>
+    <button type="button" class="btn-primary" id="br37-action" disabled onclick="radar37.restore()">Recuperar copia del 31 de diciembre</button>
+    <button type="button" class="btn-ghost" id="br37-pick" disabled onclick="document.getElementById('br37-file').click()">Elegir el JSON original</button>
+    <input type="file" id="br37-file"  accept=".json,application/json" hidden onchange="radar37.choose(this)">
+    <p style="font-size:13px;color:var(--text-sub);margin-top:10px">Si se abre el selector, elige el JSON original del 31/12/2026. Revisa el resumen antes de confirmar. Se conservan las trayectorias actuales y los salarios se completan en privado.</p>
+  </section>
 
   <!-- ACCIONES RÁPIDAS: lo que más se hace, a un clic desde el panel -->
   <div class="chart-card adm-quick">

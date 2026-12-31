@@ -5270,11 +5270,22 @@ function importData(event) {
   reader.onload = async (e) => {
     try {
       const data = JSON.parse(e.target.result);
+      if(radar37.known(data)){await radar37.restore(data);return}
+      if(!radar37.allowed())throw Error('Sincronización incompleta. Utiliza Recuperar copia en el apartado Admin.');
       if (!data.rumors || !data.movements || !data.ROSTERS) {
         alert('El archivo no tiene el formato correcto.'); return;
       }
       if (!isAdmin() || !db || !isFirebaseInitialized || !allShardsSeen() || startupCareers.size || !['present','empty'].includes(_vaultState) || _pendingSaves) throw Error('Inicia sesión como administrador y espera a que termine la sincronización antes de importar.');
       if (!_careerDb) throw Error('El almacenamiento local no está disponible. Conserva el JSON y revisa los permisos del navegador.');
+      const required=['PLAYER_INFO','TEAM_COMPETITIONS','TEAM_INFO','TEAM_LOGOS','TEAM_COMP_HISTORY','PLAYER_CAREER','TEAM_LOGO_HISTORY'];
+      if(!Array.isArray(data.movements)||!Array.isArray(data.rumors)||required.some(k=>!data[k]||typeof data[k]!=='object'||Array.isArray(data[k])))
+        throw Error('Copia incompleta. No se modificarán los datos.');
+      const probe=buildFirestoreShards();
+      probe.shard_core.movements=data.movements;probe.shard_rosters.ROSTERS=data.ROSTERS;
+      probe.shard_players.PLAYER_INFO=data.PLAYER_INFO;
+      for(const k of ['TEAM_INFO','TEAM_COMP_HISTORY','TEAM_LOGO_HISTORY','TEAM_LOGOS'])probe.shard_team_media[k]=data[k];
+      splitCareerIntoShards(data.PLAYER_CAREER).forEach((part,i)=>probe['shard_career_'+i].PLAYER_CAREER_PART=part);
+      const candidate=structuredClone(probe);salaryVaultExtract(candidate);radar37.protect(candidate);
       if (!confirm('¿Importar estos datos? Se sobreescribirán los datos actuales. Conserva el archivo JSON original.')) return;
       await careerDBWrite('before_import_backup', buildExportData());
       await careerDBWrite('import_backup', data);
@@ -5303,6 +5314,7 @@ function importData(event) {
       if (data.PLAYER_CAREER) { saveCareerData(data.PLAYER_CAREER); await _careerWrite; }
       if (data.TROPHIES) localStorage.setItem(TROPHIES_KEY, JSON.stringify(data.TROPHIES));
       reconcileMovements();
+      salaryVaultAttachAll(false);
       const saved = await saveData();
       updateTeamLists();
       updateStats();

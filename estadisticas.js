@@ -1,7 +1,12 @@
 // Importación de actas cerradas. Ninguna consulta externa al visitar la web.
 const elImport=(()=>{
   const by=id=>document.getElementById('el-'+id);
-  const competitions={E:{name:'Euroliga',key:'EuroLeague',prefix:'EL_'},U:{name:'EuroCup',key:'EuroCup',prefix:'EC_'},ACB:{name:'ACB · Liga Endesa',key:'ACB',prefix:'ACB_'},FEB:{name:'Primera FEB',key:'Primera FEB',prefix:'FEB_'},LBA:{name:'LBA · Italia',key:'LBA',prefix:'LBA_'},GBL:{name:'GBL · Grecia',key:'GBL',prefix:'GBL_'},ABA:{name:'ABA League',key:'ABA League',prefix:'ABA_'}};
+  const competitions={E:{name:'Euroliga',key:'EuroLeague',prefix:'EL_'},U:{name:'EuroCup',key:'EuroCup',prefix:'EC_'},ACB:{name:'ACB · Liga Endesa',key:'ACB',prefix:'ACB_'},FEB:{name:'Primera FEB',key:'Primera FEB',prefix:'FEB_'},LBA:{name:'LBA · Italia',key:'LBA',prefix:'LBA_'},GBL:{name:'GBL · Grecia',key:'GBL',prefix:'GBL_'},ABA:{name:'ABA League',key:'ABA League',prefix:'ABA_'},
+    LKL:{name:'LKL · Lituania',key:'LKL',prefix:'LKL_',provider:'LKL'},
+    VTB:{name:'VTB United League',key:'VTB League',prefix:'VTB_',provider:'VTB · Infobasket'},
+    BCL:{name:'Basketball Champions League · BCL',key:'BCL',prefix:'BCL_',provider:'FIBA'},
+    FEC:{name:'FIBA Europe Cup',key:'FIBA Europe Cup',prefix:'FEC_',provider:'FIBA'},
+    BSL:{name:'BSL · Turquía',key:'BSL',prefix:'BSL_',provider:'365Scores'}};
   const comps=Object.keys(competitions),isDomestic=c=>c!=='E'&&c!=='U';
   const aliasKey=(c,t,id)=>t+'_'+(isDomestic(c)?'as_':'')+id;
   const sourceComp=s=>String(s||'').match(/^([A-Z]+)20\d\d_\d+$/)?.[1];
@@ -222,12 +227,12 @@ const elImport=(()=>{
         <fieldset id="el-form" class="acta-lookup">
           <label>Competición<select id="el-comp" class="form-input">${options()}</select></label>
           <label>Año inicial<input class="form-input" type="number" id="el-year" min="2000" max="2099" value="${getCurrentSeasonEndYear()-1}"></label>
-          <label>Código<input class="form-input" type="text" id="el-game" maxlength="512" placeholder="Código o enlace ABA"></label>
+          <label>Código<input class="form-input" type="text" id="el-game" maxlength="512" placeholder="Código o enlace de partido"></label>
           <button type="button" class="acta-primary" id="el-search">Buscar acta</button>
           <label class="acta-file-label">JSON o acta oficial (.html)<input type="file" accept=".json,application/json,.html,.htm" id="el-file"></label>
         </fieldset>
       </details>
-      <p class="acta-status">Selecciona un resultado o pega un enlace de partido de aba-liga.com en Buscar por código. En Primera FEB la fecha de jornada se sustituye por la del acta al abrirla.</p><p id="el-status" role="status" class="acta-status"></p><div id="el-review"></div>`;
+      <p class="acta-status">Selecciona un resultado o pega un enlace de partido de ABA, LKL o VTB en Buscar por código. Los enlaces de la BCL y la Europe Cup filtran los cruces por equipos. Elige la fecha en la lista. La BSL utiliza 365Scores. En Primera FEB la fecha de jornada se sustituye por la del acta al abrirla.</p><p id="el-status" role="status" class="acta-status"></p><div id="el-review"></div>`;
     by('search').onclick=()=>read();
     by('file').onchange=e=>{const file=e.target.files[0];e.target.value='';if(file)read(file)};
     for(const key of ['year','game','comp'])by(key).oninput=()=>{selected=null;by('review').replaceChildren();by('status').textContent=''};
@@ -247,7 +252,7 @@ const elImport=(()=>{
     queueLimit=12;loadQueue(false);
   }
   function clubName(name,comp){
-    const map={ABA:{"Borac Mozzart": "Borac Čačak", "Bosna BH Telecom": "Bosna Sarajevo", "Budućnost VOLI": "Budućnost Pogdorica", "Cibona": "Cibona Zagreb", "Crvena zvezda Meridianbet": "Crvena Zvezda", "FMP MrBit": "FMP Belgrado", "Igokea m:tel": "Igokea", "Perspektiva Ilirija": "Ilirija", "Mega Superbet": "Mega", "Partizan Mozzart Bet": "Partizan", "HKK Široki TT Kabeli": "Široki TT Kabeli", "Spartak Office Shoes": "Spartak Subotica", "BC Vienna": "Vienna BC"},LBA:{'BC Roma':'Club Roma SQPR','Virtus Costa Bologna':'Virtus Bologna','Tezenis Verona':'Verona','Nutribullet Treviso Basket':'Treviso','Umana Reyer Venezia':'Reyer Venezia','UNA Hotels Reggio Emilia':'Pallacanestro Reggiana','Bertram Derthona Tortona':'Derthona','Napoli Basketball':'Napoli Basket','Acqua S.Bernardo Cantù':'Pallacanestro Cantù','APU Old Wild West Udine':'APU Udine','Armani Olimpia Milano':'Olimpia Milan','Openjobmetis Varese':'Pallacanestro Varese','Dolomiti Energia Trentino':'Trento','Longobardi Scafati Basket':'Scafati Basket'},FEB:{'ALIMERKA OVIEDO BALONCESTO':'Oviedo','GRUPO ALEGA CANTABRIA':'Cantabria','TALIS MENORCA':'Menorca','BUENO ARENAS ALBACETE BASKET':'Albacete Basket','IBEROLEA PALENCIA':'Palencia Basket','HLA ALICANTE':'Lucentum Alicante','PARTIZÁN DE FUENLABRADA':'Fuenlabrada','PALMER BASKET MALLORCA PALMA':'Palmer Basket','FIBWI MALLORCA BASQUET PALMA':'Bàsquet Palma','CAJASOL COTO CÓRDOBA':'Córdoba CB','CAJA RURAL CB ZAMORA':'Zamora','COVIRAN GRANADA':'Granada','INVEREADY ASKATUAK GIPUZKOA':'Gipuzkoa Basket','MOVISTAR ESTUDIANTES':'Estudiantes','INSOLAC CAJA 87':'Caja 87 Sevilla','CLUB OURENSE BALONCESTO':'Ourense','GRUPO URETA TIZONA BURGOS':'Tizona','CAJASIETE GRAN CANARIA':'Gran Canaria'}};
+    const map={LKL:{'Juventus':'Utenos Juventus','Nevėžis-Paskolų klubas':'BC Nevėžis','Rytas':'Lietuvos Rytas','Gargždai':'Gargždai Basketball','Hipocredit':'Jonava','Žalgiris':'Žalgiris Kaunas'},VTB:{'CSKA':'CSKA Moscow','Zenit':'Zenit San Petersburgo','UNICS':'UNICS Kazan','PARMA':'Parma Basket','Avtodor':'Avtodor Saratov','MBA-MAI':'MBA Moscow','MBA':'MBA Moscow','Dynamo':'Dynamo Vladivostok','BETCITY PARMA':'Parma Basket'},ABA:{"Borac Mozzart": "Borac Čačak", "Bosna BH Telecom": "Bosna Sarajevo", "Budućnost VOLI": "Budućnost Pogdorica", "Cibona": "Cibona Zagreb", "Crvena zvezda Meridianbet": "Crvena Zvezda", "FMP MrBit": "FMP Belgrado", "Igokea m:tel": "Igokea", "Perspektiva Ilirija": "Ilirija", "Mega Superbet": "Mega", "Partizan Mozzart Bet": "Partizan", "HKK Široki TT Kabeli": "Široki TT Kabeli", "Spartak Office Shoes": "Spartak Subotica", "BC Vienna": "Vienna BC"},LBA:{'BC Roma':'Club Roma SQPR','Virtus Costa Bologna':'Virtus Bologna','Tezenis Verona':'Verona','Nutribullet Treviso Basket':'Treviso','Umana Reyer Venezia':'Reyer Venezia','UNA Hotels Reggio Emilia':'Pallacanestro Reggiana','Bertram Derthona Tortona':'Derthona','Napoli Basketball':'Napoli Basket','Acqua S.Bernardo Cantù':'Pallacanestro Cantù','APU Old Wild West Udine':'APU Udine','Armani Olimpia Milano':'Olimpia Milan','Openjobmetis Varese':'Pallacanestro Varese','Dolomiti Energia Trentino':'Trento','Longobardi Scafati Basket':'Scafati Basket'},FEB:{'ALIMERKA OVIEDO BALONCESTO':'Oviedo','GRUPO ALEGA CANTABRIA':'Cantabria','TALIS MENORCA':'Menorca','BUENO ARENAS ALBACETE BASKET':'Albacete Basket','IBEROLEA PALENCIA':'Palencia Basket','HLA ALICANTE':'Lucentum Alicante','PARTIZÁN DE FUENLABRADA':'Fuenlabrada','PALMER BASKET MALLORCA PALMA':'Palmer Basket','FIBWI MALLORCA BASQUET PALMA':'Bàsquet Palma','CAJASOL COTO CÓRDOBA':'Córdoba CB','CAJA RURAL CB ZAMORA':'Zamora','COVIRAN GRANADA':'Granada','INVEREADY ASKATUAK GIPUZKOA':'Gipuzkoa Basket','MOVISTAR ESTUDIANTES':'Estudiantes','INSOLAC CAJA 87':'Caja 87 Sevilla','CLUB OURENSE BALONCESTO':'Ourense','GRUPO URETA TIZONA BURGOS':'Tizona','CAJASIETE GRAN CANARIA':'Gran Canaria'}};
     return resolveTeamAlias(name)?.canonical||map[comp]?.[name]||name;
   }
   async function drawQueue(){
@@ -257,7 +262,7 @@ const elImport=(()=>{
     const filter=by('filter').value,q=normText(by('query').value).trim();
     const course=Number(by('course').value);
     const visible=queue.filter(g=>course?g.year===course&&['E','U','ACB'].includes(g.comp):!g.archived);
-    const matches=visible.filter(g=>(!filter||g.comp===filter)&&(!q||normText([g.home,g.away,clubName(g.home,g.comp),clubName(g.away,g.comp),g.date,g.round,g.officialId,g.game].join(' ')).includes(q)));
+    const matches=visible.filter(g=>(!filter||g.comp===filter)&&(!q||normText([g.home,g.away,clubName(g.home,g.comp),clubName(g.away,g.comp),g.date,g.round,g.officialId,g.game,g.folder?.split('_').slice(1).join(' ')].join(' ')).includes(q)));
     const root=by('queue');root.replaceChildren();
     by('more').hidden=true;
     by('queue-count').textContent='…';
@@ -298,6 +303,16 @@ const elImport=(()=>{
         selected=g;by('comp').value=g.comp;by('year').value=g.year;by('game').value=g.officialId||g.game;
         by('pending').open=false;read();by('status').scrollIntoView({block:'center',behavior:'smooth'});
       };
+      if(competitions[g.comp].provider){
+        const url=g.comp==='LKL'?'https://en.lkl.lt/rungtynes/'+g.game:
+          g.comp==='VTB'?'https://vtb-league.com/en/game/'+g.game+'/':
+          g.comp==='BSL'?'https://www.365scores.com/basketball/league/super-ligi-79/results':
+          'https://reports.fiba.basketball/api/download.php?file='+encodeURIComponent(g.report);
+        const source=document.createElement('a');
+        source.href=url;source.target='_blank';source.rel='noopener noreferrer';source.className='br-link';
+        source.textContent=competitions[g.comp].provider+(g.report?' · PDF':'')+' ↗';
+        text.append(source);
+      }
       if(g.comp==='ABA'){
         const source=document.createElement('a');
         source.href='https://www.aba-liga.com/match/'+g.game+'/'+(g.year-2000)+'/1/Boxscore';
@@ -333,7 +348,7 @@ const elImport=(()=>{
         check(games?.length&&games.every(g=>g.year===course&&['E','U','ACB'].includes(g.comp)&&g.id===g.comp+course+'_'+g.game),'Calendario histórico incorrecto.');
         queue=queue.filter(g=>g.year!==course||!['E','U','ACB'].includes(g.comp)).concat(games.map(g=>({...g,archived:true})));
       }
-      const manifest=!course&&!queue.some(g=>!g.archived)?await Promise.all(['actas-finalizadas','ligas-oficiales'].map(name=>fetch('/datos/'+name+'.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null))).then(arr=>({games:arr.flatMap(x=>x?.games||[])})):null;
+      const manifest=!course&&!queue.some(g=>!g.archived)?await Promise.all(['actas-finalizadas','ligas-oficiales','ligas-europa'].map(name=>fetch('/datos/'+name+'.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null))).then(arr=>({games:arr.flatMap(x=>x?.games||[])})):null;
       if(live){checkedGames.clear();aliasTimes.clear()}
       if(Array.isArray(manifest?.games))queue=queue.concat(manifest.games).filter(g=>g&&Object.hasOwn(competitions,g.comp)).sort((a,b)=>b.date.localeCompare(a.date));
       const errors=[];
@@ -361,9 +376,21 @@ const elImport=(()=>{
   async function read(file,fresh=false){
     const link=by('game').value.trim().match(/^https?:\/\/(?:www\.)?aba-liga\.com\/match\/(\d{1,5})\/(\d{1,2})\/1(?:\/|$)/i);
     if(link){by('comp').value='ABA';by('year').value=2000+Number(link[2]);by('game').value=link[1]}
+    // Los PDF de FIBA no llevan el ID del sitio. Mostrar los cruces de esos
+    // clubes y dejar elegir la fecha, incluso si hay dos partidos en la serie.
+    const fiba=by('game').value.trim().match(/^https?:\/\/(?:www\.)?(championsleague\.basketball|fiba\.basketball)\/(?:[a-z]{2}\/)?(?:events\/fiba-europe-cup-[\w-]+\/)?games\/\d+-([A-Z0-9]{2,9})-([A-Z0-9]{2,9})(?:[/?#]|$)/i);
+    if(fiba&&!file){
+      if(by('course').value){by('status').textContent='Selecciona Índice actual para consultar los cruces de FIBA.';return}
+      by('filter').value=fiba[1].toLowerCase().startsWith('championsleague')?'BCL':'FEC';
+      by('query').value=fiba[2]+' '+fiba[3];by('pending').open=true;by('manual').open=false;
+      queueLimit=12;await drawQueue();by('pending').scrollIntoView({block:'start'});
+      by('status').textContent='Selecciona el cruce por fecha y marcador para revisar el acta.';return;
+    }
+    const official=by('game').value.trim().match(/^https?:\/\/(?:(?:en\.)?lkl\.lt\/rungtynes\/(\d{1,10})|(?:www\.)?vtb-league\.com\/(?:en\/)?game\/(\d{1,10}))(?:[/?#]|$)/i);
+    if(official){by('comp').value=official[1]?'LKL':'VTB';by('game').value=official[1]||official[2]}
     const year=+by('year').value,comp=by('comp').value,raw=by('game').value.trim();
     const game=comp==='GBL'&&/^[a-f0-9]{8}$/i.test(raw)?parseInt(raw,16):Number(raw);
-    let candidate=selected?.id===comp+year+'_'+game?selected:null;
+    let candidate=selected?.id===comp+year+'_'+game?selected:(competitions[comp]?.provider&&queue.find(g=>g.id===comp+year+'_'+game))||null;
     by('review').replaceChildren();
     by('form').disabled=true;by('manual').open=false;
     by('status').textContent='Comprobando el acta…';
@@ -378,7 +405,8 @@ const elImport=(()=>{
         check(file.size<2000000,'El JSON debe pesar menos de 2 MB.');
         data=JSON.parse(await file.text());
       }else{
-        const r=await radarFirestoreFetch('/api/acta?year='+year+'&game='+game+'&comp='+comp+(fresh?'&fresh=1':''),{headers:await adminAuthHeaders(),cache:'no-store'});
+        const ref=candidate?.folder?'&report='+encodeURIComponent(candidate.date+'/'+candidate.folder+'/'+Number(!!candidate.qr)):'';
+        const r=await radarFirestoreFetch('/api/acta?year='+year+'&game='+game+'&comp='+comp+ref+(fresh?'&fresh=1':''),{headers:await adminAuthHeaders(),cache:'no-store'});
         check((r.headers.get('content-type')||'').includes('json'),'El servidor de actas respondió HTTP '+r.status+'. Revisa /api/acta en Vercel.');
         data=await r.json();
         check(r.ok,data.error||'Acta no disponible.');
@@ -386,7 +414,7 @@ const elImport=(()=>{
       if(isDomestic(comp)&&!(comp==='ACB'&&data.teamBoxscores)){
         check(data.SeasonCode===comp+year&&Number(data.GameCode)===game,'El JSON de liga nacional debe identificar competición, curso y partido.');
         if(data.Meta){const m=data.Meta;check(m.id===comp+year+'_'+game&&m.comp===comp&&m.year===year&&m.game===game,'Metadatos de partido incorrectos.');if(candidate)check(m.homeScore===candidate.homeScore&&m.awayScore===candidate.awayScore,'El resultado oficial difiere del calendario. Actualiza la lista.');
-        candidate={...m,round:m.round||candidate?.round||''};}
+        candidate={...m,hora:m.hora||candidate?.hora||'',round:m.round||candidate?.round||''};}
       }
       if(comp==='ACB'&&data.teamBoxscores){
         if(data.Meta){const m=data.Meta;check(m.id===comp+year+'_'+game&&m.comp===comp&&m.year===year&&m.game===game,'Metadatos ACB incorrectos.');candidate=m;}
@@ -403,7 +431,7 @@ const elImport=(()=>{
       by('status').textContent='Revisa los nombres y confirma el resultado final. ';
       if(data.fromCalendar){
         const reload=document.createElement('button');reload.className='br-link';reload.type='button';
-        reload.textContent='Volver a consultar la web oficial';
+        reload.textContent='Volver a consultar la fuente';
         reload.onclick=()=>{if(confirm('Se sustituirá la revisión actual por la nueva consulta. ¿Continuar?'))read(null,true)};
         by('status').append(reload);
       }
@@ -422,7 +450,7 @@ const elImport=(()=>{
         const raw=p.name.split(',').reverse().join(' ').replace(/\s+/g,' ').trim();
         const remembered=p.sourcePlayerId&&knownAliases.get(aliasKey(comp,'p',p.sourcePlayerId));
         let exact=nameIndex.get(normalizeForMatch(raw))||[];
-        if(!exact.length&&comp==='GBL'){
+        if(!exact.length&&['GBL','BCL','FEC'].includes(comp)){
           const words=raw.split(/\s+/);
           // La GBL suele enviar APELLIDO NOMBRE. Solo se acepta una coincidencia inequívoca.
           const names=new Set();
@@ -451,7 +479,7 @@ const elImport=(()=>{
       <div class="acta-review-fields"><label>Fecha<input class="form-input" id="el-date" type="date" min="${year}-07-01" max="${year+1}-06-30"></label>
       <label>Hora (Madrid)<input class="form-input" id="el-time" type="time"></label>
       <label>Jornada o fase<input class="form-input" id="el-round" maxlength="60" placeholder="Ej. Jornada 4"></label></div>
-      ${isDomestic(comp)?'<p class="acta-status">Comprueba los nombres abreviados del proveedor antes de crear fichas. Los datos no suministrados aparecen como —.</p>':''}${list('teams',teams)}${list('names',names)}
+      ${isDomestic(comp)?'<p class="acta-status">'+(competitions[comp].provider?'Fuente · '+competitions[comp].provider+'. ':'')+'Comprueba los nombres antes de crear fichas. Los datos no suministrados aparecen como —.</p>':''}${list('teams',teams)}${list('names',names)}
       <div class="acta-review-toolbar"><button type="button" class="btn-secondary" id="el-only-pending">Mostrar solo por revisar</button><button type="button" class="btn-secondary" id="el-prepare-all">Preparar fichas de jugadores nuevos</button><button type="button" class="btn-secondary" id="el-save-new">Guardar fichas nuevas</button><span id="el-progress" class="acta-count-badge"></span></div>
       ${html}
       <div class="acta-publish-bar"><label><input type="checkbox" id="el-final"> He comprobado que el partido ha terminado, el resultado y los jugadores.</label>

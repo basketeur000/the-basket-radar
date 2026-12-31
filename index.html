@@ -40,9 +40,9 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="" defer></script>
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" defer></script></template>
 <script defer src="radar.js?v=20261226r5"></script>
-<script defer src="rendimiento.js?v=20261231v27"></script>
+<script defer src="rendimiento.js?v=20261231v30"></script>
 <script defer src="inicio.js?v=20261231v26"></script>
-<script defer src="app.js?v=20261231v28"></script>
+<script defer src="app.js?v=20261231v30"></script>
 <style>#pj-load-scores[hidden]{display:none}#pj-load-scores:disabled{opacity:.55;cursor:default}</style>
 </head>
 <body>
@@ -1002,6 +1002,10 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
       <section id="pj-recent-games" class="pj-section pj-games-module" hidden aria-labelledby="pj-recent-title">
         <div class="pj-module-heading"><div><h2 class="pj-section-title" id="pj-recent-title">Últimos partidos</h2><p id="pj-recent-caption"></p></div><div><button type="button" id="pj-load-scores" class="pj-text-button" style="margin-right:8px;" onclick="pjFetchVisibleScores()" hidden>Consultar marcadores</button> <button type="button" class="pj-text-button" onclick="pjOpenGameLog()">Ver historial completo →</button></div></div>
         <div class="pj-game-filters" id="pj-game-filters" role="group" aria-label="Filtrar por competición"></div>
+        <div class="admin-only-tab" style="margin:10px 0">
+          <button type="button" class="br-edit" onclick="pjReviewFriendlyStats()">Gestionar amistosos del jugador</button>
+          <div id="pj-friendly-review" aria-live="polite"></div>
+        </div>
         <div class="pj-recent-grid" id="pj-recent-grid" aria-label="Últimos cinco partidos"></div>
         <details id="pj-game-log-details" class="pj-game-log-details"><summary>Historial completo <span id="pj-game-total"></span></summary>
           <div class="pj-log-tools"><span id="pj-game-count" aria-live="polite"></span><button type="button" id="pj-log-extra-toggle" class="pj-text-button" aria-pressed="false" onclick="pjToggleGameColumns()">Más estadísticas</button></div>

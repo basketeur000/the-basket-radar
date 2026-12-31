@@ -990,6 +990,7 @@ function pjStopGameLog(){
   pjGameObserver?.disconnect();pjGameObserver=null;
 }
 function pjResetGames(){
+  pjCloseFriendlyReview();
   pjStopGameLog();pjGameRows=[];pjGameVisible=[];pjGameStage=null;pjGameComp='';pjGameLimit=0;pjShowExtra=false;
   const root=document.getElementById('pj-recent-games');if(!root)return;
   root.hidden=true;document.getElementById('pj-game-log-details').open=false;
@@ -1085,6 +1086,125 @@ function pjGameClub(p,size='sm'){
   const canonical=resolveTeamAlias(p.rival)?.canonical||p.rival;
   return teamLogoHtml(canonical,size,statsSeasonEnd(p.temporada))+'<span class="pj-game-rival-name">'+mEsc(p.rival)+'</span>';
 }
+// La referencia real sobrevive al agrupado de temporadas y nombres anteriores.
+// Un Symbol no se serializa al exportar el partido.
+let pjFriendlyReview=0;
+function pjCloseFriendlyReview(){
+  pjFriendlyReview++;
+  document.getElementById('pj-friendly-review')?.replaceChildren();
+}
+async function pjReviewFriendlyStats(){
+  if(!isAdmin()||!currentPanelPlayer||pjDeletingStat)return;
+  const name=currentPanelPlayer,out=document.getElementById('pj-friendly-review');
+  const seq=++pjFriendlyReview;
+  const valid=()=>seq===pjFriendlyReview&&isAdmin()&&currentPanelPlayer===name;
+  out.textContent='Consultando las estadísticas individuales…';
+  try{
+    const fs=await pjFriendlyDb();
+    const names=new Set([name,...(PLAYER_INFO[name.toLowerCase()]?.prevNames||[])].map(n=>n.replaceAll('/','_')));
+    const items=[];
+    for(const n of names){
+      if(!valid())return;
+      const ref=fs.collection(db,'jugadores_stats',n,'stats_temporadas');
+      const page=await radarFirestoreRead(()=>fs.getDocsFromServer(ref));
+      page.forEach(d=>{
+        const data=d.data();
+        if(!radarFriendlyCompetition(data.competicion))return;
+        (data.partidos||[]).forEach((raw,index)=>{
+          if(pjGameId(raw))return;
+          const p={...raw,puntos:raw.puntos??raw.pts,competicion:data.competicion,temporada:data.temporada,equipo:raw.equipo||data.equipo||''};
+          p[radarStatOrigins]=[{ref:d.ref,index,raw,season:data.temporada,player:name}];
+          items.push(p);
+        });
+      });
+    }
+    if(!valid())return;
+    out.replaceChildren();
+    const head=document.createElement('p');
+    head.textContent=items.length?'Amistosos sin enlace de '+name+' · Todas las temporadas':'Sin amistosos individuales sin enlace para '+name+'.';
+    out.append(head);
+    for(const p of items.sort((a,b)=>String(b.fecha).localeCompare(String(a.fecha)))){
+      const row=document.createElement('div'),label=document.createElement('span'),btn=document.createElement('button');
+      row.className='podio-row';row.style.flexWrap='wrap';
+      label.textContent=[formatDisplayDate(p.fecha),p.temporada,p.equipo,'vs '+(p.rival||'Sin rival'),(p.puntos??'–')+' PTS'].join(' · ');
+      btn.type='button';btn.className='br-edit';btn.style.color='var(--c-red)';btn.textContent='Quitar de la ficha';
+      btn.onclick=()=>{if(valid())pjRemoveSelectedStat(p)};
+      row.append(label,btn);out.append(row);
+    }
+    const close=document.createElement('button');close.type='button';close.className='pj-text-button';close.textContent='Cerrar';close.onclick=pjCloseFriendlyReview;out.append(close);
+  }catch(e){if(valid())out.textContent=radarIsQuotaError(e)?radarFsWaitMessage():'No se pudieron leer las estadísticas ('+(e.code||'conexión')+').';}
+}
+function pjFriendlyDb(){return import('https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js')}
+function pjCanRemoveStat(p){
+  return isAdmin() && p && !pjGameId(p) && radarFriendlyCompetition(p.competicion)
+    && p[radarStatOrigins]?.length && p[radarStatOrigins].every(s=>s.player===currentPanelPlayer);
+}
+function pjRemoveControl(p){
+  if(pjGameId(p)||!radarFriendlyCompetition(p.competicion))return '';
+  return `<button type="button" class="br-edit admin-only-tab" style="color:var(--c-red);min-height:36px;white-space:normal" onclick="event.stopPropagation();pjRemoveStat(${pjGameRows.indexOf(p)},${pjGameSeq})">Quitar de la ficha</button>`;
+}
+let pjDeletingStat=false;
+async function pjDeleteStoredStat(fs,p){
+  const origins=p[radarStatOrigins];
+  const changed=()=>{throw Object.assign(Error('La estadística ha cambiado. Recarga la ficha y vuelve a comprobarla.'),{changed:true})};
+  const groups=new Map();
+  for(const s of origins){
+    if(!groups.has(s.ref.path))groups.set(s.ref.path,[]);
+    groups.get(s.ref.path).push(s);
+  }
+  await fs.runTransaction(db,async tx=>{
+    if(!pjCanRemoveStat(p))changed();
+    const plans=await Promise.all([...groups.values()].map(async rows=>{
+      const ref=rows[0].ref,data=(await tx.get(ref)).data();
+      if(!data||!Array.isArray(data.partidos)||data.competicion!==p.competicion||!radarFriendlyCompetition(data.competicion))changed();
+      const indexes=new Set();
+      for(const src of rows){
+        const raw=data.partidos[src.index];
+        if(!raw||pjGameId(raw)||data.temporada!==src.season||
+          (raw.equipo||data.equipo||'')!==p.equipo||raw.fecha!==p.fecha||raw.rival!==p.rival||
+          JSON.stringify(raw)!==JSON.stringify(src.raw))changed();
+        indexes.add(src.index);
+      }
+      const partidos=data.partidos.filter((_,i)=>!indexes.has(i));
+      return {ref,partidos,team:partidos[0]?.equipo||data.equipo||''};
+    }));
+    if(!pjCanRemoveStat(p))changed();
+    for(const {ref,partidos,team} of plans){
+      if(partidos.length)tx.update(ref,{partidos,equipo:team});
+      else tx.delete(ref);
+    }
+  });
+}
+async function pjRemoveStat(index,seq){
+  const p=pjGameRows[index];
+  if(!isAdmin()||pjDeletingStat||seq!==pjGameSeq)return;
+  if(!pjCanRemoveStat(p))return pjReviewFriendlyStats();
+  return pjRemoveSelectedStat(p);
+}
+async function pjRemoveSelectedStat(p){
+  if(pjDeletingStat||!pjCanRemoveStat(p))return;
+  const name=currentPanelPlayer;
+  const count=p[radarStatOrigins].length;
+  if(!confirm(`¿Quitar este amistoso de la ficha de ${name}?\n\n${p.equipo} · ${p.rival}\n${formatDisplayDate(p.fecha)} · Temporada ${p.temporada}\n${p.puntos??'–'} puntos · ${p.reb??'–'} rebotes · ${p.ast??'–'} asistencias\n\nSe eliminarán los registros individuales seleccionados (${count}). Se conservarán las actas y las estadísticas de los demás jugadores. No se puede deshacer.`))return;
+  pjDeletingStat=true;
+  try{
+    const fs=await pjFriendlyDb();
+    await pjDeleteStoredStat(fs,p);
+  }catch(e){
+    showToast(e.changed?e.message:radarIsQuotaError(e)?radarFsWaitMessage():'No se pudo eliminar la estadística. Comprueba tu conexión y tus permisos.');
+    return;
+  }finally{pjDeletingStat=false}
+  radarStatCache.clear();
+  showToast('Estadística del amistoso eliminada');
+  if(currentPanelPlayer===name&&document.getElementById('pj-page')?.classList.contains('open')){
+    const filter=pjGameComp;
+    await loadAndRenderPlayerStats(name);
+    if(currentPanelPlayer===name&&filter&&pjGameRows.some(r=>pjGameCompKey(r)===filter)){
+      pjGameComp=filter;pjApplyGameFilter();
+    }
+  }
+}
+
 function pjGameCard(p){
   const id=pjGameId(p),meta=pjCachedGameMeta(p);
   const tag=id?'a':'div',href=id?` href="/#partido-${id}" data-match-id="${id}" onclick="return pjFollowMatch(event,this.dataset.matchId)" aria-label="${mEsc('Abrir acta contra '+(p.rival||'rival sin identificar')+' · '+pjGameDate(p.fecha))}"`:'';
@@ -1093,7 +1213,7 @@ function pjGameCard(p){
     <div class="pj-recent-opponent"><span class="pj-recent-location">${meta?.local===true?'vs':meta?.local===false?'@':''}</span>${pjGameClub(p,'lg')}</div>
     <div class="pj-recent-result" data-pj-game-meta="${id}">${pjResultMarkup(meta)}</div>
     <div class="pj-recent-stats"><span><strong>${mEsc(pjStatValue(p.puntos))}</strong><small>PTS</small></span><span><strong>${mEsc(pjStatValue(p.reb))}<i>/</i>${mEsc(pjStatValue(p.ast))}</strong><small>REB / AST</small></span><span><strong>${mEsc(pjStatValue(p.val))}</strong><small>VAL</small></span></div>
-    <span class="pj-recent-link">${id?'Ver acta →':'Acta no enlazada'}</span>
+    <span class="pj-recent-link">${id?'Ver acta →':'Acta no enlazada'}</span>${pjRemoveControl(p)}
   </${tag}>`;
 }
 function pjRenderGames(rows){
@@ -1157,7 +1277,7 @@ function pjGameLogRow(p){
   const id=pjGameId(p),meta=pjCachedGameMeta(p),date=mEsc(pjGameDate(p.fecha));
   const title=`<span class="pj-match-line" data-pj-game-meta="${id}"><span class="pj-match-location">${meta?.local===true?'vs ':meta?.local===false?'@ ':''}</span>${pjGameClub(p)}<small class="pj-match-result-inline">${meta?.score?mEsc((meta.result?meta.result+' · ':'')+meta.score):''}</small></span>`;
   return `<tr${id?' class="pj-log-clickable"':''}>
-    <td class="pj-log-date"><b>${date}</b><small>${mEsc(pjGameCompKey(p))}</small></td>
+    <td class="pj-log-date"><b>${date}</b><small>${mEsc(pjGameCompKey(p))}</small>${pjRemoveControl(p)}</td>
     <td class="pj-log-match">${id?`<a href="/#partido-${id}" data-match-id="${id}" onclick="return pjFollowMatch(event,this.dataset.matchId)">${title}<span class="pj-log-open" aria-hidden="true">↗</span></a>`:title}<small>${mEsc(p.equipo||'Equipo sin identificar')}${p.ronda?' · '+mEsc(p.ronda):''}</small></td>
     ${PJ_LOG_BASIC.map(([k])=>`<td class="${k==='puntos'?'pj-log-points':''}">${mEsc(pjStatValue(p[k]))}</td>`).join('')}
     ${['t2','t3','tl'].map(key=>`<td class="pj-log-shot">${pjShotCell(p,key)}</td>`).join('')}

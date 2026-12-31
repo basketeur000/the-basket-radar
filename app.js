@@ -50,7 +50,7 @@ function loadFeature(name){
   if(featureTasks.has(name))return featureTasks.get(name);
   const task=new Promise((resolve,reject)=>{
     const el=document.createElement('script');
-    el.src='/'+name+'.js?v='+(name==='estadisticas'?'20261231v26':name==='fichas'?'20261231v27':name==='edicion'?'20261231v26':name==='graficos'?'20261230v21':name==='mapas'?'20261230v23':name==='clasificaciones'?'20261230v21':name==='actas'?'20261231v28':['estadisticas','edicion','fichas','graficos'].includes(name)?'20261227c10':name==='equipo-stats'?'20261231v27':name==='alta-acta'?'20261226s4':'20261226r5');
+    el.src='/'+name+'.js?v='+(name==='estadisticas'?'20261231v26':name==='fichas'?'20261231v30':name==='edicion'?'20261231v26':name==='graficos'?'20261230v21':name==='mapas'?'20261230v23':name==='clasificaciones'?'20261230v21':name==='actas'?'20261231v28':['estadisticas','edicion','fichas','graficos'].includes(name)?'20261227c10':name==='equipo-stats'?'20261231v27':name==='alta-acta'?'20261226s4':'20261226r5');
     el.onload=()=>{
       if(!readyFeatures.has(name)){reject(Error('Módulo incompleto: '+name));return;}
       resolve();

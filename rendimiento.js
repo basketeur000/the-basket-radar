@@ -68,6 +68,7 @@ function radarMap(draw,id){
   return mapBundle.then(draw,()=>{mapBundle=null;if(status) status.textContent='Mapa no disponible. Vuelve a abrir la sección para reintentar.'});
 }
 let moreMatches=false,matchCursor;
+const radarStatOrigins=Symbol.for('basketRadar.origenEstadistica');
 const radarStatCache=new Map();
 async function readSeasons(name,collection,getDocs){
   const hit=radarStatCache.get(name);
@@ -81,8 +82,11 @@ async function readSeasons(name,collection,getDocs){
   const groups=new Map();
   for(const page of pages) page.forEach(d=>{
     const data=d.data();
-    for(const raw of data.partidos||[]){
+    for(const [index,raw] of (data.partidos||[]).entries()){
       const p={...raw,puntos:raw.puntos??raw.pts};
+      if(!raw.matchId&&!raw.elSource&&/amistos|friendly|exhibici[oó]n|exhibition/i.test(data.competicion||'')){
+        p[radarStatOrigins]=[{ref:d.ref,index,raw,season:data.temporada,player:name}];
+      }
       const equipo=p.equipo||data.equipo||'';
       const end=statsSeasonEnd(data.temporada);
       const temporada=end?(end-1)+'-'+(end%100===0?end:String(end).slice(-2)):data.temporada;
@@ -91,7 +95,8 @@ async function readSeasons(name,collection,getDocs){
       const rows=groups.get(key).partidos;
       const duplicate=/^\d{4}-\d\d-\d\d$/.test(p.fecha)?rows.findIndex(r=>r.matchId&&p.matchId?r.matchId===p.matchId:r.fecha===p.fecha&&r.rival===p.rival&&(!r.elSource||!p.elSource||r.elSource===p.elSource)):-1;
       if(duplicate<0)rows.push(p);
-      else if(p.elSource&&!rows[duplicate].elSource)rows[duplicate]=p;
+      else if((p.elSource&&!rows[duplicate].elSource)||(p.matchId&&!rows[duplicate].matchId&&!rows[duplicate].elSource))rows[duplicate]=p;
+      else if(p[radarStatOrigins]&&rows[duplicate][radarStatOrigins]&&JSON.stringify(raw)===JSON.stringify(rows[duplicate][radarStatOrigins][0].raw))rows[duplicate][radarStatOrigins].push(...p[radarStatOrigins]);
     }
   });
   const value=[...groups.values()].sort((a,b)=>String(b.temporada).localeCompare(String(a.temporada)));

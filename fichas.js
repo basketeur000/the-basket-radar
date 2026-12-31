@@ -1127,7 +1127,7 @@ async function pjReviewFriendlyStats(){
       const row=document.createElement('div'),label=document.createElement('span'),btn=document.createElement('button');
       row.className='podio-row';row.style.flexWrap='wrap';
       label.textContent=[formatDisplayDate(p.fecha),p.temporada,p.equipo,'vs '+(p.rival||'Sin rival'),(p.puntos??'–')+' PTS'].join(' · ');
-      btn.type='button';btn.className='br-edit';btn.style.color='var(--c-red)';btn.textContent='Quitar de la ficha';
+      btn.type='button';btn.className='br-edit';btn.style.color='var(--c-red)';btn.textContent='Eliminar partido completo';
       btn.onclick=()=>{if(valid())pjRemoveSelectedStat(p)};
       row.append(label,btn);out.append(row);
     }
@@ -1141,40 +1141,9 @@ function pjCanRemoveStat(p){
 }
 function pjRemoveControl(p){
   if(pjGameId(p)||!radarFriendlyCompetition(p.competicion))return '';
-  return `<button type="button" class="br-edit admin-only-tab" style="color:var(--c-red);min-height:36px;white-space:normal" onclick="event.stopPropagation();pjRemoveStat(${pjGameRows.indexOf(p)},${pjGameSeq})">Quitar de la ficha</button>`;
+  return `<button type="button" class="br-edit admin-only-tab" style="color:var(--c-red);min-height:36px;white-space:normal" onclick="event.stopPropagation();pjRemoveStat(${pjGameRows.indexOf(p)},${pjGameSeq})">Eliminar partido completo</button>`;
 }
 let pjDeletingStat=false;
-async function pjDeleteStoredStat(fs,p){
-  const origins=p[radarStatOrigins];
-  const changed=()=>{throw Object.assign(Error('La estadística ha cambiado. Recarga la ficha y vuelve a comprobarla.'),{changed:true})};
-  const groups=new Map();
-  for(const s of origins){
-    if(!groups.has(s.ref.path))groups.set(s.ref.path,[]);
-    groups.get(s.ref.path).push(s);
-  }
-  await fs.runTransaction(db,async tx=>{
-    if(!pjCanRemoveStat(p))changed();
-    const plans=await Promise.all([...groups.values()].map(async rows=>{
-      const ref=rows[0].ref,data=(await tx.get(ref)).data();
-      if(!data||!Array.isArray(data.partidos)||data.competicion!==p.competicion||!radarFriendlyCompetition(data.competicion))changed();
-      const indexes=new Set();
-      for(const src of rows){
-        const raw=data.partidos[src.index];
-        if(!raw||pjGameId(raw)||data.temporada!==src.season||
-          (raw.equipo||data.equipo||'')!==p.equipo||raw.fecha!==p.fecha||raw.rival!==p.rival||
-          JSON.stringify(raw)!==JSON.stringify(src.raw))changed();
-        indexes.add(src.index);
-      }
-      const partidos=data.partidos.filter((_,i)=>!indexes.has(i));
-      return {ref,partidos,team:partidos[0]?.equipo||data.equipo||''};
-    }));
-    if(!pjCanRemoveStat(p))changed();
-    for(const {ref,partidos,team} of plans){
-      if(partidos.length)tx.update(ref,{partidos,equipo:team});
-      else tx.delete(ref);
-    }
-  });
-}
 async function pjRemoveStat(index,seq){
   const p=pjGameRows[index];
   if(!isAdmin()||pjDeletingStat||seq!==pjGameSeq)return;
@@ -1184,18 +1153,17 @@ async function pjRemoveStat(index,seq){
 async function pjRemoveSelectedStat(p){
   if(pjDeletingStat||!pjCanRemoveStat(p))return;
   const name=currentPanelPlayer;
-  const count=p[radarStatOrigins].length;
-  if(!confirm(`¿Quitar este amistoso de la ficha de ${name}?\n\n${p.equipo} · ${p.rival}\n${formatDisplayDate(p.fecha)} · Temporada ${p.temporada}\n${p.puntos??'–'} puntos · ${p.reb??'–'} rebotes · ${p.ast??'–'} asistencias\n\nSe eliminarán los registros individuales seleccionados (${count}). Se conservarán las actas y las estadísticas de los demás jugadores. No se puede deshacer.`))return;
   pjDeletingStat=true;
   try{
-    const fs=await pjFriendlyDb();
-    await pjDeleteStoredStat(fs,p);
+    await loadFeature('actas');
+    if(!pjCanRemoveStat(p))return;
+    const source=p[radarStatOrigins];
+    const m={homeTeam:p.equipo,awayTeam:p.rival,date:p.fecha,season:source[0].season,matchType:'amistoso',competition:'Amistosos'};
+    if(!await removeFriendly(m,null,false,source))return;
   }catch(e){
-    showToast(e.changed?e.message:radarIsQuotaError(e)?radarFsWaitMessage():'No se pudo eliminar la estadística. Comprueba tu conexión y tus permisos.');
+    showToast('No se pudo abrir la gestión de amistosos.');
     return;
   }finally{pjDeletingStat=false}
-  radarStatCache.clear();
-  showToast('Estadística del amistoso eliminada');
   if(currentPanelPlayer===name&&document.getElementById('pj-page')?.classList.contains('open')){
     const filter=pjGameComp;
     await loadAndRenderPlayerStats(name);

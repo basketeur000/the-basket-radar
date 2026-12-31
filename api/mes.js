@@ -1,4 +1,4 @@
-import {firestoreRateLimit,sendFirestoreFailure} from '../scripts/firestore-admin.mjs';
+import {verifyAdmin,firestoreRateLimit,sendFirestoreFailure} from '../scripts/firestore-admin.mjs';
 // Proyección pública para la portada y Datos. No recibe credenciales ni rutas de colección.
 function decode(v){
  if(v?.mapValue)return Object.fromEntries(Object.entries(v.mapValue.fields||{}).map(([k,x])=>[k,decode(x)]));
@@ -9,6 +9,19 @@ function decode(v){
 const fields=['homeTeam','awayTeam','date','hora','competition','season','matchType','homeScore','awayScore'];
 const stats=['name','min','pts','reb','ast','rob','tap','val','dnp'];
 export default async function handler(req,res){
+ if(req.method==='POST'){
+  res.setHeader('Cache-Control','private, no-store');
+  const months=req.body?.months;
+  if(!Array.isArray(months)||!months.length||months.length>12||!months.every(m=>typeof m==='string'&&/^20\d{2}-(0[1-9]|1[0-2])$/.test(m)))return res.status(400).json({error:'Mes incorrecto'});
+  const auth=await verifyAdmin(req);
+  if(!auth.ok)return sendFirestoreFailure(res,auth);
+  try{
+   if(process.env.VERCEL!=='1')throw Error('CDN unavailable');
+   const {dangerouslyDeleteByTag}=await import('@vercel/functions');
+   await dangerouslyDeleteByTag([...new Set(months)].map(m=>'br-month-'+m));
+   return res.status(200).json({ok:true});
+  }catch{return res.status(503).json({error:'No se pudo renovar la caché mensual de Vercel.'})}
+ }
  const month=String(req.query.m||'');
  if(req.method!=='GET'||!/^20\d\d-(0[1-9]|1[0-2])$/.test(month)||month>new Date(Date.now()+86400000).toISOString().slice(0,7))return res.status(400).end();
  const project=process.env.FIREBASE_PROJECT_ID||'mercado-euroliga';
@@ -38,7 +51,8 @@ export default async function handler(req,res){
    games.push(game);
   }
   const historical=month<new Date().toISOString().slice(0,7);
-  res.setHeader('Cache-Control',historical?'public, max-age=300, s-maxage=21600, stale-while-revalidate=600':'public, max-age=120, s-maxage=1800, stale-while-revalidate=120');
-  return res.status(200).json({games});
+  res.setHeader('Vercel-Cache-Tag','br-month-'+month);
+  res.setHeader('Cache-Control',historical?'public, max-age=0, s-maxage=21600, stale-while-revalidate=600':'public, max-age=0, s-maxage=1800, stale-while-revalidate=120');
+  return res.status(200).json({games,updatedAt:Date.now()});
  }catch{res.setHeader('Cache-Control','no-store');return res.status(503).json({error:'Consulta no disponible'})}
 }

@@ -168,17 +168,29 @@ function friendlyCheck(ok,msg){
 }
 // Incluye padres sin documento propio, aunque el jugador ya no esté en la plantilla.
 async function friendlyStatRefs(fs,m,keys){
-  const root='projects/'+firebaseConfig.projectId+'/databases/(default)/documents';
+  const project=db?.app?.options?.projectId;
+  friendlyCheck(project,'No se ha podido identificar el proyecto de Firebase. Recarga la página.');
+  const root='projects/'+project+'/databases/(default)/documents';
   const base='https://firestore.googleapis.com/v1/'+root;
   const headers=await adminAuthHeaders({'Content-Type':'application/json'});
   friendlyCheck(headers.Authorization,'Vuelve a iniciar sesión como administrador.');
   async function read(path,body){
     friendlyCheck(isAdmin(),'Se perdió la sesión de administrador.');
-    return radarFirestoreRead(async()=>{
-      const res=await fetch(base+path,{headers,cache:'no-store',...(body?{method:'POST',body:JSON.stringify(body)}:{})});
-      if(!res.ok)throw Object.assign(Error('Firestore '+res.status),{code:res.status===429?'resource-exhausted':String(res.status)});
-      return res.json();
-    },'Revisión de amistosos');
+    // Solo se reintenta la página o tanda de lectura que haya fallado.
+    const options={headers,cache:'no-store',...(body?{method:'POST',body:JSON.stringify(body)}:{})};
+    for(let attempt=0;attempt<2;attempt++){
+      try{
+        return await radarFirestoreRead(async()=>{
+          const res=await fetch(base+path,{...options,signal:AbortSignal.timeout(25000)});
+          if(!res.ok)throw Object.assign(Error('Firestore '+res.status),{code:res.status===429?'resource-exhausted':String(res.status)});
+          return res.json();
+        },'Revisión de amistosos');
+      }catch(e){
+        const transient=e.name==='TimeoutError'||e.message==='Failed to fetch'||['502','503','504'].includes(e.code);
+        if(attempt||!transient||!isAdmin()||radarIsQuotaError(e))throw e;
+        await new Promise(resolve=>setTimeout(resolve,900));
+      }
+    }
   }
   if(!confirm('Para localizar también amistosos sin acta se revisarán los identificadores de todos los jugadores y sus estadísticas de este curso. Puede consumir miles de lecturas. ¿Iniciar la búsqueda?'))throw Object.assign(Error('Revisión cancelada'),{friendly:true});
   let token='';
@@ -290,21 +302,38 @@ async function commitFriendly(fs,plan){
     }
   });
 }
+function friendlyFailure(e,stage){
+  if(e.friendly)return e.message;
+  if(radarIsQuotaError(e))return radarFsWaitMessage();
+  const reasons={
+    '401':'La sesión ha caducado. Vuelve a iniciar sesión.',
+    'unauthenticated':'La sesión ha caducado. Vuelve a iniciar sesión.',
+    '403':'Firestore ha denegado la operación. Comprueba el acceso de administrador.',
+    'permission-denied':'Firestore ha denegado la operación. Comprueba el acceso de administrador.',
+    'aborted':'Los datos cambiaron durante la operación. Actualiza la ficha.',
+    'unavailable':'Firestore no está disponible temporalmente.',
+    'TimeoutError':'Se agotó el tiempo de espera al consultar Firebase.'
+  };
+  const code=e.code||e.name||'Error';
+  return 'Fallo al '+stage+'. '+(reasons[code]||('Detalle: '+code+' · '+String(e.message||'sin mensaje').slice(0,125)));
+}
 async function removeFriendly(m,id,fromHistory=false,source=null){
   if(!isAdmin()||friendlyBusy||!manualFriendly(m))return false;
   friendlyBusy=true;
-  let plan;
+  let plan,stage='abrir Firebase';
   try{
     showToast('Buscando estadísticas de ambos equipos…');
     const fs=await friendlySdk();
+    stage='localizar el partido y las estadísticas';
     plan=await friendlyPlan(fs,m,id,source);
     const {players,hasLeg,gameId}=plan;
     const label=[m.homeTeam,m.awayTeam].join(' vs ')+' · '+formatDisplayDate(m.date)+' · '+m.season;
     const detail=[gameId?'Ficha del partido':'',hasLeg?'Acta histórica':'',players.size+' registros de jugador'].filter(Boolean).join(' · ');
     if(!isAdmin()||!confirm('¿Eliminar el amistoso completo?\n\n'+label+'\n'+detail+'\n\n'+[...players].sort().join(', ')+'\n\nSe quitarán los datos de este encuentro para ambos equipos. No se puede deshacer.')){showToast('Borrado cancelado');return false;}
+    stage='guardar el borrado en Firestore';
     await commitFriendly(fs,plan);
   }catch(e){
-    showToast(e.friendly?e.message:radarIsQuotaError(e)?radarFsWaitMessage():'No se pudo completar el borrado ('+(e.code||'conexión')+').');
+    showToast(mEsc(friendlyFailure(e,stage)),null,12000);
     console.error('Borrado de amistoso',e);
     return false;
   }finally{friendlyBusy=false}

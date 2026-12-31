@@ -11,7 +11,7 @@ export default async function handler(req,res) {
   res.setHeader('Cache-Control','private, no-store');
   if(req.method!=='GET'&&!(req.method==='POST'&&['ABA','FEB','LBA','GBL'].includes(req.query.comp)))return res.status(405).end();
   const {year,game,comp='E',mode}=req.query;
-  if(typeof year!=='string'||!/^20\d\d$/.test(year)||!['E','U','ACB','ABA','FEB','LBA','GBL'].includes(comp)||(mode!=='calendar'&&(typeof game!=='string'||! (['E','U'].includes(comp)?/^[1-9]\d{0,3}$/:/^[1-9]\d{0,9}$/).test(game))))
+  if(typeof year!=='string'||!/^20\d\d$/.test(year)||!['E','U','ACB','ABA','FEB','LBA','GBL','LKL','VTB','BCL','FEC','BSL'].includes(comp)||(mode!=='calendar'&&(typeof game!=='string'||! (['E','U'].includes(comp)?/^[1-9]\d{0,3}$/:/^[1-9]\d{0,9}$/).test(game))))
     return res.status(400).json({error:'Revisa el año y el código de partido.'});
   const auth=await verifyAdmin(req);
   if(!auth.ok)return sendFirestoreFailure(res,auth);
@@ -37,7 +37,8 @@ export default async function handler(req,res) {
       const domestic=(await import('../scripts/actas-domesticas.cjs')).default;
       try{
         const {readFile}=await import('node:fs/promises');
-        const index=await readFile(process.cwd()+'/datos/ligas-oficiales.json','utf8').then(JSON.parse).catch(()=>({games:[]}));
+        const extra=domestic.europa.comps.includes(comp);
+        const index=await readFile(process.cwd()+'/datos/ligas-'+(extra?'europa':'oficiales')+'.json','utf8').then(JSON.parse).catch(()=>({games:[]}));
         const saved=index.games.filter(g=>g.year===+year&&g.comp===comp);
         if(req.method==='POST'){
           const html=req.body?.html;
@@ -49,18 +50,26 @@ export default async function handler(req,res) {
           return res.status(200).json(({FEB:domestic.febBox,LBA:domestic.italianBox,GBL:domestic.greekBox})[comp](html,+year,+game,saved.find(g=>g.game===+game)));
         }
         if(mode==='calendar'){
-          const fresh=await domestic.fetchSeason(comp,+year);
+          const fresh=await domestic.fetchSeason(comp,+year,false,saved);
           return res.status(200).json({games:[...new Map([...saved,...fresh].map(g=>[g.id,g])).values()]});
         }
-        const fixture=saved.find(g=>g.game===+game);
-        if(fixture&&req.query.fresh!=='1'){
+        let fixture=saved.find(g=>g.game===+game);
+        if(!fixture&&['BCL','FEC'].includes(comp)&&typeof req.query.report==='string'){
+          const match=req.query.report.match(/^(\d{4}-\d\d-\d\d)\/([A-Z0-9_]{5,35})\/([01])$/);
+          if(!match)return res.status(400).json({error:'Referencia FIBA incorrecta.'});
+          const ref=domestic.europa.fixtureRef(comp,+year,match[1],match[2],match[3]==='1');
+          if(ref.game!==+game)return res.status(400).json({error:'Código FIBA incorrecto.'});
+          fixture={...ref,id:comp+year+'_'+game};
+        }
+        if(fixture?.home&&req.query.fresh!=='1'){
           const backup=(await import('../scripts/reserva-actas.cjs')).default;
-          const box=(await backup.read().catch(()=>({})))[fixture.id];
+          const box=(await backup.read(extra).catch(()=>({})))[fixture.id];
           if(backup.matches(fixture,box))return res.status(200).json({...box,fromCalendar:true});
         }
-        return res.status(200).json(await domestic.fetchActa(comp,+year,+game,fixture));
+        return res.status(200).json(await domestic.fetchActa(comp,+year,+game,fixture,req.query.fresh==='1'));
       }catch(e){
         const message=/^(La web oficial|No se |El |Fecha |Falta |Temporada |Jornada |Formato )/.test(e.message)?e.message:'No se pudo leer la página oficial de '+comp+'.';
+        if(domestic.europa.comps.includes(comp))return res.status(502).json({error:message+' Actualiza los resultados o vuelve a intentarlo más tarde.'});
         return res.status(502).json({error:message+' Si persiste, abre el HTML oficial del acta desde el importador.'});
       }
     }

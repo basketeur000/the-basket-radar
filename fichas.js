@@ -991,6 +991,7 @@ function pjStopGameLog(){
 }
 function pjResetGames(){
   pjCloseFriendlyReview();
+  document.getElementById('pj-delete-status')?.replaceChildren();
   pjStopGameLog();pjGameRows=[];pjGameVisible=[];pjGameStage=null;pjGameComp='';pjGameLimit=0;pjShowExtra=false;
   const root=document.getElementById('pj-recent-games');if(!root)return;
   root.hidden=true;document.getElementById('pj-game-log-details').open=false;
@@ -1161,7 +1162,10 @@ async function pjRemoveSelectedStat(p){
     const m={homeTeam:p.equipo,awayTeam:p.rival,date:p.fecha,season:source[0].season,matchType:'amistoso',competition:'Amistosos'};
     if(!await removeFriendly(m,null,false,source))return;
   }catch(e){
-    showToast('No se pudo abrir la gestión de amistosos.');
+    const message=e.mixed?e.message:'No se pudo abrir la gestión de amistosos. '+String(e.code||e.name||'');
+    const status=document.getElementById('pj-delete-status');
+    if(status)status.textContent=message;
+    showToast(mEsc(message),null,12000);
     return;
   }finally{pjDeletingStat=false}
   if(currentPanelPlayer===name&&document.getElementById('pj-page')?.classList.contains('open')){

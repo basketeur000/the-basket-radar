@@ -68,8 +68,12 @@ function loadFeature(name){
   if(featureTasks.has(name))return featureTasks.get(name);
   const task=new Promise((resolve,reject)=>{
     const el=document.createElement('script');
-    el.src='/'+name+'.js?v='+(name==='estadisticas'?'20261231v33':name==='fichas'?'20261231v31':name==='edicion'?'20261231v33':name==='graficos'?'20261230v21':name==='mapas'?'20261230v23':name==='clasificaciones'?'20261230v21':name==='actas'?'20261231v34':['estadisticas','edicion','fichas','graficos'].includes(name)?'20261227c10':name==='equipo-stats'?'20261231v33':name==='alta-acta'?'20261226s4':'20261226r5');
+    el.src='/'+name+'.js?v='+(name==='estadisticas'?'20261231v35':name==='fichas'?'20261231v35':name==='edicion'?'20261231v35':name==='graficos'?'20261231v35':name==='mapas'?'20261230v23':name==='clasificaciones'?'20261230v21':name==='actas'?'20261231v35':['estadisticas','edicion','fichas','graficos'].includes(name)?'20261227c10':name==='equipo-stats'?'20261231v33':name==='alta-acta'?'20261226s4':'20261226r5');
     el.onload=()=>{
+      if(name==='actas'&&(window.radarActasVersion!==35||typeof radarRefreshMonths!=='function')){
+        readyFeatures.delete(name);
+        reject(Object.assign(Error('Revisa el despliegue v35 de actas.js e inicio.js y recarga la página.'),{mixed:true}));return;
+      }
       if(!readyFeatures.has(name)){reject(Error('Módulo incompleto: '+name));return;}
       resolve();
     };
@@ -77,7 +81,7 @@ function loadFeature(name){
     document.head.append(el);
   }).catch(error=>{
     featureTasks.delete(name);
-    showToast('No se pudo cargar '+name+'. Vuelve a abrir la sección.');
+    showToast(error.mixed?error.message:'No se pudo cargar '+name+'. Vuelve a abrir la sección.',null,10000);
     throw error;
   });
   featureTasks.set(name,task);
@@ -620,6 +624,15 @@ function toggleTheme() {
 
 let db;
 let firebaseApp;
+const firebaseConfig = {
+  apiKey: "AIzaSyDjox28BBwj96-9C8ibzdiGdFBYXvnKIx0",
+  authDomain: "mercado-euroliga.firebaseapp.com",
+  projectId: "mercado-euroliga",
+  storageBucket: "mercado-euroliga.firebasestorage.app",
+  messagingSenderId: "60852144640",
+  appId: "1:60852144640:web:d19b91098ad672db1066e5",
+  measurementId: "G-8KF3K6B6PQ"
+};
 let isFirebaseInitialized = false;
 let _writingOwnData = false;
 
@@ -990,15 +1003,7 @@ async function initFirebase() {
     import("https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js").catch(()=>null)
   ]);
 
-const firebaseConfig = {
-  apiKey: "AIzaSyDjox28BBwj96-9C8ibzdiGdFBYXvnKIx0",
-  authDomain: "mercado-euroliga.firebaseapp.com",
-  projectId: "mercado-euroliga",
-  storageBucket: "mercado-euroliga.firebasestorage.app",
-  messagingSenderId: "60852144640",
-  appId: "1:60852144640:web:d19b91098ad672db1066e5",
-  measurementId: "G-8KF3K6B6PQ"
-};
+
 
   const usageLink=document.getElementById('radar-usage-link');
   if(usageLink)usageLink.href='https://console.firebase.google.com/project/'+encodeURIComponent(firebaseConfig.projectId)+'/firestore/usage';

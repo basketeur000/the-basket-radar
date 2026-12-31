@@ -61,8 +61,16 @@ function renderStatsDashboard(){
   }
   renderChart();
 }
-function brRefreshGames(){
-  gameMonths.clear();recentQuery=null;
+function brMonths(year,month){
+  const first=month?monthStart().slice(0,7):(year-1)+'-07';
+  const last=month?getTodayYMD().slice(0,7):[year+'-06',getTodayYMD().slice(0,7)].sort()[0];
+  const result=[];
+  for(let m=first;m<=last;m=new Date(Date.UTC(+m.slice(0,4),+m.slice(5),1)).toISOString().slice(0,7))result.push(m);
+  return result;
+}
+function brRefreshGames(months){
+  if(months&&brState&&!brMonths(brState.year,brState.month).some(m=>months.includes(m)))return;
+  if(!months){gameMonths.clear();recentQuery=null;}
   brState=null;
   if(currentTab==='stats')renderStatsDashboard();
 }
@@ -125,6 +133,29 @@ function brDraw(){
     .sort((a,b)=>(b.date+(b.hora||'')).localeCompare(a.date+(a.hora||'')));
   const coverage=brEl('coverage');
   coverage.innerHTML=`<span>${liga?brCompetition(liga,year):'Todas las ligas'} · ${games.length} partidos oficiales${brState.month?" · Últimos 30 días":""}</span>`;
+  if(!loading&&!error){
+    const months=brMonths(year,brState.month);
+    const entries=months.map(m=>gameMonths.get(m)).filter(Boolean);
+    const times=entries.map(e=>e.updatedAt).filter(Number.isFinite);
+    const stamp=document.createElement('span');
+    const display=t=>new Date(t).toLocaleString('es-ES',{dateStyle:'short',timeStyle:'short'});
+    stamp.textContent=times.length?'Última actualización · '+display(Math.max(...times)):'';
+    if(entries.some(e=>e.stale))stamp.textContent+=' · Datos en caché';
+    stamp.title=months.map(m=>m+' · '+(gameMonths.get(m)?.updatedAt?display(gameMonths.get(m).updatedAt):'Sin hora')).join('\n');
+    coverage.append(stamp);
+    if(isAdmin()&&months.length){
+      const controls=document.createElement('div'),select=document.createElement('select'),button=document.createElement('button');
+      controls.className='admin-only-tab';select.className='form-input';select.style.width='auto';select.setAttribute('aria-label','Mes que actualizar');
+      for(const m of months.reverse())select.add(new Option(m,m));
+      button.type='button';button.className='br-edit';button.textContent='Actualizar mes';
+      button.onclick=async()=>{
+        if(!isAdmin()||button.disabled)return;
+        button.disabled=true;button.textContent='Actualizando…';
+        try{await radarRefreshMonths(select.value)}finally{button.disabled=false;button.textContent='Actualizar mes'}
+      };
+      controls.append(select,button);coverage.append(controls);
+    }
+  }
   if(loading)coverage.append('Consultando actas…');
   else if(error){
     if(error)coverage.append('No se pudo completar la consulta.');

@@ -1,4 +1,26 @@
-const gameMonths=new Map();
+const gameMonths=new Map(),radarDirectMonths=new Set();
+async function radarRefreshMonths(...dates){
+ const months=[...new Set(dates.map(d=>String(d||'').slice(0,7)).filter(m=>/^20\d\d-(0[1-9]|1[0-2])$/.test(m)&&m<=getTodayYMD().slice(0,7)))];
+ if(!months.length)return true;
+ let ok=true;
+ for(let i=0;i<months.length;i+=12){
+  const batch=months.slice(i,i+12);
+  try{
+   const r=await radarFirestoreFetch('/api/mes',{method:'POST',headers:await adminAuthHeaders({'Content-Type':'application/json'}),body:JSON.stringify({months:batch}),signal:AbortSignal.timeout(12000)});
+   if(!r.ok||!(await r.json()).ok)throw Error('CDN');
+   batch.forEach(m=>radarDirectMonths.delete(m));
+  }catch{
+   ok=false;batch.forEach(m=>radarDirectMonths.add(m));
+  }
+ }
+ for(const m of months)gameMonths.delete(m);
+ if(months.some(m=>m>=monthStart().slice(0,7))){
+  homeInvalidateAfterMatch();homeNeedsFresh=false;
+ }
+ if(typeof brRefreshGames==='function')brRefreshGames(months);
+ if(!ok)showToast('No se pudo renovar la caché pública. Los cambios guardados en Firebase se conservan.',null,10000);
+ return ok;
+}
 function radarCachedPublicGame(id,date){
  const hit=gameMonths.get(String(date||'').slice(0,7));
  return hit?.byId?.get(id)||homeGames.find(m=>m.id===id)||null;
@@ -15,26 +37,29 @@ async function gamesBetween(from,to,direct=false){
  // recién publicada; para el visitante se conserva la caché compartida.
  direct=Boolean(direct&&isAdmin());
  async function read(month){
-  const cached=gameMonths.get(month),ttl=month<getTodayYMD().slice(0,7)?1800000:300000;
+  const cached=gameMonths.get(month),ttl=180000;
+  const bypass=direct||(isAdmin()&&radarDirectMonths.has(month));
   if(cached?.pending||(!direct&&cached&&Date.now()-cached.time<ttl))return cached.data;
   if(cached?.byId&&radarFsPaused())return cached.data;
   radarRequireFirestore();
   const entry={time:Date.now(),pending:true,data:null,byId:null};
   const data=(async()=>{
-   if(!direct){
+   if(!bypass){
     try{
-     const response=await radarFirestoreFetch('/api/mes?m='+month,{signal:AbortSignal.timeout(10000)});
+     const response=await radarFirestoreFetch('/api/mes?m='+month+'&v=35',{signal:AbortSignal.timeout(10000)});
      if(!response.ok)throw Error('Consulta no disponible');
-     const {games}=await response.json();
+     const {games,updatedAt}=await response.json();
+     entry.updatedAt=updatedAt||Date.now();
      return games.map(m=>({...m,compact:true}));
     }catch(error){
      // No multiplicar una caída del servidor por el número de visitantes.
-     if(cached?.byId)return cached.data;
+     if(cached?.byId){entry.updatedAt=cached.updatedAt;entry.stale=true;return cached.data;}
      throw error;
     }
    }
    const {getDocs,collection,query,where}=await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js');
    const page=await radarFirestoreRead(()=>getDocs(query(collection(db,'partidos_recientes'),where('date','>=',month+'-01'),where('date','<=',month+'-31'))));
+   entry.updatedAt=Date.now();radarDirectMonths.delete(month);
    return page.docs.map(d=>({...d.data(),id:d.id})).filter(m=>m.date?.startsWith(month));
   })();
   if(gameMonths.size>=15)gameMonths.delete(gameMonths.keys().next().value);
@@ -144,7 +169,7 @@ function monthStart(){
 let recentQuery;
 function monthGames(force=false){
  const today=getTodayYMD(),from=monthStart();
- if(recentQuery?.day===today&&(recentQuery.pending||!force&&Date.now()-recentQuery.time<300000))return recentQuery.data;
+ if(recentQuery?.day===today&&(recentQuery.pending||!force&&Date.now()-recentQuery.time<180000))return recentQuery.data;
  const data=(async()=>{
   return (await gamesBetween(from,today,force)).filter(m=>m.date>=from&&m.date<=today&&Number.isFinite(m.homeScore)&&Number.isFinite(m.awayScore)&&m.homeScore!==m.awayScore).sort((a,b)=>(b.date+(b.hora||'')).localeCompare(a.date+(a.hora||'')));
  })();

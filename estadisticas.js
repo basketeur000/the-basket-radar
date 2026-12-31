@@ -168,7 +168,7 @@ const elImport=(()=>{
     return next;
   }
   const sdk=()=>import('https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js');
-  const remove=async(id,m)=>{await commit(await sdk(),id,m,true);published.delete(m.elSource);if(typeof brRefreshGames==='function')brRefreshGames();if(by('filter'))drawQueue()};
+  const remove=async(id,m)=>{await commit(await sdk(),id,m,true);published.delete(m.elSource);if(by('filter'))drawQueue()};
   const esc=v=>radarEsc(v).replaceAll('"','&quot;');
   const inputStyle='style="max-width:100%;padding:9px;background:var(--bg-main,#101115);border:1px solid var(--border);border-radius:8px;color:var(--text-main)"';
   let queue=[],published=new Set(),queueLimit=25,selected=null,knownAliases=new Map(),queueSeq=0;
@@ -524,7 +524,7 @@ const elImport=(()=>{
           check(!old.exists()&&!marker.exists(),'El partido ya está registrado.');
         }
         await saveDrafts();
-        await commit(fs,id,m);if(typeof brRefreshGames==='function')brRefreshGames();
+        await commit(fs,id,m);await radarRefreshMonths(m.date);
         published.add(m.elSource);
         for(const side of ['home','away']){
           if(m[side+'Code'])knownAliases.set(aliasKey(comp,'t',m[side+'Code']),m[side+'Team']);

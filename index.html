@@ -41,8 +41,8 @@
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" defer></script></template>
 <script defer src="radar.js?v=20261226r5"></script>
 <script defer src="rendimiento.js?v=20261231v30"></script>
-<script defer src="inicio.js?v=20261231v33"></script>
-<script defer src="app.js?v=20261231v34"></script>
+<script defer src="inicio.js?v=20261231v35"></script>
+<script defer src="app.js?v=20261231v35"></script>
 <style>#pj-load-scores[hidden]{display:none}#pj-load-scores:disabled{opacity:.55;cursor:default}</style>
 </head>
 <body>
@@ -347,7 +347,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
     <span><span id="partidos-count" style="font-size:14px; font-weight:400; color:var(--text-sub); margin-left:8px;"></span></span>
   </div>
   <details class="admin-only-tab" style="padding:14px;background:var(--bg-card);border:1px solid var(--border);border-radius:12px;margin-bottom:16px">
-    <summary style="cursor:pointer;font-weight:700">Gestionar amistosos sin ficha</summary>
+    <summary style="cursor:pointer;font-weight:700">Gestionar amistosos sin ficha · v35</summary><div id="friendly-status" role="status"></div>
     <p>Busca en el histórico, incluso si el partido ya no aparece en el listado. Deja el curso vacío para consultar el actual.</p>
     <label>Temporada <input id="friendly-year" placeholder="2026-27" maxlength="9" style="width:105px"></label>
     <button type="button" class="br-edit" onclick="reviewFriendlies()">Buscar amistosos</button>
@@ -1009,7 +1009,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
         <div class="pj-module-heading"><div><h2 class="pj-section-title" id="pj-recent-title">Últimos partidos</h2><p id="pj-recent-caption"></p></div><div><button type="button" id="pj-load-scores" class="pj-text-button" style="margin-right:8px;" onclick="pjFetchVisibleScores()" hidden>Consultar marcadores</button> <button type="button" class="pj-text-button" onclick="pjOpenGameLog()">Ver historial completo →</button></div></div>
         <div class="pj-game-filters" id="pj-game-filters" role="group" aria-label="Filtrar por competición"></div>
         <div class="admin-only-tab" style="margin:10px 0">
-          <button type="button" class="br-edit" onclick="pjReviewFriendlyStats()">Eliminar amistosos completos</button>
+          <button type="button" class="br-edit" onclick="pjReviewFriendlyStats()">Eliminar amistosos completos · v35</button><div id="pj-delete-status" role="status" style="font-size:14px;color:var(--text-sub)"></div>
           <div id="pj-friendly-review" aria-live="polite"></div>
         </div>
         <div class="pj-recent-grid" id="pj-recent-grid" aria-label="Últimos cinco partidos"></div>

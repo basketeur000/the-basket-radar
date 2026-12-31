@@ -104,7 +104,7 @@ async function saveMatchEdit() {
     await setDoc(doc(db, 'partidos_recientes', _editingMatchId), data, { merge: true });
 
     if(typeof clearClubStatsCache==='function')clearClubStatsCache();
-    if(typeof brRefreshGames==='function')brRefreshGames();
+    await radarRefreshMonths(_partidosCacheById[_editingMatchId]?.date,data.date);
     _partidosCacheById[_editingMatchId] = { ..._partidosCacheById[_editingMatchId], ...data };
     if (_allPartidosCache) {
       const idx = _allPartidosCache.findIndex(x => x.id === _editingMatchId);
@@ -163,76 +163,47 @@ async function reviewFriendlies(){
 function friendlyLabel(m){
   return [formatDisplayDate(m.date)||'Sin fecha',m.homeTeam,(m.homeScore??'–')+' - '+(m.awayScore??'–'),m.awayTeam].join(' · ');
 }
+// Firestore puede devolver los mapas en distinto orden al releerlos en una transacción.
+function sameFriendlyData(a,b){
+  const stable=(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v;
+  return JSON.stringify(a,stable)===JSON.stringify(b,stable);
+}
 function friendlyCheck(ok,msg){
   if(!ok)throw Object.assign(new Error(msg),{friendly:true});
 }
-// Incluye padres sin documento propio, aunque el jugador ya no esté en la plantilla.
-async function friendlyStatRefs(fs,m,keys){
-  const project=db?.app?.options?.projectId;
-  friendlyCheck(project,'No se ha podido identificar el proyecto de Firebase. Recarga la página.');
-  const root='projects/'+project+'/databases/(default)/documents';
-  const base='https://firestore.googleapis.com/v1/'+root;
-  const headers=await adminAuthHeaders({'Content-Type':'application/json'});
-  friendlyCheck(headers.Authorization,'Vuelve a iniciar sesión como administrador.');
-  async function read(path,body){
-    friendlyCheck(isAdmin(),'Se perdió la sesión de administrador.');
-    // Solo se reintenta la página o tanda de lectura que haya fallado.
-    const options={headers,cache:'no-store',...(body?{method:'POST',body:JSON.stringify(body)}:{})};
-    for(let attempt=0;attempt<2;attempt++){
-      try{
-        return await radarFirestoreRead(async()=>{
-          const res=await fetch(base+path,{...options,signal:AbortSignal.timeout(25000)});
-          if(!res.ok)throw Object.assign(Error('Firestore '+res.status),{code:res.status===429?'resource-exhausted':String(res.status)});
-          return res.json();
-        },'Revisión de amistosos');
-      }catch(e){
-        const transient=e.name==='TimeoutError'||e.message==='Failed to fetch'||['502','503','504'].includes(e.code);
-        if(attempt||!transient||!isAdmin()||radarIsQuotaError(e))throw e;
-        await new Promise(resolve=>setTimeout(resolve,900));
-      }
-    }
-  }
-  if(!confirm('Para localizar también amistosos sin acta se revisarán los identificadores de todos los jugadores y sus estadísticas de este curso. Puede consumir miles de lecturas. ¿Iniciar la búsqueda?'))throw Object.assign(Error('Revisión cancelada'),{friendly:true});
-  let token='';
-  const parents=new Set(),refs=[];
+// Consulta acotada al curso y a amistosos. No enumera las fichas ni usa la API REST.
+async function friendlyStatSnapshots(fs,m){
+  const found=[];
+  const base=fs.collectionGroup(db,'stats_temporadas');
+  const filters=[fs.where('competicion','in',['Amistosos','Amistoso']),fs.where('temporada','==',m.season)];
+  let cursor=null;
   do{
-    const page=await read('/jugadores_stats?showMissing=true&pageSize=500&mask.fieldPaths=temporada'+(token?'&pageToken='+encodeURIComponent(token):''));
-    for(const d of page.documents||[])parents.add(d.name);
-    token=page.nextPageToken;
-  }while(token);
-  const docs=[...parents].flatMap(parent=>keys.map(key=>parent+'/stats_temporadas/'+key));
-  if(docs.length>=500&&!confirm('Se han encontrado '+parents.size+' fichas. Queda consultar '+docs.length+' documentos de estadísticas, además de verificar las coincidencias. ¿Continuar?'))throw Object.assign(Error('Revisión cancelada'),{friendly:true});
-  for(let i=0;i<docs.length;i+=100){
-    const documents=docs.slice(i,i+100);
-    if(typeof showToast==='function'&&i%500===0)showToast('Revisando estadísticas de ambos equipos · '+i+' de '+docs.length);
-    const results=await read(':batchGet',{documents,mask:{fieldPaths:['equipo','partidos','competicion','temporada']}});
-    const pending=new Set(documents);
-    for(const {found,missing} of results){
-      friendlyCheck(pending.delete(found?.name||missing),'Respuesta incompleta al revisar jugadores.');
-      if(!found)continue;
-      const fields=found.fields||{};
-      const rows=fields.partidos?.arrayValue?.values||[];
-      if(rows.some(row=>{
-        const f=row.mapValue?.fields||{};
-        return friendlyPair(m,f.equipo?.stringValue||fields.equipo?.stringValue,f.rival?.stringValue,f.fecha?.stringValue);
-      }))refs.push(fs.doc(db,found.name.slice(root.length+1)));
+    const query=fs.query(base,...filters,...(cursor?[fs.startAfter(cursor)]:[]),fs.limit(100));
+    const page=await radarFirestoreRead(()=>fs.getDocsFromServer(query),'Amistosos del curso');
+    friendlyCheck(isAdmin(),'Se perdió la sesión de administrador.');
+    for(const snap of page.docs){
+      if(!/^jugadores_stats\/[^/]+\/stats_temporadas\/[^/]+$/.test(snap.ref.path))continue;
+      const stats=snap.data();
+      if((stats.partidos||[]).some(row=>friendlyPair(m,row.equipo||stats.equipo,row.rival,row.fecha)))found.push(snap);
     }
-    friendlyCheck(!pending.size,'No se han podido comprobar todos los jugadores.');
-  }
-  return refs;
+    cursor=page.docs.length===100?page.docs.at(-1):null;
+  }while(cursor);
+  return found;
 }
 function friendlyPair(m,a,b,date){
   return date===m.date&&((a===m.homeTeam&&b===m.awayTeam)||(a===m.awayTeam&&b===m.homeTeam));
 }
-async function friendlyPlan(fs,m,id,source){
+async function friendlyPlan(fs,m,id,source,progress=()=>{}){
   const {season,date}=m;
   friendlyCheck(season&&date&&m.homeTeam&&m.awayTeam&&m.homeTeam!==m.awayTeam&&!season.includes('/'),'Faltan datos para identificar un partido único.');
   const key=resultadosDocId('Amistosos',season);
   const hist=fs.doc(db,'resultados_historicos',key);
   const get=ref=>radarFirestoreRead(()=>fs.getDocFromServer(ref));
+  progress('consultar el histórico');
   const history=await get(hist),data=history.data();
   friendlyCheck(!data||((!data.competition||data.competition==='Amistosos')&&(!data.season||data.season===season)),'El histórico no corresponde al curso seleccionado.');
   const legs=friendlyLegs(data).filter(({match,leg})=>friendlyPair(m,match.home,match.away,leg.date));
+  progress('consultar partidos recientes');
   const recent=await radarFirestoreRead(()=>fs.getDocsFromServer(fs.query(fs.collection(db,'partidos_recientes'),fs.where('date','==',date))));
   const games=recent.docs.filter(d=>{
     const v=d.data();
@@ -254,12 +225,10 @@ async function friendlyPlan(fs,m,id,source){
     friendlyCheck(item.match.home===v.homeTeam&&item.match.away===v.awayTeam&&['homeScore','awayScore'].every(k=>item.leg[k]==null||v[k]==null||item.leg[k]===v[k]),ambiguous);
   }
   if(item&&!source)friendlyCheck(['homeScore','awayScore'].every(k=>item.leg[k]==null||m[k]==null||item.leg[k]===m[k]),ambiguous);
-  const standard=season+'_amistosos';
-  const keys=[...new Set([standard,...(source||[]).map(s=>s.ref.id)])];
-  const refs=await friendlyStatRefs(fs,m,keys);
-  friendlyCheck(!source||source.every(s=>refs.some(r=>r.path===s.ref.path)),'La estadística seleccionada ha cambiado. Recarga la ficha.');
+  progress('buscar amistosos del curso');
+  const snapshots=await friendlyStatSnapshots(fs,m);
+  friendlyCheck(!source||source.every(s=>snapshots.some(d=>d.ref.path===s.ref.path)),'La estadística seleccionada ha cambiado. Recarga la ficha.');
   const writes=[],players=new Set();
-  const snapshots=await Promise.all(refs.map(get));
   for(const snap of snapshots){
     const stats=snap.data();
     friendlyCheck(stats&&stats.temporada===season&&/^amistosos?$/i.test(stats.competicion),ambiguous);
@@ -268,7 +237,7 @@ async function friendlyPlan(fs,m,id,source){
     const row=matches[0];
     if(row.matchId)ids.add(row.matchId);
     friendlyCheck(ids.size<=1,ambiguous);
-    for(const s of source||[])if(s.ref.path===snap.ref.path)friendlyCheck(JSON.stringify(s.raw)===JSON.stringify(row),ambiguous);
+    for(const s of source||[])if(s.ref.path===snap.ref.path)friendlyCheck(sameFriendlyData(s.raw,row),ambiguous);
     const partidos=stats.partidos.filter(p=>p!==row);
     writes.push({snap,patch:partidos.length?{partidos,equipo:partidos[0].equipo||stats.equipo||''}:null});
     players.add(snap.ref.path.split('/')[1]);
@@ -295,7 +264,7 @@ async function commitFriendly(fs,plan){
     const check=[...plan.writes.map(w=>w.snap)];
     if(!plan.hasLeg)check.push(plan.history);
     const fresh=await Promise.all(check.map(s=>tx.get(s.ref)));
-    friendlyCheck(isAdmin()&&fresh.every((s,i)=>JSON.stringify(s.data())===JSON.stringify(check[i].data())),'Los datos han cambiado. Revisa de nuevo el partido.');
+    friendlyCheck(isAdmin()&&fresh.every((s,i)=>sameFriendlyData(s.data(),check[i].data())),'Los datos han cambiado. Revisa de nuevo el partido.');
     for(const {snap,patch} of plan.writes){
       if(patch)tx.update(snap.ref,patch);
       else tx.delete(snap.ref);
@@ -305,6 +274,10 @@ async function commitFriendly(fs,plan){
 function friendlyFailure(e,stage){
   if(e.friendly)return e.message;
   if(radarIsQuotaError(e))return radarFsWaitMessage();
+  if(stage==='buscar amistosos del curso'){
+    if(e.code==='permission-denied')return 'Sesión de administrador verificada. Falta publicar la regla de consulta de stats_temporadas.';
+    if(e.code==='failed-precondition')return 'Revisa el índice de grupo stats_temporadas para competicion y temporada. Espera hasta que esté habilitado.';
+  }
   const reasons={
     '401':'La sesión ha caducado. Vuelve a iniciar sesión.',
     'unauthenticated':'La sesión ha caducado. Vuelve a iniciar sesión.',
@@ -319,28 +292,43 @@ function friendlyFailure(e,stage){
 }
 async function removeFriendly(m,id,fromHistory=false,source=null){
   if(!isAdmin()||friendlyBusy||!manualFriendly(m))return false;
+  const notice=document.getElementById(source?'pj-delete-status':'friendly-status');
+  if(notice)notice.textContent='v35 · Comprobando partido…';
   friendlyBusy=true;
   let plan,stage='abrir Firebase';
   try{
     showToast('Buscando estadísticas de ambos equipos…');
     const fs=await friendlySdk();
-    stage='localizar el partido y las estadísticas';
-    plan=await friendlyPlan(fs,m,id,source);
+    stage='verificar la sesión de administrador';
+    const user=firebaseAuth?.currentUser;
+    friendlyCheck(user,'Inicia sesión con la cuenta de administrador.');
+    await user.getIdToken(true);
+    await radarFirestoreRead(()=>fs.getDocFromServer(fs.doc(db,'apremiumUsers','admin_probe')),'Acceso');
+    plan=await friendlyPlan(fs,m,id,source,text=>{stage=text});
     const {players,hasLeg,gameId}=plan;
     const label=[m.homeTeam,m.awayTeam].join(' vs ')+' · '+formatDisplayDate(m.date)+' · '+m.season;
     const detail=[gameId?'Ficha del partido':'',hasLeg?'Acta histórica':'',players.size+' registros de jugador'].filter(Boolean).join(' · ');
-    if(!isAdmin()||!confirm('¿Eliminar el amistoso completo?\n\n'+label+'\n'+detail+'\n\n'+[...players].sort().join(', ')+'\n\nSe quitarán los datos de este encuentro para ambos equipos. No se puede deshacer.')){showToast('Borrado cancelado');return false;}
+    if(!isAdmin()||!confirm('¿Eliminar el amistoso completo?\n\n'+label+'\n'+detail+'\n\n'+[...players].sort().join(', ')+'\n\nSe quitarán los datos de este encuentro para ambos equipos. No se puede deshacer.')){if(notice)notice.textContent='v35 · Borrado cancelado';showToast('Borrado cancelado');return false;}
     stage='guardar el borrado en Firestore';
     await commitFriendly(fs,plan);
   }catch(e){
+    if(notice)notice.textContent='v35 · '+friendlyFailure(e,stage);
+    if(notice&&e.code==='failed-precondition'){
+      const url=String(e.message).match(/https:\/\/console\.firebase\.google\.com\/[^\s]+/);
+      if(url){
+        const link=document.createElement('a');link.href=url[0];link.target='_blank';link.rel='noopener noreferrer';
+        link.className='br-link';link.textContent='Abrir índice en Firebase ↗';notice.append(' ',link);
+        notice.closest('details')?.setAttribute('open','');
+      }
+    }
     showToast(mEsc(friendlyFailure(e,stage)),null,12000);
     console.error('Borrado de amistoso',e);
     return false;
   }finally{friendlyBusy=false}
+  if(notice)notice.textContent='v35 · Amistoso eliminado';
   delete _resultadosHistCache[plan.key];
   radarStatCache.clear();
   if(typeof clearClubStatsCache==='function')clearClubStatsCache();
-  if(typeof brRefreshGames==='function')brRefreshGames();
   friendlyRequest++;
   const out=document.getElementById('friendly-results');
   if(out?.childElementCount)reviewFriendlies();
@@ -350,8 +338,11 @@ async function removeFriendly(m,id,fromHistory=false,source=null){
   }
   if(currentTab==='partidos'&&!source){if(feedBusy)invalidatePartidosFeed();else renderPartidosView()}
   else feedKey='';
-  loadLatestMatches();
   showToast('Amistoso eliminado · '+plan.players.size+' registros de jugador');
+  try{
+    if(plan.gameId)await radarRefreshMonths(m.date);
+    loadLatestMatches();
+  }catch{showToast('Partido eliminado. Recarga la página para actualizar los resultados.')}
   return true;
 }
 
@@ -369,7 +360,7 @@ async function deleteMatch(matchId) {
       await elImport.remove(matchId,m);
     }else await deleteDoc(doc(db, 'partidos_recientes', matchId));
     if(typeof clearClubStatsCache==='function')clearClubStatsCache();
-    if(typeof brRefreshGames==='function')brRefreshGames();
+    await radarRefreshMonths(m.date);
     delete _partidosCacheById[matchId];
     if (_allPartidosCache) _allPartidosCache = _allPartidosCache.filter(x => x.id !== matchId);
     renderPartidosView();
@@ -382,7 +373,6 @@ async function deleteMatch(matchId) {
 }
 
 function loadLatestMatches(){
- homeInvalidateAfterMatch();
  // Guardar diez actas en Admin no implica diez consultas a todo el mes.
  if((currentTab==='inicio'&&!history.state?.page)||currentTab==='favoritos')return homeLoad();
  return Promise.resolve();
@@ -812,4 +802,5 @@ function mmsSortTable(side,label){
     th.querySelector('button span').textContent=active?(dir===1?' ↑':' ↓'):' ↕';
   });
 }
+window.radarActasVersion=35;
 readyFeatures.add('actas');

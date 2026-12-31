@@ -5440,6 +5440,7 @@ function forceRecomputeAllRosters() {
 
 async function syncTeamRenameInMatches(oldName, newName) {
   if (!isFirebaseInitialized || !db || !oldName || !newName || oldName === newName) return;
+  const changedMonths=new Set();
   try {
     const { collection, getDocs, query, where, or, doc, setDoc, deleteDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
     const snap = await radarFirestoreRead(()=>getDocs(query(collection(db, 'partidos_recientes'),or(where('homeTeam','==',oldName),where('awayTeam','==',oldName)))));
@@ -5451,9 +5452,10 @@ async function syncTeamRenameInMatches(oldName, newName) {
       if (data.awayTeam === oldName) { data.awayTeam = newName; changed = true; }
       if (!changed) continue;
       const newId = buildMatchDocId(data.homeTeam, data.awayTeam, data.date, data.season);
-      await setDoc(doc(db, 'partidos_recientes', newId), data);
+      await setDoc(doc(db, 'partidos_recientes', newId), data); changedMonths.add(data.date);
       if (newId !== d.id) await deleteDoc(doc(db, 'partidos_recientes', d.id));
     }
+    if(changedMonths.size)await radarRefreshMonths(...changedMonths);
   } catch (e) {
     console.error('No se pudo resincronizar el nombre del equipo en partidos:', e);
   }
@@ -5462,6 +5464,7 @@ async function syncTeamRenameInMatches(oldName, newName) {
 async function syncPlayerRenameInMatches(oldName, newName) {
   if (!isFirebaseInitialized || !db || !oldName || !newName || oldName === newName) return;
   if(!confirm('El cambio de nombre ya se ha aplicado a la ficha. Para actualizar también las actas manuales antiguas hay que leer todos los partidos. ¿Hacer esa revisión ahora?'))return;
+  const changedMonths=new Set();
   try {
     const { collection, getDocs, doc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
     const snap = await radarFirestoreRead(()=>getDocs(collection(db, 'partidos_recientes')));
@@ -5472,8 +5475,9 @@ async function syncPlayerRenameInMatches(oldName, newName) {
       ['homePlayers', 'awayPlayers'].forEach(key => {
         (data[key] || []).forEach(p => { if (p.name === oldName) { p.name = newName; changed = true; } });
       });
-      if (changed) await setDoc(doc(db, 'partidos_recientes', d.id), data);
+      if (changed) { await setDoc(doc(db, 'partidos_recientes', d.id), data); changedMonths.add(data.date); }
     }
+    if(changedMonths.size)await radarRefreshMonths(...changedMonths);
   } catch (e) {
     console.error('No se pudo resincronizar el nombre del jugador en partidos:', e);
   }
@@ -5489,6 +5493,7 @@ async function resyncMatchNamesWithDatabase() {
   if (statusEl) statusEl.textContent = '';
 
   let fixedTeams = 0, fixedPlayers = 0, fixedDocs = 0;
+  const changedMonths=new Set();
   try {
     const { collection, getDocs, doc, setDoc, deleteDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
 
@@ -5544,7 +5549,7 @@ async function resyncMatchNamesWithDatabase() {
       });
       if (changed) {
         const newId = buildMatchDocId(data.homeTeam, data.awayTeam, data.date, data.season);
-        await setDoc(doc(db, 'partidos_recientes', newId), data);
+        await setDoc(doc(db, 'partidos_recientes', newId), data); changedMonths.add(data.date);
         if (newId !== d.id) await deleteDoc(doc(db, 'partidos_recientes', d.id));
       }
     }
@@ -5552,6 +5557,7 @@ async function resyncMatchNamesWithDatabase() {
     const msg = `Resincronizado: ${fixedDocs} partido(s) con cambios, ${fixedTeams} nombre(s) de equipo y ${fixedPlayers} de jugador actualizados.`;
     if (statusEl) statusEl.textContent = msg;
     showToast('✅ Nombres de partidos resincronizados');
+    if(changedMonths.size)await radarRefreshMonths(...changedMonths);
     loadLatestMatches();
   } catch (e) {
     console.error(e);
@@ -5580,6 +5586,7 @@ async function fixMatchPointsInDatabase() {
   if (statusEl) statusEl.textContent = '';
 
   let fixedPlayers = 0, fixedDocs = 0;
+  const changedMonths=new Set();
   try {
     const { collection, getDocs, doc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
 
@@ -5614,7 +5621,7 @@ async function fixMatchPointsInDatabase() {
       (data.homePlayers || []).forEach(p => { if (recomputePlayerPoints(p)) { changed = true; fixedPlayers++; } });
       (data.awayPlayers || []).forEach(p => { if (recomputePlayerPoints(p)) { changed = true; fixedPlayers++; } });
       if (changed) {
-        await setDoc(doc(db, 'partidos_recientes', d.id), { homePlayers: data.homePlayers, awayPlayers: data.awayPlayers }, { merge: true });
+        await setDoc(doc(db, 'partidos_recientes', d.id), { homePlayers: data.homePlayers, awayPlayers: data.awayPlayers }, { merge: true }); changedMonths.add(data.date);
         if (_allPartidosCache) {
           const idx = _allPartidosCache.findIndex(x => x.id === d.id);
           if (idx !== -1) _allPartidosCache[idx] = { ..._allPartidosCache[idx], homePlayers: data.homePlayers, awayPlayers: data.awayPlayers };
@@ -5626,6 +5633,7 @@ async function fixMatchPointsInDatabase() {
     const msg = `Corregido: ${fixedDocs} partido(s) con cambios, ${fixedPlayers} jugador(es) con los puntos recalculados. (La ficha/estadísticas de carrera del jugador no se han tocado.)`;
     if (statusEl) statusEl.textContent = msg;
     showToast('✅ Puntos de partidos corregidos');
+    if(changedMonths.size)await radarRefreshMonths(...changedMonths);
     loadLatestMatches();
   } catch (e) {
     console.error(e);
@@ -6003,7 +6011,7 @@ async function confirmBoxscoreImport() {
       matchType: matchKind, competition: comp, season,
       homePlayers: s.homePlayers, awayPlayers: s.awayPlayers
     });
-    if(typeof brRefreshGames==='function')brRefreshGames();
+    await radarRefreshMonths(date);
     loadLatestMatches();
     if (_allPartidosCache) invalidatePartidosFeed(); // refresca el listado completo de Partidos si ya se había abierto
 
@@ -6203,7 +6211,7 @@ async function saveBoxscoreEdit(){
     const updated={...old,...patch};_partidosCacheById[id]=updated;
     const pos=_allPartidosCache?.findIndex(m=>m.id===id);if(pos>=0)_allPartidosCache[pos]=updated;
     radarStatCache.clear();if(typeof clearClubStatsCache==='function')clearClubStatsCache();
-    if(typeof brRefreshGames==='function')brRefreshGames();
+    await radarRefreshMonths(old.date,patch.date);
     if(_mmsCurrentMatchId===id){renderMatchStatsHeader(updated);toggleBoxscoreEditMode(false)}
     if(_allPartidosCache)renderPartidosView();
     loadLatestMatches();showToast('Acta actualizada');

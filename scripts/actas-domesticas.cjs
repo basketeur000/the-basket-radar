@@ -1,11 +1,12 @@
-// Adaptadores de las tres competiciones. Solo URLs oficiales de origen fijo.
-const comps=['ABA','FEB','LBA','GBL'], validComp=c=>comps.includes(c);
+// Adaptadores de las competiciones. Solo URLs de origen fijo.
 const FEB='https://www.feb.es/competiciones/',ITA='https://www.legabasket.it/',GRE='https://www.esake.gr/el/action/';
 const check=(v,m='Formato de acta no reconocido.')=>{if(!v)throw Error(m)};
 const pad=n=>String(n).padStart(2,'0');
 const text=s=>String(s??'').replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,' ').replace(/<br\s*\/?>/gi,' ').replace(/<[^>]+>/g,' ').replace(/&(?:nbsp|#160);/gi,' ').replace(/&amp;/g,'&').replace(/&(?:apos|#39);/g,"'").replace(/&quot;/g,'"').replace(/&#(\d{1,6});/g,(_,n)=>String.fromCodePoint(+n)).replace(/&([AEIOUaeiou])acute;/g,(_,v)=>(v+'\u0301').normalize()).replace(/&ntilde;/gi,s=>s[1]==='N'?'Ñ':'ñ').replace(/\s+/g,' ').trim();
 const rows=s=>Array.from(s.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi),m=>m[1]);
 const cells=s=>Array.from(s.matchAll(/<t[dh]\b[^>]*>([\s\S]*?)<\/t[dh]>/gi),m=>text(m[1]));
+const europa=require('./actas-europa.cjs')({get,check,meta,finish,player,shot,pad,text});
+const comps=[...europa.comps,'ABA','FEB','LBA','GBL'],validComp=c=>comps.includes(c);
 async function get(url){
  const r=await fetch(url,{headers:{Accept:'text/html,application/json'},signal:AbortSignal.timeout(url.startsWith(GRE)?(process.env.GITHUB_ACTIONS?36000:24000):15000),redirect:'follow'});
  check(r.ok,'La web oficial respondió HTTP '+r.status+'.');
@@ -172,8 +173,9 @@ async function rounds(ids,handler){
  check(!failures||failures<ids.length,'No se han podido consultar las jornadas oficiales.');
  return out;
 }
-async function fetchSeason(comp,year,full=false){
+async function fetchSeason(comp,year,full=false,saved=[]){
  check(validComp(comp)&&Number.isInteger(year)&&year>=2000&&year<=2099);
+ if(europa.comps.includes(comp))return europa.calendar(comp,year,full,saved);
  if(comp==='ABA')return abaCalendar(await get(abaBase+'calendar/'+(year-2000)+'/1/'),year);
  if(comp==='FEB')return febCalendar(await get(FEB+'calendario/primerafeb/1/'+year),year);
  if(comp==='LBA'){
@@ -199,8 +201,9 @@ async function fetchSeason(comp,year,full=false){
  const ids=[...new Set(days)].filter(i=>i!==cur&&(full||+i===+cur-1));
  return recent.concat(await rounds(ids,async n=>greekCalendar(await get(url+n),year)));
 }
-async function fetchActa(comp,year,game,fixture){
+async function fetchActa(comp,year,game,fixture,fresh=false){
  check(validComp(comp)&&Number.isInteger(year)&&year>=2000&&year<=2099&&Number.isSafeInteger(game)&&game>0&&game<=9999999999);
+ if(europa.comps.includes(comp))return europa.box(comp,year,game,fixture,fresh);
  if(comp==='ABA'){
   const m=fixture||(await fetchSeason(comp,year)).find(g=>g.game===game);
   check(m,'Partido sin resultado final en el calendario ABA.');
@@ -277,4 +280,4 @@ function abaBox(html,year,game,m){
  }));
 }
 
-module.exports={abaCalendar,abaBox,comps,validComp,fetchSeason,fetchActa,greekCalendar,greekBox,italianCalendar,italianBox,febCalendar,febBox};
+module.exports={europa,abaCalendar,abaBox,comps,validComp,fetchSeason,fetchActa,greekCalendar,greekBox,italianCalendar,italianBox,febCalendar,febBox};

@@ -24,21 +24,23 @@ async function main(){
   console.log('Finalizados en índice: '+games.length);
   if(successful.length<comps.length)console.warn('Actualización parcial: se conservaron los datos anteriores de la competición con error.');
 }
-async function updateLeagues(){
-  const path='datos/ligas-oficiales.json';
+async function updateLeagues(extra=false){
+  const path=extra?'datos/ligas-europa.json':'datos/ligas-oficiales.json';
+  const comps=domestic.comps.filter(c=>domestic.europa.comps.includes(c)===extra);
   const year=seasonYear(),index=JSON.parse(await fs.readFile(path,'utf8'));
   const all=new Map(index.games.filter(g=>g.year>=year-1).map(g=>[g.id,g]));
-  const results=await Promise.allSettled(domestic.comps.map(async comp=>{
+  const results=await Promise.allSettled(comps.map(async comp=>{
     const full=process.env.GITHUB_EVENT_NAME==='workflow_dispatch'||new Date().getUTCDay()===1||!index.games.some(g=>g.year===year&&g.comp===comp);
-    const games=await domestic.fetchSeason(comp,year,full);
+    const games=await domestic.fetchSeason(comp,year,full,index.games.filter(g=>g.comp===comp&&g.year===year));
     for(const g of games)all.set(g.id,g);
     console.log(comp, games.length,'resultados consultados');
   }));
-  results.forEach((v,i)=>{if(v.status==='rejected')console.warn('::warning::'+domestic.comps[i]+' · '+v.reason.message)});
+  results.forEach((v,i)=>{if(v.status==='rejected')console.warn('::warning::'+comps[i]+' · '+v.reason.message)});
   const games=[...all.values()].sort((a,b)=>b.date.localeCompare(a.date)||a.id.localeCompare(b.id));
   await fs.writeFile(path,JSON.stringify({games},null,1)+'\n');
+  if(extra)await require('./reserva-actas.cjs').update(games,12,true);
 }
-Promise.allSettled([main(),updateLeagues()]).then(results=>{
+Promise.allSettled([main(),updateLeagues(),updateLeagues(true)]).then(results=>{
  for(const r of results)if(r.status==='rejected')console.warn('::warning::'+r.reason.message);
  if(results.every(r=>r.status==='rejected'))throw Error('No se pudo comprobar ningún índice.');
 }).catch(e=>{console.error(e.message);process.exitCode=1});

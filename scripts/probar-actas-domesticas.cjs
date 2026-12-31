@@ -3,7 +3,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const dom=require('./actas-domesticas.cjs');
-const {games}=require('../datos/ligas-oficiales.json');
+const games=[...require('../datos/ligas-oficiales.json').games,...require('../datos/ligas-europa.json').games];
 const parse=new Function('minToDecimal','readyFeatures',fs.readFileSync(require.resolve('../estadisticas.js'),'utf8')+';return elImport.parse;')(s=>{const [m,x]=s.split(':').map(Number);return m+x/60},new Set());
 async function main(){
  assert.equal(games.length,new Set(games.map(g=>g.id)).size);
@@ -21,15 +21,20 @@ async function main(){
   console.log(comp,count,'resultados');
   assert(count>0);
  }
- const reserve=require('./reserva-actas.cjs'),boxes=await reserve.read();
+ const reserve=require('./reserva-actas.cjs'),boxes={...await reserve.read(),...await reserve.read(true)};
  for(const [key,box] of Object.entries(boxes)){
    const fixture=games.find(g=>g.id===key);
    if(!reserve.matches(fixture,box))continue;
+   if(dom.europa.comps.includes(fixture.comp)){
+    assert.equal(box.GameCode,fixture.game);
+    if(fixture.report)assert.equal(dom.europa.fixtureRef(fixture.comp,fixture.year,fixture.date,fixture.folder,fixture.qr).game,fixture.game);
+   }
    parse(box,fixture.year,fixture.game,fixture.comp);
  }
  console.log(Object.keys(boxes).length,'actas guardadas');
  if(!process.argv.includes('--live'))return;
  const samples=[['FEB',2535725],['LBA',25454],['GBL',0x90B23209]];
+ for(const comp of dom.europa.comps){const sample=games.find(g=>g.comp===comp&&g.year===2026);if(sample)samples.push([comp,sample.game])}
  const results=await Promise.allSettled(samples.map(async ([comp,game])=>{
   const fixture=games.find(g=>g.comp===comp&&g.game===game);
   const data=await dom.fetchActa(comp,2026,game,fixture);

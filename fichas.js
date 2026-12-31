@@ -704,6 +704,14 @@ function renderPlayerPage(playerName,keepStats=false) {
       // estadísticas y del enlace al equipo.
       const displayName = s.aliasNombre || s.team || '—';
       const displayLogo = getStintLogoHtml({...s,team:s.team||'—'}, 'lg');
+      // Solo mostrar fotos con equipo y curso inequívocos dentro de la etapa.
+      const clubKey=v=>normText(resolveTeamAlias(String(v||''))?.canonical||v||'');
+      const matches=photos.filter(p=>{
+        const y=statsSeasonEnd(p.season),from=Number(s.from),to=s.to?Number(s.to):9999;
+        return y&&from&&y>=from&&y<=to+1&&clubKey(p.team)===clubKey(s.team);
+      });
+      const candidatesForPhoto=p=>stints.filter(t=>{const y=statsSeasonEnd(p.season),from=Number(t.from),to=t.to?Number(t.to):9999;return y&&from&&y>=from&&y<=to+1&&clubKey(p.team)===clubKey(t.team)});
+      const stagePhoto=matches.length===1&&candidatesForPhoto(matches[0]).length===1?matches[0]:null;
       // Las etapas "Cedido" y "Two-Way" se muestran ligeramente desplazadas
       // hacia la derecha en la línea de tiempo, como si colgaran del equipo
       // "principal" de esa etapa (el que cede al jugador, o el equipo NBA
@@ -716,7 +724,7 @@ function renderPlayerPage(playerName,keepStats=false) {
       <div class="pj-tl-item ${isCoachStint ? 'pj-tl-coach' : ''} ${isNested ? 'pj-tl-loan' : ''} ${s===currentStage?'pj-tl-current':''}">
         <div class="pj-tl-card">
           <div class="pj-tl-heading">
-            <div class="pj-tl-crest">${displayLogo}</div>
+            <div class="pj-tl-crest">${displayLogo}</div>${stagePhoto?`<div class="stint-photo"><img src="${mEsc(stagePhoto.url)}" alt="${mEsc(playerName)} · ${mEsc(stagePhoto.season)}" loading="lazy" decoding="async" onerror="this.parentElement.remove()"><small>${mEsc(stagePhoto.season)}</small></div>`:''}
             <div class="pj-tl-club">
               <div class="pj-tl-top">
                 ${s.team&&!isNonTeam(s.team)?`<button type="button" class="pj-tl-team" data-team="${mEsc(s.team)}" onclick="closePlayerPage();showTeamPage(this.dataset.team)" title="${mEsc(s.aliasNombre ? displayName + ' (hoy: ' + s.team + ')' : displayName)}">${mEsc(displayName)}</button>`:`<span class="pj-tl-team-static">${mEsc(displayName)}</span>`}
@@ -953,6 +961,11 @@ function renderPlayerStatsFiltered() {
     cards.push(`<div class="pj-qs-card"><div class="pj-qs-n">${avg.replace('.',',')}</div><div class="pj-qs-l">${label} / partido</div><small>Máx. ${key==='min'?max.toFixed(1).replace('.',','):max}</small></div>`);
   });
   summaryEl.innerHTML = cards.join('');
+  const notice=document.createElement('p');notice.className='stats-coverage';
+  const dates=jugados.map(p=>p.fecha).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+  notice.textContent='Medias basadas en '+jugados.length+' partidos registrados. La cobertura puede ser parcial.'+(dates.length?' Último partido registrado: '+dates.at(-1).split('-').reverse().join('/')+'.':'')+(_currentPlayerStatsSeasons.radarStale?' Datos guardados previamente por una limitación temporal de Firebase.':'');
+  summaryEl.insertAdjacentElement('afterend',notice);
+  const section=summaryEl.parentElement;section.querySelectorAll('.stats-coverage').forEach(el=>{if(el!==notice)el.remove()});
   document.getElementById('br-player-summary').innerHTML=brPhoto(currentPanelPlayer)+mEsc(currentPanelPlayer)+' '+playerFlags(currentPanelPlayer);
   const fromDay=monthStart(),todayDay=getTodayYMD();
   const recent=jugados.filter(p=>p.fecha>=fromDay&&p.fecha<=todayDay&&!/^amistos/i.test(p.competicion||'')&&p.competicion&&Number.isFinite(p.puntos));

@@ -50,7 +50,7 @@ async function csFetch(team,year){
   })();
   if(clubStatsCache.size>=12)clubStatsCache.delete(clubStatsCache.keys().next().value);
   clubStatsCache.set(key,{time:Date.now(),promise});
-  try{return await promise}catch(e){if(clubStatsCache.get(key)?.promise===promise)clubStatsCache.delete(key);throw e}
+  try{return await promise}catch(e){if(clubStatsCache.get(key)?.promise===promise){if(hit)clubStatsCache.set(key,hit);else clubStatsCache.delete(key);}throw e}
 }
 function csSummary(games){
   const n=games.length,w=games.filter(g=>g.result==='V').length,l=games.filter(g=>g.result==='D').length;

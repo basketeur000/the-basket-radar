@@ -72,7 +72,7 @@ const radarStatCache=new Map();
 async function readSeasons(name,collection,getDocs){
   const hit=radarStatCache.get(name);
   if(hit?.pending)return hit.promise;
-  if(hit&&(Date.now()-hit.time<300000||radarFsPaused()))return hit.value;
+  if(hit&&(Date.now()-hit.time<300000||radarFsPaused())){ hit.value.radarCachedAt=hit.time; hit.value.radarStale=Date.now()-hit.time>=300000; return hit.value; }
   radarRequireFirestore();
   const entry={time:Date.now(),pending:true,promise:null,value:null};
   const promise=(async()=>{
@@ -100,7 +100,7 @@ async function readSeasons(name,collection,getDocs){
   entry.promise=promise;
   if(radarStatCache.size>=24)radarStatCache.delete(radarStatCache.keys().next().value);
   radarStatCache.set(name,entry);
-  try{const value=await promise;entry.pending=false;entry.value=value;entry.time=Date.now();return value;}catch(error){if(radarStatCache.get(name)===entry){if(hit?.value)radarStatCache.set(name,hit);else radarStatCache.delete(name);}throw error;}
+  try{const value=await promise;entry.pending=false;entry.value=value;entry.time=Date.now();value.radarCachedAt=entry.time;value.radarStale=false;return value;}catch(error){if(radarStatCache.get(name)===entry){if(hit?.value)radarStatCache.set(name,hit);else radarStatCache.delete(name);}if(radarIsQuotaError(error)&&hit?.value){hit.value.radarCachedAt=hit.time;hit.value.radarStale=true;return hit.value;}throw error;}
 }
 function radarMetrics(rows){
   const played=rows.filter(p=>!p.dnp);
@@ -382,7 +382,7 @@ function drawComparison(){
     return ratio(y)-ratio(x);
   }).slice(0,3);
   return `<div class="pj-vs-advantage"><b>${mEsc(name)}</b><span>${winners.length?winners.map(r=>mEsc(r.key)+' +'+format(r.gap)+(r.key.endsWith('%')?' pp':'')).join(' · '):'Sin ventajas en métricas comparables'}</span></div>`;};
-  byRadarId('vs-result').innerHTML=`<div class="pj-vs-samples"><span>${a.metrics.PJ} PJ · ${mEsc(a.stage?stageLabel(a.stage):'Toda la carrera')}</span><span>${b.metrics.PJ} PJ · ${mEsc(b.stage?stageLabel(b.stage):'Toda la carrera')}</span></div>
+  byRadarId('vs-result').innerHTML=`<p class="sample-note">Medias calculadas con los partidos registrados, que pueden ser una parte de la temporada. Porcentajes sobre tiros intentados.</p><div class="pj-vs-samples"><span>${a.metrics.PJ} PJ · ${mEsc(a.stage?stageLabel(a.stage):'Toda la carrera')}</span><span>${b.metrics.PJ} PJ · ${mEsc(b.stage?stageLabel(b.stage):'Toda la carrera')}</span></div>${a.metrics.PJ!==b.metrics.PJ?'<p class="sample-note">Los jugadores tienen distinto número de partidos registrados.</p>':''}${compareRows.radarStale||all.radarStale?'<p class="sample-note">Se muestran datos guardados previamente por la limitación temporal de Firebase.</p>':''}
   <div class="pj-vs-context ${same?'':'is-different'}">${same?'Mismo curso y competición':'Muestras distintas: la comparación mezcla contextos deportivos.'} Los datos son medias por partido registrado.</div>
   <div class="pj-vs-advantages">${advantages('a',currentPanelPlayer)}${advantages('b',compareName)}</div>
   <div class="pj-vs-legend"><span>${mEsc(currentPanelPlayer)}</span><span>${mEsc(compareName)}</span></div>

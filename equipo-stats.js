@@ -29,7 +29,7 @@ function csNormalize(rows,team,year){
   }
   return result.sort(csSort);
 }
-async function csFetch(team,year){
+async function csFetch(team,year,allowFull=false){
   const key=JSON.stringify([team,year]),hit=clubStatsCache.get(key);
   if(hit&&Date.now()-hit.time<300000)return hit.promise;
   const promise=(async()=>{
@@ -38,13 +38,19 @@ async function csFetch(team,year){
     const readDocs=q=>radarFirestoreRead(()=>getDocs(q));
     for(const field of ['homeTeam','awayTeam'])for(let i=0;i<names.length;i+=5){
       const teamFilter=where(field,'in',names.slice(i,i+5));
-      tasks.push(readDocs(query(ref,teamFilter,where('season','in',variants))).catch(e=>{
+      if(allowFull){tasks.push(readDocs(query(ref,teamFilter)));continue}
+      tasks.push(readDocs(query(ref,teamFilter,where('season','in',variants))).catch(async e=>{
         if(e.code!=='failed-precondition'&&e.code!=='invalid-argument')throw e;
-        return readDocs(query(ref,teamFilter));
+        // Mantener el curso incluso si Firestore rechaza dos filtros "in".
+        const parts=[];
+        for(const season of variants){
+          parts.push(await readDocs(query(ref,teamFilter,where('season','==',season))));
+        }
+        return parts;
       }));
     }
     const docs=await Promise.all(tasks),rows=new Map();
-    docs.forEach(s=>s.forEach(d=>rows.set(d.id,{...d.data(),id:d.id})));
+    docs.flat().forEach(s=>s.forEach(d=>rows.set(d.id,{...d.data(),id:d.id})));
     const games=csNormalize([...rows.values()],team,year);
     return games;
   })();
@@ -127,7 +133,7 @@ function renderClubStats(){
   const playerTable=players.length?`<h3 class="club-stat-heading">Medias por jugador</h3><div class="club-stats-table-wrap"><table class="club-stats-table"><thead><tr><th>Jugador</th>${visible.map(k=>`<th>${k}</th>`).join('')}</tr></thead><tbody>${players.map(p=>`<tr><td><a class="club-stat-player" href="/jugador/${encodeURIComponent(p.name)}" onclick="return followPlayer(event,this)">${csPhoto(p.name)}<span>${mEsc(p.name)}</span></a></td>${visible.map(k=>`<td class="${k==='PTS'?'club-stat-points':''}">${mEsc(p.metrics[k]??'—')}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:'<div class="radar-empty">Todavía no hay actas individuales en esta selección.</div>';
   root.innerHTML=games.length?`<div class="club-metrics">${cards.map(([label,val])=>`<div class="pj-qs-card"><div class="pj-qs-n">${val}</div><div class="pj-qs-l">${label}</div></div>`).join('')}</div>${teamTable}${playerTable}<h3 class="club-stat-heading">Partidos registrados</h3><div class="club-results-list">${games.slice(0,view.limit).map(g=>csGameLink(g)).join('')}</div>${games.length>view.limit?'<button type="button" class="load-more-btn" onclick="clubStatsView.limit+=15;renderClubStats()">Ver más partidos</button>':''}<p class="club-data-note">Medias sobre partidos jugados con datos disponibles. La racha no cambia al filtrar por competición.</p>`:'<div class="radar-empty">No hay partidos registrados para esta competición.</div>';
 }
-async function loadClubStats(team,year){
+async function loadClubStats(team,year,allowFull=false){
   const ticket=++clubStatsRequest,form=document.getElementById('eqp-form'),root=document.getElementById('eqp-performance-content'),select=document.getElementById('eqp-performance-comp');
   if(!form||!root||!select)return;
   form.innerHTML='<div class="radar-empty">Cargando resultados…</div>';
@@ -135,7 +141,7 @@ async function loadClubStats(team,year){
   const note=document.getElementById('eqp-performance-season');if(note)note.textContent=seasonEndYearToLabel(year);
   if(!db){form.textContent='Resultados no disponibles.';root.textContent='Estadísticas no disponibles.';return}
   try{
-    const games=await csFetch(team,year);
+    const games=await csFetch(team,year,allowFull);
     if(ticket!==clubStatsRequest||currentEqpTeam!==team||(eqpSeasonYear||getCurrentSeasonEndYear())!==year||!document.getElementById('eq-page').classList.contains('open'))return;
     const previous=clubStatsView?.team===team&&clubStatsView.year===year?select.value:'';
     clubStatsView={team,year,games,limit:10};
@@ -143,6 +149,11 @@ async function loadClubStats(team,year){
     select.innerHTML='<option value="">Todas las competiciones</option>'+comps.map(c=>`<option value="${mEsc(c)}">${mEsc(c)}</option>`).join('');
     select.value=comps.includes(previous)?previous:'';select.disabled=!games.length;
     renderClubForm(games);renderClubStats();
-  }catch(e){if(ticket===clubStatsRequest){form.textContent='No se pudieron consultar los resultados.';root.textContent='No se pudieron cargar las estadísticas. Vuelve a abrir la ficha.';}console.error(e)}
+  }catch(e){if(ticket===clubStatsRequest){form.textContent='No se pudieron consultar los resultados.';root.textContent=radarIsQuotaError(e)?radarFsWaitMessage():'No se pudieron cargar las estadísticas. Vuelve a abrir la ficha.';
+    if(!allowFull&&['failed-precondition','invalid-argument'].includes(e.code)){
+      root.textContent='No se pudo filtrar por temporada. Consultar el historial del club requiere más lecturas. ';
+      const button=document.createElement('button');button.type='button';button.className='btn-secondary';button.textContent='Consultar historial';
+      button.onclick=()=>loadClubStats(team,year,true);root.append(button);
+    }}console.error(e)}
 }
 readyFeatures.add('equipo-stats');

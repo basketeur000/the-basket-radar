@@ -90,12 +90,17 @@ const elImport=(()=>{
     return {SeasonCode:'ACB'+calendar.year,GameCode:calendar.game,Ended:true,Stats};
   }
   // Una transacción conserva las demás jornadas y evita publicaciones simultáneas.
+  async function actaTxRead(tx,ref){
+    const snapshot=await tx.get(ref);
+    radarCountRead(snapshot,'Transacciones de actas');
+    return snapshot;
+  }
   async function commit({doc,runTransaction},id,match,remove=false){
     check(isAdmin()&&db,'Inicia sesión como administrador.');
     const ref=doc(db,'partidos_recientes',id);
     const marker=doc(db,'resultados_historicos','el_imports','games',match.elSource);
     await runTransaction(db,async tx=>{
-      const [old,source]=await Promise.all([tx.get(ref),tx.get(marker)]);
+      const [old,source]=await Promise.all([actaTxRead(tx,ref),actaTxRead(tx,marker)]);
       if(remove)check(old.data()?.elSource===match.elSource&&source.data()?.id===id,'El acta ha cambiado. Recarga la página.');
       else check(!old.exists()&&!source.exists(),'El partido ya está registrado. No se han publicado duplicados.');
       const m=remove?old.data():match;
@@ -106,7 +111,7 @@ const elImport=(()=>{
         return {path,row};
       }));
       check(new Set(entries.map(e=>e.path.path)).size===entries.length,'Hay un jugador repetido en el acta.');
-      const docs=await Promise.all(entries.map(e=>tx.get(e.path)));
+      const docs=await Promise.all(entries.map(e=>actaTxRead(tx,e.path)));
       const aliases=new Map();
       if(!remove)for(const side of ['home','away']){
         if(m[side+'Code'])aliases.set(aliasKey(sourceComp(m.elSource),'t',m[side+'Code']),m[side+'Team']);
@@ -143,9 +148,9 @@ const elImport=(()=>{
     check(new Set(after.map(e=>e.path.path)).size===after.length,'Hay jugadores repetidos.');
     for(const e of [...before,...after])refs.set(e.path.path,e.path);
     await runTransaction(db,async tx=>{
-      const matchRef=doc(db,'partidos_recientes',id),match=await tx.get(matchRef);
+      const matchRef=doc(db,'partidos_recientes',id),match=await actaTxRead(tx,matchRef);
       check(match.exists()&&match.data().updatedAt===old.updatedAt&&match.data().elSource===old.elSource,'El acta cambió. Recarga antes de guardar.');
-      const snapshots=await Promise.all([...refs.values()].map(ref=>tx.get(ref)));
+      const snapshots=await Promise.all([...refs.values()].map(ref=>actaTxRead(tx,ref)));
       [...refs].forEach(([key,ref],i)=>{
         const rows=(snapshots[i].data()?.partidos||[]).filter(p=>p.elSource!==old.elSource);
         const replacement=after.find(e=>e.path.path===key);if(replacement)rows.push(replacement.row);
@@ -166,10 +171,39 @@ const elImport=(()=>{
   const remove=async(id,m)=>{await commit(await sdk(),id,m,true);published.delete(m.elSource);if(typeof brRefreshGames==='function')brRefreshGames();if(by('filter'))drawQueue()};
   const esc=v=>radarEsc(v).replaceAll('"','&quot;');
   const inputStyle='style="max-width:100%;padding:9px;background:var(--bg-main,#101115);border:1px solid var(--border);border-radius:8px;color:var(--text-main)"';
-  let queue=[],published=new Set(),queueLimit=25,selected=null,knownAliases=new Map(),queueRegistryTime=0;
+  let queue=[],published=new Set(),queueLimit=25,selected=null,knownAliases=new Map(),queueSeq=0;
   const compName=c=>competitions[c]?.name||c;
+  // Los identificadores de actas y alias se comprueban por lotes de hasta 30.
+  const checkedGames=new Map(),aliasTimes=new Map();
+  async function registryLookup(kind,keys){
+    const {collection,query,documentId,where,getDocsFromServer}=await sdk();
+    const ref=collection(db,'resultados_historicos','el_imports',kind);
+    const times=kind==='games'?checkedGames:aliasTimes;
+    const ids=[...new Set(keys)].filter(k=>k&&!k.includes('/')&&(!times.has(k)||Date.now()-times.get(k)>1800000));
+    for(let i=0;i<ids.length;i+=30){
+      check(isAdmin(),'Se necesita sesión de administrador.');
+      const batch=ids.slice(i,i+30);
+      const page=await radarFirestoreRead(()=>getDocsFromServer(query(ref,where(documentId(),'in',batch))),'Importador');
+      const docs=new Map(page.docs.map(d=>[d.id,d.data()]));
+      for(const id of batch){
+        times.set(id,Date.now());
+        if(kind==='games'){if(docs.has(id))published.add(id);else published.delete(id)}
+        else if(docs.has(id))knownAliases.set(id,docs.get(id).name);
+        else knownAliases.delete(id);
+      }
+    }
+  }
+  async function readAliases(sides,comp){
+    const keys=[];
+    for(const side of sides){
+      if(side.code)keys.push(aliasKey(comp,'t',side.code));
+      for(const p of side.players)if(p.sourcePlayerId)keys.push(aliasKey(comp,'p',p.sourcePlayerId));
+    }
+    await registryLookup('aliases',keys);
+  }
   async function open(){
-    if(!isAdmin()||by('year'))return;
+    if(!isAdmin())return;
+    if(by('year')){by('pending').open=true;return;}
     by('import').textContent='Preparando el centro de actas…';
     try{await loadFeature('alta-acta')}catch(e){by('import').textContent=e.message;return}
     if(by('year'))return;
@@ -208,22 +242,47 @@ const elImport=(()=>{
     };
     by('refresh').onclick=()=>loadQueue(true);
     by('filter').onchange=()=>{queueLimit=12;drawQueue()};
-    by('query').oninput=()=>{queueLimit=12;drawQueue()};
-    by('more').onclick=()=>{queueLimit+=12;drawQueue()};
+    by('query').oninput=debounce(()=>{queueLimit=12;drawQueue()},400);
+    by('more').onclick=()=>{if(by('queue').childElementCount>=queueLimit)queueLimit+=12;drawQueue()};
     queueLimit=12;loadQueue(false);
   }
   function clubName(name,comp){
     const map={ABA:{"Borac Mozzart": "Borac Čačak", "Bosna BH Telecom": "Bosna Sarajevo", "Budućnost VOLI": "Budućnost Pogdorica", "Cibona": "Cibona Zagreb", "Crvena zvezda Meridianbet": "Crvena Zvezda", "FMP MrBit": "FMP Belgrado", "Igokea m:tel": "Igokea", "Perspektiva Ilirija": "Ilirija", "Mega Superbet": "Mega", "Partizan Mozzart Bet": "Partizan", "HKK Široki TT Kabeli": "Široki TT Kabeli", "Spartak Office Shoes": "Spartak Subotica", "BC Vienna": "Vienna BC"},LBA:{'BC Roma':'Club Roma SQPR','Virtus Costa Bologna':'Virtus Bologna','Tezenis Verona':'Verona','Nutribullet Treviso Basket':'Treviso','Umana Reyer Venezia':'Reyer Venezia','UNA Hotels Reggio Emilia':'Pallacanestro Reggiana','Bertram Derthona Tortona':'Derthona','Napoli Basketball':'Napoli Basket','Acqua S.Bernardo Cantù':'Pallacanestro Cantù','APU Old Wild West Udine':'APU Udine','Armani Olimpia Milano':'Olimpia Milan','Openjobmetis Varese':'Pallacanestro Varese','Dolomiti Energia Trentino':'Trento','Longobardi Scafati Basket':'Scafati Basket'},FEB:{'ALIMERKA OVIEDO BALONCESTO':'Oviedo','GRUPO ALEGA CANTABRIA':'Cantabria','TALIS MENORCA':'Menorca','BUENO ARENAS ALBACETE BASKET':'Albacete Basket','IBEROLEA PALENCIA':'Palencia Basket','HLA ALICANTE':'Lucentum Alicante','PARTIZÁN DE FUENLABRADA':'Fuenlabrada','PALMER BASKET MALLORCA PALMA':'Palmer Basket','FIBWI MALLORCA BASQUET PALMA':'Bàsquet Palma','CAJASOL COTO CÓRDOBA':'Córdoba CB','CAJA RURAL CB ZAMORA':'Zamora','COVIRAN GRANADA':'Granada','INVEREADY ASKATUAK GIPUZKOA':'Gipuzkoa Basket','MOVISTAR ESTUDIANTES':'Estudiantes','INSOLAC CAJA 87':'Caja 87 Sevilla','CLUB OURENSE BALONCESTO':'Ourense','GRUPO URETA TIZONA BURGOS':'Tizona','CAJASIETE GRAN CANARIA':'Gran Canaria'}};
     return resolveTeamAlias(name)?.canonical||map[comp]?.[name]||name;
   }
-  function drawQueue(){
+  async function drawQueue(){
+    const seq=++queueSeq;
+    if(!isAdmin())return;
+
     const filter=by('filter').value,q=normText(by('query').value).trim();
     const course=Number(by('course').value);
     const visible=queue.filter(g=>course?g.year===course&&['E','U','ACB'].includes(g.comp):!g.archived);
-    const available=visible.filter(g=>!published.has(g.id));
-    const pending=available.filter(g=>(!filter||g.comp===filter)&&(!q||normText([g.home,g.away,clubName(g.home,g.comp),clubName(g.away,g.comp),g.date,g.round,g.officialId,g.game].join(' ')).includes(q)));
+    const matches=visible.filter(g=>(!filter||g.comp===filter)&&(!q||normText([g.home,g.away,clubName(g.home,g.comp),clubName(g.away,g.comp),g.date,g.round,g.officialId,g.game].join(' ')).includes(q)));
     const root=by('queue');root.replaceChildren();
-    by('queue-count').textContent=available.length;
+    by('more').hidden=true;
+    by('queue-count').textContent='…';
+    by('queue-status').textContent='Comprobando partidos visibles…';
+    const pending=[];
+    let inspected=0,queries=0;
+    try{
+      while(inspected<matches.length&&pending.length<queueLimit){
+        const group=matches.slice(inspected,inspected+30);
+        const unknown=group.filter(g=>!checkedGames.has(g.id)||Date.now()-checkedGames.get(g.id)>1800000);
+        if(unknown.length){
+          if(queries>=3)break;
+          queries++;
+          await registryLookup('games',unknown.map(g=>g.id));
+          if(seq!==queueSeq||!isAdmin())return;
+        }
+        inspected+=group.length;
+        pending.push(...group.filter(g=>!published.has(g.id)));
+      }
+    }catch(error){
+      if(seq===queueSeq)by('queue-status').textContent=radarIsQuotaError(error)?radarFsWaitMessage():'No se pudo verificar la lista. Pulsa Actualizar resultados.';
+      return;
+    }
+    const partial=inspected<matches.length;
+    by('queue-count').textContent=pending.length+(partial?'+':'');
     for(const g of pending.slice(0,queueLimit)){
       const row=document.createElement('div');row.className='acta-queue-row';
       const text=document.createElement('div');text.className='acta-queue-info';
@@ -253,19 +312,20 @@ const elImport=(()=>{
       }
       row.append(text,button);root.append(row);
     }
-    by('more').hidden=pending.length<=queueLimit;
-    if(!pending.length)root.textContent='No hay partidos pendientes con estos filtros.';
-    by('queue-status').textContent=pending.length+' pendientes · '+visible.filter(g=>published.has(g.id)).length+' publicados'+(course?' · Estadísticas al pulsar Revisar':'');
+    by('more').hidden=!partial&&pending.length<=queueLimit;
+    by('more').textContent=partial&&!pending.length?'Comprobar siguientes partidos':'Ver más partidos';
+    if(!pending.length)root.textContent=partial?'Este bloque ya está publicado.':'No hay partidos pendientes con estos filtros.';
+    by('queue-status').textContent=inspected+' de '+matches.length+' comprobados · '+pending.length+' pendientes en lo revisado'+(course?' · Estadísticas al pulsar Revisar':'');
   }
   async function loadQueue(live){
     if(!isAdmin()||!db)return;
     if(radarFsPaused()){by('queue-status').textContent=radarFsWaitMessage();return;}
     const b=by('refresh');if(b.disabled)return;b.disabled=true;
     const course=Number(by('course').value);
-    by('course').disabled=true;
+    ++queueSeq;by('course').disabled=true;by('filter').disabled=true;by('query').disabled=true;
     by('queue-status').textContent='Buscando resultados finales…';
     try{
-      const {collection,getDocs}=await sdk();
+
       if(course&&(!queue.some(g=>g.archived&&g.year===course)||live)){
         const res=await fetch('/datos/historico-'+course+'.json',{cache:live?'reload':'default'});
         check(res.ok,'No se pudo leer el archivo de la temporada '+course);
@@ -274,18 +334,10 @@ const elImport=(()=>{
         queue=queue.filter(g=>g.year!==course||!['E','U','ACB'].includes(g.comp)).concat(games.map(g=>({...g,archived:true})));
       }
       const manifest=!course&&!queue.some(g=>!g.archived)?await Promise.all(['actas-finalizadas','ligas-oficiales'].map(name=>fetch('/datos/'+name+'.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null))).then(arr=>({games:arr.flatMap(x=>x?.games||[])})):null;
-      // Evita volver a leer cientos de registros y alias en cada clic.
-      // Las transacciones siguen comprobando los duplicados al publicar.
-      if(Date.now()-queueRegistryTime>=300000){
-        const markers=await radarFirestoreRead(()=>getDocs(collection(db,'resultados_historicos','el_imports','games')));
-        const aliases=await radarFirestoreRead(()=>getDocs(collection(db,'resultados_historicos','el_imports','aliases')));
-        published=new Set(markers.docs.map(d=>d.id));
-        knownAliases=new Map(aliases.docs.map(d=>[d.id,d.data().name]));
-        queueRegistryTime=Date.now();
-      }
+      if(live){checkedGames.clear();aliasTimes.clear()}
       if(Array.isArray(manifest?.games))queue=queue.concat(manifest.games).filter(g=>g&&Object.hasOwn(competitions,g.comp)).sort((a,b)=>b.date.localeCompare(a.date));
       const errors=[];
-      if(queue.length)drawQueue();
+
       if(!course&&(live||!queue.length||comps.some(c=>!queue.some(g=>g.comp===c&&g.year===getCurrentSeasonEndYear()-1)))){
         const year=getCurrentSeasonEndYear()-1;
         const headers=await adminAuthHeaders();
@@ -301,10 +353,10 @@ const elImport=(()=>{
       }
       queue=queue.filter(g=>g&&Object.hasOwn(competitions,g.comp)&&Number.isInteger(g.year)&&gameOK(g.comp,g.game)&&g.id===g.comp+g.year+'_'+g.game&&typeof g.date==='string');
       queue=[...new Map(queue.map(g=>[g.id,g])).values()].sort((a,b)=>b.date.localeCompare(a.date)||String(b.hora||'').localeCompare(String(a.hora||''))||a.id.localeCompare(b.id));
-      drawQueue();
+      await drawQueue();
       if(errors.length)by('queue-status').textContent+=' · No se pudo actualizar '+errors.join(' y ')+'. Se conservan los resultados anteriores.';
     }catch(e){by('queue-status').textContent='No se pudo consultar la lista: '+e.message}
-    finally{b.disabled=false;by('course').disabled=false}
+    finally{b.disabled=false;by('course').disabled=false;by('filter').disabled=false;by('query').disabled=false}
   }
   async function read(file,fresh=false){
     const link=by('game').value.trim().match(/^https?:\/\/(?:www\.)?aba-liga\.com\/match\/(\d{1,5})\/(\d{1,2})\/1(?:\/|$)/i);
@@ -346,6 +398,7 @@ const elImport=(()=>{
         check(sides[0].score===candidate.homeScore&&sides[1].score===candidate.awayScore,'El marcador del acta no coincide con el calendario final.');
         check((!candidate.homeCode||!sides[0].code||candidate.homeCode===sides[0].code)&&(!candidate.awayCode||!sides[1].code||candidate.awayCode===sides[1].code),'Los códigos de los equipos no coinciden con el calendario.');
       }
+      await readAliases(sides,comp);
       review(sides,year,game,comp,candidate);
       by('status').textContent='Revisa los nombres y confirma el resultado final. ';
       if(data.fromCalendar){

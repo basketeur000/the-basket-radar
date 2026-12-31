@@ -178,8 +178,9 @@ async function friendlyStatRefs(fs,m,keys){
       const res=await fetch(base+path,{headers,cache:'no-store',...(body?{method:'POST',body:JSON.stringify(body)}:{})});
       if(!res.ok)throw Object.assign(Error('Firestore '+res.status),{code:res.status===429?'resource-exhausted':String(res.status)});
       return res.json();
-    });
+    },'Revisión de amistosos');
   }
+  if(!confirm('Para localizar también amistosos sin acta se revisarán los identificadores de todos los jugadores y sus estadísticas de este curso. Puede consumir miles de lecturas. ¿Iniciar la búsqueda?'))throw Object.assign(Error('Revisión cancelada'),{friendly:true});
   let token='';
   const parents=new Set(),refs=[];
   do{
@@ -188,6 +189,7 @@ async function friendlyStatRefs(fs,m,keys){
     token=page.nextPageToken;
   }while(token);
   const docs=[...parents].flatMap(parent=>keys.map(key=>parent+'/stats_temporadas/'+key));
+  if(docs.length>=500&&!confirm('Se han encontrado '+parents.size+' fichas. Queda consultar '+docs.length+' documentos de estadísticas, además de verificar las coincidencias. ¿Continuar?'))throw Object.assign(Error('Revisión cancelada'),{friendly:true});
   for(let i=0;i<docs.length;i+=100){
     const documents=docs.slice(i,i+100);
     if(typeof showToast==='function'&&i%500===0)showToast('Revisando estadísticas de ambos equipos · '+i+' de '+docs.length);
@@ -371,7 +373,11 @@ function populatePartidosCompSelect() {
   sel.dataset.filled = '1';
 }
 
-let feedRows=[],feedIds=new Set();
+let feedRows=[],feedIds=new Set(),feedUnordered=false,feedSkipped=0;
+function feedTeamName(value){
+ if(!value)return '';
+ return Object.keys(TEAM_LOGOS).find(name=>normText(name)===normText(value))||'';
+}
 let feedKey='',feedSeq=0,feedObserver,feedBusy=false,feedError=false;
 function feedFilters(){
  return ['fpt-comp','fpt-dia','spt-equipo','fpt-rol','fpt-month'].map(id=>document.getElementById(id).value.trim());
@@ -380,7 +386,7 @@ async function loadAllPartidosIfNeeded(force=false){
  const filters=feedFilters(),key=JSON.stringify(filters);
  if(!force&&feedKey===key&&_allPartidosCache)return renderPartidosView();
  feedObserver?.disconnect();feedKey=key;feedSeq++;feedBusy=false;feedError=false;
- feedRows=[];feedIds.clear();_allPartidosCache=[];matchCursor=null;moreMatches=true;window.partidosLimit=30;
+ feedUnordered=false;feedSkipped=0;feedRows=[];feedIds.clear();_allPartidosCache=[];matchCursor=null;moreMatches=true;window.partidosLimit=30;
  await feedNext(feedSeq,filters);
 }
 async function feedNext(seq,[comp,date,team,role,month]){
@@ -392,24 +398,31 @@ async function feedNext(seq,[comp,date,team,role,month]){
  try{
   const {collection,query,where,or,orderBy,limit,startAfter,getDocs}=await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js');
   const ref=collection(db,'partidos_recientes');
+  if(seq!==feedSeq)return;
   const readDocs=q=>radarFirestoreRead(()=>getDocs(q));
-  let pages;
-  // Consultas de un campo para no exigir índices compuestos.
-  if(month){
-   pages=[await readDocs(query(ref,where('date','>=',month+'-01'),where('date','<=',month+'-31')))];
-  }else if(!date&&comp==='Amistosos'){
-   pages=[await readDocs(query(ref,or(where('competition','==','Amistosos'),where('matchType','==','amistoso'))))];
-  }else if(date||comp){
-   pages=[await readDocs(query(ref,date?where('date','==',date):where('competition','==',comp)))];
-  }else if(team&&Object.prototype.hasOwnProperty.call(TEAM_LOGOS,team)){
-   pages=await Promise.all((role==='local'?['homeTeam']:role==='visitante'?['awayTeam']:['homeTeam','awayTeam']).map(field=>readDocs(query(ref,where(field,'==',team)))));
-  }else{
-   const page=await readDocs(query(ref,orderBy('date','desc'),...(matchCursor?[startAfter(matchCursor)]:[]),limit(30)));
-   if(seq!==feedSeq)return;
-   matchCursor=page.docs.at(-1);pages=[page];
+  const filters=[],exact=feedTeamName(team);
+  if(month)filters.push(where('date','>=',month+'-01'),where('date','<=',month+'-31'));
+  else if(date)filters.push(where('date','==',date));
+  if(comp)filters.push(comp==='Amistosos'?or(where('competition','==','Amistosos'),where('matchType','==','amistoso')):where('competition','==',comp));
+  if(exact){
+    const home=where('homeTeam','==',exact),away=where('awayTeam','==',exact);
+    filters.push(role==='local'?home:role==='visitante'?away:or(home,away));
+  }
+  const cursor=matchCursor?[startAfter(matchCursor)]:[];
+  const pageQuery=(terms,ordered)=>query(ref,...terms,...(ordered?[orderBy('date','desc')]:[]),...cursor,limit(30));
+  // Sin índice compuesto se pagina por el filtro más selectivo disponible.
+  const fallback=()=>readDocs(pageQuery(filters.slice(0,month?2:1),!!month));
+  let page;
+  try{page=await (feedUnordered?fallback():readDocs(pageQuery(filters,!date)))}
+  catch(e){
+    if(seq!==feedSeq)return;
+    if(!filters.length||matchCursor||e.code!=='failed-precondition')throw e;
+    feedUnordered=true;
+    page=await fallback();
   }
   if(seq!==feedSeq)return;
-  moreMatches=!!matchCursor&&pages[0].docs.length===30;
+  matchCursor=page.docs.at(-1);moreMatches=page.docs.length===30;
+  const pages=[page];
   const seen=feedIds;
   for(const page of pages)for(const d of page.docs){
    if(seen.has(d.id))continue;
@@ -480,6 +493,12 @@ function renderPartidosView(extend=false){
  if(shown.length===list.length&&!moreMatches){
   if(!shown.length)tail.textContent='Sin partidos para estos filtros.';
   return;
+ }
+ if(feedUnordered&&moreMatches)tail.append('Sin índice combinado. Se ordenan por fecha los partidos cargados. ');
+ if(extend===true&&moreMatches&&shown.length===keep)feedSkipped++;else feedSkipped=0;
+ if(moreMatches&&shown.length===list.length&&(feedSkipped>=2||(q&&!feedTeamName(searchEl.value.trim())))){
+  const next=document.createElement('button');next.className='btn-secondary';
+  next.textContent='Buscar en los 30 siguientes';next.onclick=()=>{feedSkipped=0;feedNext(feedSeq,filters)};tail.append(next);return;
  }
  const seq=feedSeq;
  feedObserver=new IntersectionObserver(([entry],observer)=>{

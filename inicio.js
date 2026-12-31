@@ -27,7 +27,11 @@ async function gamesBetween(from,to,direct=false){
      if(!response.ok)throw Error('Consulta no disponible');
      const {games}=await response.json();
      return games.map(m=>({...m,compact:true}));
-    }catch(error){if(radarIsQuotaError(error))throw error;}
+    }catch(error){
+     // No multiplicar una caída del servidor por el número de visitantes.
+     if(cached?.byId)return cached.data;
+     throw error;
+    }
    }
    const {getDocs,collection,query,where}=await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js');
    const page=await radarFirestoreRead(()=>getDocs(query(collection(db,'partidos_recientes'),where('date','>=',month+'-01'),where('date','<=',month+'-31'))));
@@ -215,12 +219,12 @@ function homeMatch(m){
   if(b.disabled)return;
   b.disabled=true;
   try{
-   if(m.compact){
+   if(m.compact&&!_partidosCacheById[m.id]){
     const {getDoc,doc}=await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js');
     const snap=await radarFirestoreRead(()=>getDoc(doc(db,'partidos_recientes',m.id)));
     if(!snap.exists())throw Error();
     _partidosCacheById[m.id]={...snap.data(),id:m.id};
-   }else _partidosCacheById[m.id]=m;
+   }else if(!m.compact)_partidosCacheById[m.id]=m;
    if(b.isConnected)viewMatchStats(m.id);
   }catch(error){showToast(radarIsQuotaError(error)?radarFsWaitMessage():'No se pudo abrir el acta. Inténtalo otra vez.')}
   finally{b.disabled=false}

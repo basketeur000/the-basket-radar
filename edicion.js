@@ -2339,6 +2339,7 @@ async function backfillTeamCompHistoryFromResultados() {
     if (statusEl) statusEl.innerHTML = '<span style="color:var(--c-red);">Firebase no está conectado ahora mismo.</span>';
     return;
   }
+  if(!confirm('Se leerá el histórico completo de resultados. ¿Continuar con la revisión de temporadas?'))return;
   if (statusEl) statusEl.innerHTML = 'Revisando temporadas ya importadas...';
   try {
     const { collection, getDocs } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
@@ -3363,7 +3364,7 @@ function admGoTo(id) {
   const el = document.getElementById(id);
   if (!el) return;
   el.classList.remove('adm-collapsed');
-  if(id==='admin-sec-acta')whenReady('estadisticas',()=>elImport.open());
+  // El centro de actas se consulta al pulsar Abrir actas pendientes.
   el.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -5440,8 +5441,8 @@ function forceRecomputeAllRosters() {
 async function syncTeamRenameInMatches(oldName, newName) {
   if (!isFirebaseInitialized || !db || !oldName || !newName || oldName === newName) return;
   try {
-    const { collection, getDocs, doc, setDoc, deleteDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
-    const snap = await radarFirestoreRead(()=>getDocs(collection(db, 'partidos_recientes')));
+    const { collection, getDocs, query, where, or, doc, setDoc, deleteDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
+    const snap = await radarFirestoreRead(()=>getDocs(query(collection(db, 'partidos_recientes'),or(where('homeTeam','==',oldName),where('awayTeam','==',oldName)))));
     for (const d of snap.docs) {
       const data = d.data();
       if(data.elSource) continue;
@@ -5460,6 +5461,7 @@ async function syncTeamRenameInMatches(oldName, newName) {
 
 async function syncPlayerRenameInMatches(oldName, newName) {
   if (!isFirebaseInitialized || !db || !oldName || !newName || oldName === newName) return;
+  if(!confirm('El cambio de nombre ya se ha aplicado a la ficha. Para actualizar también las actas manuales antiguas hay que leer todos los partidos. ¿Hacer esa revisión ahora?'))return;
   try {
     const { collection, getDocs, doc, setDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
     const snap = await radarFirestoreRead(()=>getDocs(collection(db, 'partidos_recientes')));

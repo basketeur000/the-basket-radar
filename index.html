@@ -41,8 +41,8 @@
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" defer></script></template>
 <script defer src="radar.js?v=20261226r5"></script>
 <script defer src="rendimiento.js?v=20261231v30"></script>
-<script defer src="inicio.js?v=20261231v26"></script>
-<script defer src="app.js?v=20261231v32"></script>
+<script defer src="inicio.js?v=20261231v33"></script>
+<script defer src="app.js?v=20261231v33"></script>
 <style>#pj-load-scores[hidden]{display:none}#pj-load-scores:disabled{opacity:.55;cursor:default}</style>
 </head>
 <body>
@@ -845,9 +845,15 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
     <div id="admin-trophy-review-list"></div>
   </div>
      
+  <details class="chart-card admin-only-tab" style="padding:14px;margin-bottom:12px">
+    <summary style="cursor:pointer;font-weight:700">Firestore · <span id="radar-read-estimate">Estimación de esta página</span></summary>
+    <p id="radar-read-detail"></p>
+    <small>Solo consultas instrumentadas en esta pestaña. Excluye otras visitas, lecturas del servidor, transacciones sin medir, reglas e índices. El contador se reinicia al recargar.</small>
+    <p><a id="radar-usage-link" class="br-link" target="_blank" rel="noopener noreferrer" href="https://console.firebase.google.com/">Consultar el uso del proyecto en Firebase ↗</a></p>
+  </details>
   <div class="chart-card adm-collapsible" id="admin-sec-acta">
     <h4>Importar actas de partidos</h4>
-    <div class="acta-import-intro"><div><strong>Centro de actas</strong><p>Revisa partidos finalizados de las seis competiciones, vincula jugadores y publica sus estadísticas.</p></div>
+    <div class="acta-import-intro"><div><strong>Centro de actas</strong><p>Revisa partidos finalizados de las competiciones, vincula jugadores y publica sus estadísticas.</p></div>
       <button class="acta-primary" type="button" onclick="whenReady('estadisticas',()=>elImport.open())">Abrir actas pendientes <span aria-hidden="true">→</span></button>
     </div>
     <div id="el-import"></div>

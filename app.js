@@ -31,9 +31,27 @@ function radarReportFsError(e){
   if(e?.code==='radar-fs-paused')return e;
   return radarIsQuotaError(e)?radarNoteFsQuota():e;
 }
-async function radarFirestoreRead(read){
+// Medición local orientativa, sin escrituras de telemetría ni lecturas adicionales.
+const radarSessionReads=new Map();
+function radarCountRead(result,label){
+ try{
+   if(!result||result.metadata?.fromCache||result.metadata?.hasPendingWrites)return;
+   const path=result.ref?.path||result.docs?.[0]?.ref?.path||'';
+   const section=label||(path.includes('/el_imports/')?'Importador':({
+      mercado:'Mercado',partidos_recientes:'Partidos y equipos',jugadores_stats:'Jugadores',
+      resultados_historicos:'Histórico',apremiumUsers:'Acceso',premium_salarios:'Acceso'
+   })[path.split('/')[0]])||'Otras consultas';
+   const size=Array.isArray(result)?result.length:(result.size??result.documents?.length??1);
+   radarSessionReads.set(section,(radarSessionReads.get(section)||0)+Math.max(1,size));
+   const el=document.getElementById('radar-read-estimate');
+   if(el)el.textContent=[...radarSessionReads.values()].reduce((a,b)=>a+b,0).toLocaleString('es-ES')+' lecturas estimadas desde que abriste la página';
+   const detail=document.getElementById('radar-read-detail');
+   if(detail)detail.textContent=[...radarSessionReads].map(([k,n])=>k+' · '+n).join('   |   ');
+ }catch{}
+}
+async function radarFirestoreRead(read,label){
   radarRequireFirestore();
-  try{return await read();}catch(e){throw radarReportFsError(e);}
+  try{const result=await read();radarCountRead(result,label);return result;}catch(e){throw radarReportFsError(e);}
 }
 async function radarFirestoreFetch(url,options){
   radarRequireFirestore();
@@ -50,7 +68,7 @@ function loadFeature(name){
   if(featureTasks.has(name))return featureTasks.get(name);
   const task=new Promise((resolve,reject)=>{
     const el=document.createElement('script');
-    el.src='/'+name+'.js?v='+(name==='estadisticas'?'20261231v32':name==='fichas'?'20261231v31':name==='edicion'?'20261231v32':name==='graficos'?'20261230v21':name==='mapas'?'20261230v23':name==='clasificaciones'?'20261230v21':name==='actas'?'20261231v31':['estadisticas','edicion','fichas','graficos'].includes(name)?'20261227c10':name==='equipo-stats'?'20261231v27':name==='alta-acta'?'20261226s4':'20261226r5');
+    el.src='/'+name+'.js?v='+(name==='estadisticas'?'20261231v33':name==='fichas'?'20261231v31':name==='edicion'?'20261231v33':name==='graficos'?'20261230v21':name==='mapas'?'20261230v23':name==='clasificaciones'?'20261230v21':name==='actas'?'20261231v33':['estadisticas','edicion','fichas','graficos'].includes(name)?'20261227c10':name==='equipo-stats'?'20261231v33':name==='alta-acta'?'20261226s4':'20261226r5');
     el.onload=()=>{
       if(!readyFeatures.has(name)){reject(Error('Módulo incompleto: '+name));return;}
       resolve();
@@ -751,7 +769,7 @@ async function countPublicSalaries() {
   const fsDb = getFirestore(firebaseApp);
   const names = ['shard_core', 'shard_rosters','datos_globales','shard_players'];
   for (let i = 0; i < CAREER_SHARDS; i++) names.push('shard_career_' + i);
-  const snaps = await Promise.all(names.map(n => getDoc(doc(fsDb, 'mercado', n))));
+  const snaps = await Promise.all(names.map(n => radarFirestoreRead(()=>getDoc(doc(fsDb, 'mercado', n)))));
   let mov = 0, ros = 0, car = 0;
   snaps.forEach((snap, i) => {
     if (!snap.exists()) return;
@@ -982,15 +1000,17 @@ const firebaseConfig = {
   measurementId: "G-8KF3K6B6PQ"
 };
 
+  const usageLink=document.getElementById('radar-usage-link');
+  if(usageLink)usageLink.href='https://console.firebase.google.com/project/'+encodeURIComponent(firebaseConfig.projectId)+'/firestore/usage';
   const app = initializeApp(firebaseConfig);
   firebaseApp = app;
   if(authModule) authModule.getAuth(app);
   db = getFirestore(app);
   isFirebaseInitialized = true;
-  onSnapshot(doc(db,'mercado','apoyo_publico'),snap=>{if(!snap.metadata?.hasPendingWrites)brSupport(snap.data())},error=>{radarReportFsError(error);brSupport()});
+  onSnapshot(doc(db,'mercado','apoyo_publico'),snap=>{radarCountRead(snap,'Mercado');if(!snap.metadata?.hasPendingWrites)brSupport(snap.data())},error=>{radarReportFsError(error);brSupport()});
 
   if (_dirtyShards.size === 0) {
-    getDoc(doc(db, "mercado", "datos_globales")).then(legacySnap => {
+    radarFirestoreRead(()=>getDoc(doc(db, "mercado", "datos_globales"))).then(legacySnap => {
       if (!_initialShardsLoaded.size && legacySnap.exists()) applyFirestoreShardData(legacySnap.data());
     }).catch(e => {
       radarReportFsError(e);console.error('No se pudo leer el documento antiguo de Firebase:', e);
@@ -999,6 +1019,7 @@ const firebaseConfig = {
 
   Object.keys(SHARD_LABELS).forEach(shardName => {
     onSnapshot(doc(db, "mercado", shardName), (snapshot) => {
+      radarCountRead(snapshot,'Mercado');
       _initialShardsLoaded.add(shardName);
       if (!snapshot.exists()) { maybeFirstFullRepaint(); return; }
 
@@ -1889,7 +1910,7 @@ const debouncedRenderGlobalSearch = debounce(() => renderGlobalSearch());
 const debouncedRenderRumores = debounce(() => renderRumores());
 const debouncedRenderMov = debounce(() => renderMov());
 const debouncedRenderPlantillas = debounce(() => renderPlantillas());
-const debouncedRenderPartidosView = debounce(() => renderPartidosView());
+const debouncedRenderPartidosView = debounce(() => renderPartidosView(),450);
 const debouncedRenderAgentes = debounce(() => renderAgentes());
 const debouncedRenderLigas = debounce(() => renderLigas());
 const debouncedRenderAdminTrophyReview = debounce(() => renderAdminTrophyReview());
@@ -4036,7 +4057,7 @@ async function fetchResultadosHistoricos(compKey, seasonLabel) {
   if (!isFirebaseInitialized || !db) return null;
   try {
     const { doc, getDoc } = await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
-    const snap = await getDoc(doc(db, "resultados_historicos", docId));
+    const snap = await radarFirestoreRead(()=>getDoc(doc(db, "resultados_historicos", docId)));
     const data = snap.exists() ? snap.data() : null;
     _resultadosHistCache[docId] = data;
     return data;

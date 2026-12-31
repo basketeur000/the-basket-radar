@@ -42,7 +42,7 @@
 <script defer src="radar.js?v=20261226r5"></script>
 <script defer src="rendimiento.js?v=20261231v27"></script>
 <script defer src="inicio.js?v=20261231v26"></script>
-<script defer src="app.js?v=20261231v27"></script>
+<script defer src="app.js?v=20261231v28"></script>
 <style>#pj-load-scores[hidden]{display:none}#pj-load-scores:disabled{opacity:.55;cursor:default}</style>
 </head>
 <body>
@@ -346,6 +346,13 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
   <div class="section-head">
     <span><span id="partidos-count" style="font-size:14px; font-weight:400; color:var(--text-sub); margin-left:8px;"></span></span>
   </div>
+  <details class="admin-only-tab" style="padding:14px;background:var(--bg-card);border:1px solid var(--border);border-radius:12px;margin-bottom:16px">
+    <summary style="cursor:pointer;font-weight:700">Gestionar amistosos sin ficha</summary>
+    <p>Busca en el histórico, incluso si el partido ya no aparece en el listado. Deja el curso vacío para consultar el actual.</p>
+    <label>Temporada <input id="friendly-year" placeholder="2026-27" maxlength="9" style="width:105px"></label>
+    <button type="button" class="br-edit" onclick="reviewFriendlies()">Buscar amistosos</button>
+    <div id="friendly-results" aria-live="polite" style="margin-top:12px"></div>
+  </details>
   <div id="partidos-list"></div><div id="more-matches" role="status"></div>
 </div>
 

@@ -6,7 +6,7 @@
         {
           "type": "query",
           "key": "v",
-          "value": "20261231v39"
+          "value": "20270101v40"
         }
       ],
       "headers": [
@@ -150,7 +150,7 @@
         {
           "type": "query",
           "key": "v",
-          "value": "20261231v39"
+          "value": "20270101v40"
         }
       ],
       "headers": [
@@ -261,7 +261,7 @@
     },
     "api/acta.js": {
       "maxDuration": 60,
-      "includeFiles": "datos/{ligas-oficiales.json,actas-oficiales.json.gz,ligas-europa.json,actas-europa.json.gz,historico-*.json}"
+      "includeFiles": "datos/{ligas-oficiales.json,actas-oficiales.json.gz,ligas-europa.json,actas-europa.json.gz,historico-*.json,historico-box-*.json.gz}"
     }
   },
   "rewrites": [

@@ -1,7 +1,7 @@
 // Importación de actas cerradas. Ninguna consulta externa al visitar la web.
 const elImport=(()=>{
   const by=id=>document.getElementById('el-'+id);
-  const archive=['E','U','ACB','LNB','IL'];
+  const original=['E','U','ACB','LNB','IL'];
   const competitions={E:{name:'Euroliga',key:'EuroLeague',prefix:'EL_'},U:{name:'EuroCup',key:'EuroCup',prefix:'EC_'},ACB:{name:'ACB · Liga Endesa',key:'ACB',prefix:'ACB_'},FEB:{name:'Primera FEB',key:'Primera FEB',prefix:'FEB_'},LBA:{name:'LBA · Italia',key:'LBA',prefix:'LBA_'},GBL:{name:'GBL · Grecia',key:'GBL',prefix:'GBL_'},ABA:{name:'ABA League',key:'ABA League',prefix:'ABA_'},LNB:{name:'Betclic Élite · Francia',key:'LNB Pro A',prefix:'LNB_'},IL:{name:'Winner League · Israel',key:'Winner League',prefix:'IL_'},
     LKL:{name:'LKL · Lituania',key:'LKL',prefix:'LKL_',provider:'LKL'},
     VTB:{name:'VTB United League',key:'VTB League',prefix:'VTB_',provider:'VTB · Infobasket'},
@@ -9,7 +9,7 @@ const elImport=(()=>{
     FEC:{name:'FIBA Europe Cup',key:'FIBA Europe Cup',prefix:'FEC_',provider:'FIBA'},
     BSL:{name:'BSL · Turquía',key:'BSL',prefix:'BSL_',provider:'365Scores'}};
 
-  const comps=Object.keys(competitions),isDomestic=c=>c!=='E'&&c!=='U';
+  const comps=Object.keys(competitions),archive=comps,isDomestic=c=>c!=='E'&&c!=='U';
   const aliasKey=(c,t,id)=>t+'_'+(isDomestic(c)?'as_':'')+id;
   const sourceComp=s=>String(s||'').match(/^([A-Z]+)20\d\d_\d+$/)?.[1];
   const gameOK=(c,n)=>Number.isInteger(n)&&n>0&&n<=(isDomestic(c)?9999999999:9999);
@@ -53,7 +53,7 @@ const elImport=(()=>{
     return p;
   }
   function parse(data,year,game,comp='E',fixture=null){
-    const rounded=['IL','LNB'].includes(comp)&&data?.roundedMinutes===true;
+    const rounded=['IL','LNB','BSL'].includes(comp)&&data?.roundedMinutes===true;
     check(data?.Stats?.length===2&&Array.isArray(data.Stats),'Se necesita un JSON Boxscore con los dos equipos.');
     if(data.SeasonCode)check(data.SeasonCode===comp+year,'La temporada del archivo es distinta.');
     if(data.GameCode)check(+data.GameCode===+game,'El código del archivo es distinto.');
@@ -76,7 +76,7 @@ const elImport=(()=>{
       const target=25*Math.round(sides[0].minutes/25);
       check(target>=200&&sides.every(t=>Math.abs(t.minutes-target)<=t.players.filter(p=>!p.dnp).length/2),'La suma de minutos redondeados no cuadra.');
     }else check(Math.abs(sides[0].minutes-sides[1].minutes)<0.6&&sides.every(s=>Math.abs(s.minutes-25*Math.round(s.minutes/25))<0.5),'Duración de partido incompleta.');
-    check(sides[0].score!==sides[1].score||(['U','LNB'].includes(comp)&&fixture?.twoLeg===true&&fixture.id===comp+year+'_'+game&&fixture.homeScore===sides[0].score&&fixture.awayScore===sides[1].score),'El partido sigue empatado.');
+    check(sides[0].score!==sides[1].score||(['U','LNB','FEC'].includes(comp)&&fixture?.twoLeg===true&&fixture.id===comp+year+'_'+game&&fixture.homeScore===sides[0].score&&fixture.awayScore===sides[1].score),'El partido sigue empatado.');
     return sides;
   }
   // ACB Live: solo el período 0 representa el partido completo.
@@ -227,6 +227,9 @@ const elImport=(()=>{
           <label>Buscar partido<input id="el-query" class="form-input" type="search" placeholder="Equipo, fecha, ID o enlace"></label>
           <button type="button" class="btn-secondary" id="el-refresh">Actualizar resultados</button>
         </div><p id="el-queue-status" class="acta-status" role="status"></p>
+        <label id="el-kind-label" hidden>Mostrar en el histórico
+          <select class="form-input" id="el-kind"><option value="">Todos los resultados</option><option value="link">Con enlace a acta</option><option value="ready">Actas comprobadas</option><option value="score">Solo marcador</option></select>
+        </label>
         <div id="el-queue" class="acta-queue"></div>
         <button type="button" id="el-more" class="load-more-btn" hidden>Ver más partidos</button>
       </details>
@@ -239,15 +242,17 @@ const elImport=(()=>{
           <label class="acta-file-label">JSON o acta oficial (.html)<input type="file" accept=".json,application/json,.html,.htm" id="el-file"></label>
         </fieldset>
       </details>
-      <p class="acta-status">Archivo desde 2000-01 · EuroCup desde 2002-03. Las actas se descargan al pulsar Revisar. Los marcadores administrativos quedan fuera de la cola. En Primera FEB la fecha de jornada se sustituye por la del acta al abrirla.</p><p id="el-status" role="status" class="acta-status"></p><div id="el-review"></div>`;
+      <p class="acta-status">Cobertura variable desde 2000-01. Los partidos sin acta se pueden consultar sin publicarlos. Las actas se descargan al pulsar Revisar. Los marcadores administrativos quedan fuera de la cola. En Primera FEB la fecha de jornada se sustituye por la del acta al abrirla.</p><p id="el-status" role="status" class="acta-status"></p><div id="el-review"></div>`;
     by('search').onclick=()=>read();
     by('file').onchange=e=>{const file=e.target.files[0];e.target.value='';if(file)read(file)};
     for(const key of ['year','game','comp'])by(key).oninput=()=>{selected=null;by('review').replaceChildren();by('status').textContent=''};
+    by('kind').onchange=()=>{queueLimit=12;drawQueue()};
     by('course').onchange=()=>{
       if(by('form').disabled||(by('sheet')&&!confirm('¿Cerrar la revisión sin publicar y cambiar de temporada?'))){by('course').value=by('course').dataset.previous||'';return}
       by('course').dataset.previous=by('course').value;
       by('review').replaceChildren();by('status').textContent='';
       const past=!!by('course').value;
+      by('kind-label').hidden=!past;by('kind').value='';
       for(const opt of by('filter').options)opt.disabled=past&&!!opt.value&&(!archive.includes(opt.value)||(opt.value==='U'&&Number(by('course').value)<2002));
       if(by('filter').selectedOptions[0]?.disabled)by('filter').value='';
       by('year').value=by('course').value||getCurrentSeasonEndYear()-1;
@@ -285,10 +290,13 @@ const elImport=(()=>{
     const counts=new Map();
     for(const g of visible)counts.set(g.comp,(counts.get(g.comp)||0)+1);
     for(const opt of by('filter').options){
+      if(course&&opt.value)opt.disabled=!counts.has(opt.value);
       if(opt.value)opt.textContent=compName(opt.value)+(counts.has(opt.value)?' · '+counts.get(opt.value):'');
       else opt.textContent='Todas · '+visible.length;
     }
-    const matches=visible.filter(g=>(!filter||g.comp===filter)&&(!q||normText([g.home,g.away,clubName(g.home,g.comp),clubName(g.away,g.comp),g.id,g.fixture,g.date,g.round,g.officialId,g.game,g.folder?.split('_').slice(1).join(' ')].join(' ')).includes(q)));
+    if(course&&filter&&!counts.has(filter)){by('filter').value='';return drawQueue()}
+    const kind=course?by('kind').value:'';
+    const matches=visible.filter(g=>(!kind||(kind==='score'?g.scoreOnly||g.walkover:kind==='ready'?g.validated:!g.scoreOnly&&!g.walkover))&&(!filter||g.comp===filter)&&(!q||normText([g.home,g.away,clubName(g.home,g.comp),clubName(g.away,g.comp),g.id,g.fixture,g.date,g.round,g.officialId,g.game,g.folder?.split('_').slice(1).join(' ')].join(' ')).includes(q)));
     const root=by('queue');root.replaceChildren();
     by('more').hidden=true;
     by('queue-count').textContent='…';
@@ -298,7 +306,7 @@ const elImport=(()=>{
     try{
       while(inspected<matches.length&&pending.length<queueLimit){
         const group=matches.slice(inspected,inspected+30);
-        const unknown=group.filter(g=>!g.walkover&&(!checkedGames.has(g.id)||Date.now()-checkedGames.get(g.id)>1800000));
+        const unknown=group.filter(g=>!g.walkover&&!g.scoreOnly&&(!checkedGames.has(g.id)||Date.now()-checkedGames.get(g.id)>1800000));
         if(unknown.length){
           if(queries>=3)break;
           queries++;
@@ -306,7 +314,7 @@ const elImport=(()=>{
           if(seq!==queueSeq||!isAdmin())return;
         }
         inspected+=group.length;
-        pending.push(...group.filter(g=>!published.has(g.id)&&!g.walkover));
+        pending.push(...group.filter(g=>g.scoreOnly||(course&&g.walkover)||(!published.has(g.id)&&!g.walkover)));
       }
     }catch(error){
       if(seq===queueSeq)by('queue-status').textContent=radarIsQuotaError(error)?radarFsWaitMessage():'No se pudo verificar la lista. Pulsa Actualizar resultados.';
@@ -329,12 +337,21 @@ const elImport=(()=>{
         selected=g;by('comp').value=g.comp;by('year').value=g.year;by('game').value=g.officialId||g.game;
         by('pending').open=false;read();by('status').scrollIntoView({block:'center',behavior:'smooth'});
       };
-      if(archive.includes(g.comp)){
+      if(g.archived){
+        const note=document.createElement('small');note.className='acta-status';
+        note.textContent=(g.source||'Archivo oficial')+' · '+(g.walkover?'Solo marcador · sin acta':g.scoreOnly?'Solo marcador':g.validated?'Acta comprobada':'Acta pendiente de comprobar');
+        text.append(note);
+        if(g.scoreOnly||g.walkover){button.disabled=true;button.textContent='Solo resultado'}
+      }
+      if(g.archived&&g.link&&/^https:\/\//.test(g.link)){
+        const link=document.createElement('a');link.className='br-link';link.rel='noopener noreferrer';link.target='_blank';link.href=g.link;link.textContent='Fuente ↗';text.append(link);
+      }
+      if(original.includes(g.comp)){
         const source=document.createElement('a');
         source.href=['E','U'].includes(g.comp)?'https://api-live.euroleague.net/v2/competitions/'+g.comp+'/seasons/'+g.comp+g.year+'/games/'+g.game+'/stats?format=json':g.comp==='LNB'?'https://lnb.fr/fr/match-center/'+encodeURIComponent(g.fixture):g.comp==='IL'?'https://basket.co.il/game-zone.asp?GameId='+g.game+'&lang=en':'https://live.acb.com/es/partidos/'+g.game+'/estadisticas';
         source.target='_blank';source.rel='noopener noreferrer';source.className='br-link';source.textContent=['E','U'].includes(g.comp)?'Estadísticas oficiales (JSON) ↗':'Ficha oficial ↗';text.append(source);
       }
-      if(competitions[g.comp].provider){
+      if(!g.archived&&competitions[g.comp].provider){
         const url=g.comp==='LKL'?'https://en.lkl.lt/rungtynes/'+g.game:
           g.comp==='VTB'?'https://vtb-league.com/en/game/'+g.game+'/':
           g.comp==='BSL'?'https://www.365scores.com/basketball/league/super-ligi-79/results':
@@ -344,7 +361,7 @@ const elImport=(()=>{
         source.textContent=competitions[g.comp].provider+(g.report?' · PDF':'')+' ↗';
         text.append(source);
       }
-      if(g.comp==='ABA'){
+      if(!g.archived&&g.comp==='ABA'){
         const source=document.createElement('a');
         source.href='https://www.aba-liga.com/match/'+g.game+'/'+(g.year-2000)+'/1/Boxscore';
         source.target='_blank';source.rel='noopener noreferrer';source.className='br-link';
@@ -361,7 +378,7 @@ const elImport=(()=>{
     by('more').hidden=!partial&&pending.length<=queueLimit;
     by('more').textContent=partial&&!pending.length?'Comprobar siguientes partidos':'Ver más partidos';
     if(!pending.length)root.textContent=partial?'Este bloque ya está publicado.':'No hay partidos pendientes con estos filtros.';
-    by('queue-status').textContent=matches.length+' resultados · '+inspected+' comprobados · '+pending.length+' pendientes en lo revisado'+(course?' · Estadísticas al pulsar Revisar':'');
+    by('queue-status').textContent=matches.length+' resultados · '+inspected+' comprobados · '+pending.length+' visibles en lo revisado'+(course?' · Estadísticas al pulsar Revisar':'');
   }
   async function loadQueue(live){
     if(!isAdmin()||!db)return;
@@ -373,7 +390,7 @@ const elImport=(()=>{
     try{
 
       if(course&&(!queue.some(g=>g.archived&&g.year===course)||live)){
-        const res=await fetch('/datos/historico-'+course+'.json?v=39',{cache:live?'reload':'default'});
+        const res=await fetch('/datos/historico-'+course+'.json?v=40',{cache:live?'reload':'default'});
         check(res.ok,'No se pudo leer el archivo de la temporada '+course);
         const {games}=await res.json();
         check(games?.length&&games.every(g=>g.year===course&&archive.includes(g.comp)&&g.id===g.comp+course+'_'+g.game),'Calendario histórico incorrecto.');

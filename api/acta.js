@@ -11,17 +11,29 @@ export default async function handler(req,res) {
   res.setHeader('Cache-Control','private, no-store');
   if(req.method!=='GET'&&!(req.method==='POST'&&['ABA','FEB','LBA','GBL'].includes(req.query.comp)))return res.status(405).end();
   const {year,game,comp='E',mode}=req.query;
-  if(typeof year!=='string'||!/^20\d\d$/.test(year)||!['E','U','ACB','ABA','FEB','LBA','GBL','LKL','VTB','BCL','FEC','BSL'].includes(comp)||(mode!=='calendar'&&(typeof game!=='string'||! (['E','U'].includes(comp)?/^[1-9]\d{0,3}$/:/^[1-9]\d{0,9}$/).test(game))))
+  if(typeof year!=='string'||!/^20\d\d$/.test(year)||!['E','U','ACB','ABA','FEB','LBA','GBL','LNB','IL','LKL','VTB','BCL','FEC','BSL'].includes(comp)||(comp==='U'&&+year<2002)||(mode!=='calendar'&&(typeof game!=='string'||! (['E','U'].includes(comp)?/^[1-9]\d{0,3}$/:/^[1-9]\d{0,9}$/).test(game))))
     return res.status(400).json({error:'Revisa el año y el código de partido.'});
   const auth=await verifyAdmin(req);
   if(!auth.ok)return sendFirestoreFailure(res,auth);
   try {
     let archived=[];
-    if(['E','U','ACB'].includes(comp)&&+year>=2020&&+year<=2025){
+    if(['E','U','ACB','LNB','IL'].includes(comp)&&(+year<=2025||['LNB','IL'].includes(comp))){
       const {readFile}=await import('node:fs/promises');
-      archived=await readFile(process.cwd()+'/datos/historico-'+year+'.json','utf8')
+      archived=await readFile(process.cwd()+'/datos/historico-'+(+year<=2025?year:'ligas')+'.json','utf8')
         .then(s=>JSON.parse(s).games.filter(g=>g.comp===comp&&g.year===+year)).catch(()=>[]);
-      if(archived.length&&mode==='calendar')return res.status(200).json({games:archived});
+      if(archived.length&&mode==='calendar'&&+year<=2025)return res.status(200).json({games:archived});
+    }
+    if(mode!=='calendar'&&archived.some(g=>g.game===+game&&g.walkover))return res.status(409).json({error:'Marcador administrativo sin acta compatible.'});
+    if(['LNB','IL'].includes(comp)){
+      const lib=(await import('../scripts/archivo39.cjs')).default;
+      if(mode==='calendar'){
+        const fresh=await lib.refresh(comp,+year);
+        return res.status(200).json({games:[...new Map([...archived,...fresh].map(g=>[g.id,g])).values()]});
+      }
+      const fixture=archived.find(g=>g.game===+game)||(+year>2025&&(await lib.refresh(comp,+year)).find(g=>g.game===+game));
+      if(!fixture)return res.status(404).json({error:'Este partido no aparece en el índice de la temporada.'});
+      try{return res.status(200).json(await lib.box(fixture))}
+      catch(e){return res.status(502).json({error:'No se pudo validar el acta de '+comp+'. '+e.message})}
     }
     if(comp==='ACB'){
       const acb=(await import('../scripts/actas-acb.cjs')).default;
@@ -37,7 +49,7 @@ export default async function handler(req,res) {
       const domestic=(await import('../scripts/actas-domesticas.cjs')).default;
       try{
         const {readFile}=await import('node:fs/promises');
-        const extra=domestic.europa.comps.includes(comp);
+        const extra=domestic.europa?.comps.includes(comp);
         const index=await readFile(process.cwd()+'/datos/ligas-'+(extra?'europa':'oficiales')+'.json','utf8').then(JSON.parse).catch(()=>({games:[]}));
         const saved=index.games.filter(g=>g.year===+year&&g.comp===comp);
         if(req.method==='POST'){
@@ -69,17 +81,22 @@ export default async function handler(req,res) {
         return res.status(200).json(await domestic.fetchActa(comp,+year,+game,fixture,req.query.fresh==='1'));
       }catch(e){
         const message=/^(La web oficial|No se |El |Fecha |Falta |Temporada |Jornada |Formato )/.test(e.message)?e.message:'No se pudo leer la página oficial de '+comp+'.';
-        if(domestic.europa.comps.includes(comp))return res.status(502).json({error:message+' Actualiza los resultados o vuelve a intentarlo más tarde.'});
+        if(domestic.europa?.comps.includes(comp))return res.status(502).json({error:message+' Actualiza los resultados o vuelve a intentarlo más tarde.'});
         return res.status(502).json({error:message+' Si persiste, abre el HTML oficial del acta desde el importador.'});
       }
     }
     if(mode==='calendar')return res.status(200).json({games:await feed.fetchSeason(comp,+year)});
+    const fixture=archived.find(g=>g.game===+game);
+    if(fixture){
+      try{return res.status(200).json(await (await import('../scripts/archivo39.cjs')).default.box(fixture))}
+      catch{/* Si el servicio de archivo falla se mantiene el lector de Boxscore original. */}
+    }
     const r=await fetch('https://live.euroleague.net/api/Boxscore?gamecode='+game+'&seasoncode='+comp+year,
       {signal:AbortSignal.timeout(9000),redirect:'error',headers:{Accept:'application/json'}});
     if(!r.ok)throw Error();
     const data=await r.json();
     if(!Array.isArray(data?.Stats)||data.Stats.length!==2)throw Error();
-    return res.status(200).json(data);
+    return res.status(200).json(fixture?{...data,Meta:fixture}:data);
   }catch{
     return res.status(502).json({error:'Acta no disponible. Revisa la temporada y el código o abre un JSON Boxscore.'});
   }

@@ -17,11 +17,20 @@ export default async function handler(req,res) {
   if(!auth.ok)return sendFirestoreFailure(res,auth);
   try {
     let archived=[];
-    if(['E','U','ACB','LNB','IL'].includes(comp)&&(+year<=2025||['LNB','IL'].includes(comp))){
+    if(+year<=2025||['LNB','IL'].includes(comp)){
       const {readFile}=await import('node:fs/promises');
       archived=await readFile(process.cwd()+'/datos/historico-'+(+year<=2025?year:'ligas')+'.json','utf8')
         .then(s=>JSON.parse(s).games.filter(g=>g.comp===comp&&g.year===+year)).catch(()=>[]);
-      if(archived.length&&mode==='calendar'&&+year<=2025)return res.status(200).json({games:archived});
+      if(+year<=2025&&mode==='calendar')return res.status(200).json({games:archived});
+      const past=archived.find(g=>g.game===+game);
+      if(past?.scoreOnly)return res.status(409).json({error:'Solo consta el resultado. No hay acta enlazada.'});
+      if(past?.validated&&!past.walkover&&req.query.fresh!=='1'&&req.method==='GET'){
+        const {gunzipSync}=await import('node:zlib');
+        const b=await readFile(process.cwd()+'/datos/historico-box-'+year+'.json.gz')
+         .then(x=>JSON.parse(gunzipSync(x).toString())[past.id]).catch(()=>null);
+        if(b?.Meta?.id===past.id&&['date','homeScore','awayScore'].every(k=>b.Meta[k]===past[k]))
+          return res.status(200).json({...b,fromCalendar:true});
+      }
     }
     if(mode!=='calendar'&&archived.some(g=>g.game===+game&&g.walkover))return res.status(409).json({error:'Marcador administrativo sin acta compatible.'});
     if(['LNB','IL'].includes(comp)){
@@ -51,7 +60,7 @@ export default async function handler(req,res) {
         const {readFile}=await import('node:fs/promises');
         const extra=domestic.europa?.comps.includes(comp);
         const index=await readFile(process.cwd()+'/datos/ligas-'+(extra?'europa':'oficiales')+'.json','utf8').then(JSON.parse).catch(()=>({games:[]}));
-        const saved=index.games.filter(g=>g.year===+year&&g.comp===comp);
+        const saved=+year<=2025?archived:index.games.filter(g=>g.year===+year&&g.comp===comp);
         if(req.method==='POST'){
           const html=req.body?.html;
           if(typeof html!=='string'||html.length>2000000)return res.status(400).json({error:'Selecciona un acta HTML oficial de menos de 2 MB.'});
@@ -66,6 +75,7 @@ export default async function handler(req,res) {
           return res.status(200).json({games:[...new Map([...saved,...fresh].map(g=>[g.id,g])).values()]});
         }
         let fixture=saved.find(g=>g.game===+game);
+        if(+year<=2025&&!fixture)return res.status(404).json({error:'No figura en el archivo de la temporada.'});
         if(!fixture&&['BCL','FEC'].includes(comp)&&typeof req.query.report==='string'){
           const match=req.query.report.match(/^(\d{4}-\d\d-\d\d)\/([A-Z0-9_]{5,35})\/([01])$/);
           if(!match)return res.status(400).json({error:'Referencia FIBA incorrecta.'});

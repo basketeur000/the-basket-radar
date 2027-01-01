@@ -68,7 +68,7 @@ function loadFeature(name){
   if(featureTasks.has(name))return featureTasks.get(name);
   const task=new Promise((resolve,reject)=>{
     const el=document.createElement('script');
-    el.src='/'+name+'.js?v='+(name==='estadisticas'?'20270101v40':name==='fichas'?'20261231v35':name==='edicion'?'20261231v38':name==='graficos'?'20261231v35':name==='mapas'?'20261230v23':name==='clasificaciones'?'20261230v21':name==='actas'?'20261231v35':['estadisticas','edicion','fichas','graficos'].includes(name)?'20261227c10':name==='equipo-stats'?'20261231v33':['alta-acta','copias'].includes(name)?'20261231v38':'20261226r5');
+    el.src='/'+name+'.js?v='+(name==='estadisticas'?'20270101v40':name==='fichas'?'20270101v43':name==='edicion'?'20261231v38':name==='graficos'?'20261231v35':name==='mapas'?'20261230v23':name==='clasificaciones'?'20261230v21':name==='actas'?'20261231v35':['estadisticas','edicion','fichas','graficos'].includes(name)?'20261227c10':name==='equipo-stats'?'20261231v33':['alta-acta','copias'].includes(name)?'20261231v38':'20261226r5');
     el.onload=()=>{
       if(name==='actas'&&(window.radarActasVersion!==35||typeof radarRefreshMonths!=='function')){
         readyFeatures.delete(name);
@@ -2739,6 +2739,45 @@ function teamHistoryLookup(year){
   }
   return name=>entries.get(name.trim().toLowerCase())?.find(e=>compHistoryEntryCoversYear(e,year))?.comps||[];
 }
+// Índice de presentación. Las renovaciones no terminan una cesión.
+function rosterLoanLookup(historical){
+  const latest=new Map(),aliases=new Map(),careers=historical?{}:getCareerData();
+  const key=s=>String(s||'').trim().toLowerCase();
+  if(!historical){
+    for(const [club,list] of Object.entries(TEAM_ALIASES)){
+      for(const a of list||[])if(a?.nombre)aliases.set(key(a.nombre),club);
+    }
+    for(const m of activeMovements()){
+      if(!m.jugador||!['Alta','Baja','Traspaso','Cesión','Retorno cesión'].includes(m.tipo))continue;
+      const k=key(m.jugador),prev=latest.get(k),date=movDateValue(m.fecha);
+      if(!prev||date>movDateValue(prev.fecha)||(date===movDateValue(prev.fecha)&&m.id>prev.id))latest.set(k,m);
+    }
+  }
+  const club=t=>aliases.get(key(t))||t;
+  const teams=s=>String(s||'').split(',').map(t=>t.trim()).filter(t=>t&&t!=='—').map(club);
+  return (p,t)=>{
+    if(!p?.n||p.isCoach||p.c?.startsWith?.('DT'))return null;
+    const k=key(p.n),m=latest.get(k),here=key(club(t));
+    if(m?.tipo==='Cesión'){
+      const from=teams(m.origen),to=teams(m.destinoReal||m.destino);
+      if(to.some(n=>key(n)===here))return {out:false,label:from.length?'Cedido por '+from.join(', '):'Cedido'};
+      if(from.some(n=>key(n)===here)&&to.length)return {out:true,label:'Cedido a '+to.join(', ')};
+    }
+    if(!historical&&m&&m.tipo!=='Cesión')return null;
+    if(p.vinculo==='cedido'||(!historical&&!m&&(careers[k]||[]).some(s=>s.vinculo==='cedido'&&!s.to&&key(club(s.team))===here&&(!s.from||+s.from<=getCurrentSeasonEndYear()))))
+      return {out:false,label:'Cedido'};
+    return null;
+  };
+}
+function rosterLoanBadge(loan){
+  return loan?'<span style="display:block;white-space:normal;overflow-wrap:anywhere;font-size:12px;line-height:1.4;font-weight:700;color:var(--c-amber);margin-top:3px">'+mEsc(loan.label)+'</span>':'';
+}
+function rosterLoanSummary(players,team,lookup){
+  let incoming=0,outgoing=0;
+  for(const p of players){const loan=lookup(p,team);if(loan)loan.out?outgoing++:incoming++}
+  return [incoming&&incoming+' en préstamo',outgoing&&outgoing+' cedido'+(outgoing===1?'':'s')+' fuera'].filter(Boolean).join(' · ');
+}
+
 function renderPlantillasImpl(appendFrom=0){
   radarStopPager("plantillas");
   const mode = document.getElementById('radar-team-mode');
@@ -2762,12 +2801,16 @@ function renderPlantillasImpl(appendFrom=0){
     root.replaceChildren();
     const count = document.createElement('p'); count.className='radar-directory-count'; count.textContent=teams.length ? 'Mostrando '+Math.min(limit,teams.length)+' de '+teams.length+' equipos' : 'Sin coincidencias. Prueba otra competición o limpia los filtros.'; root.append(count);
     const grid=document.createElement('div'); grid.className='radar-team-grid'; root.append(grid);
+    const directoryLoan=year?null:rosterLoanLookup(false);
     const addCards=(from,to)=>{
     for (const t of teams.slice(from,to)) {
       const a=document.createElement('a'); a.className='radar-team-card'; a.href=navPageUrl({type:'equipo',id:t,season:year});
       const logo=document.createElement('div'); logo.innerHTML=teamLogoHtml(t,'lg',year); a.append(logo);
       const body=document.createElement('div'); const title=document.createElement('strong'); title.textContent=year ? getTeamNameForYear(t,year) : t; body.append(title);
-      const sub=document.createElement('small'); sub.textContent=leagues.get(t).join(' · ') || 'Equipo'; body.append(sub); a.append(body);
+      const sub=document.createElement('small'); sub.textContent=leagues.get(t).join(' · ') || 'Equipo'; body.append(sub);
+      const summary=directoryLoan&&rosterLoanSummary(ROSTERS[t]||[],t,directoryLoan);
+      if(summary){const line=document.createElement('small');line.style.color='var(--c-amber)';line.textContent=summary;body.append(line)}
+      a.append(body);
       const arrow=document.createElement('span');arrow.textContent='›';a.append(arrow);
       a.addEventListener('click',e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button!==0)return;e.preventDefault();showTeamPage(t,year);}); grid.append(a);
     }
@@ -2809,14 +2852,7 @@ function renderPlantillasImpl(appendFrom=0){
   const prefixTeams=[];
 
   const histRosterIndex = isHistorical ? buildHistoricalRosterIndex(seasonYear) : null;
-  const loanMovementsByPlayer = isHistorical ? null : (() => {
-    const map = {};
-    indexMovements().loans.forEach((activeLoan,key)=>{
-      map[key] = [{ origens: activeLoan.origen.split(',').map(x => x.trim()), destino: activeLoan.destino }];
-    });
-    return map;
-  })();
-
+  const lookupLoan=rosterLoanLookup(isHistorical);
   teams.forEach((t, index) => {
 
     const teamDisolved = isTeamDisolved(t);
@@ -2928,12 +2964,12 @@ function renderPlantillasImpl(appendFrom=0){
               </div>`;
             }
 
-            const playerLoans = loanMovementsByPlayer[p.n.toLowerCase()];
-            const loanedOut = playerLoans ? playerLoans.find(l => l.origens.includes(t)) : null;
+            const loan=lookupLoan(p,t);
+            const loanedOut=loan?.out;
             const isMirror = !!p._mirrorFrom;
             const cardOpacity = (loanedOut || isMirror) ? '0.75' : '1';
             const dualTag = isMirror ? `<span class="pc-type" style="color:var(--c-purple); font-weight:700;">${radarIcon('link')} DOBLE FICHA (${p._mirrorFrom.toUpperCase()})</span>` : '';
-            const extraTag = loanedOut ? `<span class="pc-type" style="color:var(--c-amber); font-weight:700;">CEDIDO A ${loanedOut.destino.toUpperCase()}</span>` : '';
+            const extraTag=rosterLoanBadge(loan);
 
             const editTeam = isMirror ? p._mirrorFrom : t;
             const realIndex = isMirror ? ROSTERS[p._mirrorFrom].findIndex(x => x.n === p.n) : ROSTERS[t].indexOf(p);
@@ -2946,7 +2982,7 @@ function renderPlantillasImpl(appendFrom=0){
               <div class="pc-info" style="cursor:pointer;" onclick="showPlayerPage('${p.n.replace(/'/g,"\\'")}')">
                 <span class="pc-name" style="color:var(--c-blue)">${p.n}</span>
                 ${posicion ? `<span class="pc-pos">${posicion}</span>` : ''}
-                ${isCoach ? `<span class="pc-type">Entrenador</span>` : (dualTag || extraTag)}
+                ${isCoach ? `<span class="pc-type">Entrenador</span>` : (dualTag + extraTag)}
               </div>
               <div class="pc-cont ${exp26 ? 'expiring' : ''}">${p.c ? p.c.replace('DT ','') : '—'}</div>
               <button class="pc-edit-btn" onclick="editPlayer('${escEditTeam}', ${realIndex})" title="${isMirror ? 'Editar ficha real en ' + p._mirrorFrom : 'Editar Jugador/Contrato'}">

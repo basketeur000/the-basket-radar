@@ -73,6 +73,7 @@ function renderTeamPage(team) {
   const tinfo = TEAM_INFO[team.toLowerCase()] || {};
   const comps = eqpSeasonYear ? getTeamCompsForYear(team,eqpSeasonYear) : TEAM_COMPETITIONS[team] || [];
   const isHistorical = !!eqpSeasonYear;
+  const teamLoan=rosterLoanLookup(isHistorical);
   const rosterRaw = isHistorical ? getHistoricalRoster(team, eqpSeasonYear) : (ROSTERS[team] || []);
   const players = sortPlayersByPosition(rosterRaw.filter(p => !(p.c && p.c.startsWith('DT')) && !p.isCoach));
   const coach = rosterRaw.find(p => (p.c && p.c.startsWith('DT')) || p.isCoach);
@@ -163,6 +164,7 @@ function renderTeamPage(team) {
     return heading+`<a class="eqp-player-card" href="${navPageUrl({type:'jugador',id:p.n})}" onclick="return followPlayer(event,this)">
       <div class="eqp-player-photo">${avatarHtml}</div>
       <div class="eqp-player-name">${p.n}</div>
+      ${teamLoan(p,team)?'<div>'+rosterLoanBadge(teamLoan(p,team))+'</div>':''}
       <div class="eqp-player-meta">${[p.dorsal!=null&&p.dorsal!==''?'#'+mEsc(String(p.dorsal)):'',pinfo.posicion,age?age+' años':''].filter(Boolean).join(' · ')}</div>
       <div class="eqp-player-meta">${pinfo.nacionalidad ? flagEmoji(pinfo.nacionalidad) + ' ' + pinfo.nacionalidad : ''}</div>
       <div class="eqp-player-contract">${p.c && p.c !== '—' ? p.c : ''}</div>

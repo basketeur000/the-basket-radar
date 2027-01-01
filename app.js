@@ -3351,20 +3351,10 @@ function refreshNacionalidadList(){
  setHtmlIfChanged(dl,[...set].sort((a,b)=>a.localeCompare(b,'es')).map(n=>'<option value="'+mEsc(n)+'"></option>').join(''));
 }
 
-// Solo miniaturas de la colección de retratos propia. No se modifican los originales.
-function photoSrc(src,width=128){
-  const safe=mEsc(src);
-  if(!/^https:\/\/raw\.githubusercontent\.com\/basketeur000\/tracker-fichajes-fotos\/main\/fotos\/[a-zA-Z0-9._%-]+\.(?:png|jpe?g|webp)(?:\?v=[a-zA-Z0-9_-]+)?$/i.test(src))return 'src="'+safe+'"';
-  return 'src="/_vercel/image?url='+encodeURIComponent(src)+'&amp;w='+width+'&amp;q=75" data-radar-original="'+safe+'"';
+// Servir retratos directamente desde su origen, sin transformaciones de Vercel.
+function photoSrc(src){
+  return 'src="'+mEsc(src)+'"';
 }
-document.addEventListener('error',e=>{
-  const img=e.target;
-  if(img?.tagName!=='IMG' || !img.dataset.radarOriginal)return;
-  e.stopImmediatePropagation();
-  const url=img.dataset.radarOriginal;
-  delete img.dataset.radarOriginal;
-  img.src=url;
-},true);
 
 function radarPortrait(name,team,year){
   const info=getPlayerInfo(name);

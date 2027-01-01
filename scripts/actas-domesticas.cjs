@@ -15,7 +15,7 @@ async function get(url){
 function meta(comp,year,game,date,hora,round,home,away,homeScore,awayScore,extra={}){
  check(validComp(comp)&&Number.isInteger(year)&&year>=2000&&year<=2099&&Number.isSafeInteger(game)&&game>0&&game<=9999999999);
  check(/^\d{4}-\d\d-\d\d$/.test(date)&&date>=year+'-07-01'&&date<=(year+1)+'-06-30'&&new Date(date).toISOString().slice(0,10)===date,'Fecha fuera de la temporada elegida.');
- check(home&&away&&home!==away&&[homeScore,awayScore].every(n=>Number.isInteger(n)&&n>=0&&n<=999)&&homeScore!==awayScore,'El partido todavía no tiene un resultado final válido.');
+ check(home&&away&&home!==away&&[homeScore,awayScore].every(n=>Number.isInteger(n)&&n>=0&&n<=999)&&(homeScore!==awayScore||(comp==='FEC'&&extra.twoLeg&&homeScore>0)),'El partido todavía no tiene un resultado final válido.');
  return {id:comp+year+'_'+game,comp,year,game,date,hora,round,home,away,homeScore,awayScore,...extra};
 }
 function number(v){if(v==null||/^(?:-|—|)$/.test(v))return null;check(/^[+-]?\d{1,3}$/.test(String(v)));return +v}
@@ -46,8 +46,11 @@ function finish(m,players){
    if([a,b,c].every(Number.isInteger))check(p.Points===a*2+b*3+c,'Los tiros no cuadran con los puntos.');
    return sum+60*Number(result[1])+Number(result[2]);
  },0));
- check(times.every(t=>t>=11970&&Math.abs(t-Math.round(t/1500)*1500)<30)&&Math.abs(times[0]-times[1])<36,'El acta no suma los minutos de un partido completo.');
- return {Meta:m,Ended:true,SeasonCode:m.comp+m.year,GameCode:m.game,Stats};
+ if(m.source==='TBLStat'&&m.roundedMinutes){
+  const target=Math.round(times[0]/1500)*1500;
+  check(target>=12000&&times.every((n,i)=>Math.abs(n-target)<=30*players[i].filter(p=>!p.DNP).length),'Los minutos redondeados no cuadran.');
+ }else check(times.every(t=>t>=11970&&Math.abs(t-Math.round(t/1500)*1500)<30)&&Math.abs(times[0]-times[1])<36,'El acta no suma los minutos de un partido completo.');
+ return {Meta:m,...(m.roundedMinutes?{roundedMinutes:true}:{}),Ended:true,SeasonCode:m.comp+m.year,GameCode:m.game,Stats};
 }
 function italianGame(g,year){
  check(g.year===year&&String(g.game_status)==='2','El encuentro de la LBA no está finalizado o corresponde a otra temporada.');
@@ -72,19 +75,19 @@ function italianBox(html,year,game){
 }
 const greekTeams={'0041ADCB':'Vikos Ioanninon','00000010':'AEK','00000005':'Aris Thessaloniki','3CA10C07':'Doxa Lefkadas','00000011':'Iraklis','B742845D':'Karditsas','0000000A':'Kolossos Rodas','0000000F':'Maroussi','BB4B460F':'Mykonos','00000002':'Olympiacos','00000001':'Panathinaikos','0000000C':'PAOK Thessaloniki','0000000D':'Peristeri','2A25C696':'Promitheas Patras'};
 const toHex=n=>n.toString(16).padStart(8,'0').toUpperCase();
-function greekGame(s,year,hex){
+function greekGame(s,year,hex,confirmed=false){
  const score=s.match(/(?:game|view)-final-score row equal">([\s\S]*?)<\/div>\s*<\/div>\s*<\/div>/i)?.[1];
  if(!score)return null;
- const teams=[...score.matchAll(/\/dat\/esaketeam\/([0-9A-F]{8})\//gi)].map(x=>x[1]);
+ const teams=[...score.matchAll(/\/dat\/(?:resize\/)?esaketeam\/([0-9A-F]{8})\//gi)].map(x=>x[1]);
  const result=text(score.match(/text-center">([\s\S]*?)<\/div>/)?.[1]).match(/^(\d+)\s*(?:-|vs)\s*(\d+)$/i);
  if(!result||teams.length!==2||result[1]===result[2])return null;
  const period=rows(s.match(/<table class="esake-program-game-half-scores[^"]*">([\s\S]*?)<\/table>/)?.[1]||'').map(cells);
- if(period.length<4||[0,2].some((col,i)=>period.reduce((a,v)=>a+Number(v[col]),0)!==+result[i+1]))return null;
+ if(!confirmed&&(period.length<4||[0,2].some((col,i)=>period.reduce((a,v)=>a+Number(v[col]),0)!==+result[i+1])))return null;
  const clock=text(s.match(/clock2?\.svg[^>]*>([\s\S]*?)<\/div>/)?.[1]);
  const time=clock.match(/(\d{1,2})\s+(\S+)\s*-?\s*(\d\d?):(\d\d)/);
  check(time,'Fecha de la GBL no reconocida.');
  const month='Ιαν Φεβ Μαρ Απρ Μαι Ιουν Ιουλ Αυγ Σεπ Οκτ Νοε Δεκ'.split(' ').findIndex(v=>time[2].normalize('NFD').replace(/\p{M}/gu,'').startsWith(v))+1;
- check(month>0,'Mes de la GBL no reconocido.');
+ if(month<=0)return null;
  const stamp=new Date(Date.UTC(year+(month<7?1:0),month-1,+time[1],+time[3]-1,+time[4])).toISOString();
  const name=(id,i)=>greekTeams[id]||text(score.split('</div>')[i?2:0]);
  return meta('GBL',year,parseInt(hex,16),stamp.slice(0,10),stamp.slice(11,16),'Jornada '+(s.match(/<h5>(\d+)/)?.[1]||'—'),name(teams[0],0),name(teams[1],1),+result[1],+result[2],{homeCode:'GBL'+teams[0],awayCode:'GBL'+teams[1],officialId:hex});
@@ -100,10 +103,10 @@ function greekCalendar(html,year){
 function greekBox(html,year,game,fixture){
  const hex=toHex(game);
  check(html.includes('idgame='+hex)&&fixture?.game===game&&fixture.year===year, 'El código de partido o la temporada griega no coinciden.');
- const m=greekGame(html.split('class="esake-program-game">').at(-1),year,hex);
+ const m=greekGame(html.split('class="esake-program-game">').at(-1),year,hex,year<=2025&&!!fixture);
  check(m&&['homeCode','awayCode','date','homeScore','awayScore'].every(k=>m[k]===fixture[k]),'El acta griega no coincide con su calendario.');
  const tables=[...html.matchAll(/class="table-stats-title"[^>]*>[\s\S]*?idteam=([A-F0-9]{8})[\s\S]*?<tbody[^>]*>([\s\S]*?)<\/tbody>/gi)];
- return finish(m,['home','away'].map(side=>{
+ return finish({...m,round:fixture.round||m.round},['home','away'].map(side=>{
   const t=tables.find(x=>'GBL'+x[1]===m[side+'Code']);check(t,'Falta un equipo en el acta griega.');
   return rows(t[2]).filter(r=>r.includes('idplayer=')).map(r=>{
    const a=cells(r),pid=r.match(/idplayer=([A-F0-9]{8})/i)?.[1];
@@ -203,6 +206,7 @@ async function fetchSeason(comp,year,full=false,saved=[]){
 }
 async function fetchActa(comp,year,game,fixture,fresh=false){
  check(validComp(comp)&&Number.isInteger(year)&&year>=2000&&year<=2099&&Number.isSafeInteger(game)&&game>0&&game<=9999999999);
+ if(comp==='BSL'&&fixture?.source==='TBLStat')return tblBox(await get('https://bsl.tblstat.net/game/'+game),fixture);
  if(europa.comps.includes(comp))return europa.box(comp,year,game,fixture,fresh);
  if(comp==='ABA'){
   const m=fixture||(await fetchSeason(comp,year)).find(g=>g.game===game);
@@ -212,11 +216,18 @@ async function fetchActa(comp,year,game,fixture,fresh=false){
   try{html=await get(endpoint+'Boxscore')}catch{html=await get(endpoint+'Overview')}
   return abaBox(html,year,game,m);
  }
- if(comp==='LBA')return italianBox(await get(ITA+'game/'+game),year,game);
+ if(comp==='LBA'){
+  const b=italianBox(await get(ITA+'game/'+game),year,game);
+  if(fixture){
+   check(['homeCode','awayCode','date','homeScore','awayScore'].every(k=>b.Meta[k]===fixture[k]),'La ficha italiana no coincide con el calendario.');
+   b.Meta.round=fixture.round;
+  }
+  return b;
+ }
  if(comp==='GBL'){
   const html=await get(GRE+'EsakegameView?idgame='+toHex(game)+'&mode=3');
   const round=html.match(/<h5>(\d+)η/)?.[1];
-  check(round,'Jornada griega no identificada.');
+  check(round||fixture,'Jornada griega no identificada.');
   if(!fixture){
    const selector=await get(GRE+'EsakeResults');
    const champ=[...selector.matchAll(/<option value="([A-F0-9]{8})"[^>]*>([^<]*)<\/option>/gi)].find(o=>o[2].includes(year+'-'))?.[1];
@@ -251,7 +262,7 @@ function abaCalendar(html,year){
 }
 function abaBox(html,year,game,m){
  check(m?.id==='ABA'+year+'_'+game&&html.includes('/match/'+game+'/'+(year-2000)+'/1/'),'El partido no coincide con el calendario ABA.');
- check(/game finished/i.test(html),'El acta ABA todavía no está cerrada.');
+ check((year<=2025&&m.date<new Date().toISOString().slice(0,10)&&!m.walkover)||/game finished/i.test(html),'El acta ABA todavía no está cerrada.');
  const box=html.split('id="Boxscore"')[1]?.split('id="UnofficialBoxscore"')[0]||'';
  const tables=box.match(/<table\b[^>]*>[\s\S]*?<\/table>/gi)||[];
  check(tables.length===3,'La ABA aún no ofrece el acta completa.');
@@ -280,4 +291,23 @@ function abaBox(html,year,game,m){
  }));
 }
 
-module.exports={europa,abaCalendar,abaBox,comps,validComp,fetchSeason,fetchActa,greekCalendar,greekBox,italianCalendar,italianBox,febCalendar,febBox};
+function tblBox(html,g){
+ const stamp=g.date.split('-').reverse().join('.');
+ const title=text(html.match(/<title>(.*?)<\/title>/)?.[1]);
+ check(g.comp==='BSL'&&g.source==='TBLStat'&&html.includes('href="https://bsl.tblstat.net/game/'+g.game+'"')&&html.includes(stamp)&&title.startsWith(g.home+' '+g.homeScore+' - '+g.awayScore+' '+g.away+' |'),'La ficha turca no coincide con el calendario.');
+ const tables=html.split('<table class="gd-gl">').slice(1);
+ check(tables.length===2,'El archivo turco no incluye ambos equipos.');
+ const sides=tables.map(t=>{
+  const r=rows(t.split('</table>')[0]);
+  check(cells(r[0]).slice(1).join(' ')==='Süre Sy Rib Ast TÇ TK VP SA 2Sy 3Sy','Han cambiado las columnas de la ficha turca.');
+  return r.filter(v=>v.includes("go('player/")).map(v=>{
+   const a=cells(v).map(x=>x==='~'?'':x),id=v.match(/player\/(\d+)\/(\d{4})/);
+   check(a.length===11&&id&&id[2]===String(g.year).slice(-2)+String(g.year+1).slice(-2)&&a[1]&&(a[2]!==''||/^0{1,2}:00$/.test(a[1])),'Faltan minutos o puntos en la ficha turca.');
+   return player(a[0],'PTBL'+id[1],a[1],a[2],shot(a[9]),shot(a[10]),shot(a[8]),null,null,a[3],a[4],a[6],a[5],null,null,null,a[7]);
+  });
+ });
+ const rounded=sides.every(t=>t.every(p=>p.DNP||p.Minutes.endsWith(':00')));
+ return finish(rounded?{...g,roundedMinutes:true}:g,sides);
+}
+
+module.exports={tblBox,greekGame,italianGame,europa,abaCalendar,abaBox,comps,validComp,fetchSeason,fetchActa,greekCalendar,greekBox,italianCalendar,italianBox,febCalendar,febBox};

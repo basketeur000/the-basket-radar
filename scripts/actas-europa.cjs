@@ -19,9 +19,9 @@ const calendarMemo=new Map();
 module.exports=({get,check,meta,finish,player,shot,pad,text})=>{
  const iso=(y,m,d)=>y+'-'+pad(months.indexOf(m.toUpperCase().slice(0,3))+1)+'-'+pad(d);
  const json=async url=>JSON.parse(await get(url));
- function lithuania(html,y){
-  check(html.includes('selected>'+y+'-'+(y+1)),'Temporada de LKL distinta de la seleccionada.');
-  const body=html.split(/data-championship="lkl" data-season="\d+">/)[1]?.split('js-games-paginator')[0]||'';
+ function lithuania(html,y,fragment=false){
+  check(fragment||html.includes('selected>'+y+'-'+(y+1)),'Temporada de LKL distinta de la seleccionada.');
+  const body=fragment?html:html.split(/data-championship="lkl" data-season="\d+">/)[1]?.split('js-games-paginator')[0]||'';
   const games=[];
   for(const block of body.split('font-semibold text-2xl mt-8 mb-2">').slice(1)){
    const d=block.match(/^\w+ (\w+) (\d+)/);
@@ -31,10 +31,10 @@ module.exports=({get,check,meta,finish,player,shot,pad,text})=>{
     const match=row.match(/rungtynes\/(\d+)">([\s\S]*?)<\/a>/);
     if(!match)continue;
     const score=text(match[2]).match(/^(\d+)\s*-\s*(\d+)$/);
-    if(!score)continue;
+    if(!score||score[1]===score[2])continue;
     const teams=[...row.matchAll(/\/komandos\/([\w-]+)"[^>]*>([\s\S]*?)<\/a>/g)].map(t=>text(t[2].match(/alt="([^"]+)"/)?.[1]));
     check(teams.length===2);
-    games.push(meta('LKL',y,+match[1],date,madrid(date,row.match(/\d\d:\d\d/)?.[0],'Europe/Vilnius'),'LKL · Partido '+match[1],...teams,+score[1],+score[2]));
+    games.push(meta('LKL',y,+match[1],date,madrid(date,row.match(/\d\d:\d\d/)?.[0],'Europe/Vilnius'),'LKL · Partido '+match[1],...teams,+score[1],+score[2],...(fragment?[{slugs:[...row.matchAll(/\/komandos\/([\w-]+)"/g)].map(t=>t[1])}]:[])));
    }
   }
   check(games.length,'No se encontraron resultados LKL.');
@@ -48,8 +48,10 @@ module.exports=({get,check,meta,finish,player,shot,pad,text})=>{
   m={...m};
   return finish(m,['home','away'].map(side=>{
    const t=teams[side],tot=b.gameStatistics[t.id];
-   check(tot?.game_id===m.game&&tot.points===m[side+'Score']&&m[side]===t.name,'El resultado no coincide con el calendario LKL.');
+   check(tot?.game_id===m.game&&tot.points===m[side+'Score']&&(m.slugs?m.slugs[side==='home'?0:1]===t.slug:m[side]===t.name),'El resultado no coincide con el calendario LKL.');
+   check(Number.isInteger(t.id)&&t.name&&teams.home.id!==teams.away.id,'Equipo LKL desconocido.');
    m[side+'Code']='LKL'+t.id;
+   if(m.slugs)m[side]=t.name;
    return b.boxscore[side].players.map(p=>{
     const person=names[side].find(x=>x.slug===p.slug);
     check(person,'Falta un jugador de LKL.');
@@ -59,12 +61,12 @@ module.exports=({get,check,meta,finish,player,shot,pad,text})=>{
   }));
  }
  function vtb(data,y){
-  const games=data.filter(p=>p.GameStatus===1&&p.LeagueShortNameEn==='VTB UL'&&p.ScoreA!==p.ScoreB).map(p=>meta('VTB',y,p.GameID,p.GameDate.split('.').reverse().join('-'),madrid(p.GameDate.split('.').reverse().join('-'),p.GameTimeMsk,'Europe/Moscow'),p.GameNumber,p.ShortTeamNameAen,p.ShortTeamNameBen,p.ScoreA,p.ScoreB,{homeCode:'VTB'+p.TeamAid,awayCode:'VTB'+p.TeamBid}));
+  const games=data.filter(p=>p.GameStatus===1&&['VTB','VTB UL'].includes(p.LeagueShortNameEn)&&p.ScoreA!==p.ScoreB).map(p=>meta('VTB',y,p.GameID,p.GameDate.split('.').reverse().join('-'),madrid(p.GameDate.split('.').reverse().join('-'),p.GameTimeMsk,'Europe/Moscow'),p.GameNumber,p.ShortTeamNameAen,p.ShortTeamNameBen,p.ScoreA,p.ScoreB,{homeCode:'VTB'+p.TeamAid,awayCode:'VTB'+p.TeamBid}));
   check(games.length,'No se encontraron partidos finalizados de la VTB.');
   return games;
  }
  function vtbBox(d,m){
-  check(d.GameStatus===1&&d.Online?.GameID===m.game&&d.GameDate.split('.').reverse().join('-')===m.date&&d.LeagueShortNameEn==='VTB UL','El partido VTB no coincide con el calendario.');
+  check(d.GameStatus===1&&d.Online?.GameID===m.game&&d.GameDate.split('.').reverse().join('-')===m.date&&['VTB','VTB UL'].includes(d.LeagueShortNameEn),'El partido VTB no coincide con el calendario.');
   return finish(m,['home','away'].map((side,i)=>{
    const t=d.GameTeams.find(t=>t.TeamNumber===i+1);
    check('VTB'+t.TeamID===m[side+'Code']&&t.Score===m[side+'Score']);
@@ -109,7 +111,8 @@ module.exports=({get,check,meta,finish,player,shot,pad,text})=>{
   const day=body.match(/Game Date: \w+ (\d+) (\w+) (\d{4})/);
   const [round,h,a]=folder.split('_');
   check(day&&iso(day[3],day[2],day[1])===date&&score&&score[1]===h&&score[4]===a,'El PDF no corresponde al partido.');
-  check(/AS TO ST BS PF FD EF \+\/- PTS/.test(body),'Formato desconocido de columnas FIBA.');
+  const old=/AS TO ST BS PF FD \+\/- EF PTS/.test(body);
+  check(old||/AS TO ST BS PF FD EF \+\/- PTS/.test(body),'Formato desconocido de columnas FIBA.');
   const clubs=[],sides=[];
   let list=null;
   for(const [index,row] of lines.entries()){
@@ -127,14 +130,14 @@ module.exports=({get,check,meta,finish,player,shot,pad,text})=>{
    const min=words(row,155,181);
    const pair=x=>shot(words(row,x,x+24)||'0/0');
    const n=x=>words(row,x,x+15)||'0';
-   const p=player(label,'',min,words(row,565),pair(223),pair(269),pair(313),n(370),n(389),n(406),n(423),n(440),n(456),n(472),n(489),n(505),words(row,522,544)||'0');
+   const p=player(label,'',min,words(row,565),pair(223),pair(269),pair(313),n(370),n(389),n(406),n(423),n(440),n(456),n(472),n(489),n(505),(old?words(row,544,565):words(row,522,544))||'0');
    check(p.DNP||p.OffensiveRebounds+p.DefensiveRebounds===p.TotalRebounds,'Formato de rebotes FIBA incorrecto.');
    list.push(p);
   }
   check(clubs.length===2);
   const phase=qr||comp==='FEC'&&/^\d+[AB]$/.test(round)?'Previa':/^[A-Z]\d+$/.test(round)?'Grupo '+round[0]:'Partido';
   // El informe indica una hora local sin zona. Evitar presentarla como hora peninsular.
-  const m=meta(comp,year,game,date,'',phase+' · '+round,...clubs,+score[2],+score[3],{homeCode:comp+h,awayCode:comp+a,folder,qr,report});
+  const m=meta(comp,year,game,date,'',phase+' · '+round,...clubs,+score[2],+score[3],{homeCode:comp+h,awayCode:comp+a,folder,qr,report,...(comp==='FEC'&&+score[2]===+score[3]?{twoLeg:true}:{})});
   return finish(m,sides);
  }
  async function reportBox(ref){

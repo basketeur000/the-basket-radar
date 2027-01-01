@@ -6,7 +6,7 @@
         {
           "type": "query",
           "key": "v",
-          "value": "20261231v38"
+          "value": "20261231v39"
         }
       ],
       "headers": [
@@ -150,7 +150,7 @@
         {
           "type": "query",
           "key": "v",
-          "value": "20261231v35"
+          "value": "20261231v39"
         }
       ],
       "headers": [
@@ -218,6 +218,14 @@
       ]
     },
     {
+      "source": "/datos/ligas-europa.json",
+      "headers": [{"key":"Cache-Control","value":"public, max-age=0, must-revalidate"}]
+    },
+    {
+      "source": "/datos/historico-ligas.json",
+      "headers": [{"key":"Cache-Control","value":"public, max-age=0, must-revalidate"}]
+    },
+    {
       "source": "/datos/ligas-oficiales.json",
       "headers": [
         {
@@ -253,7 +261,7 @@
     },
     "api/acta.js": {
       "maxDuration": 60,
-      "includeFiles": "datos/{ligas-oficiales.json,actas-oficiales.json.gz,historico-*.json}"
+      "includeFiles": "datos/{ligas-oficiales.json,actas-oficiales.json.gz,ligas-europa.json,actas-europa.json.gz,historico-*.json}"
     }
   },
   "rewrites": [

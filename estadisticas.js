@@ -1,12 +1,14 @@
 // Importación de actas cerradas. Ninguna consulta externa al visitar la web.
 const elImport=(()=>{
   const by=id=>document.getElementById('el-'+id);
-  const competitions={E:{name:'Euroliga',key:'EuroLeague',prefix:'EL_'},U:{name:'EuroCup',key:'EuroCup',prefix:'EC_'},ACB:{name:'ACB · Liga Endesa',key:'ACB',prefix:'ACB_'},FEB:{name:'Primera FEB',key:'Primera FEB',prefix:'FEB_'},LBA:{name:'LBA · Italia',key:'LBA',prefix:'LBA_'},GBL:{name:'GBL · Grecia',key:'GBL',prefix:'GBL_'},ABA:{name:'ABA League',key:'ABA League',prefix:'ABA_'},
+  const archive=['E','U','ACB','LNB','IL'];
+  const competitions={E:{name:'Euroliga',key:'EuroLeague',prefix:'EL_'},U:{name:'EuroCup',key:'EuroCup',prefix:'EC_'},ACB:{name:'ACB · Liga Endesa',key:'ACB',prefix:'ACB_'},FEB:{name:'Primera FEB',key:'Primera FEB',prefix:'FEB_'},LBA:{name:'LBA · Italia',key:'LBA',prefix:'LBA_'},GBL:{name:'GBL · Grecia',key:'GBL',prefix:'GBL_'},ABA:{name:'ABA League',key:'ABA League',prefix:'ABA_'},LNB:{name:'Betclic Élite · Francia',key:'LNB Pro A',prefix:'LNB_'},IL:{name:'Winner League · Israel',key:'Winner League',prefix:'IL_'},
     LKL:{name:'LKL · Lituania',key:'LKL',prefix:'LKL_',provider:'LKL'},
     VTB:{name:'VTB United League',key:'VTB League',prefix:'VTB_',provider:'VTB · Infobasket'},
     BCL:{name:'Basketball Champions League · BCL',key:'BCL',prefix:'BCL_',provider:'FIBA'},
     FEC:{name:'FIBA Europe Cup',key:'FIBA Europe Cup',prefix:'FEC_',provider:'FIBA'},
     BSL:{name:'BSL · Turquía',key:'BSL',prefix:'BSL_',provider:'365Scores'}};
+
   const comps=Object.keys(competitions),isDomestic=c=>c!=='E'&&c!=='U';
   const aliasKey=(c,t,id)=>t+'_'+(isDomestic(c)?'as_':'')+id;
   const sourceComp=s=>String(s||'').match(/^([A-Z]+)20\d\d_\d+$/)?.[1];
@@ -31,7 +33,7 @@ const elImport=(()=>{
     const p={name:raw,min:dnp?null:time,dnp};
     if(row.acbExtra)p.acbExtra=row.acbExtra;
     const sourcePlayerId=String(row.Player_ID||'').trim();
-    if(/^P[A-Z0-9]{2,20}$/i.test(sourcePlayerId))p.sourcePlayerId=sourcePlayerId.toUpperCase();
+    if(/^P(?:[A-Z0-9]{2,20}|FR[A-F0-9]{32})$/i.test(sourcePlayerId))p.sourcePlayerId=sourcePlayerId.toUpperCase();
     for(const [k,key] of Object.entries(fields))p[k]=number(row[key],k);
     if(dnp){
       check(!Object.keys(fields).some(k=>p[k]),'Figura sin jugar y con estadísticas '+raw);
@@ -50,7 +52,8 @@ const elImport=(()=>{
     }
     return p;
   }
-  function parse(data,year,game,comp='E'){
+  function parse(data,year,game,comp='E',fixture=null){
+    const rounded=['IL','LNB'].includes(comp)&&data?.roundedMinutes===true;
     check(data?.Stats?.length===2&&Array.isArray(data.Stats),'Se necesita un JSON Boxscore con los dos equipos.');
     if(data.SeasonCode)check(data.SeasonCode===comp+year,'La temporada del archivo es distinta.');
     if(data.GameCode)check(+data.GameCode===+game,'El código del archivo es distinto.');
@@ -58,18 +61,22 @@ const elImport=(()=>{
     const sides=data.Stats.map(s=>{
       check(typeof s.Team==='string'&&s.Team.trim()&&s.Team.length<=120&&Array.isArray(s.PlayersStats)&&s.PlayersStats.length<=24,'Formato de equipo no reconocido.');
       const players=s.PlayersStats.map(line);
+      if(rounded)for(const p of players)p.roundedMinutes=true;
       const played=players.filter(p=>!p.dnp);
       const minutes=played.reduce((n,p)=>n+minToDecimal(p.min),0);
-      check(played.length>=5&&minutes>=199.5,'Acta incompleta de '+s.Team+'. Revisa los minutos del equipo.');
+      check(played.length>=5&&minutes>=(rounded?200-played.length/2:199.5),'Acta incompleta de '+s.Team+'. Revisa los minutos del equipo.');
       const score=played.reduce((n,p)=>n+p.pts,0);
       const total=number(s.totr?.Points??s.Total?.Points,'marcador');
       check(total===null||total===score,'El marcador no cuadra con los puntos de '+s.Team);
       const codes=[...new Set(s.PlayersStats.map(p=>String(p.Team||'').trim()).filter(Boolean))];
       const code=codes.length===1&&/^[A-Z0-9]{2,12}$/i.test(codes[0])?codes[0].toUpperCase():null;
-      return {team:s.Team.trim(),code,players,score,minutes};
+      return {team:s.Team.trim(),code,players,score,minutes,rounded};
     });
-    check(Math.abs(sides[0].minutes-sides[1].minutes)<0.6&&sides.every(s=>Math.abs(s.minutes-25*Math.round(s.minutes/25))<0.5),'Duración de partido incompleta.');
-    check(sides[0].score!==sides[1].score,'El partido sigue empatado.');
+    if(rounded){
+      const target=25*Math.round(sides[0].minutes/25);
+      check(target>=200&&sides.every(t=>Math.abs(t.minutes-target)<=t.players.filter(p=>!p.dnp).length/2),'La suma de minutos redondeados no cuadra.');
+    }else check(Math.abs(sides[0].minutes-sides[1].minutes)<0.6&&sides.every(s=>Math.abs(s.minutes-25*Math.round(s.minutes/25))<0.5),'Duración de partido incompleta.');
+    check(sides[0].score!==sides[1].score||(['U','LNB'].includes(comp)&&fixture?.twoLeg===true&&fixture.id===comp+year+'_'+game&&fixture.homeScore===sides[0].score&&fixture.awayScore===sides[1].score),'El partido sigue empatado.');
     return sides;
   }
   // ACB Live: solo el período 0 representa el partido completo.
@@ -215,9 +222,9 @@ const elImport=(()=>{
     by('import').innerHTML=`
       <details class="acta-pending-panel" id="el-pending" open><summary><span>Partidos pendientes</span><span class="acta-count-badge" id="el-queue-count">…</span></summary>
         <div class="acta-queue-toolbar">
-          <label>Temporada<select id="el-course" class="form-input"><option value="">Índice actual</option>${[2025,2024,2023,2022,2021,2020].map(y=>`<option value="${y}">${seasonEndYearToLabel(y+1)}</option>`).join('')}</select></label>
+          <label>Temporada<select id="el-course" class="form-input"><option value="">Índice actual</option>${Array.from({length:26},(_,i)=>2025-i).map(y=>`<option value="${y}">${seasonEndYearToLabel(y+1)}</option>`).join('')}</select></label>
           <label>Competición<select id="el-filter" class="form-input"><option value="">Todas</option>${options()}</select></label>
-          <label>Buscar equipo<input id="el-query" class="form-input" type="search" placeholder="Nombre del equipo"></label>
+          <label>Buscar partido<input id="el-query" class="form-input" type="search" placeholder="Equipo, fecha, ID o enlace"></label>
           <button type="button" class="btn-secondary" id="el-refresh">Actualizar resultados</button>
         </div><p id="el-queue-status" class="acta-status" role="status"></p>
         <div id="el-queue" class="acta-queue"></div>
@@ -232,13 +239,16 @@ const elImport=(()=>{
           <label class="acta-file-label">JSON o acta oficial (.html)<input type="file" accept=".json,application/json,.html,.htm" id="el-file"></label>
         </fieldset>
       </details>
-      <p class="acta-status">Selecciona un resultado o pega un enlace de partido de ABA, LKL o VTB en Buscar por código. Los enlaces de la BCL y la Europe Cup filtran los cruces por equipos. Elige la fecha en la lista. La BSL utiliza 365Scores. En Primera FEB la fecha de jornada se sustituye por la del acta al abrirla.</p><p id="el-status" role="status" class="acta-status"></p><div id="el-review"></div>`;
+      <p class="acta-status">Archivo desde 2000-01 · EuroCup desde 2002-03. Las actas se descargan al pulsar Revisar. Los marcadores administrativos quedan fuera de la cola. En Primera FEB la fecha de jornada se sustituye por la del acta al abrirla.</p><p id="el-status" role="status" class="acta-status"></p><div id="el-review"></div>`;
     by('search').onclick=()=>read();
     by('file').onchange=e=>{const file=e.target.files[0];e.target.value='';if(file)read(file)};
     for(const key of ['year','game','comp'])by(key).oninput=()=>{selected=null;by('review').replaceChildren();by('status').textContent=''};
     by('course').onchange=()=>{
+      if(by('form').disabled||(by('sheet')&&!confirm('¿Cerrar la revisión sin publicar y cambiar de temporada?'))){by('course').value=by('course').dataset.previous||'';return}
+      by('course').dataset.previous=by('course').value;
+      by('review').replaceChildren();by('status').textContent='';
       const past=!!by('course').value;
-      for(const opt of by('filter').options)opt.disabled=past&&!!opt.value&&!['E','U','ACB'].includes(opt.value);
+      for(const opt of by('filter').options)opt.disabled=past&&!!opt.value&&(!archive.includes(opt.value)||(opt.value==='U'&&Number(by('course').value)<2002));
       if(by('filter').selectedOptions[0]?.disabled)by('filter').value='';
       by('year').value=by('course').value||getCurrentSeasonEndYear()-1;
       by('game').value='';selected=null;queueLimit=12;
@@ -259,10 +269,26 @@ const elImport=(()=>{
     const seq=++queueSeq;
     if(!isAdmin())return;
 
-    const filter=by('filter').value,q=normText(by('query').value).trim();
+    const filter=by('filter').value;
+    let q=normText(by('query').value).trim();
+    if(q.startsWith('https://')){
+      try{
+        const u=new URL(q);
+        if(u.hostname==='lnb.fr'||u.hostname==='www.lnb.fr')q=u.pathname.match(/match-center\/([0-9a-f-]{36})/)?.[1]||q;
+        if(u.hostname==='basket.co.il'||u.hostname==='www.basket.co.il')q=u.searchParams.get('gameid')||q;
+        if(u.hostname==='live.acb.com')q=u.pathname.match(/partidos\/(?:[^/]+-)?(\d+)/)?.[1]||q;
+        if(u.hostname==='api-live.euroleague.net')q=u.pathname.replace(/^.*seasons\/([eu]\d{4})\/games\/(\d+).*$/,'$1_$2');
+      }catch{}
+    }
     const course=Number(by('course').value);
-    const visible=queue.filter(g=>course?g.year===course&&['E','U','ACB'].includes(g.comp):!g.archived);
-    const matches=visible.filter(g=>(!filter||g.comp===filter)&&(!q||normText([g.home,g.away,clubName(g.home,g.comp),clubName(g.away,g.comp),g.date,g.round,g.officialId,g.game,g.folder?.split('_').slice(1).join(' ')].join(' ')).includes(q)));
+    const visible=queue.filter(g=>course?g.year===course&&archive.includes(g.comp):!g.archived);
+    const counts=new Map();
+    for(const g of visible)counts.set(g.comp,(counts.get(g.comp)||0)+1);
+    for(const opt of by('filter').options){
+      if(opt.value)opt.textContent=compName(opt.value)+(counts.has(opt.value)?' · '+counts.get(opt.value):'');
+      else opt.textContent='Todas · '+visible.length;
+    }
+    const matches=visible.filter(g=>(!filter||g.comp===filter)&&(!q||normText([g.home,g.away,clubName(g.home,g.comp),clubName(g.away,g.comp),g.id,g.fixture,g.date,g.round,g.officialId,g.game,g.folder?.split('_').slice(1).join(' ')].join(' ')).includes(q)));
     const root=by('queue');root.replaceChildren();
     by('more').hidden=true;
     by('queue-count').textContent='…';
@@ -272,7 +298,7 @@ const elImport=(()=>{
     try{
       while(inspected<matches.length&&pending.length<queueLimit){
         const group=matches.slice(inspected,inspected+30);
-        const unknown=group.filter(g=>!checkedGames.has(g.id)||Date.now()-checkedGames.get(g.id)>1800000);
+        const unknown=group.filter(g=>!g.walkover&&(!checkedGames.has(g.id)||Date.now()-checkedGames.get(g.id)>1800000));
         if(unknown.length){
           if(queries>=3)break;
           queries++;
@@ -280,7 +306,7 @@ const elImport=(()=>{
           if(seq!==queueSeq||!isAdmin())return;
         }
         inspected+=group.length;
-        pending.push(...group.filter(g=>!published.has(g.id)));
+        pending.push(...group.filter(g=>!published.has(g.id)&&!g.walkover));
       }
     }catch(error){
       if(seq===queueSeq)by('queue-status').textContent=radarIsQuotaError(error)?radarFsWaitMessage():'No se pudo verificar la lista. Pulsa Actualizar resultados.';
@@ -303,6 +329,11 @@ const elImport=(()=>{
         selected=g;by('comp').value=g.comp;by('year').value=g.year;by('game').value=g.officialId||g.game;
         by('pending').open=false;read();by('status').scrollIntoView({block:'center',behavior:'smooth'});
       };
+      if(archive.includes(g.comp)){
+        const source=document.createElement('a');
+        source.href=['E','U'].includes(g.comp)?'https://api-live.euroleague.net/v2/competitions/'+g.comp+'/seasons/'+g.comp+g.year+'/games/'+g.game+'/stats?format=json':g.comp==='LNB'?'https://lnb.fr/fr/match-center/'+encodeURIComponent(g.fixture):g.comp==='IL'?'https://basket.co.il/game-zone.asp?GameId='+g.game+'&lang=en':'https://live.acb.com/es/partidos/'+g.game+'/estadisticas';
+        source.target='_blank';source.rel='noopener noreferrer';source.className='br-link';source.textContent=['E','U'].includes(g.comp)?'Estadísticas oficiales (JSON) ↗':'Ficha oficial ↗';text.append(source);
+      }
       if(competitions[g.comp].provider){
         const url=g.comp==='LKL'?'https://en.lkl.lt/rungtynes/'+g.game:
           g.comp==='VTB'?'https://vtb-league.com/en/game/'+g.game+'/':
@@ -330,7 +361,7 @@ const elImport=(()=>{
     by('more').hidden=!partial&&pending.length<=queueLimit;
     by('more').textContent=partial&&!pending.length?'Comprobar siguientes partidos':'Ver más partidos';
     if(!pending.length)root.textContent=partial?'Este bloque ya está publicado.':'No hay partidos pendientes con estos filtros.';
-    by('queue-status').textContent=inspected+' de '+matches.length+' comprobados · '+pending.length+' pendientes en lo revisado'+(course?' · Estadísticas al pulsar Revisar':'');
+    by('queue-status').textContent=matches.length+' resultados · '+inspected+' comprobados · '+pending.length+' pendientes en lo revisado'+(course?' · Estadísticas al pulsar Revisar':'');
   }
   async function loadQueue(live){
     if(!isAdmin()||!db)return;
@@ -342,22 +373,24 @@ const elImport=(()=>{
     try{
 
       if(course&&(!queue.some(g=>g.archived&&g.year===course)||live)){
-        const res=await fetch('/datos/historico-'+course+'.json',{cache:live?'reload':'default'});
+        const res=await fetch('/datos/historico-'+course+'.json?v=39',{cache:live?'reload':'default'});
         check(res.ok,'No se pudo leer el archivo de la temporada '+course);
         const {games}=await res.json();
-        check(games?.length&&games.every(g=>g.year===course&&['E','U','ACB'].includes(g.comp)&&g.id===g.comp+course+'_'+g.game),'Calendario histórico incorrecto.');
-        queue=queue.filter(g=>g.year!==course||!['E','U','ACB'].includes(g.comp)).concat(games.map(g=>({...g,archived:true})));
+        check(games?.length&&games.every(g=>g.year===course&&archive.includes(g.comp)&&g.id===g.comp+course+'_'+g.game),'Calendario histórico incorrecto.');
+        queue=queue.filter(g=>!g.archived).concat(games.map(g=>({...g,archived:true})));
       }
-      const manifest=!course&&!queue.some(g=>!g.archived)?await Promise.all(['actas-finalizadas','ligas-oficiales','ligas-europa'].map(name=>fetch('/datos/'+name+'.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null))).then(arr=>({games:arr.flatMap(x=>x?.games||[])})):null;
+      const manifest=!course&&!queue.some(g=>!g.archived)?await Promise.all(['actas-finalizadas','ligas-oficiales','historico-ligas','ligas-europa'].map(name=>fetch('/datos/'+name+'.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null))).then(arr=>({games:arr.flatMap(x=>x?.games||[])})):null;
       if(live){checkedGames.clear();aliasTimes.clear()}
       if(Array.isArray(manifest?.games))queue=queue.concat(manifest.games).filter(g=>g&&Object.hasOwn(competitions,g.comp)).sort((a,b)=>b.date.localeCompare(a.date));
       const errors=[];
 
-      if(!course&&(live||!queue.length||comps.some(c=>!queue.some(g=>g.comp===c&&g.year===getCurrentSeasonEndYear()-1)))){
+      const active=comps.filter(c=>!competitions[c].provider||queue.some(g=>g.comp===c));
+      if(!course)for(const opt of by('filter').options)opt.disabled=!!opt.value&&!active.includes(opt.value);
+      if(!course&&(live||!queue.length||active.some(c=>!queue.some(g=>g.comp===c&&g.year===getCurrentSeasonEndYear()-1)))){
         const year=getCurrentSeasonEndYear()-1;
         const headers=await adminAuthHeaders();
         const filter=by('filter').value;
-        const targets=live?(filter?[filter]:comps):comps.filter(comp=>!queue.some(g=>g.comp===comp&&g.year===year));
+        const targets=live?(filter?[filter]:active):active.filter(comp=>!queue.some(g=>g.comp===comp&&g.year===year));
         for(const comp of targets){
           try{
             const r=await radarFirestoreFetch('/api/acta?mode=calendar&comp='+comp+'&year='+year,{headers,cache:'no-store'});
@@ -421,7 +454,8 @@ const elImport=(()=>{
         if(!candidate){const {games}=await (await radarFirestoreFetch('/api/acta?mode=calendar&comp=ACB&year='+year,{headers:await adminAuthHeaders()})).json();candidate=games?.find(g=>g.game===game);}
         data=parseAcb(data,candidate);
       }
-      const sides=parse(data,year,game,comp);
+      if(!file&&!isDomestic(comp)&&data.Meta?.id===comp+year+'_'+game)candidate=data.Meta;
+      const sides=parse(data,year,game,comp,candidate);
       if(candidate){
         check(sides[0].score===candidate.homeScore&&sides[1].score===candidate.awayScore,'El marcador del acta no coincide con el calendario final.');
         check((!candidate.homeCode||!sides[0].code||candidate.homeCode===sides[0].code)&&(!candidate.awayCode||!sides[1].code||candidate.awayCode===sides[1].code),'Los códigos de los equipos no coinciden con el calendario.');
@@ -431,7 +465,7 @@ const elImport=(()=>{
       by('status').textContent='Revisa los nombres y confirma el resultado final. ';
       if(data.fromCalendar){
         const reload=document.createElement('button');reload.className='br-link';reload.type='button';
-        reload.textContent='Volver a consultar la fuente';
+        reload.textContent='Volver a consultar la web oficial';
         reload.onclick=()=>{if(confirm('Se sustituirá la revisión actual por la nueva consulta. ¿Continuar?'))read(null,true)};
         by('status').append(reload);
       }
@@ -476,10 +510,11 @@ const elImport=(()=>{
     }).join('');
     by('review').innerHTML=`<fieldset id="el-sheet" class="acta-review-sheet">
       <div class="acta-review-title"><div><small>${compLogoHtml(competitions[comp].key,"sm")} ${compName(comp)} · ${season} · Partido ${game}</small><h3>${esc(sides[0].team)} ${sides[0].score}–${sides[1].score} ${esc(sides[1].team)}</h3></div><button type="button" class="btn-secondary" id="el-cancel-review">Volver a pendientes</button></div>
-      <div class="acta-review-fields"><label>Fecha<input class="form-input" id="el-date" type="date" min="${year}-07-01" max="${year+1}-06-30"></label>
+      <div class="acta-review-fields"><label>Fecha<input class="form-input" id="el-date" type="date" min="${year}-07-01" max="${year+1}${comp==='IL'&&year===2019?'-07-31':'-06-30'}"></label>
       <label>Hora (Madrid)<input class="form-input" id="el-time" type="time"></label>
       <label>Jornada o fase<input class="form-input" id="el-round" maxlength="60" placeholder="Ej. Jornada 4"></label></div>
-      ${isDomestic(comp)?'<p class="acta-status">'+(competitions[comp].provider?'Fuente · '+competitions[comp].provider+'. ':'')+'Comprueba los nombres antes de crear fichas. Los datos no suministrados aparecen como —.</p>':''}${list('teams',teams)}${list('names',names)}
+      ${sides[0].rounded?'<p class="acta-status">La fuente publica minutos enteros. Los tiempos se muestran redondeados.</p>':''}
+      ${isDomestic(comp)?'<p class="acta-status">Comprueba los nombres abreviados del proveedor antes de crear fichas. Los datos no suministrados aparecen como —.</p>':''}${list('teams',teams)}${list('names',names)}
       <div class="acta-review-toolbar"><button type="button" class="btn-secondary" id="el-only-pending">Mostrar solo por revisar</button><button type="button" class="btn-secondary" id="el-prepare-all">Preparar fichas de jugadores nuevos</button><button type="button" class="btn-secondary" id="el-save-new">Guardar fichas nuevas</button><span id="el-progress" class="acta-count-badge"></span></div>
       ${html}
       <div class="acta-publish-bar"><label><input type="checkbox" id="el-final"> He comprobado que el partido ha terminado, el resultado y los jugadores.</label>
@@ -525,7 +560,7 @@ const elImport=(()=>{
     };
     by('save').onclick=async()=>{
       const date=by('date').value,round=by('round').value.trim();
-      const m={date,hora:by('time').value,round,season,competition,matchType:'oficial',elSource:comp+year+'_'+game,updatedAt:new Date().toISOString()};
+      const m={date,hora:by('time').value,round,season,competition,matchType:'oficial',...(sides[0].rounded?{roundedMinutes:true}:{}),elSource:comp+year+'_'+game,updatedAt:new Date().toISOString()};
       try{
         check(date&&by('date').validity.valid&&date<=getTodayYMD()&&round,'Revisa la fecha y la jornada o fase.');
         check(by('final').checked,'Confirma el resultado final y las fichas.');

@@ -1945,20 +1945,112 @@ function updateTeamLists(){
   if(currentTab==='rumores')prepareRumorChoices();
   updateTeamControls();
 }
-document.addEventListener('focusin',event=>{
-  if(event.target.getAttribute('list')==='team-list')prepareTeamHints();
-});
+let clubHints=[];
+function clubKey(s){return normText(s).replace(/[’'‘]/g,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim()}
 function prepareTeamHints(){
   if(!teamHintsDirty)return;
-  teamHintsDirty=false;
-  const dl = document.getElementById('team-list');
-  if(dl) {
-    const allNames = new Set(getAllTeams());
-    Object.values(TEAM_ALIASES).forEach(aliases => (aliases || []).forEach(a => { if (a.nombre) allNames.add(a.nombre); }));
-    setHtmlIfChanged(dl, Array.from(allNames).map(t => `<option value="${t}">`).join(''));
+  const clubs=new Map(getAllTeams().map(t=>[t,new Set([t])]));
+  for(const [club,items] of Object.entries(TEAM_ALIASES)){
+    if(!clubs.has(club))clubs.set(club,new Set([club]));
+    for(const a of items||[]){
+      const name=(typeof a==='string'?a:a?.nombre)?.trim();
+      if(name)clubs.get(club).add(name);
+    }
   }
-
+  for(const [old,club] of Object.entries(EUROLEAGUE_RENAMES))clubs.get(club)?.add(old);
+  clubHints=Array.from(clubs,([club,names])=>({club,names:Array.from(names,name=>({name,key:clubKey(name)}))}));
+  teamHintsDirty=false;
 }
+function clubMatches(value){
+  prepareTeamHints();
+  const q=clubKey(value),words=q.split(' '),hits=[];
+  if(!q)return clubHints.slice(0,30).map(({club})=>({club,match:club,rank:0}));
+  for(const {club,names} of clubHints){
+    let rank=5,match='';
+    for(const {name,key} of names){
+      const r=key===q?0:key.startsWith(q)?1:key.includes(' '+q)?2:key.includes(q)?3:words.every(w=>key.includes(w))?4:5;
+      if(r<rank){rank=r;match=name}
+    }
+    if(match)hits.push({club,match,rank});
+  }
+  return hits.sort((a,b)=>a.rank-b.rank||a.club.localeCompare(b.club,'es'));
+}
+(()=>{
+ let field,box,rows=[],index=-1,prefix='',original;
+ function hide(){
+   box?.remove();box=null;index=-1;
+   field?.removeAttribute('aria-activedescendant');
+   field?.setAttribute('aria-expanded','false');
+ }
+ function place(){
+   if(!box)return;
+   if(!field.isConnected){hide();return}
+   const r=field.getBoundingClientRect(),below=innerHeight-r.bottom-8,up=below<180&&r.top>below;
+   const width=Math.min(innerWidth-16,Math.max(260,r.width));
+   Object.assign(box.style,{width:width+'px',left:Math.max(8,Math.min(r.left,innerWidth-width-8))+'px',top:up?'auto':r.bottom+4+'px',bottom:up?innerHeight-r.top+4+'px':'auto',maxHeight:Math.max(40,Math.min(300,up?r.top-8:below))+'px'});
+ }
+ function choose(i){
+   const f=field,{club,match}=rows[i];
+   f.value=prefix+(f.matches('#pcf-team,.wc-team,#wc-team')?match:club);
+   hide();
+   f.dispatchEvent(new Event('input',{bubbles:true}));
+   hide();
+   f.dispatchEvent(new Event('change',{bubbles:true}));
+ }
+ function draw(){
+   hide();
+   const v=field.value;
+   prefix=field.matches('#wc-team')?v.match(/^.*;\s*/)?.[0]||'':field.matches('#m-origen,#m-destino,#r-origen,#r-destino')?v.match(/^.*,\s*/)?.[0]||'':'';
+   rows=clubMatches(v.slice(prefix.length)).slice(0,30);
+   if(!rows.length)return;
+   box=document.createElement('div');box.id='club-hints';box.setAttribute('role','listbox');
+   box.style.cssText='position:fixed;z-index:2147483646;overflow:auto;overscroll-behavior:contain;background:var(--bg-card);border:1px solid var(--border);border-radius:10px;box-shadow:0 10px 32px #0003;box-sizing:border-box;color:var(--text-main)';
+   rows.forEach(({club,match},i)=>{
+     const item=document.createElement('div');item.id='club-hint-'+i;item.setAttribute('role','option');
+     item.style.cssText='padding:11px 14px;cursor:pointer;font-size:14px;font-weight:600;overflow-wrap:anywhere;border-bottom:1px solid var(--border)';
+     item.textContent=match;
+     if(match!==club){
+       const sub=document.createElement('small');sub.textContent='Ahora · '+club;
+       sub.style.cssText='display:block;color:var(--text-sub);margin-top:3px;font-weight:400';item.append(sub);
+     }
+     item.onmouseenter=()=>highlight(i);item.onmousedown=e=>e.preventDefault();item.onclick=()=>choose(i);
+     box.append(item);
+   });
+   (field.closest('dialog[open]')||document.body).append(box);place();
+   field.setAttribute('aria-expanded','true');
+ }
+ function highlight(i){
+   index=i;
+   Array.from(box.children).forEach((el,j)=>{el.style.background=i===j?'#fa550021':'';el.setAttribute('aria-selected',String(i===j))});
+   field.setAttribute('aria-activedescendant','club-hint-'+i);
+ }
+ document.addEventListener('focusin',e=>{
+   const f=e.target;
+   if(!f.matches('input[list="team-list"],input[list="el-teams"]'))return;
+   field=f;original=['list','autocomplete','role','aria-controls','aria-expanded','aria-autocomplete','aria-activedescendant'].map(k=>[k,f.getAttribute(k)]);
+   f.removeAttribute('list');f.autocomplete='off';f.setAttribute('role','combobox');f.setAttribute('aria-controls','club-hints');f.setAttribute('aria-autocomplete','list');f.setAttribute('aria-expanded','false');
+ });
+ document.addEventListener('focusout',e=>{
+   if(e.target!==field)return;
+   hide();for(const [k,v] of original)v===null?field.removeAttribute(k):field.setAttribute(k,v);
+   field=null;
+ });
+ document.addEventListener('input',e=>{if(e.target===field&&!e.isComposing)draw()});
+ document.addEventListener('keydown',e=>{
+   if(e.target!==field||e.isComposing)return;
+   if(!box&&e.key==='ArrowDown')draw();
+   if(!box)return;
+   if(e.key==='Escape')hide();
+   else if(e.key==='Enter'&&index>=0)choose(index);
+   else if(['ArrowDown','ArrowUp'].includes(e.key)){
+     highlight(index<0?(e.key==='ArrowDown'?0:rows.length-1):(index+(e.key==='ArrowDown'?1:-1)+rows.length)%rows.length);
+     box.children[index].scrollIntoView({block:'nearest'});
+   }else return;
+   e.preventDefault();e.stopPropagation();
+ },true);
+ window.addEventListener('resize',place);
+ document.addEventListener('scroll',e=>{if(box&&e.target!==box)place()},true);
+})();
 function prepareRumorChoices(){
   if(!rumorChoicesDirty)return;
   rumorChoicesDirty=false;
@@ -3423,8 +3515,8 @@ function renderGlobalSearch(){
   if(q.length<2){radarSearchVisibility(false);panel.replaceChildren();return;}
   const E=mEsc;
   const order=(x,y)=>x.rank-y.rank||x.name.localeCompare(y.name,'es');
-  const clubs=getAllTeams().filter(t=>!M_SPECIAL_TEAMS.includes(t)&&radarSearchRank(t,q)<4)
-    .map(t=>({name:t,rank:radarSearchRank(t,q),team:t,detail:(ROSTERS[t]||[]).length+' en plantilla',kind:'team'})).sort(order);
+  const clubs=clubMatches(q).filter(x=>!M_SPECIAL_TEAMS.includes(x.club))
+    .map(({club:t,match,rank})=>({name:t,rank,team:t,detail:(match!==t?'Antes · '+match+' · ':'')+(ROSTERS[t]||[]).length+' en plantilla',kind:'team'})).sort(order);
   const seen=new Set(),people=[];
   for(const [team,players] of Object.entries(ROSTERS))for(const p of players){
     const rank=radarSearchRank(p.n,q),key=normText(p.n);

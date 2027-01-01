@@ -28,6 +28,7 @@ async function saveActaNewPlayers(entries){
       clearTimeout(_saveDataDebounceTimer);
       if(!await saveData())throw Error('No se han podido guardar los cambios anteriores. Reintenta.');
     }
+    await br38.beforeAdd();
     const currentYear=getCurrentSeasonEndYear();
     const records=validateActaNewPlayers(entries,actaNewNames(),new Set(getAllTeams()),currentYear);
     const {doc,runTransaction,FieldPath}=await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js');

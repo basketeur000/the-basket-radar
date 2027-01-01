@@ -68,7 +68,7 @@ function loadFeature(name){
   if(featureTasks.has(name))return featureTasks.get(name);
   const task=new Promise((resolve,reject)=>{
     const el=document.createElement('script');
-    el.src='/'+name+'.js?v='+(name==='estadisticas'?'20261231v35':name==='fichas'?'20261231v35':name==='edicion'?'20261231v37':name==='graficos'?'20261231v35':name==='mapas'?'20261230v23':name==='clasificaciones'?'20261230v21':name==='actas'?'20261231v35':['estadisticas','edicion','fichas','graficos'].includes(name)?'20261227c10':name==='equipo-stats'?'20261231v33':name==='alta-acta'?'20261226s4':'20261226r5');
+    el.src='/'+name+'.js?v='+(name==='estadisticas'?'20261231v35':name==='fichas'?'20261231v35':name==='edicion'?'20261231v38':name==='graficos'?'20261231v35':name==='mapas'?'20261230v23':name==='clasificaciones'?'20261230v21':name==='actas'?'20261231v35':['estadisticas','edicion','fichas','graficos'].includes(name)?'20261227c10':name==='equipo-stats'?'20261231v33':['alta-acta','copias'].includes(name)?'20261231v38':'20261226r5');
     el.onload=()=>{
       if(name==='actas'&&(window.radarActasVersion!==35||typeof radarRefreshMonths!=='function')){
         readyFeatures.delete(name);
@@ -1019,12 +1019,12 @@ const radar37=(()=>{
   if(d)raw[name]=structuredClone(d);else delete raw[name];
  }
  function allowed(){
-  return isAdmin()&&db&&isFirebaseInitialized&&ready()&&!busy&&!damaged()&&!preview&&['present','empty'].includes(_vaultState)&&!radarFsPaused();
+  return isAdmin()&&!!window.br38&&!br38.locked()&&db&&isFirebaseInitialized&&ready()&&!busy&&!damaged()&&!preview&&['present','empty'].includes(_vaultState)&&!radarFsPaused();
  }
  function protect(next,prev=raw){
   checkPublicFields(next);
   const sizes=o=>[total(o.shard_rosters.ROSTERS),count(o.shard_rosters.ROSTERS),o.shard_core.movements.length,
-    count(o.shard_players.PLAYER_INFO),count(o.shard_core.TEAM_COMPETITIONS),count(o.shard_core.CUSTOM_TEAMS),o.shard_core.rumors?.length||0,...fields.map(k=>count(o.shard_team_media[k])),
+    count(o.shard_players.PLAYER_INFO),Object.values(o.shard_players.PLAYER_INFO).filter(p=>p?.foto).length,count(o.shard_core.TEAM_COMPETITIONS),count(o.shard_core.CUSTOM_TEAMS),o.shard_core.rumors?.length||0,...fields.map(k=>count(o.shard_team_media[k])),
     ...names.filter(k=>k.startsWith('shard_career_')).map(k=>count(o[k].PLAYER_CAREER_PART))];
   const before=sizes(prev);
   if(sizes(next).some((n,i)=>before[i]>=10&&n<before[i]*0.75))
@@ -1057,7 +1057,7 @@ const radar37=(()=>{
   return {v,added};
  }
  async function restore(file){
-  if(!isAdmin()||!ready()||busy||_pendingSaves||_dirtyShards.size){alert('Espera a que termine la sincronización y comprueba la sesión de administrador.');return}
+  if(!isAdmin()||!window.br38||br38.locked()||!ready()||busy||_pendingSaves||_dirtyShards.size){alert('Espera a que termine la sincronización y comprueba la sesión de administrador.');return}
   if(!_careerDb){alert('Se requiere IndexedDB para conservar una copia anterior a la recuperación.');return}
   const owner=currentAuthUser;
   busy=true;_pendingSaves++;notice('Verificando la copia en este dispositivo…');
@@ -1078,7 +1078,7 @@ const radar37=(()=>{
    radarRequireFirestore();
    const {doc,runTransaction}=await import('https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js');
    const refs=names.map(k=>doc(db,'mercado',k)),privateRef=doc(db,VAULT_COLLECTION,VAULT_DOC);
-   const id='antes_rescate_'+Date.now();
+
    const report=await runTransaction(db,async tx=>{
     const snaps=await Promise.all([...refs,privateRef].map(r=>tx.get(r)));
     const vaultSnap=snaps.pop();
@@ -1089,13 +1089,14 @@ const radar37=(()=>{
     const next=fix?combine(src,delta):src;
     const {v,added}=privateMerge(src,old,d);
     protect(next,src);
-    await careerDBWrite(id,{src,vault:old});
+    await br38.rescue(src,old,'Antes del rescate de diciembre');
     if(!isAdmin()||owner!==currentAuthUser)throw Error('La sesión ha cambiado.');
     names.forEach((k,i)=>{if(!same(src[k],next[k]))tx.set(refs[i],next[k])});
     if(added||!old)tx.set(privateRef,{...v,updated:Date.now()});
     return {added,next,v};
    },{maxAttempts:1});
    done=true;
+   try{await br38.rescue(report.next,report.v,'Tras el rescate de diciembre')}catch(e){showToast(e.message)}
    _salaryVault=report.v;_vaultState='present';
    Object.assign(raw,structuredClone(report.next));
    preview=false;
@@ -1115,7 +1116,7 @@ const radar37=(()=>{
   const f=input.files[0];input.value='';if(!f)return;
   try{await restore(JSON.parse(await f.text()))}catch(e){alert('No se pudo abrir la copia. '+e.message)}
  }
- return {observe,view,ready,allowed,protect,checkVault,restore,choose,known,damaged,notice};
+ return {same,snapshot:()=>structuredClone(raw),observe,view,ready,allowed,protect,checkVault,restore,choose,known,damaged,notice};
 })();
 
 function maybeFirstFullRepaint(force) {
@@ -1123,7 +1124,7 @@ function maybeFirstFullRepaint(force) {
     try{mergeCareerParts(startupCareers);}
     catch(e){showToast('No hay espacio local para guardar las trayectorias. No guardes cambios hasta liberar espacio.');console.error(e);}
   }
-  if(allShardsSeen() && !startupCareers.size) radar37.view();
+  if(allShardsSeen() && !startupCareers.size){radar37.view();if(isAdmin())window.br38?.schedule();}
   if (_firstFullSyncDone) return;
   const allLoaded = _initialShardsLoaded.size >= Object.keys(SHARD_LABELS).length;
   if (allLoaded || force) {
@@ -1201,7 +1202,7 @@ async function initFirebase() {
       }
       const data=snap.data();
       radar37.observe(name,data);
-      if(!isShardDirty(name))applyFirestoreShardData(data);
+      if(!isShardDirty(name))applyFirestoreShardData(data);else window.br38?.defer(name,data);
       _initialShardsLoaded.add(name);
       const wasReady=_firstFullSyncDone;
       maybeFirstFullRepaint();
@@ -1273,6 +1274,7 @@ async function initPremiumAuth() {
       accessIssue='';
       premiumCheckDone=false;
       const wasAdmin = isAdmin();
+      if(currentAuthUser?.uid!==user?.uid)window.br38?.reset();
       if(currentAuthUser && currentAuthUser.uid!==user?.uid && !_dirtyShards.size && localStorage.getItem(VAULT_DIRTY_KEY)!=='1') salaryVaultPurgeLocal();
       document.body.classList.remove('admin-mode');
       currentAuthUser = user || null;
@@ -1298,7 +1300,7 @@ async function initPremiumAuth() {
       }
       if(nowAdmin){
         try {
-          await Promise.all(['edicion','actas','mapas'].map(loadFeature));
+          await Promise.all(['edicion','actas','mapas','copias'].map(loadFeature));
         }catch(e){
           accessIssue='Faltan archivos de administración';
           indeterminate=true;
@@ -1317,6 +1319,7 @@ async function initPremiumAuth() {
         if (seq!==accessSeq) return;
         if(_vaultLoadError){accessIssue='No se pudieron cargar los salarios';updatePremiumButton();}
         radar37.notice();
+        if(nowAdmin)br38.schedule();
       }
       else if (!indeterminate && !_dirtyShards.size && localStorage.getItem(VAULT_DIRTY_KEY) !== '1' && salaryVaultPurgeLocal()) refreshSalaryViews();
 
@@ -1631,6 +1634,7 @@ function _persistDirtyShards() {
   try { localStorage.setItem(DIRTY_SHARDS_KEY, JSON.stringify(Array.from(_dirtyShards))); } catch (e) {}
 }
 function markAllShardsDirty() {
+  br38.begin();
   Object.keys(SHARD_LABELS).forEach(name => _dirtyShards.add(name));
   _persistDirtyShards();
 }
@@ -1717,7 +1721,7 @@ function saveDataDebounced(delay = 700) {
 
 let _pendingSaves = 0;
 window.addEventListener('beforeunload', (e) => {
-  if (_pendingSaves > 0) {
+  if (_pendingSaves > 0 || _dirtyShards.size || _saveDataDebounceTimer) {
     e.preventDefault();
     e.returnValue = '';
     return '';
@@ -1782,27 +1786,6 @@ function renderSaveProgressUI() {
 
 let _saveSeq = 0;
 
-async function protectPhotosFromLoss(doc, getDoc) {
-  try {
-    const snap = await Promise.race([
-      getDoc(doc(db, 'mercado', 'shard_players')),
-      new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 5000))
-    ]);
-    if (!snap.exists()) return 0;
-    const remote = (snap.data() || {}).PLAYER_INFO || {};
-    const lost = Object.keys(remote).filter(k => remote[k] && remote[k].foto && !(PLAYER_INFO[k] && PLAYER_INFO[k].foto));
-    if (lost.length < 3) return 0;
-    lost.forEach(k => {
-      PLAYER_INFO[k] = Object.assign({}, remote[k], PLAYER_INFO[k] || {}, { foto: remote[k].foto });
-    });
-    persistLocalState();
-    showToast(`🛟 Se han recuperado ${lost.length} fotos que estaban en el servidor y este navegador no tenía (evitado un borrado)`, null, 9000);
-    return lost.length;
-  } catch (e) {
-    return 0;    
-  }
-}
-
 let saveQueue37=Promise.resolve();
 function saveData(){
   if(!radar37.allowed()){
@@ -1817,27 +1800,20 @@ function saveData(){
     let steps=0;
     try{
       if(!radar37.allowed()||owner!==currentAuthUser)throw Error('Datos o sesión sin confirmar.');
-      const {doc,writeBatch,getDocFromServer}=await import("https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js");
-      await protectPhotosFromLoss(doc,getDocFromServer);
-      if(!radar37.allowed()||owner!==currentAuthUser)throw Error('Sincronización interrumpida.');
       ensureAllStintIds();
       const shards=buildFirestoreShards(),vault=salaryVaultExtract(shards);
       radar37.protect(shards);
       radar37.checkVault(vault);
       if(unsyncedSmallFields.size)throw Error('Falta espacio para sincronizar las notas o los trofeos.');
-      // El servidor acepta todos los documentos a la vez o ninguno.
-      const batch=writeBatch(db);
-      for(const [name,value] of Object.entries(shards))batch.set(doc(db,'mercado',name),value);
-      batch.set(doc(db,VAULT_COLLECTION,VAULT_DOC),{...vault,updated:Date.now()});
-      steps=Object.keys(shards).length+1;saveProgressStart(steps);
-      await batch.commit();
+      steps=1;saveProgressStart(steps);
+      const syncedVault=await br38.commit(shards,vault);
       while(steps>0){steps--;saveProgressTick(true)}
       if(owner===currentAuthUser&&isAdmin()){
-        _salaryVault=vault;_vaultState='present';_careerShardsPresent=true;
+        _salaryVault=syncedVault;_vaultState='present';_careerShardsPresent=true;
         try{localStorage.setItem(VAULT_MIGRATED_KEY,'1');localStorage.removeItem(VAULT_DIRTY_KEY)}catch{}
         if(seq===_saveSeq&&!_saveDataDebounceTimer){
           _dirtyShards.clear();_persistDirtyShards();
-          try{persistLocalState();scheduleLocalBackup()}catch{}
+          br38.finish();try{persistLocalState()}catch{}
         }
       }
       return true;
@@ -1855,104 +1831,8 @@ function saveData(){
 }
 
 const BACKUP_LIST_KEY = 'em_backups_list';
-const BACKUP_MAX = 6;
-
-function stripBase64ForBackup(value) {
-  if (typeof value === 'string') {
-    return value.startsWith('data:') ? '[imagen local — ver guardado normal]' : value;
-  }
-  if (Array.isArray(value)) return value.map(stripBase64ForBackup);
-  if (value && typeof value === 'object') {
-    const out = {};
-    for (const k in value) out[k] = stripBase64ForBackup(value[k]);
-    return out;
-  }
-  return value;
-}
-
-const BACKUP_MIN_GAP_MS = 2 * 60 * 1000;
-let _lastBackupAt = 0;
-let _lastBackupPayload = null;
-let _backupScheduled = false;
-function scheduleLocalBackup(force) {
-  if (_backupScheduled) return;
-  const wait = force ? 0 : Math.max(0, BACKUP_MIN_GAP_MS - (Date.now() - _lastBackupAt));
-  _backupScheduled = true;
-  setTimeout(() => {
-    const run = () => { _backupScheduled = false; saveLocalBackupSnapshot(); };
-    if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 15000 });
-    else setTimeout(run, 0);
-  }, wait);
-}
-
-function saveLocalBackupSnapshot() {
-  if(!radar37.ready()||radar37.damaged()||_dirtyShards.size)return;
-  let list = [];
-  try { list = JSON.parse(localStorage.getItem(BACKUP_LIST_KEY) || '[]'); } catch (e) { list = []; }
-
-  let payload;
-  try {
-    const snapshot = {
-      rumors, rumorsResolved, movements, ROSTERS, CUSTOM_TEAMS, HIDDEN_DEFAULT_TEAMS,
-      TEAM_ALIASES, EUROLEAGUE_RENAMES, TEAM_COMPETITIONS, CUSTOM_COMPETITIONS,
-      TEAM_LOGOS, COMPETITION_LOGOS, COMPETITION_LOGO_HISTORY, COMPETITION_LABEL_OVERRIDES, COMPETITION_DISSOLUTION, PLAYER_INFO,
-      TEAM_COMP_HISTORY, TEAM_LOGO_HISTORY, TEAM_INFO, TEAM_ASSOCIATES
-    };
-    payload = JSON.stringify(stripBase64ForBackup(snapshot));
-  } catch (e) {
-    console.warn('No se ha podido preparar la copia de seguridad periódica:', e);
-    return;
-  }
-  if (payload === _lastBackupPayload) { _lastBackupAt = Date.now(); return; }
-
-  const ts = Date.now();
-  const key = `em_backup_${ts}`;
-
-  let saved = false;
-  while (!saved) {
-    try {
-      localStorage.setItem(key, payload);
-      saved = true;
-    } catch (e) {
-      if (!list.length) {
-        console.warn('No se ha podido guardar la copia de seguridad periódica (sin espacio en este navegador y sin copias antiguas que liberar):', e);
-        return;
-      }
-      const old = list.shift();
-      localStorage.removeItem(old.key);
-    }
-  }
-
-  _lastBackupPayload = payload;
-  _lastBackupAt = Date.now();
-  list.push({ ts, key });
-  while (list.length > BACKUP_MAX) {
-    const old = list.shift();
-    localStorage.removeItem(old.key);
-  }
-  try {
-    localStorage.setItem(BACKUP_LIST_KEY, JSON.stringify(list));
-  } catch (e) {
-    console.warn('No se ha podido actualizar la lista de copias de seguridad:', e);
-  }
-}
-
-function cleanupOrphanedBackups() {
-  try {
-    const list = JSON.parse(localStorage.getItem(BACKUP_LIST_KEY) || '[]');
-    const validKeys = new Set(list.map(b => b.key));
-    for (let i = localStorage.length - 1; i >= 0; i--) {
-      const k = localStorage.key(i);
-      if (k && k.startsWith('em_backup_') && !validKeys.has(k)) {
-        localStorage.removeItem(k);
-      }
-    }
-  } catch (e) {
-    console.warn('No se pudo comprobar si había copias de seguridad huérfanas:', e);
-  }
-}
 function getLocalBackupList() {
-  try { return JSON.parse(localStorage.getItem(BACKUP_LIST_KEY) || '[]').sort((a, b) => b.ts - a.ts); }
+  try { return JSON.parse(localStorage.getItem(BACKUP_LIST_KEY) || '[]').filter(v=>/^em_backup_\d+$/.test(v.key)&&Number.isSafeInteger(v.ts)).sort((a, b) => b.ts - a.ts); }
   catch (e) { return []; }
 }
 function renderBackupsList() {
@@ -1974,7 +1854,7 @@ function renderBackupsList() {
 }
 async function restoreLocalBackup(key, fecha) {
   if(!radar37.allowed()){alert('Espera a la sincronización o utiliza Recuperar copia en Admin.');return}
-  if (!confirm(`¿Restaurar la copia de las ${fecha}? Esto reemplazará TODOS los equipos, temporadas, rumores y plantillas actuales por los de esa copia, y lo subirá al servidor. Esta acción no se puede deshacer.`)) return;
+  if (!confirm(`¿Restaurar la copia de las ${fecha}? Esto reemplazará TODOS los equipos, temporadas, rumores y plantillas actuales por los de esa copia, y lo subirá al servidor. Se conservará una versión previa verificada.`)) return;
   let snap;
   try { snap = JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { snap = null; }
   if (!snap) { showToast('No se ha podido leer esa copia de seguridad.'); return; }
@@ -2008,7 +1888,7 @@ async function restoreLocalBackup(key, fecha) {
   showToast('✅ Copia restaurada y subida al servidor.');
 }
 
-setInterval(() => scheduleLocalBackup(), 5 * 60 * 1000);
+
 
 const debouncedRenderGlobalSearch = debounce(() => renderGlobalSearch());
 const debouncedRenderRumores = debounce(() => renderRumores());
@@ -2039,8 +1919,7 @@ async function init(){
   updatePremiumButton();
   try{loadData()}catch(e){console.warn('Copia local incompleta. Esperando al servidor.',e)}
   initTheme();
-  if(window.requestIdleCallback)requestIdleCallback(cleanupOrphanedBackups,{timeout:3500});
-  else setTimeout(cleanupOrphanedBackups,1200);
+
   const _hasDeepLink = !!parseRoute() || location.hash.startsWith('#partido-');
   if (isLocalCacheFresh()&&!_loadDirtyShards().size) {
     try {
@@ -2404,7 +2283,7 @@ function setTab(t,el){
   if(t==='stats') drawTab(t,'graficos',()=>{populateStatsLigaSelect();renderStatsDashboard();});
   if(t==='movimientos') { populateStatsLigaSelect(); renderMovImpl(); _movDirty = false; }
   if(t==='mapa') drawTab(t,'mapas',()=>renderMapaView());
-  if(t==='admin') { radarRender(); initAdminCollapsibles(); populateAllPlayerList(true); setTimeout(phRefreshStats, 300); renderAdminRecentEntries(); renderQaExistingCareer(); renderAdminTrophyReview(); renderAdminCompetitions(); renderBackupsList(); }
+  if(t==='admin') { radarRender(); initAdminCollapsibles(); populateAllPlayerList(true); setTimeout(phRefreshStats, 300); renderAdminRecentEntries(); renderQaExistingCareer(); renderAdminTrophyReview(); renderAdminCompetitions(); renderBackupsList(); br38.action('list'); }
 
   navPush(null);
 }

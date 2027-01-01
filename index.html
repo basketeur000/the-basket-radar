@@ -42,7 +42,7 @@
 <script defer src="radar.js?v=20261226r5"></script>
 <script defer src="rendimiento.js?v=20261231v30"></script>
 <script defer src="inicio.js?v=20261231v35"></script>
-<script defer src="app.js?v=20261231v37"></script>
+<script defer src="app.js?v=20261231v38"></script>
 <style>#pj-load-scores[hidden]{display:none}#pj-load-scores:disabled{opacity:.55;cursor:default}</style>
 </head>
 <body>
@@ -568,6 +568,7 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
 <div id="view-admin" class="view-section" style="display:none">
   <section class="chart-card" style="border-left:4px solid var(--accent,#FA5500);margin-bottom:18px">
     <h4>Recuperación de datos</h4>
+    <button class="btn-secondary" type="button" onclick="admGoTo('admin-sec-backups')">Ver copias y restaurar por bloques</button>
     <p id="br37-status" role="status" style="line-height:1.55;margin-bottom:12px">Comprobando los datos del servidor…</p>
     <button type="button" class="btn-primary" id="br37-action" disabled onclick="radar37.restore()">Recuperar copia del 31 de diciembre</button>
     <button type="button" class="btn-ghost" id="br37-pick" disabled onclick="document.getElementById('br37-file').click()">Elegir el JSON original</button>
@@ -794,18 +795,82 @@ setTimeout(function(){var l=document.getElementById('boot-loader');if(l)l.remove
   </div>
 
   <div class="chart-card adm-collapsible adm-collapsed" id="admin-sec-backups">
-    <h4 style="border-bottom:none; padding-bottom:0; margin-bottom:1rem;">💾 Copias de seguridad</h4>
-    <p style="font-size:12px; color:var(--text-sub); margin-top:-10px; margin-bottom:12px;">
-      La app guarda automáticamente una copia completa de todos los datos cada 5 minutos (y al hacer cualquier guardado) en este navegador. Si algo se pierde o se sobrescribe por error, puedes recuperar aquí una copia anterior.
-    </p>
-    <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom: 12px;">
-      <button class="btn-secondary" onclick="renderBackupsList()" style="border-color: var(--c-blue); color: var(--c-blue);">
-        🔄 Actualizar lista
-      </button>
+    <h4>Copias de seguridad</h4>
+    <div id="br38-box">
+      <style>
+      #br38-box{display:grid;gap:12px;min-width:0;font-size:14px;line-height:1.55}
+      #br38-box .b38-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+      #br38-box small,#br38-box p{color:var(--text-sub);margin:0;font-size:13px}
+      #br38-box input,#br38-box select{min-width:0;max-width:100%;padding:10px;border:1px solid var(--border);border-radius:8px;color:inherit;background:var(--bg)}
+      #br38-box select{width:100%;color-scheme:light}
+      .dark-theme #br38-box select{color-scheme:dark}
+      #br38-box option{background:Canvas;color:CanvasText}
+      #br38-box details,#b38-review{padding:14px;border:1px solid var(--border);border-radius:10px}
+      #br38-box summary{font-weight:700;cursor:pointer}
+      #br38-box details[open]>*+*,#b38-review>*+*{margin-top:12px}
+      #br38-box table{width:100%;font-variant-numeric:tabular-nums}
+      #br38-box td,#br38-box th{padding:5px;text-align:right}
+      #br38-box tr>:first-child{text-align:left}
+      #br38-box [hidden]{display:none!important}
+      </style>
+      <strong id="b38-recent">Comprobando las versiones de mercado…</strong>
+      <span id="b38-state" role="status" aria-live="polite"></span>
+      <small>Mercado, plantillas, perfiles, trayectorias, equipos y salarios. Se conservan las 20 versiones más recientes y una por día durante 30 días cuando hay cambios.</small>
+      <div class="b38-row">
+        <button type="button" class="btn-primary" onclick="br38.action('now')">Crear copia ahora</button>
+        <button type="button" class="btn-secondary" onclick="br38.action('list')">Actualizar historial</button>
+      </div>
+      <select aria-label="Versión local" id="b38-list" onchange="br38.close()"></select>
+      <strong id="b38-folder-state"></strong>
+      <details>
+        <summary>Carpeta automática y archivos cifrados</summary>
+        <p>En tu ordenador personal, conecta una carpeta privada en Chrome o Edge. Mientras trabajas como administrador se guardarán archivos nuevos, sin borrar los anteriores. Puedes elegir una carpeta sincronizada. Evita la carpeta de la web. Si se retira el permiso, vuelve a autorizarla.</p>
+        <p>Usa una contraseña única de 12 caracteres o más y guárdala por separado. Sin ella no podrás abrir las copias externas en otro equipo. Para abrir un archivo basta el primer campo.</p>
+        <div class="b38-row">
+          <input type="password" id="b38-pass" placeholder="Contraseña de la copia" aria-label="Contraseña de la copia" autocomplete="new-password">
+          <input type="password" id="b38-pass2" placeholder="Repite para crear" aria-label="Repetir contraseña" autocomplete="new-password">
+        </div>
+        <div class="b38-row">
+          <button type="button" class="btn-primary" id="b38-folder" onclick="br38.action('folder')">Conectar carpeta</button>
+          <button type="button" class="btn-secondary" id="b38-reconnect" hidden onclick="br38.action('reconnect')">Autorizar de nuevo</button>
+          <button type="button" class="btn-secondary" id="b38-disconnect" hidden onclick="br38.action('disconnect')">Desconectar</button>
+          <button type="button" class="btn-secondary" onclick="br38.action('download')">Descargar versión elegida</button>
+        </div>
+      </details>
+      <label>Contenido que quieres recuperar
+        <select id="b38-group" onchange="br38.close()">
+          <option value="teams">Plantillas, escudos, información e historial de equipos</option>
+          <option value="rosters">Solo plantillas</option><option value="media">Escudos, información e historial de equipos</option>
+          <option value="profiles">Perfiles, notas y trofeos</option><option value="career">Trayectorias</option>
+          <option value="core">Movimientos, rumores, competiciones y configuración de equipos</option>
+          <option value="salary">Solo salarios privados</option><option value="all">Todo el mercado, incluidos los salarios si existen</option>
+        </select>
+      </label>
+      <div class="b38-row">
+        <button type="button" class="btn-secondary" onclick="br38.action('preview')">Comparar versión local</button>
+        <button type="button" class="btn-secondary" onclick="document.getElementById('b38-file').click()">Comparar archivo .br38</button>
+        <input type="file" id="b38-file" hidden accept=".br38" onchange="br38.action('external',this.files[0]);this.value=''">
+      </div>
+      <div id="b38-review" hidden>
+        <strong id="b38-summary"></strong>
+        <table><thead><tr><th>Contenido</th><th>Firebase</th><th>Tras restaurar</th></tr></thead><tbody id="b38-diff"></tbody></table>
+        <p>Esta operación sustituye bloques completos. Perderás las ediciones posteriores en esos bloques. Escribe RESTAURAR si estás seguro.</p>
+        <div class="b38-row">
+          <input id="b38-confirm" placeholder="RESTAURAR" aria-label="Confirmación de restauración" autocomplete="off">
+          <button type="button" class="btn-primary" onclick="br38.action('restore')">Restaurar en Firebase</button>
+          <button type="button" class="btn-secondary" onclick="br38.action('cancel')">Cancelar</button>
+        </div>
+      </div>
+      <details><summary>Actas, estadísticas y cuentas Premium</summary>
+        <p>Estos documentos viven en otras colecciones. Para proteger toda la base incluso con la web cerrada, configura las copias programadas de Firestore en Google Cloud. Requieren facturación. Las fotos externas se guardan por separado en su repositorio.</p>
+        <a href="https://console.cloud.google.com/firestore/databases" target="_blank" rel="noopener">Ver bases de datos de Google Cloud ↗</a>
+      </details>
+      <details><summary>Copias antiguas del navegador</summary>
+        <p>Son parciales. Conserva una versión actual antes de utilizarlas.</p>
+        <div id="admin-backups-list"></div>
+      </details>
     </div>
-    <div id="admin-backups-list" style="font-size: 13px; color: var(--text-sub);"></div>
   </div>
-
   <div class="chart-card adm-collapsible adm-collapsed" id="admin-sec-mantenimiento">
     <h4 style="border-bottom:none; padding-bottom:0; margin-bottom:1rem;">Mantenimiento de Datos</h4>
     <p style="font-size:12px; color:var(--text-sub); margin-top:-10px; margin-bottom:12px;">

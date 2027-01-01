@@ -5287,7 +5287,7 @@ function importData(event) {
       splitCareerIntoShards(data.PLAYER_CAREER).forEach((part,i)=>probe['shard_career_'+i].PLAYER_CAREER_PART=part);
       const candidate=structuredClone(probe);salaryVaultExtract(candidate);radar37.protect(candidate);
       if (!confirm('¿Importar estos datos? Se sobreescribirán los datos actuales. Conserva el archivo JSON original.')) return;
-      await careerDBWrite('before_import_backup', buildExportData());
+      await br38.beforeAdd('Antes de importar');
       await careerDBWrite('import_backup', data);
       rumors = data.rumors;
       rumorsResolved = data.rumorsResolved || [];

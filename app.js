@@ -1941,14 +1941,16 @@ async function init(){
 let teamHintsDirty=true,rumorChoicesDirty=true;
 function updateTeamLists(){
   teamHintsDirty=rumorChoicesDirty=true;
+  const search=document.getElementById('global-search');
+  if(search?.value.trim().length>=2&&document.activeElement===search)debouncedRenderGlobalSearch();
   if(document.activeElement?.getAttribute('list')==='team-list')prepareTeamHints();
   if(currentTab==='rumores')prepareRumorChoices();
   updateTeamControls();
 }
-let clubHints=[];
+let clubHints=[],hintAliases,hintRenames;
 function clubKey(s){return normText(s).replace(/[’'‘]/g,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim()}
 function prepareTeamHints(){
-  if(!teamHintsDirty)return;
+  if(!teamHintsDirty&&hintAliases===TEAM_ALIASES&&hintRenames===EUROLEAGUE_RENAMES)return;
   const clubs=new Map(getAllTeams().map(t=>[t,new Set([t])]));
   for(const [club,items] of Object.entries(TEAM_ALIASES)){
     if(!clubs.has(club))clubs.set(club,new Set([club]));
@@ -1958,18 +1960,35 @@ function prepareTeamHints(){
     }
   }
   for(const [old,club] of Object.entries(EUROLEAGUE_RENAMES))clubs.get(club)?.add(old);
-  clubHints=Array.from(clubs,([club,names])=>({club,names:Array.from(names,name=>({name,key:clubKey(name)}))}));
+  // Una plantilla antigua puede seguir aportando el nombre de antes al catálogo.
+  const owners=new Map(),explicit=new Set(Object.keys(TEAM_ALIASES).filter(t=>TEAM_ALIASES[t]?.length));
+  for(const [club,names] of clubs)for(const name of names){
+    if(name===club)continue;
+    const k=name.trim().toLowerCase();
+    if(!owners.has(k))owners.set(k,new Set());
+    owners.get(k).add(club);
+  }
+  clubHints=[];
+  for(const [club,names] of clubs){
+    const parents=owners.get(club.trim().toLowerCase());
+    if(parents?.size===1&&!explicit.has(club)&&!parents.has(club))continue;
+    clubHints.push({club,names:Array.from(names,name=>{
+      const key=clubKey(name);
+      return {name,key,compact:key.replaceAll(' ','')};
+    })});
+  }
+  hintAliases=TEAM_ALIASES;hintRenames=EUROLEAGUE_RENAMES;
   teamHintsDirty=false;
 }
 function clubMatches(value){
   prepareTeamHints();
-  const q=clubKey(value),words=q.split(' '),hits=[];
+  const q=clubKey(value),words=q.split(' '),compactQ=q.replaceAll(' ',''),hits=[];
   if(!q)return clubHints.slice(0,30).map(({club})=>({club,match:club,rank:0}));
   for(const {club,names} of clubHints){
     let rank=5,match='';
-    for(const {name,key} of names){
-      const r=key===q?0:key.startsWith(q)?1:key.includes(' '+q)?2:key.includes(q)?3:words.every(w=>key.includes(w))?4:5;
-      if(r<rank){rank=r;match=name}
+    for(const {name,key,compact} of names){
+      const r=key===q||compact===compactQ?0:key.startsWith(q)||compact.startsWith(compactQ)?1:key.includes(' '+q)?2:key.includes(q)||compact.includes(compactQ)?3:words.every(w=>key.includes(w))?4:5;
+      if(r<rank||(r===rank&&r<5&&name!==club&&name.toLowerCase().includes(String(value).trim().toLowerCase())&&!match.toLowerCase().includes(String(value).trim().toLowerCase()))){rank=r;match=name}
     }
     if(match)hits.push({club,match,rank});
   }
@@ -2772,12 +2791,6 @@ function rosterLoanLookup(historical){
 function rosterLoanBadge(loan){
   return loan?'<span style="display:block;white-space:normal;overflow-wrap:anywhere;font-size:12px;line-height:1.4;font-weight:700;color:var(--c-amber);margin-top:3px">'+mEsc(loan.label)+'</span>':'';
 }
-function rosterLoanSummary(players,team,lookup){
-  let incoming=0,outgoing=0;
-  for(const p of players){const loan=lookup(p,team);if(loan)loan.out?outgoing++:incoming++}
-  return [incoming&&incoming+' en préstamo',outgoing&&outgoing+' cedido'+(outgoing===1?'':'s')+' fuera'].filter(Boolean).join(' · ');
-}
-
 function renderPlantillasImpl(appendFrom=0){
   radarStopPager("plantillas");
   const mode = document.getElementById('radar-team-mode');
@@ -2801,15 +2814,12 @@ function renderPlantillasImpl(appendFrom=0){
     root.replaceChildren();
     const count = document.createElement('p'); count.className='radar-directory-count'; count.textContent=teams.length ? 'Mostrando '+Math.min(limit,teams.length)+' de '+teams.length+' equipos' : 'Sin coincidencias. Prueba otra competición o limpia los filtros.'; root.append(count);
     const grid=document.createElement('div'); grid.className='radar-team-grid'; root.append(grid);
-    const directoryLoan=year?null:rosterLoanLookup(false);
     const addCards=(from,to)=>{
     for (const t of teams.slice(from,to)) {
       const a=document.createElement('a'); a.className='radar-team-card'; a.href=navPageUrl({type:'equipo',id:t,season:year});
       const logo=document.createElement('div'); logo.innerHTML=teamLogoHtml(t,'lg',year); a.append(logo);
       const body=document.createElement('div'); const title=document.createElement('strong'); title.textContent=year ? getTeamNameForYear(t,year) : t; body.append(title);
       const sub=document.createElement('small'); sub.textContent=leagues.get(t).join(' · ') || 'Equipo'; body.append(sub);
-      const summary=directoryLoan&&rosterLoanSummary(ROSTERS[t]||[],t,directoryLoan);
-      if(summary){const line=document.createElement('small');line.style.color='var(--c-amber)';line.textContent=summary;body.append(line)}
       a.append(body);
       const arrow=document.createElement('span');arrow.textContent='›';a.append(arrow);
       a.addEventListener('click',e=>{if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button!==0)return;e.preventDefault();showTeamPage(t,year);}); grid.append(a);
@@ -3551,8 +3561,8 @@ function renderGlobalSearch(){
   if(q.length<2){radarSearchVisibility(false);panel.replaceChildren();return;}
   const E=mEsc;
   const order=(x,y)=>x.rank-y.rank||x.name.localeCompare(y.name,'es');
-  const clubs=clubMatches(q).filter(x=>!M_SPECIAL_TEAMS.includes(x.club))
-    .map(({club:t,match,rank})=>({name:t,rank,team:t,detail:(match!==t?'Antes · '+match+' · ':'')+(ROSTERS[t]||[]).length+' en plantilla',kind:'team'})).sort(order);
+  const clubs=(clubKey(field.value)?clubMatches(field.value):[]).filter(x=>!M_SPECIAL_TEAMS.includes(x.club))
+    .map(({club:t,match,rank})=>({name:t,rank,team:t,display:match,detail:match!==t?'Ahora · '+t:(ROSTERS[t]||[]).length+' en plantilla',kind:'team'})).sort(order);
   const seen=new Set(),people=[];
   for(const [team,players] of Object.entries(ROSTERS))for(const p of players){
     const rank=radarSearchRank(p.n,q),key=normText(p.n);
@@ -3580,7 +3590,7 @@ function renderGlobalSearch(){
       const portrait=team?teamLogoHtml(row.name,'sm'):playerAvatarHtml(row.name,row.name.split(/\s+/).map(w=>w[0]).slice(0,2).join('').toUpperCase(),null,row.team,getCurrentSeasonEndYear());
       const tag=row.tag?'<span class="sri-tag '+(bc[row.tag]?'badge '+bc[row.tag]:row.kind==='rumor'?'trust':'')+'">'+E(row.tag)+'</span>':'';
       const emblem=!team&&row.team&&!M_SPECIAL_TEAMS.includes(row.team)?'<span class="sri-club-mark">'+teamLogoHtml(row.team,'sm')+'</span>':'';
-      html+='<button type="button" class="search-result-item" data-search-kind="'+row.kind+'" data-search-name="'+E(row.name)+'" data-search-id="'+E(row.id??'')+'"><span class="search-portrait">'+portrait+'</span><span class="sri-copy"><span class="sri-main">'+E(row.name)+'</span><span class="sri-sub">'+emblem+'<span>'+E(row.detail||'')+'</span></span></span>'+tag+'<span class="sri-arrow" aria-hidden="true">↗</span></button>';
+      html+='<button type="button" class="search-result-item" data-search-kind="'+row.kind+'" data-search-name="'+E(row.name)+'" data-search-id="'+E(row.id??'')+'"><span class="search-portrait">'+portrait+'</span><span class="sri-copy"><span class="sri-main">'+E(row.display||row.name)+'</span><span class="sri-sub">'+emblem+'<span>'+E(row.detail||'')+'</span></span></span>'+tag+'<span class="sri-arrow" aria-hidden="true">↗</span></button>';
     }
     if(items.length>limit)html+='<button type="button" class="search-show-more" data-search-more="'+key+'">Mostrar más ('+(items.length-limit)+')</button>';
   }

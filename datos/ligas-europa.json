@@ -1,6 +1,21 @@
 {
  "games": [
   {
+   "id": "BSL2026_4812085",
+   "comp": "BSL",
+   "year": 2026,
+   "game": 4812085,
+   "date": "2027-01-01",
+   "hora": "17:00",
+   "round": "Jornada 14",
+   "home": "Biotekno Korfez Basket",
+   "away": "Bordo Sportif",
+   "homeScore": 88,
+   "awayScore": 77,
+   "homeCode": "BSL54405",
+   "awayCode": "BSL83138"
+  },
+  {
    "id": "BSL2026_4810653",
    "comp": "BSL",
    "year": 2026,

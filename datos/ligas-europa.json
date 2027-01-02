@@ -1,6 +1,21 @@
 {
  "games": [
   {
+   "id": "BSL2026_4810675",
+   "comp": "BSL",
+   "year": 2026,
+   "game": 4810675,
+   "date": "2027-01-02",
+   "hora": "11:00",
+   "round": "Jornada 14",
+   "home": "Esenler Erokspor",
+   "away": "Denizli Basket",
+   "homeScore": 86,
+   "awayScore": 78,
+   "homeCode": "BSL76915",
+   "awayCode": "BSL57277"
+  },
+  {
    "id": "BSL2026_4812085",
    "comp": "BSL",
    "year": 2026,
